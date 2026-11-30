@@ -263,6 +263,56 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
   res.status(204).end();
 });
 
+/**
+ * MD5: apaga várias mensagens de uma vez (lote selecionado ou limpeza ao banir).
+ * Avisa cada canal com um só evento e atualiza as respostas que citavam as apagadas.
+ */
+export async function purgeMessages(serverId: string, ids: number[]): Promise<number> {
+  if (!ids.length) return 0;
+  const keys = ids.map(String);
+  const replies = await q.all<{ id: string; channel_id: string }>(
+    'SELECT id, channel_id FROM messages WHERE reply_to_id = ANY($1) AND NOT (id = ANY($1))',
+    keys,
+  );
+  const files = await q.all<{ id: string }>('SELECT id FROM attachments WHERE message_id = ANY($1)', keys);
+  const gone = await q.all<{ id: string; channel_id: string }>(
+    'DELETE FROM messages WHERE id = ANY($1) AND channel_id IN (SELECT id FROM channels WHERE server_id = $2) RETURNING id, channel_id',
+    keys,
+    serverId,
+  );
+  await removeFiles(files.map((f) => f.id));
+  const byChannel = new Map<string, number[]>();
+  for (const g of gone) byChannel.set(g.channel_id, [...(byChannel.get(g.channel_id) ?? []), Number(g.id)]);
+  for (const [channelId, list] of byChannel) await rt.emitToChannel(serverId, channelId, 'message:bulk-delete', { channelId, ids: list });
+  for (const r of replies) {
+    const reply = await getMessage(Number(r.id));
+    if (reply) await rt.emitToChannel(serverId, reply.channelId, 'message:update', reply);
+  }
+  return gone.length;
+}
+
+/** MD5: apagar em lote as mensagens selecionadas num canal (2 a 100, quem gerencia mensagens). */
+messagesRouter.post('/channels/:id/messages/bulk-delete', async (req, res) => {
+  const me = currentUserId(req);
+  const { channel, access } = await requireTextChannel(param(req, 'id'), me);
+  if (!channel.server_id || !has(access, Perm.MANAGE_MESSAGES)) {
+    throw new HttpError(403, 'Você não tem permissão para apagar mensagens de outras pessoas.');
+  }
+  const { ids } = parse(
+    z.object({ ids: z.array(z.number().int().positive()).min(1, 'Selecione mensagens.').max(100, 'Dá para apagar até 100 de uma vez.') }),
+    req.body,
+  );
+  const unique = [...new Set(ids)];
+  const own = await q.all<{ id: string }>('SELECT id FROM messages WHERE id = ANY($1) AND channel_id = $2', unique.map(String), channel.id);
+  const deleted = await purgeMessages(channel.server_id, own.map((m) => Number(m.id)));
+  if (deleted) {
+    await audit(channel.server_id, me, 'message.bulk_delete', { type: 'channel', id: channel.id, name: channel.name }, [
+      { key: 'count', new: deleted },
+    ]);
+  }
+  res.json({ deleted });
+});
+
 /** A original mudou ou sumiu: reenvia as respostas para o trecho citado acompanhar. */
 async function emitReplyUpdates(serverId: string | null, originalId: number) {
   for (const id of await listReplyIds(originalId)) {

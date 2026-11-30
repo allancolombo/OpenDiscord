@@ -10,6 +10,8 @@ import {
   Hash,
   LoaderCircle,
   Paperclip,
+  ListChecks,
+  Check,
   Timer,
   Link2,
   MailWarning,
@@ -31,6 +33,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { BULK_MAX, clearSelection, startSelection, toggleSelected, useSelection } from '../selection';
 import { countdown, slowmodeFromError, slowmodeLabel, startSlowmode, useSlowmodeLeft } from '../slowmode';
 import {
   addPendingFiles,
@@ -38,6 +41,7 @@ import {
   removePendingFile,
   confirmClearReactions,
   confirmDeleteMessage,
+  bulkDeleteMessages,
   editMessage,
   emitTyping,
   loadMessages,
@@ -195,8 +199,71 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
       <MentionContext.Provider value={details}>
         <MessageList details={details} channel={channel} />
       </MentionContext.Provider>
+      <BulkBar channel={channel} />
       <Composer channel={channel} details={details} />
     </section>
+  );
+}
+
+/** MD5: barra do modo de seleção, com quantas estão marcadas e o botão de apagar. */
+function BulkBar({ channel }: { channel: Channel }) {
+  const sel = useSelection();
+  const active = sel.channelId === channel.id;
+  const [busy, setBusy] = useState(false);
+
+  // Trocar de canal encerra a seleção.
+  useEffect(() => {
+    if (sel.channelId && sel.channelId !== channel.id) clearSelection();
+  }, [channel.id, sel.channelId]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') clearSelection();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
+
+  if (!active) return null;
+  const n = sel.ids.length;
+  return (
+    <div className="bulk-bar" role="toolbar" aria-label="Seleção de mensagens">
+      <ListChecks size={16} />
+      <span>
+        {n === 1 ? '1 mensagem selecionada' : `${n} mensagens selecionadas`}
+        {n >= BULK_MAX && <span className="dim"> (máximo de {BULK_MAX})</span>}
+      </span>
+      <div className="spacer" />
+      <button className="btn ghost sm" onClick={clearSelection} disabled={busy}>
+        Cancelar
+      </button>
+      <button
+        className="btn danger sm"
+        disabled={busy || n === 0}
+        onClick={() =>
+          openModal({
+            type: 'confirm',
+            title: 'Apagar mensagens',
+            message: `Apagar ${n === 1 ? '1 mensagem' : `${n} mensagens`}? Isso não pode ser desfeito.`,
+            confirmLabel: 'Apagar',
+            danger: true,
+            onConfirm: async () => {
+              setBusy(true);
+              try {
+                const deleted = await bulkDeleteMessages(channel.id, sel.ids);
+                clearSelection();
+                toast(deleted === 1 ? '1 mensagem apagada.' : `${deleted} mensagens apagadas.`);
+              } finally {
+                setBusy(false);
+              }
+            },
+          })
+        }
+      >
+        <Trash size={14} /> Apagar {n || ''}
+      </button>
+    </div>
   );
 }
 
@@ -211,6 +278,10 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const access = useAccess(details.server.id, channel.id);
   const canModerate = can(access, Perm.MANAGE_MESSAGES);
   const canPin = canModerate || can(access, Perm.PIN_MESSAGES);
+  // MD5: modo de seleção para apagar em lote.
+  const selection = useSelection();
+  const selecting = selection.channelId === channel.id;
+  const selectedIds = useMemo(() => new Set(selection.ids), [selection.ids]);
   const canSend = can(access, Perm.SEND_MESSAGES);
   const canReact = can(access, Perm.ADD_REACTIONS);
   const isGroup = useApp((s) => channel.type === 'dm' && !!s.dms.find((d) => d.id === channel.id)?.group);
@@ -426,6 +497,8 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
               canReact={canReact}
               canModerate={canModerate}
               canPin={canPin}
+              selecting={selecting}
+              selected={selecting && selectedIds.has(m.id)}
               meId={me.id}
               onAddReaction={openReactPicker}
               mentionsMe={channel.type !== 'dm' && mentionsUser(m, me, details)}
@@ -464,6 +537,8 @@ function MessageRow({
   canReact,
   canModerate,
   canPin,
+  selecting,
+  selected,
   meId,
   onAddReaction,
   mentionsMe,
@@ -479,6 +554,8 @@ function MessageRow({
   canReact: boolean;
   canModerate: boolean;
   canPin: boolean;
+  selecting: boolean;
+  selected: boolean;
   meId: string;
   onAddReaction: (message: Message, anchor: HTMLElement) => void;
   mentionsMe: boolean;
@@ -495,8 +572,15 @@ function MessageRow({
   return (
     <div
       id={`msg-${message.id}`}
-      className={cls('msg', grouped && 'grouped', editing && 'editing', mentionsMe && 'mentions-me')}
+      className={cls('msg', grouped && 'grouped', editing && 'editing', mentionsMe && 'mentions-me', selecting && 'selectable', selected && 'selected')}
+      aria-selected={selecting ? selected : undefined}
       onClick={(e) => {
+        if (selecting) {
+          if ((e.target as HTMLElement).closest('a, video, audio')) return;
+          e.preventDefault();
+          if (!toggleSelected(message.channelId, message.id)) toast(`Dá para selecionar até ${BULK_MAX} mensagens de uma vez.`);
+          return;
+        }
         // Alt + clique: marca como não lida daqui para baixo (M11).
         if (e.altKey && !editing && !(e.target as HTMLElement).closest('button, a, input, textarea')) {
           e.preventDefault();
@@ -505,6 +589,11 @@ function MessageRow({
       }}
     >
       {message.replyTo && <ReplyPreview reply={message.replyTo} members={members} at={message} />}
+      {selecting && (
+        <span className={cls('msg-check', selected && 'on')} role="checkbox" aria-checked={selected} aria-label="Selecionar mensagem">
+          {selected && <Check size={12} strokeWidth={3} />}
+        </span>
+      )}
       <div className="msg-gutter">
         {grouped ? (
           <span className="msg-hover-time">{formatTime(message.createdAt)}</span>
@@ -547,7 +636,7 @@ function MessageRow({
           />
         )}
       </div>
-      {!editing && (
+      {!editing && !selecting && (
         <div className="msg-actions">
           {canReact && (
             <button
@@ -613,6 +702,16 @@ function MessageRow({
               aria-label="Limpar reações"
             >
               <Eraser size={15} />
+            </button>
+          )}
+          {canModerate && message.serverId && (
+            <button
+              className="icon-btn xs"
+              onClick={() => startSelection(message.channelId, message.id)}
+              title="Selecionar para apagar várias"
+              aria-label="Selecionar mensagens"
+            >
+              <ListChecks size={15} />
             </button>
           )}
           {canDelete && (

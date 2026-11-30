@@ -17,6 +17,7 @@ import {
 import { getChannelAccess } from '../channel-perms.js';
 import * as rt from '../realtime.js';
 import { audit, diff, memberTarget } from '../audit.js';
+import { purgeMessages } from './messages.js';
 import { MAX_VOICE_PARTICIPANTS } from '../config.js';
 import { getChannel, getRole, listRoleRows, listRoles, memberRoleIds, toPublicUser, toRole, type RoleRow, type UserRow } from '../repo.js';
 
@@ -269,10 +270,12 @@ rolesRouter.post('/servers/:id/bans', async (req, res) => {
   const serverId = param(req, 'id');
   const me = currentUserId(req);
   const actor = await requirePerm(serverId, me, Perm.BAN_MEMBERS, 'banir membros');
-  const { userId: targetId, reason } = parse(
+  const { userId: targetId, reason, deleteHours = 0 } = parse(
     z.object({
       userId: z.string().min(1),
       reason: z.string().trim().max(200, 'Motivo longo demais (máx. 200)').optional(),
+      // MD5: apagar as mensagens da pessoa neste servidor das últimas N horas (0 = nenhuma; até 7 dias).
+      deleteHours: z.number().int().min(0).max(168).optional(),
     }),
     req.body,
   );
@@ -292,7 +295,18 @@ rolesRouter.post('/servers/:id/bans', async (req, res) => {
   );
   const who = await memberTarget(serverId, targetId);
   await removeMember(serverId, targetId, 'ban');
-  await audit(serverId, me, 'member.ban', who, [], reason);
+  let deleted = 0;
+  if (deleteHours > 0) {
+    const rows = await q.all<{ id: string }>(
+      `SELECT m.id FROM messages m JOIN channels c ON c.id = m.channel_id
+        WHERE c.server_id = $1 AND m.author_id = $2 AND m.created_at >= $3`,
+      serverId,
+      targetId,
+      Date.now() - deleteHours * 3600_000,
+    );
+    deleted = await purgeMessages(serverId, rows.map((r) => Number(r.id)));
+  }
+  await audit(serverId, me, 'member.ban', who, deleteHours > 0 ? [{ key: 'deleteHours', new: deleteHours }, { key: 'deleted', new: deleted }] : [], reason);
   res.status(204).end();
 });
 

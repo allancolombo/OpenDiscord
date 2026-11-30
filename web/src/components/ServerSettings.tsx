@@ -116,6 +116,17 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
   );
 }
 
+/** MD5: quanto apagar das mensagens de quem é banido (horas). */
+const BAN_PURGE: [number, string][] = [
+  [0, 'Não apagar nada'],
+  [1, 'Última hora'],
+  [6, 'Últimas 6 horas'],
+  [12, 'Últimas 12 horas'],
+  [24, 'Últimas 24 horas'],
+  [72, 'Últimos 3 dias'],
+  [168, 'Últimos 7 dias'],
+];
+
 function OverviewTab({ details }: { details: ServerDetails }) {
   const { server } = details;
   const [name, setName] = useState(server.name);
@@ -593,6 +604,7 @@ function MemberManager({
   const inVoice = !!voiceState;
   const [pending, setPending] = useState<'kick' | 'ban' | null>(null);
   const [reason, setReason] = useState('');
+  const [deleteHours, setDeleteHours] = useState(0);
   const [busy, setBusy] = useState(false);
   const serverId = details.server.id;
 
@@ -616,7 +628,7 @@ function MemberManager({
     setBusy(true);
     try {
       if (pending === 'kick') await kickMember(serverId, member.id);
-      if (pending === 'ban') await banMember(serverId, member.id, reason.trim());
+      if (pending === 'ban') await banMember(serverId, member.id, reason.trim(), deleteHours);
       toast(pending === 'kick' ? `${member.displayName} foi expulso.` : `${member.displayName} foi banido.`);
       closeModal();
     } catch (err) {
@@ -714,6 +726,18 @@ function MemberManager({
               placeholder="Motivo (opcional, só a moderação vê)"
               maxLength={200}
             />
+          )}
+          {pending === 'ban' && (
+            <label className="field ban-purge">
+              <span>Apagar mensagens recentes</span>
+              <select className="select" value={deleteHours} onChange={(e) => setDeleteHours(Number(e.target.value))}>
+                {BAN_PURGE.map(([h, label]) => (
+                  <option key={h} value={h}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           <div className="modal-actions">
             <button className="btn ghost" onClick={() => setPending(null)} disabled={busy}>

@@ -1,4 +1,5 @@
 import type { Socket } from 'socket.io-client';
+import { dropSelected } from './selection';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
 import { installPushToTalk } from './voice/ptt';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
@@ -258,6 +259,10 @@ function wireSocket(socket: Socket) {
   );
   socket.on('message:delete', ({ id, channelId }: { id: number; channelId: string }) =>
     applyMessageDelete(id, channelId),
+  );
+  // MD5: várias de uma vez (lote ou limpeza ao banir).
+  socket.on('message:bulk-delete', ({ ids, channelId }: { ids: number[]; channelId: string }) =>
+    applyBulkDelete(ids, channelId),
   );
 
   socket.on('typing', ({ channelId, userId }: { channelId: string; userId: string }) => {
@@ -934,6 +939,30 @@ function applyMessageDelete(id: number, channelId: string) {
   });
 }
 
+function applyBulkDelete(ids: number[], channelId: string) {
+  const gone = new Set(ids);
+  useApp.setState((s) => {
+    const cur = s.messages[channelId];
+    const next: Partial<AppState> = {};
+    if (cur) Object.assign(next, setChannelMessages(s, channelId, { items: cur.items.filter((x) => !gone.has(x.id)) }));
+    const replying = s.replying[channelId];
+    if (replying && gone.has(replying.message.id)) {
+      const r = { ...s.replying };
+      delete r[channelId];
+      next.replying = r;
+    }
+    return next;
+  });
+  dropSelected(ids);
+}
+
+/** MD5: apaga as mensagens selecionadas de um canal; devolve quantas sumiram. */
+export async function bulkDeleteMessages(channelId: string, ids: number[]): Promise<number> {
+  const { deleted } = await api<{ deleted: number }>(`/channels/${channelId}/messages/bulk-delete`, { method: 'POST', body: { ids } });
+  applyBulkDelete(ids, channelId);
+  return deleted;
+}
+
 export async function sendMessage(
   channelId: string,
   content: string,
@@ -1185,8 +1214,11 @@ export async function kickMember(serverId: string, userId: string) {
   await api(`/servers/${serverId}/members/${userId}`, { method: 'DELETE' });
 }
 
-export async function banMember(serverId: string, userId: string, reason?: string) {
-  await api(`/servers/${serverId}/bans`, { method: 'POST', body: { userId, reason: reason || undefined } });
+export async function banMember(serverId: string, userId: string, reason?: string, deleteHours = 0) {
+  await api(`/servers/${serverId}/bans`, {
+    method: 'POST',
+    body: { userId, reason: reason || undefined, ...(deleteHours ? { deleteHours } : {}) },
+  });
 }
 
 /** Registro de auditoria: `before` é o id da última entrada já carregada. */

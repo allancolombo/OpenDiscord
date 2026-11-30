@@ -26,6 +26,7 @@ export type AuditAction =
   | 'member.voice'
   | 'member.disconnect'
   | 'message.delete'
+  | 'message.bulk_delete'
   | 'message.reactions_clear'
   | 'message.pin'
   | 'message.unpin'

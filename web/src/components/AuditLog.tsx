@@ -254,9 +254,15 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
     }
     case 'member.kick':
       return { text: <>expulsou {who}</>, lines };
-    case 'member.ban':
+    case 'member.ban': {
       if (e.reason) lines.push(<>Motivo: {e.reason}</>);
+      const hours = Number(change(e, 'deleteHours')?.new ?? 0);
+      if (hours) {
+        const n = Number(change(e, 'deleted')?.new ?? 0);
+        lines.push(<>Apagou {n === 1 ? '1 mensagem' : `${n} mensagens`} {hours >= 24 ? `dos últimos ${hours / 24} dia(s)` : `das últimas ${hours} h`}</>);
+      }
       return { text: <>baniu {who}</>, lines };
+    }
     case 'member.unban':
       return { text: <>removeu o banimento de {who}</>, lines };
     case 'member.timeout': {
@@ -280,6 +286,10 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
     case 'member.disconnect':
       return { text: <>desconectou {who} da chamada</>, lines };
 
+    case 'message.bulk_delete': {
+      const n = Number(change(e, 'count')?.new ?? 0);
+      return { text: <>apagou {n === 1 ? '1 mensagem' : `${n} mensagens`} de uma vez em {b(`#${target.name ?? '?'}`)}</>, lines };
+    }
     case 'message.delete': {
       const ch = change(e, 'channel')?.new as { name?: string } | undefined;
       return { text: <>apagou uma mensagem de {who} em {b(`#${ch?.name ?? '?'}`)}</>, lines };
