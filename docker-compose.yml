@@ -1,0 +1,35 @@
+services:
+  opendiscord:
+    build: .
+    image: opendiscord:latest
+    restart: unless-stopped
+    init: true
+    ports:
+      # Só na máquina local: o acesso de fora vem pelo Cloudflare (HTTPS).
+      # Troque por "3001:3001" se quiser abrir na rede local.
+      - "127.0.0.1:3001:3001"
+    environment:
+      PORT: 3001
+      MAX_VOICE_PARTICIPANTS: 8
+      # JWT_SECRET: um-segredo-longo   # se omitido, é gerado e salvo no volume
+      # ICE_SERVERS: '[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:turn.seudominio.com:3478","username":"u","credential":"s"}]'
+    volumes:
+      - opendiscord-data:/app/server/data
+
+  # Opcional: tunnel do Cloudflare dentro do compose.
+  # 1. Crie um tunnel no painel Zero Trust e copie o token.
+  # 2. Coloque TUNNEL_TOKEN=... num arquivo .env ao lado deste compose.
+  # 3. No painel, aponte o hostname público para http://opendiscord:3001
+  # 4. Suba com: docker compose --profile tunnel up -d
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - opendiscord
+
+volumes:
+  opendiscord-data:

@@ -37,9 +37,33 @@ npm start
 
 O backend entrega o front compilado (`web/dist`), a API e o WebSocket, tudo em **`3001`** (ou na variável `PORT`).
 
+### Docker
+
+```powershell
+docker compose up -d --build
+```
+
+Sobe o app em `http://localhost:3001` (escutando só em `127.0.0.1`). O banco e o segredo JWT ficam no volume `opendiscord-data`, então sobrevivem a `docker compose down` e a rebuilds (só `docker compose down -v` apaga).
+
+Para subir o **tunnel do Cloudflare junto**, crie o tunnel no painel Zero Trust, coloque `TUNNEL_TOKEN=...` num arquivo `.env` na raiz do projeto, aponte o hostname público para `http://opendiscord:3001` e rode:
+
+```powershell
+docker compose --profile tunnel up -d --build
+```
+
+Sem compose:
+
+```powershell
+docker build -t opendiscord .
+```
+
+```powershell
+docker run -d --name opendiscord -p 127.0.0.1:3001:3001 -v opendiscord-data:/app/server/data opendiscord
+```
+
 ## Publicando com Cloudflare Tunnel
 
-Use o modo produção e aponte o tunnel para `http://localhost:3001`:
+Use o modo produção (ou o Docker acima) e aponte o tunnel para `http://localhost:3001`:
 
 ```powershell
 cloudflared tunnel --url http://localhost:3001

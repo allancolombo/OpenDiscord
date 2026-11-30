@@ -4,6 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import { requireAuth } from './auth.js';
 import { PORT, WEB_DIST } from './config.js';
+import { db } from './db.js';
 import { errorHandler } from './http.js';
 import { initRealtime } from './realtime.js';
 import { authRouter } from './routes/auth.js';
@@ -43,3 +44,13 @@ initRealtime(httpServer);
 httpServer.listen(PORT, () => {
   console.log(`[opendiscord] servidor ouvindo em http://localhost:${PORT}`);
 });
+
+// Encerramento limpo (docker stop, Ctrl+C): fecha o banco para gravar o WAL.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    console.log(`[opendiscord] ${signal} recebido, encerrando…`);
+    httpServer.close();
+    db.close();
+    process.exit(0);
+  });
+}

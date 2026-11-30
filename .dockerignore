@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+server/data
+**/.env
+.git
+.claude
+*.log
+Dockerfile
+docker-compose.yml
+.dockerignore
