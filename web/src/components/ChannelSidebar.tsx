@@ -27,6 +27,7 @@ import {
   Volume2,
   X,
   Download,
+  CheckCheck,
 } from 'lucide-react';
 import {
   confirmDeleteChannel,
@@ -49,6 +50,7 @@ import { Avatar } from './Avatar';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
+import { markServerRead } from '../actions';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
   return (
@@ -142,6 +144,12 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
                 Configurações do servidor <Settings size={16} />
               </button>
             )}
+            <button
+              className="menu-item"
+              onClick={menu(() => void markServerRead(server.id).catch((err) => toast(errorMessage(err))))}
+            >
+              Marcar tudo como lido <CheckCheck size={16} />
+            </button>
             <button
               className="menu-item"
               onClick={menu(() => openModal({ type: 'notifications', serverId: server.id }))}

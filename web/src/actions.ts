@@ -225,6 +225,25 @@ function wireSocket(socket: Socket) {
   });
   socket.on('dm:close', ({ id }: { id: string }) => removeDmLocal(id));
   socket.on('notif:settings', (p: NotifPref) => applyNotifPref(p));
+  socket.on(
+    'read:unread',
+    ({ channelId, serverId, lastReadId, mentions }: { channelId: string; serverId: string | null; lastReadId: number; mentions: number }) => {
+      // Marcado como não lido (nesta ou em outra aba): volta o aviso e segura até sair e voltar.
+      acked.set(channelId, lastReadId);
+      const sid = serverId ?? DM_SERVER;
+      useApp.setState((s) => {
+        const mentionsMap = { ...s.mentions };
+        if (mentions > 0) mentionsMap[channelId] = { serverId: sid, count: mentions };
+        else delete mentionsMap[channelId];
+        return {
+          unread: { ...s.unread, [channelId]: sid },
+          mentions: mentionsMap,
+          heldUnread: { ...s.heldUnread, [channelId]: true },
+          newMarker: { ...s.newMarker, [channelId]: lastReadId },
+        };
+      });
+    },
+  );
   socket.on('read:ack', ({ channelId, lastReadId }: { channelId: string; lastReadId: number }) => {
     // Lido em outra aba ou dispositivo.
     acked.set(channelId, Math.max(acked.get(channelId) ?? 0, lastReadId));
@@ -434,6 +453,19 @@ export async function selectServer(serverId: string) {
 }
 
 export function selectChannel(serverId: string, channelId: string) {
+  const lastRead = acked.get(channelId) ?? 0;
+  const hasNew = (latestMessage.get(channelId) ?? 0) > lastRead;
+  useApp.setState((s) => {
+    // Linha "Novas" (M11): onde a pessoa parou ao entrar no canal; reabrir o canal solta o "não lida".
+    const newMarker = { ...s.newMarker };
+    if (s.activeChannelByServer[serverId] !== channelId || s.activeServerId !== serverId) {
+      if (hasNew && !s.heldUnread[channelId]) newMarker[channelId] = lastRead;
+      else if (!s.heldUnread[channelId]) delete newMarker[channelId];
+    }
+    const heldUnread = { ...s.heldUnread };
+    delete heldUnread[channelId];
+    return { newMarker, heldUnread };
+  });
   useApp.setState((s) => ({
     activeServerId: serverId,
     activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId },
@@ -787,6 +819,10 @@ export async function loadReadStates() {
     useApp.setState({ unread, mentions });
     const s = useApp.getState();
     const active = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+    // O canal aberto ao iniciar também ganha a linha "Novas" (M11).
+    if (active && unread[active] && s.newMarker[active] === undefined) {
+      useApp.setState((st) => ({ newMarker: { ...st.newMarker, [active]: acked.get(active) ?? 0 } }));
+    }
     if (active) markRead(active);
   } catch (err) {
     console.warn('[lidas]', err);
@@ -806,7 +842,7 @@ function clearChannelBadges(channelId: string) {
 
 /** Marca o canal como lido até a mensagem mais nova (só avisa o servidor se avançou). */
 export function markRead(channelId: string) {
-  if (document.hidden) return;
+  if (document.hidden || useApp.getState().heldUnread[channelId]) return;
   clearChannelBadges(channelId);
   if ((latestMessage.get(channelId) ?? 0) <= (acked.get(channelId) ?? 0)) return;
   // Junta vários avisos seguidos (conversa rápida) num só.
@@ -1604,4 +1640,26 @@ export async function searchMessages(serverId: string, params: SearchParams, pag
       after: r.after ? normalizeMessage(r.after) : null,
     })),
   };
+}
+
+// --- Não lidas (M11) -----------------------------------------------------------------
+
+/** Marca como não lida a partir desta mensagem (ela e as seguintes voltam a contar como novas). */
+export async function markUnread(message: Message) {
+  await api(`/channels/${message.channelId}/unread`, { method: 'POST', body: { messageId: message.id } });
+}
+
+/** Solta o "não lida" do canal aberto e marca como lido. */
+export function releaseUnread(channelId: string) {
+  useApp.setState((s) => {
+    const heldUnread = { ...s.heldUnread };
+    delete heldUnread[channelId];
+    return { heldUnread };
+  });
+  markRead(channelId);
+}
+
+/** Marca todos os canais do servidor como lidos. */
+export async function markServerRead(serverId: string) {
+  await api(`/servers/${serverId}/ack`, { method: 'POST' });
 }

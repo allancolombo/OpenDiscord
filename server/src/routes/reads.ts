@@ -102,6 +102,56 @@ readsRouter.post('/channels/:id/ack', async (req, res) => {
   res.json({ lastReadId });
 });
 
+/** M11: "marcar como não lida" a partir de uma mensagem (volta o ponto de leitura para antes dela). */
+readsRouter.post('/channels/:id/unread', async (req, res) => {
+  const me = currentUserId(req);
+  const channel = await getChannel(param(req, 'id'));
+  const access = channel ? await getChannelAccess(channel.server_id, channel.id, me) : null;
+  if (!channel || !isMessageChannel(channel.type) || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
+  const { messageId } = parse(z.object({ messageId: z.number().int().min(1) }), req.body);
+  const msg = await q.one<{ id: string }>('SELECT id FROM messages WHERE id = $1 AND channel_id = $2', messageId, channel.id);
+  if (!msg) throw new HttpError(404, 'Mensagem não encontrada');
+  const lastReadId = messageId - 1;
+  await q.run(
+    `INSERT INTO read_states (user_id, channel_id, last_read_id) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id, channel_id) DO UPDATE SET last_read_id = EXCLUDED.last_read_id`,
+    me,
+    channel.id,
+    lastReadId,
+  );
+  const m = await q.one<{ n: number }>(
+    `SELECT count(*)::int AS n FROM messages x JOIN channels c ON c.id = x.channel_id
+      WHERE x.channel_id = $2 AND x.id > $3 AND ${MENTIONS_ME}`,
+    me,
+    channel.id,
+    lastReadId,
+  );
+  const payload = { channelId: channel.id, serverId: channel.server_id, lastReadId, mentions: m?.n ?? 0 };
+  rt.emitToUser(me, 'read:unread', payload);
+  res.json(payload);
+});
+
+/** M11: marcar o servidor inteiro como lido. */
+readsRouter.post('/servers/:id/ack', async (req, res) => {
+  const me = currentUserId(req);
+  const serverId = param(req, 'id');
+  const snap = await loadSnapshot(serverId, [me]);
+  if (!snap) throw new HttpError(404, 'Servidor não encontrado');
+  const visible = [...visibleChannelIds(snap, me)];
+  const rows = await q.all<{ channel_id: string; last_read_id: string }>(
+    `INSERT INTO read_states (user_id, channel_id, last_read_id)
+       SELECT $1, c.id, COALESCE((SELECT max(id) FROM messages x WHERE x.channel_id = c.id), 0)
+         FROM channels c WHERE c.server_id = $2 AND c.id = ANY($3::text[]) AND c.type = 'text'
+     ON CONFLICT (user_id, channel_id) DO UPDATE SET last_read_id = GREATEST(read_states.last_read_id, EXCLUDED.last_read_id)
+     RETURNING channel_id, last_read_id`,
+    me,
+    serverId,
+    visible,
+  );
+  for (const r of rows) rt.emitToUser(me, 'read:ack', { channelId: r.channel_id, lastReadId: Number(r.last_read_id) });
+  res.status(204).end();
+});
+
 // ---------------------------------------------------------------------------
 // Preferências de notificação (por servidor e por canal, de cada pessoa)
 // ---------------------------------------------------------------------------

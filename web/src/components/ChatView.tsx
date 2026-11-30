@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   Paperclip,
   Link2,
+  MailWarning,
   Phone,
   Pencil,
   Pin,
@@ -38,6 +39,8 @@ import {
   removeEmbeds,
   loadPins,
   goToMessage,
+  markUnread,
+  releaseUnread,
   messageLink,
   setPinned,
 } from '../actions';
@@ -201,6 +204,9 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
     [relationships],
   );
   const [revealed, setRevealed] = useState<Set<number>>(() => new Set());
+  const newMarker = useApp((s) => s.newMarker[channel.id]);
+  const held = useApp((s) => !!s.heldUnread[channel.id]);
+  const firstNewShown = { done: false };
 
   function openReactPicker(message: Message, anchor: HTMLElement) {
     const r = anchor.getBoundingClientRect();
@@ -282,6 +288,14 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
 
   return (
     <div className="messages" ref={scrollRef} onScroll={onScroll}>
+      {held && (
+        <div className="unread-bar">
+          <span>Canal marcado como não lido.</span>
+          <button className="link-button" onClick={() => releaseUnread(channel.id)}>
+            Marcar como lido
+          </button>
+        </div>
+      )}
       {data?.loaded && !data.hasMore && (
         <div className="channel-intro">
           {channel.type === 'dm' ? (
@@ -332,6 +346,14 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
           (prev.type ?? 'default') === 'default' &&
           prev.author.id === m.author.id &&
           m.createdAt - prev.createdAt < 5 * 60_000;
+        const showNew =
+          newMarker !== undefined && m.id > newMarker && m.author.id !== me.id && !(prev && prev.id > newMarker && prev.author.id !== me.id) && !firstNewShown.done;
+        if (showNew) firstNewShown.done = true;
+        const newLine = showNew ? (
+          <div className="new-divider" role="separator" aria-label="Mensagens novas">
+            <span>Novas</span>
+          </div>
+        ) : null;
         if ((m.type ?? 'default') !== 'default') {
           return (
             <Fragment key={m.id}>
@@ -340,6 +362,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
                   <span>{formatLongDate(m.createdAt)}</span>
                 </div>
               )}
+              {newLine}
               <SystemMessage message={m} author={members.get(m.author.id) ?? m.author} canDelete={canModerate} />
             </Fragment>
           );
@@ -351,6 +374,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
                 <span>{formatLongDate(m.createdAt)}</span>
               </div>
             )}
+            {newLine}
             {blockedRun && runStart && (
               <div className="blocked-run">
                 <span>Mensagens de alguém que você bloqueou</span>
@@ -446,6 +470,13 @@ function MessageRow({
     <div
       id={`msg-${message.id}`}
       className={cls('msg', grouped && 'grouped', editing && 'editing', mentionsMe && 'mentions-me')}
+      onClick={(e) => {
+        // Alt + clique: marca como não lida daqui para baixo (M11).
+        if (e.altKey && !editing && !(e.target as HTMLElement).closest('button, a, input, textarea')) {
+          e.preventDefault();
+          void markUnread(message).catch((err) => toast(errorMessage(err)));
+        }
+      }}
     >
       {message.replyTo && <ReplyPreview reply={message.replyTo} members={members} at={message} />}
       <div className="msg-gutter">
@@ -512,6 +543,14 @@ function MessageRow({
               <CornerUpLeft size={15} />
             </button>
           )}
+          <button
+            className="icon-btn xs"
+            onClick={() => void markUnread(message).catch((err) => toast(errorMessage(err)))}
+            title="Marcar como não lida (ou Alt + clique na mensagem)"
+            aria-label="Marcar como não lida"
+          >
+            <MailWarning size={15} />
+          </button>
           <button
             className="icon-btn xs"
             onClick={() =>

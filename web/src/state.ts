@@ -79,6 +79,10 @@ export interface AppState {
   /** chamada privada tocando para mim (D5) */
   incomingCall: { channelId: string; callerId: string } | null;
   showMembers: boolean;
+  /** canal -> última mensagem lida quando a pessoa abriu o canal (linha "Novas", M11) */
+  newMarker: Record<string, number>;
+  /** canais marcados como não lidos à mão: não marcam como lidos sozinhos até sair e voltar (M11) */
+  heldUnread: Record<string, true>;
   /** busca aberta (M9): no lugar da lista de membros */
   search: { serverId: string; params: SearchParams; page: number } | null;
   /** mensagem para onde a lista deve rolar e destacar (M10) */
@@ -117,6 +121,8 @@ export const initialAppState = (): AppState => ({
   pinsRev: {},
   jumpTarget: null,
   search: null,
+  newMarker: {},
+  heldUnread: {},
   modal: null,
   toast: null,
 });

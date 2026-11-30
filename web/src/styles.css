@@ -4578,3 +4578,48 @@ kbd,
     border-radius: 16px 16px 0 0;
   }
 }
+
+/* ---------- não lidas (M11) ---------- */
+
+.new-divider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 10px 16px 0;
+  height: 0;
+  border-top: 1px solid var(--red, #f2555a);
+}
+.new-divider span {
+  position: absolute;
+  right: 0;
+  top: -9px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--red, #f2555a);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  line-height: 18px;
+}
+.unread-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 16px;
+  padding: 6px 12px;
+  border-radius: 0 0 8px 8px;
+  background: #5865f2;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.unread-bar .link-button {
+  color: #fff;
+  text-decoration: underline;
+}
