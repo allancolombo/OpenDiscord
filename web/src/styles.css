@@ -5577,3 +5577,53 @@ img.emoji-footer-big.custom {
     border-left: none;
   }
 }
+
+/* Troca rápida da qualidade da transmissão */
+.stream-quality {
+  position: relative;
+}
+.stream-stats.as-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: none;
+  cursor: pointer;
+}
+.stream-stats.as-btn:hover {
+  color: var(--text);
+}
+.stream-quality-menu {
+  position: fixed;
+  z-index: 60;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  width: 260px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--bg-elev, #1b1f27);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stream-quality-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.stream-quality-menu button small {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.stream-quality-menu button:hover,
+.stream-quality-menu button.active {
+  background: var(--accent-soft);
+}

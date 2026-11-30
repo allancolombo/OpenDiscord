@@ -18,6 +18,7 @@ import {
   Volume2,
   SignalLow,
   MessageSquare,
+  ChevronDown,
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
@@ -26,6 +27,7 @@ import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types'
 import { cls } from '../util';
 import {
   inboundVideoStats,
+  setStreamQuality,
   joinVoice,
   leaveVoice,
   toggleCamera,
@@ -33,7 +35,7 @@ import {
   toggleMute,
   toggleScreen,
 } from '../voice/engine';
-import { presetById } from '../voice/settings';
+import { presetById, STREAM_PRESETS } from '../voice/settings';
 import { NET_LABEL } from '../voice/netStats';
 import { useVoice, type RemoteView } from '../voice/store';
 import { Avatar } from './Avatar';
@@ -294,12 +296,56 @@ function StreamStats({ socketId, track }: { socketId: string; track: MediaStream
   );
 }
 
+/** Qualidade da própria transmissão; clicar abre a troca rápida (vale na hora). */
 function SelfStreamInfo() {
   const quality = useVoice((s) => s.quality);
   const preset = presetById(quality);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: globalThis.MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
   return (
-    <span className="stream-stats">
-      {preset.label} · {preset.height}p{preset.fps}
+    <span className="stream-quality" ref={ref} onClick={(e) => e.stopPropagation()}>
+      <button
+        className="stream-stats as-btn"
+        onClick={(e) => {
+          // O quadro corta o que passa da borda: o menu fica fixo na tela, abaixo do botão.
+          const r = e.currentTarget.getBoundingClientRect();
+          setPos({ top: r.bottom + 6, left: Math.min(r.left, window.innerWidth - 270) });
+          setOpen((o) => !o);
+        }}
+        aria-label="Mudar a qualidade da transmissão"
+        aria-expanded={open}
+        title="Mudar a qualidade da transmissão"
+      >
+        {preset.label} · {preset.height}p{preset.fps} <ChevronDown size={12} />
+      </button>
+      {open && (
+        <div className="stream-quality-menu" role="menu" style={{ top: pos.top, left: pos.left }}>
+          {STREAM_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              role="menuitemradio"
+              aria-checked={p.id === quality}
+              className={cls(p.id === quality && 'active')}
+              onClick={() => {
+                void setStreamQuality(p.id);
+                setOpen(false);
+              }}
+            >
+              <strong>{p.label}</strong>
+              <small>{p.detail}</small>
+            </button>
+          ))}
+        </div>
+      )}
     </span>
   );
 }

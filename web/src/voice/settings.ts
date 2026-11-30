@@ -4,7 +4,7 @@ import { readLocal, writeLocal } from '../util';
 // Qualidade da transmissão de tela
 // ---------------------------------------------------------------------------
 
-export type StreamQuality = 'saver' | 'balanced' | 'smooth' | 'hd' | 'sharp';
+export type StreamQuality = 'saver' | 'balanced' | 'smooth' | 'hd' | 'max' | 'sharp';
 
 export interface StreamPreset {
   id: StreamQuality;
@@ -22,58 +22,75 @@ export interface StreamPreset {
   hint: 'motion' | 'detail';
 }
 
+/**
+ * Bitrates pensados para um grupo pequeno: a imagem fica nítida mesmo com
+ * movimento. O navegador só usa o teto se a internet aguentar.
+ */
 export const STREAM_PRESETS: StreamPreset[] = [
   {
     id: 'balanced',
     label: 'Equilibrado',
-    detail: '720p · 30 fps — recomendado',
-    width: 1280,
-    height: 720,
+    detail: '1080p · 30 fps — recomendado',
+    width: 1920,
+    height: 1080,
     fps: 30,
-    maxBitrate: 2_500_000,
+    maxBitrate: 5_000_000,
     hint: 'motion',
   },
   {
     id: 'smooth',
     label: 'Fluido',
-    detail: '720p · 60 fps — jogos e vídeos',
-    width: 1280,
-    height: 720,
+    detail: '1080p · 60 fps — jogos e vídeos',
+    width: 1920,
+    height: 1080,
     fps: 60,
-    maxBitrate: 4_000_000,
+    maxBitrate: 8_000_000,
     hint: 'motion',
   },
   {
     id: 'hd',
     label: 'Alta definição',
-    detail: '1080p · 30 fps — exige boa internet',
-    width: 1920,
-    height: 1080,
+    detail: '1440p · 30 fps — telas grandes, exige boa internet',
+    width: 2560,
+    height: 1440,
     fps: 30,
-    maxBitrate: 4_500_000,
+    maxBitrate: 9_000_000,
+    hint: 'motion',
+  },
+  {
+    id: 'max',
+    label: 'Máxima',
+    detail: '1440p · 60 fps — internet muito boa dos dois lados',
+    width: 2560,
+    height: 1440,
+    fps: 60,
+    maxBitrate: 14_000_000,
     hint: 'motion',
   },
   {
     id: 'sharp',
     label: 'Texto nítido',
-    detail: '1080p · 15 fps — código, documentos e slides',
-    width: 1920,
-    height: 1080,
+    detail: '1440p · 15 fps — código, documentos e slides',
+    width: 2560,
+    height: 1440,
     fps: 15,
-    maxBitrate: 2_500_000,
+    maxBitrate: 5_000_000,
     hint: 'detail',
   },
   {
     id: 'saver',
     label: 'Economia',
-    detail: '480p · 30 fps — internet fraca ou muita gente assistindo',
-    width: 854,
-    height: 480,
+    detail: '720p · 30 fps — internet fraca ou muita gente assistindo',
+    width: 1280,
+    height: 720,
     fps: 30,
-    maxBitrate: 900_000,
+    maxBitrate: 1_500_000,
     hint: 'motion',
   },
 ];
+
+/** Áudio da tela (jogo, vídeo, música): bitrate alto, já que não é só voz. */
+export const SCREEN_AUDIO_ENCODING: RTCRtpEncodingParameters = { maxBitrate: 128_000 };
 
 export const presetById = (id: StreamQuality): StreamPreset =>
   STREAM_PRESETS.find((p) => p.id === id) ?? STREAM_PRESETS[0]!;

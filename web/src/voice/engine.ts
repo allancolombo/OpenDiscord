@@ -22,6 +22,7 @@ import { getSocket } from '../socket';
 import { createMic, setMicFallbackHandler, type MicPipeline } from './mic';
 import {
   CAMERA_ENCODING,
+  SCREEN_AUDIO_ENCODING,
   presetById,
   saveDevice,
   saveNoiseMode,
@@ -528,7 +529,12 @@ function stopCamera() {
 const screenEncoding = (p: StreamPreset): RTCRtpEncodingParameters => ({
   maxBitrate: p.maxBitrate,
   maxFramerate: p.fps,
+  scaleResolutionDownBy: 1,
 });
+
+/** Sob aperto: texto nítido segura a resolução; os outros seguram o FPS. */
+const screenDegradation = (p: StreamPreset): RTCDegradationPreference =>
+  p.hint === 'detail' ? 'maintain-resolution' : 'maintain-framerate';
 
 const screenConstraints = (p: StreamPreset): MediaTrackConstraints => ({
   width: { max: p.width },
@@ -603,6 +609,7 @@ export async function setStreamQuality(quality: StreamQuality) {
   const video = tracks.screenVideo;
   if (!video) return;
   const preset = presetById(quality);
+  const hintChanged = video.contentHint !== preset.hint;
   video.contentHint = preset.hint;
   try {
     await video.applyConstraints(screenConstraints(preset));
@@ -610,6 +617,16 @@ export async function setStreamQuality(quality: StreamQuality) {
     console.warn('[voz] applyConstraints', err);
   }
   applyEncodingToAll('screenVideo', screenEncoding(preset));
+  // Texto nítido usa outro codec: renegocia para trocar sem parar a transmissão.
+  if (hintChanged) {
+    for (const peer of peers.values()) {
+      const t = peer.pc.getTransceivers().find((x) => x.sender === peer.senders.screenVideo);
+      if (t) {
+        preferScreenCodecs(t, preset);
+        void negotiate(peer);
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -621,21 +638,35 @@ const containerFor = (slot: Slot) => (slot === 'mic' || slot === 'cam' ? userCon
 function encodingFor(slot: Slot): RTCRtpEncodingParameters | null {
   if (slot === 'cam') return CAMERA_ENCODING;
   if (slot === 'screenVideo') return screenEncoding(presetById(state().quality));
+  if (slot === 'screenAudio') return SCREEN_AUDIO_ENCODING;
   return null;
 }
 
-/** Coloca H.264 (e depois VP8) na frente: costuma ter codificação por hardware e menos latência. */
-function preferFastCodecs(transceiver: RTCRtpTransceiver) {
+/**
+ * Ordem de codecs da transmissão de tela:
+ * - fluido/equilibrado: H.264 (costuma ter codificação por hardware, pouca CPU e latência),
+ *   com os perfis mais altos primeiro (mais qualidade no mesmo bitrate);
+ * - texto nítido: VP9, que preserva letras finas bem melhor no mesmo bitrate.
+ * Só entram codecs que este navegador consegue codificar.
+ */
+function preferScreenCodecs(transceiver: RTCRtpTransceiver, preset: StreamPreset) {
   if (typeof transceiver.setCodecPreferences !== 'function') return;
   const caps = RTCRtpReceiver.getCapabilities?.('video');
   if (!caps) return;
-  const order = ['video/H264', 'video/VP8'];
-  const rank = (mime: string) => {
-    const i = order.indexOf(mime);
-    return i === -1 ? order.length : i;
+  const send = RTCRtpSender.getCapabilities?.('video')?.codecs;
+  const order = preset.hint === 'detail' ? ['video/VP9', 'video/H264', 'video/VP8'] : ['video/H264', 'video/VP9', 'video/VP8'];
+  const profile = (c: RTCRtpCodec) => {
+    const id = /profile-level-id=([0-9a-f]{2})/i.exec(c.sdpFmtpLine ?? '')?.[1]?.toLowerCase();
+    return id === '64' ? 0 : id === '4d' ? 1 : 2;
   };
+  const rank = (c: RTCRtpCodec) => {
+    const i = order.indexOf(c.mimeType);
+    return (i === -1 ? order.length : i) * 10 + (c.mimeType === 'video/H264' ? profile(c) : 0);
+  };
+  const canSend = (c: RTCRtpCodec) =>
+    !send || !order.includes(c.mimeType) || send.some((x) => x.mimeType === c.mimeType && (x.sdpFmtpLine ?? '') === (c.sdpFmtpLine ?? ''));
   try {
-    transceiver.setCodecPreferences([...caps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType)));
+    transceiver.setCodecPreferences([...caps.codecs].filter(canSend).sort((a, b) => rank(a) - rank(b)));
   } catch (err) {
     console.warn('[voz] setCodecPreferences', err);
   }
@@ -650,7 +681,7 @@ function addSender(peer: Peer, slot: Slot, track: MediaStreamTrack, container: M
     streams: [container],
     sendEncodings: [encoding],
   });
-  if (slot === 'screenVideo') preferFastCodecs(transceiver);
+  if (slot === 'screenVideo') preferScreenCodecs(transceiver, presetById(state().quality));
   return transceiver.sender;
 }
 
@@ -660,6 +691,7 @@ async function applyEncoding(sender: RTCRtpSender, encoding: RTCRtpEncodingParam
     // Antes da primeira negociação a lista pode vir vazia; aí vale o sendEncodings inicial.
     if (!params.encodings?.length) return;
     params.encodings[0] = { ...params.encodings[0], ...encoding };
+    if (sender.track && sender.track === tracks.screenVideo) params.degradationPreference = screenDegradation(presetById(state().quality));
     await sender.setParameters(params);
   } catch (err) {
     console.warn('[voz] setParameters', err);
@@ -774,17 +806,7 @@ function createPeer(remoteId: string): Peer {
     if (candidate) signal(remoteId, { candidate: candidate.toJSON() });
   };
 
-  pc.onnegotiationneeded = async () => {
-    try {
-      peer.makingOffer = true;
-      await pc.setLocalDescription();
-      if (pc.localDescription) signal(remoteId, { description: pc.localDescription.toJSON() });
-    } catch (err) {
-      console.warn('[voz] negociação', err);
-    } finally {
-      peer.makingOffer = false;
-    }
-  };
+  pc.onnegotiationneeded = () => void negotiate(peer);
 
   pc.ontrack = ({ track, streams }) => {
     const stream = streams[0] ?? new MediaStream([track]);
@@ -800,9 +822,11 @@ function createPeer(remoteId: string): Peer {
     publishRemote(peer);
   };
 
-  // Cada negociação concluída pode recriar os parâmetros de envio: reaplica os do microfone.
+  // Cada negociação concluída pode recriar os parâmetros de envio: reaplica os do microfone e da tela.
   pc.onsignalingstatechange = () => {
-    if (pc.signalingState === 'stable' && peer.senders.mic) void applyEncoding(peer.senders.mic, micEncoding());
+    if (pc.signalingState !== 'stable') return;
+    if (peer.senders.mic) void applyEncoding(peer.senders.mic, micEncoding());
+    if (peer.senders.screenVideo && tracks.screenVideo) void applyEncoding(peer.senders.screenVideo, screenEncoding(presetById(state().quality)));
   };
 
   pc.onconnectionstatechange = () => {
@@ -826,6 +850,19 @@ function createPeer(remoteId: string): Peer {
   useVoice.setState((s) => ({ connStates: { ...s.connStates, [remoteId]: pc.connectionState } }));
   armIceWatchdog(peer, 10_000);
   return peer;
+}
+
+async function negotiate(peer: Peer) {
+  if (peer.pc.signalingState !== 'stable') return;
+  try {
+    peer.makingOffer = true;
+    await peer.pc.setLocalDescription();
+    if (peer.pc.localDescription) signal(peer.id, { description: peer.pc.localDescription.toJSON() });
+  } catch (err) {
+    console.warn('[voz] negociação', err);
+  } finally {
+    peer.makingOffer = false;
+  }
 }
 
 /**
