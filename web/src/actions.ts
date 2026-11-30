@@ -19,7 +19,8 @@ import type {
 import { squareImage } from './image';
 import { can, myAccess, Perm } from './permissions';
 import { playSound } from './sounds';
-import { mentionsUser } from './mentions';
+import { mentionsUser, plainText } from './mentions';
+import { notifyMessage, setNotificationOpener } from './notify';
 import { errorMessage, readLocal, writeLocal } from './util';
 import { attachVoiceSocket, joinVoice, leaveVoice } from './voice/engine';
 import { useVoice } from './voice/store';
@@ -157,6 +158,7 @@ function wireSocket(socket: Socket) {
       playSound('message');
     }
     applyMessage(m);
+    notifyMessage(m, plainText(m.content, useApp.getState().details[m.serverId]));
     const st = useApp.getState();
     const active = st.activeServerId ? st.activeChannelByServer[st.activeServerId] : undefined;
     if (active === m.channelId && m.author.id !== st.me?.id) markRead(m.channelId);
@@ -304,6 +306,10 @@ export async function loadDetails(serverId: string): Promise<ServerDetails | und
     return undefined;
   }
 }
+
+setNotificationOpener((serverId, channelId) => {
+  void selectServer(serverId).then(() => selectChannel(serverId, channelId));
+});
 
 export async function selectServer(serverId: string) {
   useApp.setState({ activeServerId: serverId });

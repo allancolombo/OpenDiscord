@@ -4,6 +4,7 @@ import { Check, Headphones, ImagePlus, LoaderCircle, LogOut, Mic, Play, Trash } 
 import { logout, removeAvatar, updateProfile, uploadAvatar } from '../actions';
 import { pickImageFile } from '../image';
 import { playSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
+import { setDesktopNotifications, useNotify } from '../notify';
 import { closeModal, toast, useApp } from '../state';
 import { cls, errorMessage } from '../util';
 import { canPickOutput, deviceLabel, startMicTest, useDevices, type MicTest } from '../voice/devices';
@@ -116,7 +117,7 @@ export function VoiceSettingsModal() {
   const inCall = status !== 'idle';
 
   return (
-    <Modal title="Voz, vídeo e sons" subtitle="As mudanças valem na hora, inclusive no meio da chamada.">
+    <Modal title="Voz, vídeo, sons e notificações" subtitle="As mudanças valem na hora, inclusive no meio da chamada.">
       <DeviceSettings />
 
       <div className="field">
@@ -223,12 +224,41 @@ export function VoiceSettingsModal() {
         </div>
       </div>
 
+      <DesktopNotificationSettings />
+
       <div className="modal-actions">
         <button className="btn primary" onClick={closeModal}>
           Pronto
         </button>
       </div>
     </Modal>
+  );
+}
+
+function DesktopNotificationSettings() {
+  const { enabled, permission } = useNotify();
+  return (
+    <div className="field">
+      <span>Notificações</span>
+      <label className={cls('switch-row', (permission === 'denied' || permission === 'unsupported') && 'locked')}>
+        <input
+          type="checkbox"
+          checked={enabled && permission === 'granted'}
+          disabled={permission === 'denied' || permission === 'unsupported'}
+          onChange={(e) => void setDesktopNotifications(e.target.checked)}
+        />
+        <span>
+          <strong>Notificações na área de trabalho</strong>
+          <small>
+            {permission === 'unsupported'
+              ? 'Este navegador não mostra notificações.'
+              : permission === 'denied'
+                ? 'O navegador está bloqueando as notificações deste site. Libere nas configurações do site (ícone ao lado do endereço) e volte aqui.'
+                : 'Avisa fora do app quando alguém menciona você e você não está olhando o canal.'}
+          </small>
+        </span>
+      </label>
+    </div>
   );
 }
 
