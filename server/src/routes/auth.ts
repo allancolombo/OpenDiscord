@@ -5,10 +5,12 @@ import { createSession, forgetSession, hashPassword, requireAuth, verifyPassword
 import * as rt from '../realtime.js';
 import { PUBLIC_URL } from '../config.js';
 import { emailConfigured, sendMail } from '../mail.js';
-import { q } from '../db.js';
+import { q, tx } from '../db.js';
 import { currentUserId, HttpError, parse } from '../http.js';
 import { getUser, toPublicUser, type UserRow } from '../repo.js';
-import { broadcastUserUpdate } from '../membership.js';
+import { broadcastUserUpdate, removeMember } from '../membership.js';
+import { removeFromGroup } from './dms.js';
+import { deleteMedia } from '../media.js';
 
 export const authRouter = Router();
 
@@ -59,10 +61,13 @@ authRouter.post('/register', async (req, res) => {
 authRouter.post('/login', async (req, res) => {
   const body = parse(loginSchema, req.body);
   const user = await q.one<UserRow>('SELECT * FROM users WHERE lower(username) = lower($1)', body.username);
-  if (!user || !(await verifyPassword(body.password, user.password_hash))) {
+  if (!user || user.deleted_at || !(await verifyPassword(body.password, user.password_hash))) {
     throw new HttpError(401, 'Usuário ou senha incorretos');
   }
-  res.json({ token: await createSession(user.id, req), user: selfView(user) });
+  // A5: entrar de novo reativa a conta desativada.
+  const reactivated = !!user.disabled_at;
+  if (reactivated) await q.run('UPDATE users SET disabled_at = NULL WHERE id = $1', user.id);
+  res.json({ token: await createSession(user.id, req), user: selfView(user), ...(reactivated ? { reactivated: true } : {}) });
 });
 
 /** Dados da própria conta: o perfil público mais o que só o dono vê. */
@@ -205,6 +210,78 @@ authRouter.post('/username', requireAuth, async (req, res) => {
   const updated = (await getUser(me))!;
   await broadcastUserUpdate(updated);
   res.json(toPublicUser(updated));
+});
+
+// --- Desativar ou excluir a conta (A5) ---------------------------------------
+
+/** Dono de servidor precisa transferir ou excluir os servidores antes. */
+async function requireNoOwnedServers(me: string) {
+  const owned = await q.all<{ name: string }>('SELECT name FROM servers WHERE owner_id = $1 ORDER BY name', me);
+  if (owned.length) {
+    const names = owned.map((s) => `"${s.name}"`).join(', ');
+    throw new HttpError(
+      400,
+      `Você é dono de ${owned.length === 1 ? 'um servidor' : `${owned.length} servidores`} (${names}). Transfira a propriedade ou exclua ${owned.length === 1 ? 'o servidor' : 'os servidores'} antes.`,
+    );
+  }
+}
+
+async function confirmPassword(me: string, password: unknown) {
+  const { password: pw } = parse(z.object({ password: z.string('Informe a senha').min(1, 'Informe a senha') }), { password });
+  const user = (await getUser(me))!;
+  if (!(await verifyPassword(pw, user.password_hash))) throw new HttpError(400, 'A senha não confere.');
+  return user;
+}
+
+/** Desativar: some das listas de pedidos e conversas novas; volta ao entrar de novo. */
+authRouter.post('/account/disable', requireAuth, async (req, res) => {
+  const me = currentUserId(req);
+  await confirmPassword(me, req.body?.password);
+  await requireNoOwnedServers(me);
+  await q.run('UPDATE users SET disabled_at = $2 WHERE id = $1', me, Date.now());
+  await endOtherSessions(me, null);
+  res.status(204).end();
+});
+
+/**
+ * Excluir: a conta vira anônima ("Conta excluída") e não dá mais para entrar. As mensagens
+ * ficam onde estão, com esse autor. Sai de todos os servidores e grupos, perde as amizades.
+ */
+authRouter.post('/account/delete', requireAuth, async (req, res) => {
+  const me = currentUserId(req);
+  const user = await confirmPassword(me, req.body?.password);
+  await requireNoOwnedServers(me);
+  await tx(async (t) => {
+    await t.run(
+      `UPDATE users SET username = $2, display_name = 'Conta excluída', password_hash = '!', email = NULL, email_verified = FALSE,
+              avatar_color = '#747f8d', avatar_id = NULL, banner_id = NULL, banner_color = NULL, bio = '', pronouns = '',
+              cs_text = NULL, cs_emoji = NULL, cs_expires = NULL, disabled_at = NULL, deleted_at = $3
+        WHERE id = $1`,
+      me,
+      `conta_excluida_${me.replace(/-/g, '').slice(0, 12)}`,
+      Date.now(),
+    );
+    await deleteMedia(t, user.avatar_id ?? null);
+    await deleteMedia(t, user.banner_id ?? null);
+  });
+  // Todos que ainda me veem passam a ver "Conta excluída".
+  await broadcastUserUpdate((await getUser(me))!);
+  for (const s of await q.all<{ server_id: string }>('SELECT server_id FROM members WHERE user_id = $1', me)) {
+    await removeMember(s.server_id, me, 'leave');
+  }
+  const groups = await q.all<{ id: string; dm_owner_id: string | null; icon_id: string | null }>(
+    `SELECT c.id, c.dm_owner_id, c.icon_id FROM channels c JOIN dm_participants p ON p.channel_id = c.id
+      WHERE p.user_id = $1 AND c.dm_group`,
+    me,
+  );
+  for (const g of groups) await removeFromGroup(g, me, me);
+  const others = await q.all<{ id: string }>(
+    'DELETE FROM relationships WHERE user_id = $1 OR target_id = $1 RETURNING CASE WHEN user_id = $1 THEN target_id ELSE user_id END AS id',
+    me,
+  );
+  for (const o of new Set(others.map((x) => x.id))) rt.emitToUser(o, 'relationship:remove', { userId: me });
+  await endOtherSessions(me, null);
+  res.status(204).end();
 });
 
 /** Trocar a senha informando a atual; as outras sessões são encerradas. */

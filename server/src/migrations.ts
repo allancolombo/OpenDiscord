@@ -587,4 +587,13 @@ CREATE TABLE notification_prefs (
       ALTER TABLE members ADD COLUMN folder_id TEXT REFERENCES server_folders(id) ON DELETE SET NULL;
     `,
   },
+  {
+    version: 37,
+    name: 'desativar e excluir conta',
+    sql: `
+      -- A5: conta desativada (volta ao entrar de novo) e conta excluída (anônima, sem volta).
+      ALTER TABLE users ADD COLUMN disabled_at BIGINT;
+      ALTER TABLE users ADD COLUMN deleted_at BIGINT;
+    `,
+  },
 ];

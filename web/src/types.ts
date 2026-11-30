@@ -6,6 +6,8 @@ export interface User {
   avatarUrl: string | null;
   /** U4 */
   customStatus?: CustomStatus | null;
+  /** A5: conta excluída */
+  deleted?: boolean;
 }
 
 export interface CustomStatus {

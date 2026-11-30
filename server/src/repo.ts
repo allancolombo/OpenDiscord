@@ -9,6 +9,9 @@ export const isMessageChannel = (type: ChannelType) => type === 'text' || type =
 
 export interface UserRow {
   id: string;
+  /** A5 */
+  disabled_at?: string | null;
+  deleted_at?: string | null;
   username: string;
   display_name: string;
   password_hash: string;
@@ -87,6 +90,7 @@ interface MessageRow {
   created_at: number;
   edited_at: number | null;
   username: string;
+  deleted_at?: string | null;
   display_name: string;
   avatar_color: string;
   avatar_id: string | null;
@@ -117,6 +121,8 @@ export interface PublicUser {
   avatarUrl: string | null;
   /** U4: só vem onde a consulta trouxe as colunas cs_* (listas de membros, amigos, conversas) */
   customStatus?: CustomStatus | null;
+  /** A5: conta excluída */
+  deleted?: boolean;
 }
 
 export interface CustomStatus {
@@ -139,7 +145,7 @@ export function customStatusOf(u: StatusCols): CustomStatus | null {
 export const mediaUrl = (id: string | null) => (id ? `/api/media/${id}` : null);
 
 export const toPublicUser = (
-  u: Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'> & StatusCols,
+  u: Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'> & StatusCols & { deleted_at?: string | null },
 ): PublicUser => ({
   id: u.id,
   username: u.username,
@@ -147,6 +153,8 @@ export const toPublicUser = (
   avatarColor: u.avatar_color,
   avatarUrl: mediaUrl(u.avatar_id),
   ...('cs_text' in u ? { customStatus: customStatusOf(u) } : {}),
+  // A5: conta excluída (o app mostra "Conta excluída" sem perfil).
+  ...(u.deleted_at ? { deleted: true } : {}),
 });
 
 /**
@@ -248,6 +256,7 @@ const toMessage = (m: MessageRow) => ({
     display_name: m.display_name,
     avatar_color: m.avatar_color,
     avatar_id: m.avatar_id,
+    deleted_at: m.deleted_at ?? null,
   }),
   replyTo: toReply(m),
   replyMention: m.reply_mention,
@@ -338,7 +347,7 @@ export async function getReactions(messageId: number): Promise<{ emoji: string; 
 
 const MESSAGE_SELECT = `
   SELECT m.id, m.channel_id, c.server_id, m.author_id, m.content, m.created_at, m.edited_at,
-         u.username, u.display_name, u.avatar_color, u.avatar_id,
+         u.username, u.display_name, u.avatar_color, u.avatar_id, u.deleted_at,
          m.reply_to_id, m.reply_mention, m.mention_users, m.mention_roles, m.mention_everyone,
          m.embeds, m.embeds_suppressed, m.type, m.pinned_at,
          r.author_id AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,

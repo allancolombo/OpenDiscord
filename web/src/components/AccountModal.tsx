@@ -4,7 +4,7 @@
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { CircleAlert, CircleCheck, LoaderCircle, LogOut, Monitor, Smartphone } from 'lucide-react';
-import { changePassword, changeUsername, endOtherSessions, endSession, listSessions, loadPrivacy, resendVerification, savePrivacy, setEmail, type SessionInfo } from '../actions';
+import { changePassword, changeUsername, deleteAccount, disableAccount, endOtherSessions, endSession, listSessions, loadPrivacy, resendVerification, savePrivacy, setEmail, type SessionInfo } from '../actions';
 import type { Privacy } from '../types';
 import { toast, useApp } from '../state';
 import { cls, errorMessage, formatDateTime } from '../util';
@@ -20,6 +20,7 @@ export function AccountModal() {
       <PasswordForm onChanged={() => setRev((r) => r + 1)} />
       <PrivacySection />
       <Sessions rev={rev} />
+      <DangerSection />
     </Modal>
   );
 }
@@ -183,6 +184,74 @@ function UsernameSection() {
             </button>
           </div>
         </form>
+      )}
+    </section>
+  );
+}
+
+/** A5: desativar ou excluir a própria conta, confirmando a senha. */
+function DangerSection() {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState<'disable' | 'delete' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(kind: 'disable' | 'delete') {
+    setBusy(kind);
+    setError(null);
+    try {
+      await (kind === 'disable' ? disableAccount(password) : deleteAccount(password));
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="account-section danger-section">
+      <h3>Desativar ou excluir conta</h3>
+      <p className="dim small">
+        <strong>Desativar</strong>: você sai de todos os aparelhos e ninguém consegue te mandar mensagem nem pedido de amizade. Para voltar, é só
+        entrar de novo. <strong>Excluir</strong>: a conta vira "Conta excluída" para sempre, você sai de todos os servidores e grupos e perde as
+        amizades. Suas mensagens continuam onde estão. Se você é dono de algum servidor, transfira ou exclua antes.
+      </p>
+      {!open ? (
+        <div className="modal-actions">
+          <div className="spacer" />
+          <button className="btn ghost danger-text" onClick={() => setOpen(true)}>
+            Desativar ou excluir conta
+          </button>
+        </div>
+      ) : (
+        <>
+          <label className="field">
+            <span>Sua senha</span>
+            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <label className="switch-row">
+            <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+            <span>
+              <strong>Entendo que excluir não tem volta</strong>
+              <small>Só é preciso marcar para excluir. Desativar dá para desfazer.</small>
+            </span>
+          </label>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-actions">
+            <button className="btn ghost" onClick={() => setOpen(false)} disabled={!!busy}>
+              Cancelar
+            </button>
+            <div className="spacer" />
+            <button className="btn ghost" onClick={() => void run('disable')} disabled={!!busy || !password}>
+              {busy === 'disable' && <LoaderCircle size={16} className="spin" />}
+              Desativar conta
+            </button>
+            <button className="btn danger" onClick={() => void run('delete')} disabled={!!busy || !password || !sure}>
+              {busy === 'delete' && <LoaderCircle size={16} className="spin" />}
+              Excluir conta
+            </button>
+          </div>
+        </>
       )}
     </section>
   );

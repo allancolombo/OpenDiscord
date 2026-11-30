@@ -87,12 +87,13 @@ export async function bootstrap() {
 }
 
 export async function login(username: string, password: string) {
-  const res = await api<{ token: string; user: User }>('/auth/login', {
+  const res = await api<{ token: string; user: User; reactivated?: boolean }>('/auth/login', {
     method: 'POST',
     body: { username, password },
   });
   setToken(res.token);
   await startSession(res.user, res.token);
+  if (res.reactivated) toast('Que bom te ver de volta! Sua conta foi reativada.');
 }
 
 export async function register(username: string, password: string, displayName: string) {
@@ -1528,6 +1529,20 @@ export async function endOtherSessions() {
 /** A3: troca o nome de usuário (@), confirmando a senha. */
 export async function changeUsername(username: string, password: string) {
   applyUserUpdate(await api<User>('/auth/username', { method: 'POST', body: { username, password } }));
+}
+
+/** A5: desativa a conta (volta ao entrar de novo) e sai. */
+export async function disableAccount(password: string) {
+  await api('/auth/account/disable', { method: 'POST', body: { password } });
+  logout({ remote: false });
+  toast('Conta desativada. Para reativar, é só entrar de novo.');
+}
+
+/** A5: exclui a conta para sempre e sai. */
+export async function deleteAccount(password: string) {
+  await api('/auth/account/delete', { method: 'POST', body: { password } });
+  logout({ remote: false });
+  toast('Sua conta foi excluída.');
 }
 
 /** Troca a senha; devolve quantas outras sessões foram encerradas. */

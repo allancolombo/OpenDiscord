@@ -10,7 +10,7 @@ import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import * as rt from '../realtime.js';
 import { privacyOf, privacyOut, relationshipOf } from '../relationships.js';
-import { getMessage, getUser, insertSystemMessage, mediaUrl, toPublicUser, type UserRow } from '../repo.js';
+import { getMessage, getUser, insertSystemMessage, mediaUrl, toPublicUser, type UserRow, type ChannelRow } from '../repo.js';
 import { deleteMedia, storeImage } from '../media.js';
 import { rawImage } from './profile.js';
 
@@ -91,6 +91,12 @@ dmsRouter.get('/me/dms', async (req, res) => {
 
 /** Pode mandar mensagem direta: amigos ou quem divide um servidor (sem bloqueio de nenhum lado). */
 async function requireCanDm(me: string, other: string) {
+  // A5: conta excluída ou desativada não recebe mensagens.
+  const gone = await q.one<{ deleted_at: string | null; disabled_at: string | null }>(
+    'SELECT deleted_at, disabled_at FROM users WHERE id = $1',
+    other,
+  );
+  if (gone?.deleted_at || gone?.disabled_at) throw new HttpError(403, 'Esta conta não está mais ativa.');
   const [mine, theirs] = await Promise.all([relationshipOf(me, other), relationshipOf(other, me)]);
   if (mine === 'blocked') throw new HttpError(403, 'Você bloqueou esta pessoa. Desbloqueie para conversar.');
   if (theirs === 'blocked') throw new HttpError(403, 'Não foi possível mandar mensagem para esta pessoa.');
@@ -312,8 +318,14 @@ dmsRouter.delete('/me/groups/:id/members/:userId', async (req, res) => {
   const g = await requireGroup(param(req, 'id'), me);
   const userId = param(req, 'userId');
   if (userId !== me && g.dm_owner_id !== me) throw new HttpError(403, 'Só o dono do grupo pode tirar pessoas.');
+  if (!(await removeFromGroup(g, me, userId))) throw new HttpError(404, 'Essa pessoa não está no grupo.');
+  res.status(204).end();
+});
+
+/** Tira alguém do grupo (sair, ser tirado ou excluir a conta). Devolve false se não estava. */
+export async function removeFromGroup(g: Pick<ChannelRow, 'id' | 'dm_owner_id' | 'icon_id'>, actor: string, userId: string): Promise<boolean> {
   const removed = await q.run('DELETE FROM dm_participants WHERE channel_id = $1 AND user_id = $2', g.id, userId);
-  if (!removed) throw new HttpError(404, 'Essa pessoa não está no grupo.');
+  if (!removed) return false;
   rt.emitToUser(userId, 'dm:close', { id: g.id });
   const next = await q.one<{ user_id: string }>(
     'SELECT user_id FROM dm_participants WHERE channel_id = $1 ORDER BY joined_at LIMIT 1',
@@ -322,18 +334,17 @@ dmsRouter.delete('/me/groups/:id/members/:userId', async (req, res) => {
   if (!next) {
     await tx(async (t) => {
       await t.run('DELETE FROM channels WHERE id = $1', g.id);
-      await deleteMedia(t, g.icon_id);
+      await deleteMedia(t, g.icon_id ?? null);
     });
-    res.status(204).end();
-    return;
+    return true;
   }
   if (g.dm_owner_id === userId) {
     await q.run('UPDATE channels SET dm_owner_id = $2 WHERE id = $1', g.id, next.user_id);
   }
-  await groupNotice(g.id, me, userId === me ? 'group_leave' : 'group_remove', userId === me ? {} : { userId });
+  await groupNotice(g.id, actor, userId === actor ? 'group_leave' : 'group_remove', userId === actor ? {} : { userId });
   await broadcastGroup(g.id);
-  res.status(204).end();
-});
+  return true;
+}
 
 /** O dono passa o grupo para outra pessoa. */
 dmsRouter.put('/me/groups/:id/owner', async (req, res) => {

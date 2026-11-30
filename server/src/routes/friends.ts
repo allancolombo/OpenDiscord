@@ -49,6 +49,7 @@ friendsRouter.post('/me/relationships', async (req, res) => {
   const target = await q.one<UserRow>('SELECT * FROM users WHERE lower(username) = lower($1)', username.replace(/^@/, ''));
   if (!target) throw new HttpError(404, 'Não achamos ninguém com esse nome de usuário. Confira maiúsculas e acentos.');
   if (target.id === me) throw new HttpError(400, 'Você não pode mandar pedido de amizade para si mesmo.');
+  if (target.deleted_at || target.disabled_at) throw new HttpError(404, 'Não achamos ninguém com esse nome de usuário. Confira maiúsculas e acentos.');
 
   const mine = await relationshipOf(me, target.id);
   const theirs = await relationshipOf(target.id, me);
