@@ -27,15 +27,10 @@ import { markServerRead } from './reads.js';
 import { rawImage } from './profile.js';
 import { verifyPassword } from '../auth.js';
 import { listEmojis } from './emojis.js';
+import { consumeInvite, defaultInvite, newInviteCode, regenerateDefault, resolveInvite } from './invites.js';
 
 export const serversRouter = Router();
 
-const INVITE_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-function newInviteCode(): string {
-  let code = '';
-  for (const byte of randomBytes(8)) code += INVITE_ALPHABET[byte % INVITE_ALPHABET.length];
-  return code;
-}
 
 const serverName = z
   .string('Informe o nome do servidor')
@@ -112,15 +107,17 @@ serversRouter.post('/servers', async (req, res) => {
   const id = randomUUID();
   const now = Date.now();
 
+  const inviteCode = newInviteCode();
   await tx(async (t) => {
     await t.run(
       'INSERT INTO servers (id, name, owner_id, invite_code, created_at) VALUES ($1, $2, $3, $4, $5)',
       id,
       name,
       me,
-      newInviteCode(),
+      inviteCode,
       now,
     );
+    await t.run('INSERT INTO invites (code, server_id, creator_id, created_at) VALUES ($1, $2, $3, $4)', inviteCode, id, me, now);
     await t.run('INSERT INTO members (server_id, user_id, joined_at) VALUES ($1, $2, $3)', id, me, now);
     await t.run(
       `INSERT INTO roles (id, server_id, name, color, position, permissions, hoist, is_default, created_at)
@@ -173,20 +170,26 @@ serversRouter.post('/servers/join', async (req, res) => {
   // Aceita o código puro ou um link com ?convite=CODIGO
   const match = inviteCode.match(/convite=([A-Za-z0-9]+)/);
   const code = (match?.[1] ?? inviteCode.split('/').pop() ?? '').trim();
-  const server = await q.one<ServerRow>('SELECT * FROM servers WHERE invite_code = $1', code);
-  if (!server) throw new HttpError(404, 'Convite inválido ou expirado');
+  const invite = await resolveInvite(code);
+  const server = (await getServer(invite.server_id))!;
 
   const me = currentUserId(req);
   if (await q.one('SELECT 1 FROM bans WHERE server_id = $1 AND user_id = $2', server.id, me)) {
     throw new HttpError(403, 'Você foi banido deste servidor.');
   }
+  // Já é membro: só abre o servidor, sem gastar um uso do convite (mesmo esgotado).
+  const already = await q.one('SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2', server.id, me);
+  if (!already && (!invite.usable || !(await consumeInvite(invite.code)))) throw new HttpError(404, 'Convite inválido ou expirado');
   const now = Date.now();
-  const inserted = await q.run(
-    'INSERT INTO members (server_id, user_id, joined_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-    server.id,
-    me,
-    now,
-  );
+  const inserted = already
+    ? 0
+    : await q.run(
+        'INSERT INTO members (server_id, user_id, joined_at, temporary) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+        server.id,
+        me,
+        now,
+        invite.temporary,
+      );
   if (inserted) {
     await markServerRead(server.id, me);
     rt.addUserToServerRoom(me, server.id);
@@ -324,15 +327,13 @@ serversRouter.put('/servers/:id/owner', async (req, res) => {
 serversRouter.get('/servers/:id/invite', async (req, res) => {
   const serverId = param(req, 'id');
   await requirePerm(serverId, currentUserId(req), Perm.CREATE_INVITE, 'convidar pessoas');
-  const row = await q.one<{ invite_code: string }>('SELECT invite_code FROM servers WHERE id = $1', serverId);
-  res.json({ code: row!.invite_code });
+  res.json({ code: await defaultInvite(serverId) });
 });
 
 serversRouter.post('/servers/:id/invite', async (req, res) => {
   const serverId = param(req, 'id');
   await requirePerm(serverId, currentUserId(req), Perm.MANAGE_SERVER, 'gerar um novo convite');
-  const code = newInviteCode();
-  await q.run('UPDATE servers SET invite_code = $2 WHERE id = $1', serverId, code);
+  const code = await regenerateDefault(serverId, currentUserId(req));
   await audit(serverId, currentUserId(req), 'server.invite', { type: 'server', id: serverId });
   res.json({ code });
 });

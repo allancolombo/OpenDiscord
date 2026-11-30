@@ -536,4 +536,27 @@ CREATE TABLE notification_prefs (
       CREATE INDEX automod_rules_server_idx ON automod_rules (server_id);
     `,
   },
+  {
+    version: 34,
+    name: 'convites avançados',
+    sql: `
+      -- S5: vários convites por servidor, com validade, limite de usos e acesso temporário.
+      CREATE TABLE invites (
+        code       TEXT PRIMARY KEY,
+        server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        creator_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at BIGINT NOT NULL,
+        expires_at BIGINT,
+        max_uses   INTEGER NOT NULL DEFAULT 0,
+        uses       INTEGER NOT NULL DEFAULT 0,
+        temporary  BOOLEAN NOT NULL DEFAULT FALSE
+      );
+      CREATE INDEX invites_server_idx ON invites (server_id, created_at DESC);
+      -- O convite que já existia vira o convite padrão (sem prazo, sem limite), criado pelo dono.
+      INSERT INTO invites (code, server_id, creator_id, created_at)
+        SELECT invite_code, id, owner_id, created_at FROM servers;
+      -- Quem entrou por convite temporário sai ao ficar offline (a não ser que ganhe um cargo).
+      ALTER TABLE members ADD COLUMN temporary BOOLEAN NOT NULL DEFAULT FALSE;
+    `,
+  },
 ];

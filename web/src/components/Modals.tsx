@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-react';
 import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite, updateChannel } from '../actions';
 import { ChannelPermissions } from './ChannelPermissions';
+import { CustomInviteForm } from './Invites';
 import { NotificationSettingsModal } from './NotificationSettings';
 import { MentionContext, RichText } from './ChatView';
 import { can, Perm, useAccess } from '../permissions';
@@ -494,6 +495,7 @@ function InviteModal({ serverId }: { serverId: string }) {
               <RefreshCw size={14} className={cls(busy && 'spin')} /> Gerar novo código (o antigo deixa de funcionar)
             </button>
           )}
+          <CustomInviteForm serverId={serverId} />
         </>
       )}
     </Modal>

@@ -271,3 +271,16 @@ export interface AutomodRule {
   exemptChannels: string[];
   createdAt?: number;
 }
+
+/** S5: convite de servidor. */
+export interface Invite {
+  code: string;
+  serverId: string;
+  creator: User | null;
+  createdAt: number;
+  expiresAt: number | null;
+  maxUses: number;
+  uses: number;
+  temporary: boolean;
+  isDefault: boolean;
+}

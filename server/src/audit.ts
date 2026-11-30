@@ -36,10 +36,12 @@ export type AuditAction =
   | 'automod.create'
   | 'automod.update'
   | 'automod.delete'
-  | 'automod.trigger';
+  | 'automod.trigger'
+  | 'invite.create'
+  | 'invite.delete';
 
 export interface AuditTarget {
-  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'rule';
+  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'rule' | 'invite';
   id: string | null;
   name?: string | null;
 }

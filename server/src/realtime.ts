@@ -623,6 +623,7 @@ async function handleConnection(socket: Socket) {
       await refreshPresence(userId);
       if (!socketsByUser.has(userId)) {
         chosenStatus.delete(userId);
+        for (const hook of offlineHooks) hook(userId);
       }
     }),
   );
@@ -633,6 +634,12 @@ async function handleConnection(socket: Socket) {
   if (!socket.connected) return;
   for (const id of serverIds) void socket.join(serverRoom(id));
   if (cameOnline || !lastPresence.has(userId)) await refreshPresence(userId);
+}
+
+/** Avisos de "a pessoa ficou sem nenhuma conexão" (S5: acesso temporário). */
+const offlineHooks: ((userId: string) => void)[] = [];
+export function onUserOffline(hook: (userId: string) => void) {
+  offlineHooks.push(hook);
 }
 
 /** Presença vai para os servidores da pessoa e para os amigos dela (D2). */

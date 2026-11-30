@@ -6,6 +6,7 @@ import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
   AutomodRule,
+  Invite,
   AccountEmail,
   AuditPage,
   ChosenStatus,
@@ -346,6 +347,7 @@ function wireSocket(socket: Socket) {
         removeServerLocal(serverId);
         if (reason === 'kick') toast(`Você foi expulso de "${serverName ?? 'um servidor'}".`);
         if (reason === 'ban') toast(`Você foi banido de "${serverName ?? 'um servidor'}".`);
+        if (reason === 'temporary') toast(`Seu acesso temporário a "${serverName ?? 'um servidor'}" terminou.`);
       } else {
         updateDetails(serverId, (d) => ({ ...d, members: d.members.filter((m) => m.id !== userId) }));
       }
@@ -1935,4 +1937,20 @@ export async function saveAutomodRule(serverId: string, rule: Omit<AutomodRule, 
 
 export async function deleteAutomodRule(serverId: string, ruleId: string) {
   await api(`/servers/${serverId}/automod/${ruleId}`, { method: 'DELETE' });
+}
+
+// ---------------------------------------------------------------------------
+// Convites (S5)
+// ---------------------------------------------------------------------------
+
+export async function listInvites(serverId: string): Promise<Invite[]> {
+  return api<Invite[]>(`/servers/${serverId}/invites`);
+}
+
+export async function createInvite(serverId: string, opts: { maxAge: number; maxUses: number; temporary: boolean }): Promise<Invite> {
+  return api<Invite>(`/servers/${serverId}/invites`, { method: 'POST', body: opts });
+}
+
+export async function revokeInvite(code: string) {
+  await api(`/invites/${code}`, { method: 'DELETE' });
 }

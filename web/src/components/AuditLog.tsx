@@ -3,6 +3,7 @@
  * por pessoa e por tipo de ação. Cada linha diz a ação em português e, embaixo, os
  * detalhes do que mudou.
  */
+import { INVITE_AGES } from './Invites';
 import { slowmodeLabel } from '../slowmode';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { LoaderCircle, ScrollText } from 'lucide-react';
@@ -20,6 +21,8 @@ const ACTION_FILTERS: { value: string; label: string }[] = [
   { value: 'member.', label: 'Membros e moderação' },
   { value: 'message.', label: 'Mensagens' },
   { value: 'emoji.', label: 'Emojis' },
+  { value: 'invite.', label: 'Convites' },
+  { value: 'automod.', label: 'Filtro automático' },
 ];
 
 const PERM_LABEL = new Map(PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => [i.flag, i.label] as const)));
@@ -173,6 +176,17 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
       return { text: change(e, 'icon')?.new ? 'trocou o ícone do servidor' : 'removeu o ícone do servidor', lines };
     case 'server.invite':
       return { text: 'gerou um novo link de convite (o antigo parou de funcionar)', lines };
+    case 'invite.create': {
+      const age = Number(change(e, 'maxAge')?.new ?? 0);
+      const uses = Number(change(e, 'maxUses')?.new ?? 0);
+      lines.push(<>Validade: {age ? (INVITE_AGES.find(([v]) => v === age)?.[1] ?? `${age} s`) : 'nunca expira'}</>);
+      lines.push(<>Usos: {uses || 'sem limite'}</>);
+      if (change(e, 'temporary')?.new) lines.push('Acesso temporário');
+      return { text: <>criou o convite {b(target.name ?? '?')}</>, lines };
+    }
+    case 'invite.delete':
+      lines.push(<>Usado {Number(change(e, 'uses')?.new ?? 0)} vez(es)</>);
+      return { text: <>revogou o convite {b(target.name ?? '?')}</>, lines };
 
     case 'server.owner':
       return { text: <>passou o servidor para {b(target.name ?? 'alguém')}</>, lines };

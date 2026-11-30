@@ -5,7 +5,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { AtSign, Link2, LoaderCircle, MessageSquareWarning, Pencil, Plus, Repeat, ShieldAlert, Trash } from 'lucide-react';
 import { deleteAutomodRule, listAutomod, saveAutomodRule } from '../actions';
-import { openModal, toast } from '../state';
+import { toast } from '../state';
 import type { AutomodKind, AutomodRule, ServerDetails } from '../types';
 import { cls, errorMessage } from '../util';
 
@@ -57,6 +57,7 @@ export function AutomodTab({ details }: { details: ServerDetails }) {
   const serverId = details.server.id;
   const [rules, setRules] = useState<AutomodRule[] | null>(null);
   const [editing, setEditing] = useState<AutomodRule | AutomodKind | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
 
   async function load() {
     try {
@@ -148,22 +149,31 @@ export function AutomodTab({ details }: { details: ServerDetails }) {
                   className="icon-btn xs danger-hover"
                   title="Excluir"
                   aria-label={`Excluir regra ${r.name}`}
-                  onClick={() =>
-                    openModal({
-                      type: 'confirm',
-                      title: 'Excluir regra',
-                      message: `Excluir a regra "${r.name}"?`,
-                      confirmLabel: 'Excluir',
-                      danger: true,
-                      onConfirm: async () => {
-                        await deleteAutomodRule(serverId, r.id);
-                        void load();
-                      },
-                    })
-                  }
+                  onClick={() => setConfirming(r.id)}
                 >
                   <Trash size={15} />
                 </button>
+                {confirming === r.id && (
+                  <div className="inline-confirm">
+                    <span>Excluir a regra "{r.name}"?</span>
+                    <button className="btn ghost sm" onClick={() => setConfirming(null)}>
+                      Cancelar
+                    </button>
+                    <button
+                      className="btn danger sm"
+                      onClick={() =>
+                        void deleteAutomodRule(serverId, r.id)
+                          .then(() => {
+                            setConfirming(null);
+                            return load();
+                          })
+                          .catch((err) => toast(errorMessage(err)))
+                      }
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })}
