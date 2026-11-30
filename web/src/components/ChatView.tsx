@@ -50,11 +50,11 @@ import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, type MentionItem, type Picks } from '../mentions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
-import type { Attachment, Channel, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
+import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
 import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
-import { MentionContext, RichText } from './Markdown';
-import { toPlainText } from '../markdown';
+import { CustomEmoji, MentionContext, RichText } from './Markdown';
+import { reactionKey, toPlainText } from '../markdown';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import {
   emojiDataSync,
@@ -416,7 +416,9 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
         <EmojiPicker
           style={reactPicker.style}
           onClose={() => setReactPicker(null)}
-          onPick={(emoji, keepOpen) => {
+          custom={details?.emojis}
+          onPick={(picked, keepOpen) => {
+            const emoji = reactionKey(picked);
             // Usa a versão mais recente da mensagem (as reações podem ter mudado com o painel aberto).
             const latest = items?.find((x) => x.id === reactPicker.message.id) ?? reactPicker.message;
             const already = latest.reactions.some((r) => r.emoji === emoji && r.userIds.includes(me.id));
@@ -699,6 +701,10 @@ function Reactions({
   canReact: boolean;
   onAdd: (anchor: HTMLElement) => void;
 }) {
+  const details = useContext(MentionContext);
+  /** c:<id> vira o emoji do servidor; o nome vem da lista (ou "emoji" se foi apagado). */
+  const label = (key: string) =>
+    key.startsWith('c:') ? `:${details?.emojis?.find((e) => e.id === key.slice(2))?.name ?? 'emoji'}:` : key;
   const who = (r: Reaction) => {
     const names = r.userIds.map((id) => (id === meId ? 'Você' : (members.get(id)?.displayName ?? 'Alguém')));
     const shown = names.slice(0, 10).join(', ');
@@ -713,11 +719,19 @@ function Reactions({
             key={r.emoji}
             className={cls('reaction', mine && 'mine')}
             onClick={() => void toggleReaction(message, r.emoji)}
-            title={`${who(r)} reagiu com ${r.emoji}`}
-            aria-label={`${r.emoji}: ${r.userIds.length} ${r.userIds.length === 1 ? 'reação' : 'reações'}${mine ? ', incluindo a sua' : ''}`}
+            title={`${who(r)} reagiu com ${label(r.emoji)}`}
+            aria-label={`${label(r.emoji)}: ${r.userIds.length} ${r.userIds.length === 1 ? 'reação' : 'reações'}${mine ? ', incluindo a sua' : ''}`}
             aria-pressed={mine}
           >
-            <span className="reaction-emoji">{r.emoji}</span>
+            <span className="reaction-emoji">
+              {!r.emoji.startsWith('c:') ? (
+                r.emoji
+              ) : details?.emojis?.some((e) => e.id === r.emoji.slice(2)) ? (
+                <CustomEmoji id={r.emoji.slice(2)} name={label(r.emoji).slice(1, -1)} />
+              ) : (
+                <span className="custom-emoji-missing">{label(r.emoji)}</span>
+              )}
+            </span>
             <span className="reaction-count">{r.userIds.length}</span>
           </button>
         );
@@ -1029,7 +1043,7 @@ function EditBox({ message, onDone }: { message: Message; onDone: () => void }) 
         value={value}
         disabled={busy}
         onChange={(e) => {
-          const r = expandShortcode(e.target);
+          const r = expandShortcode(e.target, details?.emojis);
           caret.current = r.caret;
           setValue(r.value);
           autosize(e.target);
@@ -1060,18 +1074,22 @@ export function plainMentions(text: string, details: ServerDetails | null | unde
 // ---------------------------------------------------------------------------
 
 const COMPLETE_SHORTCODE = /:([a-z0-9_+-]+):$/i;
+
+type SuggestItem = { kind: 'custom'; emoji: ServerEmoji } | { kind: 'unicode'; entry: EmojiEntry };
 const PARTIAL_SHORTCODE = /(^|\s):([a-z0-9_+-]{2,})$/i;
 
 /**
  * Se o texto antes do cursor termina num código completo (`:coracao_vermelho:`), troca pelo emoji.
  * Devolve o novo texto e, se mudou, onde o cursor deve ficar.
  */
-function expandShortcode(el: HTMLTextAreaElement): { value: string; caret: number | null } {
+function expandShortcode(el: HTMLTextAreaElement, custom: ServerEmoji[] = []): { value: string; caret: number | null } {
   const value = el.value;
   const caret = el.selectionStart ?? value.length;
   const before = value.slice(0, caret);
   if (before.endsWith(':')) void loadEmojiData();
   const m = COMPLETE_SHORTCODE.exec(before);
+  // :nome: de um emoji do servidor fica como texto; vira emoji ao enviar.
+  if (m && custom.some((e) => e.name.toLowerCase() === m[1]!.toLowerCase())) return { value, caret: null };
   const data = emojiDataSync();
   const entry = m && data?.byShortcode.get(normalize(m[1]!));
   if (!m || !entry) return { value, caret: null };
@@ -1174,7 +1192,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     const t = window.setTimeout(() => void loadEmojiData(), 1500);
     return () => window.clearTimeout(t);
   }, []);
-  const [suggest, setSuggest] = useState<{ query: string; items: EmojiEntry[]; index: number } | null>(null);
+  const [suggest, setSuggest] = useState<{ query: string; items: SuggestItem[]; index: number } | null>(null);
   const [mention, setMention] = useState<{ query: string; items: MentionItem[]; index: number } | null>(null);
   const picks = picksFor(channel.id);
 
@@ -1198,7 +1216,13 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     void loadEmojiData().then((data) => {
       // A pessoa pode ter continuado digitando enquanto os dados carregavam.
       if (ref.current && shortcodeQuery(ref.current) !== query) return;
-      const items = searchEmoji(data, query, 8);
+      const ql = query.toLowerCase();
+      const custom: SuggestItem[] = (details.emojis ?? [])
+        .filter((e) => e.name.toLowerCase().includes(ql))
+        .sort((a, b) => Number(!a.name.toLowerCase().startsWith(ql)) - Number(!b.name.toLowerCase().startsWith(ql)))
+        .slice(0, 4)
+        .map((emoji) => ({ kind: 'custom', emoji }));
+      const items = [...custom, ...searchEmoji(data, query, 8 - custom.length).map((entry): SuggestItem => ({ kind: 'unicode', entry }))];
       setSuggest(items.length ? { query, items, index: 0 } : null);
     });
   }
@@ -1221,10 +1245,14 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     setMention(null);
   }
 
-  function chooseSuggestion(e: EmojiEntry) {
+  function chooseSuggestion(item: SuggestItem) {
     if (!suggest) return;
-    pushRecent(e.unicode);
-    insertAtCaret(withSkin(e, getSkinTone()) + ' ', suggest.query.length + 1);
+    if (item.kind === 'custom') {
+      insertAtCaret(`:${item.emoji.name}: `, suggest.query.length + 1);
+    } else {
+      pushRecent(item.entry.unicode);
+      insertAtCaret(withSkin(item.entry, getSkinTone()) + ' ', suggest.query.length + 1);
+    }
     setSuggest(null);
   }
 
@@ -1432,7 +1460,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
                 : 'Você não tem permissão para enviar mensagens neste canal.'
           }
           onChange={(e) => {
-            const r = expandShortcode(e.target);
+            const r = expandShortcode(e.target, details?.emojis);
             caret.current = r.caret;
             update(r.value);
             refreshSuggestions(e.target);
@@ -1467,8 +1495,10 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           <EmojiPicker
             className="composer-picker"
             onClose={() => setPickerOpen(false)}
+            custom={details.emojis}
             onPick={(emoji, keepOpen) => {
-              insertAtCaret(emoji);
+              const custom = /^<a?:([A-Za-z0-9_]+):[a-f0-9]{32}>$/.exec(emoji);
+              insertAtCaret(custom ? `:${custom[1]}: ` : emoji);
               if (!keepOpen) setPickerOpen(false);
             }}
           />
@@ -1478,7 +1508,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
             <div className="emoji-suggest-title">Emojis com “:{suggest.query}”</div>
             {suggest.items.map((item, i) => (
               <button
-                key={item.unicode}
+                key={item.kind === 'custom' ? item.emoji.id : item.entry.unicode}
                 role="option"
                 aria-selected={i === suggest.index}
                 className={cls('emoji-suggest-item', i === suggest.index && 'active')}
@@ -1488,9 +1518,21 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
                 }}
                 onMouseEnter={() => setSuggest({ ...suggest, index: i })}
               >
-                <span className="emoji-suggest-emoji">{withSkin(item, getSkinTone())}</span>
-                <span>:{item.shortcodes.find((c) => c.startsWith(normalize(suggest.query))) ?? item.shortcodes[0]}:</span>
-                <span className="dim truncate">{item.label}</span>
+                {item.kind === 'custom' ? (
+                  <>
+                    <span className="emoji-suggest-emoji">
+                      <CustomEmoji id={item.emoji.id} name={item.emoji.name} />
+                    </span>
+                    <span>:{item.emoji.name}:</span>
+                    <span className="dim truncate">deste servidor</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="emoji-suggest-emoji">{withSkin(item.entry, getSkinTone())}</span>
+                    <span>:{item.entry.shortcodes.find((c) => c.startsWith(normalize(suggest.query))) ?? item.entry.shortcodes[0]}:</span>
+                    <span className="dim truncate">{item.entry.label}</span>
+                  </>
+                )}
               </button>
             ))}
           </div>

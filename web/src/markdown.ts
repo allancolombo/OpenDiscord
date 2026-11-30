@@ -24,7 +24,8 @@ export type Inline =
   | { t: 'user'; id: string }
   | { t: 'role'; id: string }
   | { t: 'channel'; id: string }
-  | { t: 'everyone'; v: 'everyone' | 'here' };
+  | { t: 'everyone'; v: 'everyone' | 'here' }
+  | { t: 'emoji'; name: string; id: string; animated: boolean };
 
 export type Block =
   | { t: 'p'; c: Inline[]; suffix?: unknown }
@@ -55,6 +56,7 @@ const RULES: { re: RegExp; make: (m: RegExpExecArray) => Inline | null; wordStar
   },
   { re: /<@!?([0-9a-zA-Z-]{1,64})>/y, make: (m) => ({ t: 'user', id: m[1]! }) },
   { re: /<@&([0-9a-zA-Z-]{1,64})>/y, make: (m) => ({ t: 'role', id: m[1]! }) },
+  { re: /<(a?):([A-Za-z0-9_]{2,32}):([a-f0-9]{32})>/y, make: (m) => ({ t: 'emoji', name: m[2]!, id: m[3]!, animated: m[1] === 'a' }) },
   { re: /<#([0-9a-zA-Z-]{1,64})>/y, make: (m) => ({ t: 'channel', id: m[1]! }) },
   { re: /@(everyone|here)\b/y, make: (m) => ({ t: 'everyone', v: m[1] as 'everyone' | 'here' }), wordStart: true },
   { re: /\|\|([\s\S]+?)\|\|/y, make: (m) => ({ t: 'spoiler', c: parseInline(m[1]!) }) },
@@ -218,7 +220,9 @@ export function toPlainText(text: string, details: ServerDetails | null | undefi
           ? `#${details?.channels.find((x) => x.id === n.id)?.name ?? 'canal'}`
           : n.t === 'everyone'
             ? `@${n.v}`
-            : '';
+            : n.t === 'emoji'
+              ? `:${n.name}:`
+              : '';
   return parseBlocks(text)
     .map((b) =>
       b.t === 'pre'
@@ -266,3 +270,28 @@ export function formatTimestamp(at: number, style: TimeStyle, now = Date.now()):
   return rtf.format(Math.round(diff / divs[unit]!), unit);
 }
 
+
+// ---------------------------------------------------------------------------
+// Emojis personalizados (M13)
+// ---------------------------------------------------------------------------
+
+/** Texto que vai na mensagem para um emoji do servidor. */
+export const customEmojiToken = (e: { name: string; id: string; animated?: boolean }) =>
+  `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`;
+
+/** Chave da reação: c:<id> para emojis do servidor, o próprio caractere para Unicode. */
+export function reactionKey(picked: string): string {
+  const m = /^<a?:[A-Za-z0-9_]{2,32}:([a-f0-9]{32})>$/.exec(picked);
+  return m ? `c:${m[1]}` : picked;
+}
+
+export const customEmojiUrl = (id: string) => `/api/media/${id}`;
+
+/** A mensagem é só emoji (até 27)? Aí eles aparecem grandes. */
+export function isEmojiOnly(text: string): boolean {
+  const rest = text.replace(/<a?:[A-Za-z0-9_]{2,32}:[a-f0-9]{32}>/g, '\u0001');
+  const stripped = rest.replace(/\s+/g, '');
+  if (!stripped) return false;
+  const units = stripped.match(/\u0001|(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)/gu);
+  return !!units && units.join('') === stripped && units.length <= 27;
+}

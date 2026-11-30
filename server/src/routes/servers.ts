@@ -25,6 +25,7 @@ import {
   type ServerRow, toMember, insertSystemMessage, getMessage } from '../repo.js';
 import { markServerRead } from './reads.js';
 import { rawImage } from './profile.js';
+import { listEmojis } from './emojis.js';
 
 export const serversRouter = Router();
 
@@ -210,16 +211,18 @@ serversRouter.get('/servers/:id', async (req, res) => {
   const server = (await getServer(serverId))!;
   const snap = (await loadSnapshot(serverId, [me]))!;
   const visible = visibleChannelIds(snap, me);
-  const [channels, roles, members] = await Promise.all([
+  const [channels, roles, members, emojis] = await Promise.all([
     listChannels(serverId, visible),
     listRoles(serverId),
     listMembers(serverId, rt.presenceOf),
+    listEmojis(serverId),
   ]);
   res.json({
     server: toServer(server),
     channels,
     roles,
     members,
+    emojis,
     voice: rt.voiceStates(serverId, visible),
   });
 });
@@ -318,6 +321,8 @@ serversRouter.delete('/servers/:id', async (req, res) => {
   rt.kickVoiceServer(serverId, 'O servidor foi excluído.');
   const iconId = (await getServer(serverId))?.icon_id ?? null;
   await tx(async (t) => {
+    // As imagens dos emojis levam os emojis junto (ON DELETE CASCADE).
+    await t.run('DELETE FROM media WHERE id IN (SELECT id FROM emojis WHERE server_id = $1)', serverId);
     await t.run('DELETE FROM servers WHERE id = $1', serverId);
     await deleteMedia(t, iconId);
   });

@@ -4653,3 +4653,100 @@ kbd,
 .switch-row.disabled {
   opacity: 0.55;
 }
+
+/* ---------- emojis personalizados (M13) ---------- */
+
+.custom-emoji {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  vertical-align: -5px;
+  margin: 0 1px;
+}
+.msg-text.emoji-only {
+  font-size: 44px;
+  line-height: 1.15;
+}
+.msg-text.emoji-only .custom-emoji {
+  width: 48px;
+  height: 48px;
+  vertical-align: -8px;
+}
+.reaction-emoji .custom-emoji {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  margin: 0;
+}
+.emoji-suggest-emoji .custom-emoji {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+}
+.emoji-cell.custom img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.emoji-tab-img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  vertical-align: middle;
+}
+img.emoji-footer-big.custom {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.custom-emoji-missing {
+  color: var(--text-2);
+}
+.emojis-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+.emojis-head .warn {
+  color: var(--danger, #ed4245);
+}
+.emoji-rows {
+  display: grid;
+  gap: 4px;
+}
+.emoji-row {
+  display: grid;
+  grid-template-columns: 40px minmax(140px, 220px) 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.emoji-row:hover {
+  background: var(--bg-hover);
+}
+.emoji-row-img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.emoji-row-name {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.emoji-row-name input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-input, transparent);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text);
+  padding: 4px 6px;
+  font: inherit;
+}
+.emoji-row-name input:focus {
+  border-color: var(--accent);
+  outline: none;
+}

@@ -160,6 +160,17 @@ export interface ServerDetails {
   members: Member[];
   /** channelId -> participantes */
   voice: Record<string, VoiceParticipant[]>;
+  /** emojis personalizados (M13); não existe nas conversas privadas */
+  emojis?: CustomEmoji[];
+}
+
+export interface CustomEmoji {
+  id: string;
+  serverId: string;
+  name: string;
+  animated: boolean;
+  createdBy: string | null;
+  createdAt: number;
 }
 
 export interface Ban {

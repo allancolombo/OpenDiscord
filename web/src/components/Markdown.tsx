@@ -4,7 +4,7 @@ import { goToMessage, openVoiceChannel, parseMessageLink, selectChannel } from '
 import { openModal, useApp } from '../state';
 import type { ServerDetails } from '../types';
 import { cls } from '../util';
-import { formatTimestamp, parseBlocks, type Block, type Inline, type TimeStyle } from '../markdown';
+import { customEmojiUrl, formatTimestamp, isEmojiOnly, parseBlocks, type Block, type Inline, type TimeStyle } from '../markdown';
 import { highlight } from './highlight';
 
 /** Servidor da conversa, para mostrar nomes nas menções. */
@@ -178,6 +178,16 @@ function renderInlineNode(n: Inline, ctx: Ctx, key: string): ReactNode {
           @{n.v}
         </span>
       );
+    case 'emoji':
+      // Apagado (ou de outro servidor): mostra o :nome:. A imagem pode continuar no cache do navegador.
+      if (details?.emojis && !details.emojis.some((e) => e.id === n.id)) {
+        return (
+          <span key={key} className="custom-emoji-missing">
+            :{n.name}:
+          </span>
+        );
+      }
+      return <CustomEmoji key={key} id={n.id} name={n.name} />;
   }
 }
 
@@ -231,6 +241,23 @@ function renderBlocks(blocks: Block[], ctx: Ctx, key: string): ReactNode[] {
 const IMAGE_URL = /\.(png|jpe?g|gif|webp|avif)(\?.*)?$/i;
 
 /** `suffix` (ex.: "(editado)") vai no fim do último parágrafo, na mesma linha. */
+/** Emoji do servidor (M13). Se foi apagado, a imagem falha e fica o :nome:. */
+export function CustomEmoji({ id, name, className }: { id: string; name: string; className?: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return <span className="custom-emoji-missing">:{name}:</span>;
+  return (
+    <img
+      className={cls('custom-emoji', className)}
+      src={customEmojiUrl(id)}
+      alt={`:${name}:`}
+      title={`:${name}:`}
+      draggable={false}
+      loading="lazy"
+      onError={() => setBroken(true)}
+    />
+  );
+}
+
 export function RichText({ text, suffix }: { text: string; suffix?: ReactNode }) {
   const details = useContext(MentionContext);
   const meId = useApp((s) => s.me?.id);
@@ -241,7 +268,7 @@ export function RichText({ text, suffix }: { text: string; suffix?: ReactNode })
   const content = renderBlocks(blocks, ctx, 'b');
   return (
     <>
-      <div className="msg-text">
+      <div className={cls('msg-text', isEmojiOnly(text) && 'emoji-only')}>
         {content}
         {suffix && last?.t !== 'p' && suffix}
       </div>

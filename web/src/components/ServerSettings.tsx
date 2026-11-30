@@ -11,6 +11,11 @@ import {
   removeServerIcon,
   renameServer,
   updateSystemSettings,
+  uploadEmoji,
+  renameEmoji,
+  deleteEmoji,
+  emojiNameFromFile,
+  MAX_EMOJIS,
   setMemberRoles,
   setNickname,
   unbanMember,
@@ -34,7 +39,8 @@ import {
   type Access,
 } from '../permissions';
 import { closeModal, DM_SERVER, toast, useApp, type ServerSettingsTab } from '../state';
-import type { Ban, Member, Role, ServerDetails } from '../types';
+import type { Ban, CustomEmoji, Member, Role, ServerDetails } from '../types';
+import { customEmojiUrl } from '../markdown';
 import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
 import { UserVolumeControls } from './UserVolume';
 import { AuditLogTab } from './AuditLog';
@@ -69,6 +75,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
   const tabs: { id: ServerSettingsTab; label: string }[] = [];
   if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'overview', label: 'Visão geral' });
   if (can(access, Perm.MANAGE_ROLES)) tabs.push({ id: 'roles', label: 'Cargos' });
+  if (can(access, Perm.MANAGE_EMOJIS)) tabs.push({ id: 'emojis', label: 'Emojis' });
   if (can(access, Perm.MANAGE_ROLES) || can(access, Perm.KICK_MEMBERS) || can(access, Perm.BAN_MEMBERS)) {
     tabs.push({ id: 'members', label: 'Membros' });
   }
@@ -95,6 +102,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
           <div className="settings-body">
             {tab === 'overview' && <OverviewTab details={details} />}
             {tab === 'roles' && <RolesTab details={details} access={access} />}
+            {tab === 'emojis' && <EmojisTab details={details} />}
             {tab === 'members' && <MembersTab details={details} access={access} />}
             {tab === 'bans' && <BansTab serverId={serverId} />}
             {tab === 'audit' && <AuditLogTab details={details} />}
@@ -734,6 +742,95 @@ function MemberManager({
           </div>
         )
       )}
+    </div>
+  );
+}
+
+// --- Emojis (M13) --------------------------------------------------------------
+
+function EmojisTab({ details }: { details: ServerDetails }) {
+  const emojis = details.emojis ?? [];
+  const [busy, setBusy] = useState(false);
+  const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
+  const full = emojis.length >= MAX_EMOJIS;
+
+  async function add() {
+    const file = await pickImageFile();
+    if (!file) return;
+    setBusy(true);
+    // Se o nome já existe, acrescenta um número.
+    const base = emojiNameFromFile(file.name);
+    let name = base;
+    for (let i = 2; emojis.some((e) => e.name.toLowerCase() === name.toLowerCase()); i++) name = `${base.slice(0, 29)}_${i}`;
+    await run(() => uploadEmoji(details.server.id, file, name));
+    setBusy(false);
+  }
+
+  return (
+    <div className="settings-section emojis-tab">
+      <p className="dim">
+        Emojis enviados aqui podem ser usados por todos do servidor, nas mensagens (digite <code>:nome:</code>) e nas reações.
+        Use PNG, JPG, WEBP ou GIF (GIF de até 256 KB continua animado). Imagens são recortadas num quadrado de 128 px.
+      </p>
+      <div className="emojis-head">
+        <button className="btn primary" onClick={() => void add()} disabled={busy || full}>
+          {busy ? <LoaderCircle size={16} className="spin" /> : <ImagePlus size={16} />} Enviar emoji
+        </button>
+        <span className={cls('dim', full && 'warn')}>
+          {emojis.length} de {MAX_EMOJIS}
+        </span>
+      </div>
+      {emojis.length === 0 ? (
+        <p className="dim">Nenhum emoji ainda.</p>
+      ) : (
+        <div className="emoji-rows">
+          {emojis.map((e) => (
+            <EmojiRow key={e.id} emoji={e} by={e.createdBy ? members.get(e.createdBy)?.displayName : undefined} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EmojiRow({ emoji, by }: { emoji: CustomEmoji; by?: string }) {
+  const [name, setName] = useState(emoji.name);
+  useEffect(() => setName(emoji.name), [emoji.name]);
+  function save() {
+    const next = name.trim();
+    if (!next || next === emoji.name) {
+      setName(emoji.name);
+      return;
+    }
+    void run(() => renameEmoji(emoji, next)).then(() => setName(useApp.getState().details[emoji.serverId]?.emojis?.find((x) => x.id === emoji.id)?.name ?? emoji.name));
+  }
+  return (
+    <div className="emoji-row">
+      <img src={customEmojiUrl(emoji.id)} alt="" className="emoji-row-img" />
+      <label className="emoji-row-name">
+        <span className="dim">:</span>
+        <input
+          value={name}
+          aria-label={`Nome do emoji ${emoji.name}`}
+          maxLength={32}
+          onChange={(e) => setName(e.target.value.replace(/[^A-Za-z0-9_]/g, '_'))}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') setName(emoji.name);
+          }}
+        />
+        <span className="dim">:</span>
+      </label>
+      <span className="dim small truncate">{by ? `enviado por ${by}` : ''}</span>
+      <button
+        className="icon-btn"
+        title="Apagar emoji"
+        aria-label={`Apagar emoji ${emoji.name}`}
+        onClick={() => void run(() => deleteEmoji(emoji))}
+      >
+        <Trash size={16} />
+      </button>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import type {
   AccountEmail,
   AuditPage,
   ChosenStatus,
+  CustomEmoji,
   Presence,
   DirectMessage,
   Relationship,
@@ -366,6 +367,9 @@ function wireSocket(socket: Socket) {
 
   socket.on('server:added', (s: ServerSummary) => addServerLocal(s));
   socket.on('server:update', (s: ServerSummary) => applyServerUpdate(s));
+  socket.on('emojis:update', ({ serverId, emojis }: { serverId: string; emojis: CustomEmoji[] }) =>
+    updateDetails(serverId, (d) => ({ ...d, emojis })),
+  );
   socket.on('server:delete', ({ id }: { id: string }) => {
     const name = useApp.getState().servers.find((s) => s.id === id)?.name;
     removeServerLocal(id);
@@ -1667,4 +1671,37 @@ export async function markServerRead(serverId: string) {
 /** Avisos do sistema (M12): canal e o que avisar. */
 export async function updateSystemSettings(serverId: string, patch: { systemChannelId?: string | null; systemJoin?: boolean }) {
   applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}`, { method: 'PATCH', body: patch }));
+}
+
+// ---------------------------------------------------------------------------
+// Emojis personalizados (M13)
+// ---------------------------------------------------------------------------
+
+export const MAX_EMOJIS = 50;
+const MAX_EMOJI_BYTES = 256 * 1024;
+
+/** Nome sugerido a partir do arquivo: "Party Parrot!.gif" → "party_parrot". */
+export function emojiNameFromFile(fileName: string) {
+  const base = fileName.replace(/\.[^.]+$/, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const name = base.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+  return name.length >= 2 ? name : 'emoji';
+}
+
+/** GIF pequeno vai como está (continua animado); o resto vira um quadrado de 128 px. */
+export async function uploadEmoji(serverId: string, file: File, name: string) {
+  const blob = file.type === 'image/gif' && file.size <= MAX_EMOJI_BYTES ? file : await squareImage(file, 128);
+  if (blob.size > MAX_EMOJI_BYTES) throw new Error('Imagem grande demais para um emoji (máximo de 256 KB).');
+  const emoji = await api<CustomEmoji>(`/servers/${serverId}/emojis?name=${encodeURIComponent(name)}`, { method: 'POST', file: blob });
+  updateDetails(serverId, (d) => ({ ...d, emojis: [...(d.emojis ?? []).filter((e) => e.id !== emoji.id), emoji] }));
+  return emoji;
+}
+
+export async function renameEmoji(emoji: CustomEmoji, name: string) {
+  const updated = await api<CustomEmoji>(`/emojis/${emoji.id}`, { method: 'PATCH', body: { name } });
+  updateDetails(emoji.serverId, (d) => ({ ...d, emojis: (d.emojis ?? []).map((e) => (e.id === updated.id ? updated : e)) }));
+}
+
+export async function deleteEmoji(emoji: CustomEmoji) {
+  await api(`/emojis/${emoji.id}`, { method: 'DELETE' });
+  updateDetails(emoji.serverId, (d) => ({ ...d, emojis: (d.emojis ?? []).filter((e) => e.id !== emoji.id) }));
 }

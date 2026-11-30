@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { CustomEmoji } from '../types';
+import { customEmojiToken, customEmojiUrl } from '../markdown';
 import { LoaderCircle, Search } from 'lucide-react';
 import { cls } from '../util';
 import {
@@ -38,12 +40,16 @@ export function EmojiPicker({
   onClose,
   className,
   style,
+  custom = [],
 }: {
   onPick: (emoji: string, keepOpen: boolean) => void;
   onClose: () => void;
   className?: string;
   style?: CSSProperties;
+  /** emojis do servidor (M13): escolhidos, chegam como <:nome:id> */
+  custom?: CustomEmoji[];
 }) {
+  const [hoverCustom, setHoverCustom] = useState<CustomEmoji | null>(null);
   const data = useEmojiData();
   const [query, setQuery] = useState('');
   const [tone, setTone] = useState(getSkinTone);
@@ -85,6 +91,32 @@ export function EmojiPicker({
     onPick(withSkin(e, tone), shift);
   }
 
+  const customResults = useMemo(() => {
+    const qy = query.trim().toLowerCase().replace(/:/g, '');
+    return qy ? custom.filter((e) => e.name.toLowerCase().includes(qy)) : custom;
+  }, [custom, query]);
+
+  const customGrid = (list: CustomEmoji[]) => (
+    <div className="emoji-grid">
+      {list.map((e) => (
+        <button
+          key={e.id}
+          className="emoji-cell custom"
+          title={`:${e.name}:`}
+          aria-label={`:${e.name}:`}
+          onMouseEnter={() => {
+            setHover(null);
+            setHoverCustom(e);
+          }}
+          onFocus={() => setHoverCustom(e)}
+          onClick={(ev) => onPick(customEmojiToken(e), ev.shiftKey)}
+        >
+          <img src={customEmojiUrl(e.id)} alt="" draggable={false} />
+        </button>
+      ))}
+    </div>
+  );
+
   function chooseTone(t: number) {
     setTone(t);
     setSkinTone(t);
@@ -104,7 +136,10 @@ export function EmojiPicker({
           className="emoji-cell"
           title={e.label}
           aria-label={e.label}
-          onMouseEnter={() => setHover(e)}
+          onMouseEnter={() => {
+            setHoverCustom(null);
+            setHover(e);
+          }}
           onFocus={() => setHover(e)}
           onClick={(ev) => pick(e, ev.shiftKey)}
         >
@@ -157,6 +192,11 @@ export function EmojiPicker({
 
       {data && !results && (
         <nav className="emoji-tabs" aria-label="Categorias">
+          {custom.length > 0 && (
+            <button onClick={() => jump('custom')} title="Deste servidor" aria-label="Deste servidor">
+              <img className="emoji-tab-img" src={customEmojiUrl(custom[0]!.id)} alt="" />
+            </button>
+          )}
           {recentEntries.length > 0 && (
             <button onClick={() => jump('recent')} title="Recentes" aria-label="Recentes">
               🕘
@@ -170,18 +210,37 @@ export function EmojiPicker({
         </nav>
       )}
 
-      <div className="emoji-body" ref={bodyRef} onMouseLeave={() => setHover(null)}>
+      <div
+        className="emoji-body"
+        ref={bodyRef}
+        onMouseLeave={() => {
+          setHover(null);
+          setHoverCustom(null);
+        }}
+      >
         {!data && (
           <div className="emoji-empty">
             <LoaderCircle size={20} className="spin" />
           </div>
         )}
+        {results && customResults.length > 0 && (
+          <section data-section="custom">
+            <h4>Deste servidor</h4>
+            {customGrid(customResults)}
+          </section>
+        )}
         {results &&
           (results.length ? (
             grid(results)
-          ) : (
+          ) : customResults.length ? null : (
             <div className="emoji-empty dim">Nenhum emoji encontrado.</div>
           ))}
+        {!results && custom.length > 0 && (
+          <section data-section="custom">
+            <h4>Deste servidor</h4>
+            {customGrid(custom)}
+          </section>
+        )}
         {data && !results && (
           <>
             {recentEntries.length > 0 && (
@@ -201,7 +260,14 @@ export function EmojiPicker({
       </div>
 
       <div className="emoji-footer">
-        {hover ? (
+        {hoverCustom && !hover ? (
+          <>
+            <img className="emoji-footer-big custom" src={customEmojiUrl(hoverCustom.id)} alt="" />
+            <span className="truncate">
+              :{hoverCustom.name}: <span className="dim">· deste servidor</span>
+            </span>
+          </>
+        ) : hover ? (
           <>
             <span className="emoji-footer-big">{withSkin(hover, tone)}</span>
             <span className="truncate">

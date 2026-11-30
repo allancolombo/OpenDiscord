@@ -9,7 +9,7 @@ import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, R
  */
 export const DM_SERVER = '@me';
 
-export type ServerSettingsTab = 'overview' | 'roles' | 'members' | 'bans' | 'audit';
+export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'members' | 'bans' | 'audit';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }

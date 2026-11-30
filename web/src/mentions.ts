@@ -1,3 +1,4 @@
+import { customEmojiToken } from './markdown';
 /**
  * Menções: na mensagem ficam marcadores (<@id> pessoa, <@&id> cargo, <#id> canal,
  * @everyone, @here). Na caixa de texto a pessoa vê e digita nomes ("@Ana", "#geral");
@@ -105,6 +106,14 @@ export function encodeMentions(text: string, picks: Picks, details: ServerDetail
     const c = details.channels.find((x) => x.type === 'text' && x.name === name.toLowerCase());
     return c ? `${pre}<#${c.id}>` : m;
   });
+  // :nome: de um emoji do servidor (M13). Não mexe no que já é <:nome:id>.
+  const emojis = details.emojis ?? [];
+  if (emojis.length) {
+    out = out.replace(/(^|[^\w<]):([A-Za-z0-9_]{2,32}):(?![a-f0-9]{32}>)/g, (m, pre: string, name: string) => {
+      const e = emojis.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      return e ? pre + customEmojiToken(e) : m;
+    });
+  }
   return out;
 }
 
@@ -123,7 +132,13 @@ export function decodeForEdit(content: string, details: ServerDetails): { text: 
     picks.set(label, m);
     return label;
   });
-  return { text, picks };
+  // Emojis do servidor voltam a :nome: (os apagados ficam como estão).
+  const emojis = details.emojis ?? [];
+  const withEmojis = text.replace(/<a?:[A-Za-z0-9_]{2,32}:([a-f0-9]{32})>/g, (m, id: string) => {
+    const e = emojis.find((x) => x.id === id);
+    return e ? `:${e.name}:` : m;
+  });
+  return { text: withEmojis, picks };
 }
 
 export const TOKEN = /<@!?([0-9a-zA-Z-]{1,64})>|<@&([0-9a-zA-Z-]{1,64})>|<#([0-9a-zA-Z-]{1,64})>/g;

@@ -38,6 +38,8 @@ export const Perm = {
   VIEW_AUDIT_LOG: 1 << 22,
   /** fixar e desafixar mensagens */
   PIN_MESSAGES: 1 << 23,
+  /** enviar, renomear e apagar os emojis do servidor */
+  MANAGE_EMOJIS: 1 << 24,
 } as const;
 
 /** O que sobra para quem está de castigo: ver os canais e ler. */

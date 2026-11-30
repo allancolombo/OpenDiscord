@@ -18,6 +18,7 @@ const ACTION_FILTERS: { value: string; label: string }[] = [
   { value: 'role.', label: 'Cargos' },
   { value: 'member.', label: 'Membros e moderação' },
   { value: 'message.', label: 'Mensagens' },
+  { value: 'emoji.', label: 'Emojis' },
 ];
 
 const PERM_LABEL = new Map(PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => [i.flag, i.label] as const)));
@@ -172,6 +173,14 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
     case 'server.invite':
       return { text: 'gerou um novo link de convite (o antigo parou de funcionar)', lines };
 
+    case 'emoji.create':
+      return { text: <>enviou o emoji {b(`:${target.name ?? 'emoji'}:`)}</>, lines };
+    case 'emoji.update': {
+      const c = change(e, 'name');
+      return { text: <>renomeou o emoji {b(`:${String(c?.old ?? '')}:`)} para {b(`:${String(c?.new ?? '')}:`)}</>, lines };
+    }
+    case 'emoji.delete':
+      return { text: <>apagou o emoji {b(`:${target.name ?? 'emoji'}:`)}</>, lines };
     case 'channel.create':
       if (change(e, 'private')?.new) lines.push('Privado');
       return { text: <>criou {channelLabel(change(e, 'type')?.new, target.name)}</>, lines };

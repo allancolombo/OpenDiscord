@@ -407,4 +407,22 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 25,
+    name: 'emojis personalizados',
+    sql: `
+      -- O id do emoji é o id da imagem em media: o texto <:nome:id> já aponta para /api/media/id.
+      CREATE TABLE emojis (
+        id         TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,
+        server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        name       TEXT NOT NULL,
+        animated   BOOLEAN NOT NULL DEFAULT FALSE,
+        created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at BIGINT NOT NULL
+      );
+      CREATE UNIQUE INDEX emojis_name_idx ON emojis (server_id, lower(name));
+      -- Gerenciar emojis (1 << 24) vai para quem já gerencia o servidor.
+      UPDATE roles SET permissions = permissions | 16777216 WHERE permissions & 2 <> 0;
+    `,
+  },
 ];

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { getEmoji } from './emojis.js';
 import { z } from 'zod';
 import {
   ATTACHMENT_ID,
@@ -251,8 +252,9 @@ const MAX_DISTINCT_REACTIONS = 20;
 
 /**
  * Aceita um único emoji Unicode (com tom de pele, variação, ZWJ ou bandeira).
- * Texto comum, espaços e emojis personalizados ficam de fora.
+ * Emojis personalizados do servidor (M13) vêm como c:<id>. Texto comum e espaços ficam de fora.
  */
+const CUSTOM_EMOJI_RE = /^c:[a-f0-9]{32}$/;
 const EMOJI_RE =
   /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?:[\u{E0020}-\u{E007F}]+)?$/u;
 
@@ -263,6 +265,7 @@ function parseEmoji(raw: string): string {
   } catch {
     throw new HttpError(400, 'Emoji inválido');
   }
+  if (CUSTOM_EMOJI_RE.test(emoji)) return emoji;
   if (emoji.length > 32 || !EMOJI_RE.test(emoji)) throw new HttpError(400, 'Emoji inválido');
   return emoji;
 }
@@ -300,6 +303,11 @@ messagesRouter.put('/messages/:id/reactions/:emoji', async (req, res) => {
   }
   if (!existing) {
     if (!has(access, Perm.ADD_REACTIONS)) throw new HttpError(403, 'Você não tem permissão para adicionar reações.');
+    if (emoji.startsWith('c:')) {
+      // Só emojis deste servidor (e que ainda existem); nas conversas privadas, nenhum.
+      const custom = await getEmoji(emoji.slice(2));
+      if (!custom || custom.server_id !== message.serverId) throw new HttpError(400, 'Este emoji não pode ser usado aqui.');
+    }
     if (message.reactions.length >= MAX_DISTINCT_REACTIONS) {
       throw new HttpError(400, `Esta mensagem já tem ${MAX_DISTINCT_REACTIONS} reações diferentes.`);
     }

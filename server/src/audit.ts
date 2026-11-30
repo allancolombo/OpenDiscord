@@ -27,10 +27,13 @@ export type AuditAction =
   | 'message.delete'
   | 'message.reactions_clear'
   | 'message.pin'
-  | 'message.unpin';
+  | 'message.unpin'
+  | 'emoji.create'
+  | 'emoji.update'
+  | 'emoji.delete';
 
 export interface AuditTarget {
-  type: 'server' | 'channel' | 'role' | 'member' | 'message';
+  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji';
   id: string | null;
   name?: string | null;
 }

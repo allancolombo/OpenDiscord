@@ -31,6 +31,7 @@ export const Perm = {
   MODERATE_MEMBERS: 1 << 21,
   VIEW_AUDIT_LOG: 1 << 22,
   PIN_MESSAGES: 1 << 23,
+  MANAGE_EMOJIS: 1 << 24,
 } as const;
 
 /** O que sobra para quem está de castigo: só ver os canais (espelho do servidor). */
@@ -65,6 +66,7 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
         detail: 'Todas as permissões. Só a hierarquia de cargos ainda vale. Dê com cuidado.',
       },
       { flag: Perm.MANAGE_SERVER, label: 'Gerenciar servidor', detail: 'Renomear, trocar o ícone e gerar novo convite.' },
+      { flag: Perm.MANAGE_EMOJIS, label: 'Gerenciar emojis', detail: 'Enviar, renomear e apagar os emojis personalizados do servidor.' },
       {
         flag: Perm.MANAGE_ROLES,
         label: 'Gerenciar cargos',
