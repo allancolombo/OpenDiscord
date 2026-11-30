@@ -25,6 +25,8 @@ import {
   AudioWaveform,
   Sparkles,
   TvMinimalPlay,
+  Activity,
+  Palette,
   Trash,
   UserPlus,
   Video,
@@ -905,6 +907,15 @@ function UserPanel() {
               }}
             >
               Conta e segurança <KeyRound size={16} />
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
+                openModal({ type: 'appearance' });
+              }}
+            >
+              Aparência e acessibilidade <Palette size={16} />
             </button>
             {canInstall && (
               <button

@@ -961,7 +961,8 @@ p {
   color: var(--text-3);
 }
 .msg-content {
-  color: #dfe3ec;
+  color: var(--msg-text, #dfe3ec);
+  font-size: var(--chat-font, 15px);
   overflow-wrap: anywhere;
 }
 .msg-text {
@@ -6601,4 +6602,146 @@ img.emoji-footer-big.custom {
   white-space: nowrap;
   width: 1%;
   padding-right: 16px;
+}
+
+/* ---------------------------------------------------------------------------
+   I4: aparência
+   --------------------------------------------------------------------------- */
+:root[data-theme='light'] {
+  --bg-rail: #e3e6ec;
+  --bg-side: #eef0f4;
+  --bg-main: #ffffff;
+  --bg-elev: #ffffff;
+  --bg-input: #e9ecf1;
+  --bg-hover: rgba(15, 20, 30, 0.05);
+  --bg-active: rgba(15, 20, 30, 0.09);
+  --bg-stage: #dfe2e8;
+  --border: rgba(15, 20, 30, 0.12);
+  --text: #11151c;
+  --text-2: #3d4554;
+  --text-3: #687183;
+  --accent-soft: rgba(124, 92, 255, 0.14);
+  --msg-text: #1d222b;
+  --green: #1f9d68;
+  --yellow: #b7790f;
+  color-scheme: light;
+}
+:root[data-theme='light'] .msg-content code,
+:root[data-theme='light'] .msg-content pre {
+  background: #f2f4f7;
+}
+:root[data-theme='light'] .context-menu,
+:root[data-theme='light'] .menu {
+  box-shadow: 0 12px 32px rgba(15, 20, 30, 0.18);
+}
+
+/* Compacto: menos espaço entre as mensagens */
+:root[data-density='compact'] .msg {
+  margin-top: 4px;
+  padding-top: 1px;
+  padding-bottom: 1px;
+  gap: 10px;
+}
+:root[data-density='compact'] .msg.grouped {
+  margin-top: 0;
+}
+:root[data-density='compact'] .msg-gutter .avatar {
+  width: 24px !important;
+  height: 24px !important;
+  font-size: 10px !important;
+}
+:root[data-density='compact'] .msg-gutter {
+  width: 24px;
+}
+
+/* ---------------------------------------------------------------------------
+   I5: acessibilidade
+   --------------------------------------------------------------------------- */
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+:root[data-reduce-motion] .avatar.gif.animate:not(:hover) .av-anim {
+  display: none;
+}
+:root[data-reduce-motion] .avatar.gif.animate:not(:hover) .av-still {
+  display: block;
+}
+:root[data-high-contrast] {
+  --text-2: var(--text);
+  --text-3: #c3cad8;
+  --border: rgba(255, 255, 255, 0.35);
+  --msg-text: #ffffff;
+}
+:root[data-high-contrast][data-theme='light'] {
+  --text-3: #2a303b;
+  --border: rgba(0, 0, 0, 0.45);
+  --msg-text: #000000;
+}
+:root[data-high-contrast] :focus-visible {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+:root[data-underline-links] .msg-content a {
+  text-decoration: underline;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.appearance-sample {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-input);
+}
+.zoom-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.choice-list.three {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+@media (max-width: 640px) {
+  .choice-list.three {
+    grid-template-columns: 1fr;
+  }
+}
+:root[data-theme='light'] .btn.ghost:hover:not(:disabled),
+:root[data-theme='light'] .pill-btn:hover:not(:disabled) {
+  background: #d9dde5;
+}
+:root[data-theme='light'] .voice-panel,
+:root[data-theme='light'] .user-panel {
+  background: var(--bg-rail);
+}
+:root[data-theme='light'] .toast {
+  background: #2a3040;
+  color: #fff;
+}
+
+/* Escala da interface: o app inteiro cresce ou diminui e continua cabendo na janela. */
+:root[data-zoomed] #root {
+  zoom: var(--zoom);
+  width: calc(100vw / var(--zoom));
+  height: calc(100vh / var(--zoom));
+}
+:root[data-zoomed] {
+  overflow: hidden;
+}
+:root[data-zoomed] .app {
+  height: 100% !important;
 }

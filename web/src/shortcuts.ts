@@ -21,6 +21,7 @@ export const SHORTCUTS: { keys: string; what: string }[] = [
   { keys: 'Ctrl + I', what: 'Abrir as menções' },
   { keys: 'Alt + clique na mensagem', what: 'Marcar como não lida a partir dela' },
   { keys: 'Ctrl + /', what: 'Mostrar esta lista' },
+  { keys: 'Ctrl + ,', what: 'Aparência e acessibilidade' },
 ];
 
 /** Canais navegáveis na ordem do menu lateral (soltos, depois cada categoria). */
@@ -84,6 +85,7 @@ export function installShortcuts() {
       return run(() => (useApp.getState().modal?.type === 'quickSwitcher' ? closeModal() : openModal({ type: 'quickSwitcher' })));
     }
     if (ctrl && !e.altKey && (key === '/' || e.code === 'Slash')) return run(() => openModal({ type: 'shortcuts' }));
+    if (ctrl && !e.altKey && !e.shiftKey && key === ',') return run(() => openModal({ type: 'appearance' }));
     // Com uma janela aberta, só a troca rápida e a lista funcionam.
     if (useApp.getState().modal) return;
     if (ctrl && e.shiftKey && !e.altKey && key.toLowerCase() === 'm') return run(() => void toggleMute());

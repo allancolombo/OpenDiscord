@@ -18,6 +18,7 @@ import { IncomingCall } from './components/IncomingCall';
 import { showPane, useMobileNavigation } from './mobile';
 import { cls } from './util';
 import { installShortcuts } from './shortcuts';
+import { ScreenReaderAnnouncer } from './components/AppearanceModal';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -125,6 +126,7 @@ function Shell() {
       )}
       {pane === 'members' && <div className="mobile-backdrop" onClick={() => showPane('main')} aria-hidden />}
       <VoiceAudioLayer />
+      <ScreenReaderAnnouncer />
     </div>
   );
 }

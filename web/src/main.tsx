@@ -4,6 +4,10 @@ import { App } from './App';
 import { registerServiceWorker } from './mobile';
 import { installProtection } from './protect';
 import './styles.css';
+import { installAppearance } from './appearance';
+
+// I4/I5: tema, tamanho do texto, escala e acessibilidade (antes de desenhar, sem piscar).
+installAppearance();
 
 // Só no build de produção: em desenvolvimento o DevTools continua liberado.
 if (import.meta.env.PROD) installProtection();

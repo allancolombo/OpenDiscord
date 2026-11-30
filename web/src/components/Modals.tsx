@@ -19,6 +19,7 @@ import { GroupPickerModal } from './Groups';
 import { CustomStatusModal } from './CustomStatus';
 import { SoundsModal } from './Sounds';
 import { QuickSwitcher, ShortcutsModal } from './QuickSwitcher';
+import { AppearanceModal } from './AppearanceModal';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -53,6 +54,8 @@ export function ModalHost() {
       return <QuickSwitcher />;
     case 'shortcuts':
       return <ShortcutsModal />;
+    case 'appearance':
+      return <AppearanceModal />;
     case 'account':
       return <AccountModal />;
     case 'serverSettings':

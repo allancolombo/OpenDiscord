@@ -28,6 +28,7 @@ import { useApp } from '../state';
 import { setVoiceChat } from '../actions';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
+import { uiZoom } from '../appearance';
 import {
   inboundVideoStats,
   setStreamQuality,
@@ -425,7 +426,8 @@ function SelfStreamInfo() {
         onClick={(e) => {
           // O quadro corta o que passa da borda: o menu fica fixo na tela, abaixo do botão.
           const r = e.currentTarget.getBoundingClientRect();
-          setPos({ top: r.bottom + 6, left: Math.min(r.left, window.innerWidth - 270) });
+          const z = uiZoom();
+          setPos({ top: r.bottom / z + 6, left: Math.min(r.left / z, window.innerWidth / z - 270) });
           setOpen((o) => !o);
         }}
         aria-label="Mudar a qualidade da transmissão"
