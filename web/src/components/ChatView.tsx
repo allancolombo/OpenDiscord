@@ -1,11 +1,22 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { AtSign, CornerUpLeft, Hash, LoaderCircle, Pencil, Trash, Users, X } from 'lucide-react';
+import { Fragment, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { AtSign, CornerUpLeft, Hash, LoaderCircle, Pencil, Smile, Trash, Users, X } from 'lucide-react';
 import { confirmDeleteMessage, editMessage, emitTyping, loadMessages, sendMessage } from '../actions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
 import type { Channel, Member, Message, MessageReply, ServerDetails } from '../types';
 import { cls, dayKey, errorMessage, formatDateTime, formatLongDate, formatTime } from '../util';
 import { Avatar } from './Avatar';
+import { EmojiPicker } from '../emoji/EmojiPicker';
+import {
+  emojiDataSync,
+  getSkinTone,
+  loadEmojiData,
+  normalize,
+  pushRecent,
+  searchEmoji,
+  withSkin,
+  type EmojiEntry,
+} from '../emoji/data';
 
 export function ChatView({ details, channel }: { details: ServerDetails; channel: Channel }) {
   const showMembers = useApp((s) => s.showMembers);
@@ -253,6 +264,7 @@ function EditBox({ message, onDone }: { message: Message; onDone: () => void }) 
   const [value, setValue] = useState(message.content);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const caret = useCaret(ref, value);
 
   useEffect(() => {
     const el = ref.current;
@@ -293,7 +305,9 @@ function EditBox({ message, onDone }: { message: Message; onDone: () => void }) 
         value={value}
         disabled={busy}
         onChange={(e) => {
-          setValue(e.target.value);
+          const r = expandShortcode(e.target);
+          caret.current = r.caret;
+          setValue(r.value);
           autosize(e.target);
         }}
         onKeyDown={onKeyDown}
@@ -366,6 +380,52 @@ function RichText({ text }: { text: string }) {
 }
 
 // ---------------------------------------------------------------------------
+// Emoji na caixa de mensagem: :codigo: e sugestões
+// ---------------------------------------------------------------------------
+
+const COMPLETE_SHORTCODE = /:([a-z0-9_+-]+):$/i;
+const PARTIAL_SHORTCODE = /(^|\s):([a-z0-9_+-]{2,})$/i;
+
+/**
+ * Se o texto antes do cursor termina num código completo (`:coracao_vermelho:`), troca pelo emoji.
+ * Devolve o novo texto e, se mudou, onde o cursor deve ficar.
+ */
+function expandShortcode(el: HTMLTextAreaElement): { value: string; caret: number | null } {
+  const value = el.value;
+  const caret = el.selectionStart ?? value.length;
+  const before = value.slice(0, caret);
+  if (before.endsWith(':')) void loadEmojiData();
+  const m = COMPLETE_SHORTCODE.exec(before);
+  const data = emojiDataSync();
+  const entry = m && data?.byShortcode.get(normalize(m[1]!));
+  if (!m || !entry) return { value, caret: null };
+  const emoji = withSkin(entry, getSkinTone());
+  pushRecent(entry.unicode);
+  return {
+    value: before.slice(0, before.length - m[0].length) + emoji + value.slice(caret),
+    caret: caret - m[0].length + emoji.length,
+  };
+}
+
+/** Posiciona o cursor logo depois de o React aplicar o novo texto (antes da próxima tecla). */
+function useCaret(ref: RefObject<HTMLTextAreaElement | null>, value: string) {
+  const pending = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (pending.current !== null && ref.current) {
+      ref.current.setSelectionRange(pending.current, pending.current);
+      pending.current = null;
+    }
+  }, [ref, value]);
+  return pending;
+}
+
+function shortcodeQuery(el: HTMLTextAreaElement): string | null {
+  const caret = el.selectionStart ?? el.value.length;
+  if (caret !== el.selectionEnd) return null;
+  return PARTIAL_SHORTCODE.exec(el.value.slice(0, caret))?.[2] ?? null;
+}
+
+// ---------------------------------------------------------------------------
 // Caixa de mensagem
 // ---------------------------------------------------------------------------
 
@@ -398,6 +458,48 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     if (ref.current) autosize(ref.current);
   }, [text]);
 
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const caret = useCaret(ref, text);
+
+  useEffect(() => {
+    // Baixa os dados de emoji em segundo plano para :codigo: funcionar de primeira.
+    const t = window.setTimeout(() => void loadEmojiData(), 1500);
+    return () => window.clearTimeout(t);
+  }, []);
+  const [suggest, setSuggest] = useState<{ query: string; items: EmojiEntry[]; index: number } | null>(null);
+
+  function refreshSuggestions(el: HTMLTextAreaElement) {
+    const query = shortcodeQuery(el);
+    if (!query) {
+      setSuggest(null);
+      return;
+    }
+    void loadEmojiData().then((data) => {
+      // A pessoa pode ter continuado digitando enquanto os dados carregavam.
+      if (ref.current && shortcodeQuery(ref.current) !== query) return;
+      const items = searchEmoji(data, query, 8);
+      setSuggest(items.length ? { query, items, index: 0 } : null);
+    });
+  }
+
+  /** Insere texto na posição do cursor (ou no lugar de `replace` caracteres antes dele). */
+  function insertAtCaret(str: string, replace = 0) {
+    const el = ref.current;
+    const start = el ? el.selectionStart - replace : text.length;
+    const end = el ? el.selectionEnd : text.length;
+    const next = text.slice(0, start) + str + text.slice(end);
+    caret.current = start + str.length;
+    update(next);
+    el?.focus();
+  }
+
+  function chooseSuggestion(e: EmojiEntry) {
+    if (!suggest) return;
+    pushRecent(e.unicode);
+    insertAtCaret(withSkin(e, getSkinTone()) + ' ', suggest.query.length + 1);
+    setSuggest(null);
+  }
+
   function update(value: string) {
     setText(value);
     drafts.set(channel.id, value);
@@ -426,6 +528,24 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (suggest) {
+      const n = suggest.items.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSuggest({ ...suggest, index: (suggest.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n });
+        return;
+      }
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+        e.preventDefault();
+        chooseSuggestion(suggest.items[suggest.index]!);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSuggest(null);
+        return;
+      }
+    }
     if (e.key === 'Escape' && replying) {
       e.preventDefault();
       setReplying(channel.id, null);
@@ -476,9 +596,60 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           placeholder={
             canSend ? `Conversar em #${channel.name}` : 'Você não tem permissão para enviar mensagens neste servidor.'
           }
-          onChange={(e) => update(e.target.value)}
+          onChange={(e) => {
+            const r = expandShortcode(e.target);
+            caret.current = r.caret;
+            update(r.value);
+            refreshSuggestions(e.target);
+          }}
           onKeyDown={onKeyDown}
+          onBlur={() => setSuggest(null)}
+          onClick={(e) => refreshSuggestions(e.currentTarget)}
         />
+        {canSend && (
+          <button
+            className={cls('composer-btn', pickerOpen && 'active')}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setPickerOpen((o) => !o)}
+            title="Emoji"
+            aria-label="Escolher emoji"
+            aria-expanded={pickerOpen}
+          >
+            <Smile size={22} />
+          </button>
+        )}
+        {pickerOpen && (
+          <EmojiPicker
+            className="composer-picker"
+            onClose={() => setPickerOpen(false)}
+            onPick={(emoji, keepOpen) => {
+              insertAtCaret(emoji);
+              if (!keepOpen) setPickerOpen(false);
+            }}
+          />
+        )}
+        {suggest && (
+          <div className="emoji-suggest" role="listbox" aria-label="Sugestões de emoji">
+            <div className="emoji-suggest-title">Emojis com “:{suggest.query}”</div>
+            {suggest.items.map((item, i) => (
+              <button
+                key={item.unicode}
+                role="option"
+                aria-selected={i === suggest.index}
+                className={cls('emoji-suggest-item', i === suggest.index && 'active')}
+                onMouseDown={(ev) => {
+                  ev.preventDefault();
+                  chooseSuggestion(item);
+                }}
+                onMouseEnter={() => setSuggest({ ...suggest, index: i })}
+              >
+                <span className="emoji-suggest-emoji">{withSkin(item, getSkinTone())}</span>
+                <span>:{item.shortcodes.find((c) => c.startsWith(normalize(suggest.query))) ?? item.shortcodes[0]}:</span>
+                <span className="dim truncate">{item.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <TypingIndicator channelId={channel.id} details={details} />
     </div>
