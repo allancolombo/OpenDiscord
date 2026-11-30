@@ -432,6 +432,11 @@ export async function createChannel(serverId: string, name: string, type: Channe
   if (type === 'text') selectChannel(serverId, channel.id);
 }
 
+export async function updateChannel(channelId: string, patch: { name?: string; topic?: string | null }) {
+  const channel = await api<Channel>(`/channels/${channelId}`, { method: 'PATCH', body: patch });
+  updateDetails(channel.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === channel.id ? channel : x)) }));
+}
+
 export function confirmDeleteChannel(channel: Channel) {
   const label = channel.type === 'text' ? `#${channel.name}` : channel.name;
   openModal({

@@ -285,8 +285,20 @@ serversRouter.post('/servers/:id/channels', async (req, res) => {
 
 serversRouter.patch('/channels/:id', async (req, res) => {
   const channel = await requireChannelManager(param(req, 'id'), currentUserId(req));
-  const { name } = parse(channelSchema.pick({ name: true }), req.body);
-  await q.run('UPDATE channels SET name = $2 WHERE id = $1', channel.id, normalizeChannelName(name, channel.type));
+  const body = parse(
+    z.object({
+      name: channelSchema.shape.name.optional(),
+      topic: z.string().trim().max(1024, 'O tópico pode ter no máximo 1024 caracteres').nullable().optional(),
+    }),
+    req.body,
+  );
+  if (body.name !== undefined) {
+    await q.run('UPDATE channels SET name = $2 WHERE id = $1', channel.id, normalizeChannelName(body.name, channel.type));
+  }
+  if (body.topic !== undefined) {
+    if (channel.type !== 'text') throw new HttpError(400, 'Só canais de texto têm tópico.');
+    await q.run('UPDATE channels SET topic = $2 WHERE id = $1', channel.id, body.topic || null);
+  }
   const updated = toChannel((await getChannel(channel.id))!);
   rt.emitToServer(channel.server_id, 'channel:update', updated);
   res.json(updated);

@@ -161,4 +161,9 @@ ALTER TABLE members ADD COLUMN nickname TEXT;
 UPDATE roles SET permissions = permissions | 32768 WHERE is_default;
 `,
   },
+  {
+    version: 6,
+    name: 'tópico do canal',
+    sql: `ALTER TABLE channels ADD COLUMN topic TEXT;`,
+  },
 ];

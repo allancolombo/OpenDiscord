@@ -8,6 +8,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  Pencil,
   PhoneOff,
   Plus,
   ScreenShare,
@@ -193,6 +194,19 @@ function TextChannelItem({
       {canManage && (
         <button
           className="channel-action"
+          title="Editar canal"
+          aria-label={`Editar #${channel.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            openModal({ type: 'editChannel', channelId: channel.id, serverId: channel.serverId });
+          }}
+        >
+          <Pencil size={14} />
+        </button>
+      )}
+      {canManage && (
+        <button
+          className="channel-action"
           title="Excluir canal"
           aria-label={`Excluir #${channel.name}`}
           onClick={(e) => {
@@ -238,6 +252,19 @@ function VoiceChannelItem({
         <Volume2 size={18} className="channel-icon" />
         <span className="channel-name">{channel.name}</span>
         {participants.length > 0 && <span className="channel-count">{participants.length}</span>}
+        {canManage && (
+          <button
+            className="channel-action"
+            title="Editar canal"
+            aria-label={`Editar ${channel.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              openModal({ type: 'editChannel', channelId: channel.id, serverId: channel.serverId });
+            }}
+          >
+            <Pencil size={14} />
+          </button>
+        )}
         {canManage && (
           <button
             className="channel-action"

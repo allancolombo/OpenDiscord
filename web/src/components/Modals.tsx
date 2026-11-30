@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-react';
-import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite } from '../actions';
+import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite, updateChannel } from '../actions';
+import { RichText } from './ChatView';
 import { can, Perm, useAccess } from '../permissions';
-import { closeModal, toast, useApp, type ModalState } from '../state';
+import { closeModal, openModal, toast, useApp, type ModalState } from '../state';
 import type { ChannelType } from '../types';
 import { cls, errorMessage } from '../util';
 import { MemberModal, ServerSettingsModal } from './ServerSettings';
@@ -35,7 +36,87 @@ export function ModalHost() {
       return <ServerSettingsModal serverId={modal.serverId} initialTab={modal.tab} />;
     case 'member':
       return <MemberModal serverId={modal.serverId} userId={modal.userId} />;
+    case 'editChannel':
+      return <EditChannelModal serverId={modal.serverId} channelId={modal.channelId} />;
+    case 'channelTopic':
+      return <ChannelTopicModal serverId={modal.serverId} channelId={modal.channelId} />;
   }
+}
+
+function useChannel(serverId: string, channelId: string) {
+  return useApp((s) => s.details[serverId]?.channels.find((c) => c.id === channelId));
+}
+
+function EditChannelModal({ serverId, channelId }: { serverId: string; channelId: string }) {
+  const channel = useChannel(serverId, channelId);
+  const [name, setName] = useState(channel?.name ?? '');
+  const [topic, setTopic] = useState(channel?.topic ?? '');
+  const { busy, error, submit } = useSubmit(() =>
+    updateChannel(channelId, channel?.type === 'text' ? { name, topic: topic.trim() || null } : { name }),
+  );
+  if (!channel) return null;
+  const isText = channel.type === 'text';
+
+  return (
+    <Modal title="Editar canal">
+      <form onSubmit={submit}>
+        <label className="field">
+          <span>Nome do canal</span>
+          <div className="input-icon">
+            {isText ? <Hash size={16} /> : <Volume2 size={16} />}
+            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
+          </div>
+        </label>
+        {isText && (
+          <label className="field">
+            <span>Tópico</span>
+            <textarea
+              className="topic-input"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="Conte para que serve este canal"
+              maxLength={1024}
+              rows={4}
+            />
+            <small className="dim field-hint">{topic.length}/1024</small>
+          </label>
+        )}
+        {error && <div className="form-error">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={closeModal}>
+            Cancelar
+          </button>
+          <button className="btn primary" disabled={busy || !name.trim()}>
+            {busy && <LoaderCircle size={16} className="spin" />}
+            Salvar
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ChannelTopicModal({ serverId, channelId }: { serverId: string; channelId: string }) {
+  const channel = useChannel(serverId, channelId);
+  const canEdit = can(useAccess(serverId), Perm.MANAGE_CHANNELS);
+  if (!channel) return null;
+  return (
+    <Modal title={`#${channel.name}`}>
+      <div className="topic-full msg-content">
+        {channel.topic ? <RichText text={channel.topic} /> : <span className="dim">Este canal não tem tópico.</span>}
+      </div>
+      <div className="modal-actions">
+        {canEdit && (
+          <button className="btn ghost" onClick={() => openModal({ type: 'editChannel', serverId, channelId })}>
+            Editar canal
+          </button>
+        )}
+        <button className="btn primary" onClick={closeModal}>
+          Fechar
+        </button>
+      </div>
+    </Modal>
+  );
 }
 
 export function Modal({

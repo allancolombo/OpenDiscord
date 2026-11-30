@@ -33,6 +33,8 @@ export interface Channel {
   name: string;
   type: ChannelType;
   position: number;
+  /** só canais de texto */
+  topic: string | null;
 }
 
 export interface Role {

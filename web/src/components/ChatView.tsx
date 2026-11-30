@@ -88,7 +88,25 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
       )}
       <header className="main-header">
         <Hash size={22} className="dim" />
-        <h1 className="truncate">{channel.name}</h1>
+        <h1 className="truncate channel-title">{channel.name}</h1>
+        {channel.topic ? (
+          <button
+            className="channel-topic truncate"
+            onClick={() => openModal({ type: 'channelTopic', channelId: channel.id, serverId: channel.serverId })}
+            title="Ver o tópico completo"
+          >
+            {channel.topic.replace(/\*\*|`/g, '').replace(/\s+/g, ' ')}
+          </button>
+        ) : (
+          can(access, Perm.MANAGE_CHANNELS) && (
+            <button
+              className="channel-topic empty"
+              onClick={() => openModal({ type: 'editChannel', channelId: channel.id, serverId: channel.serverId })}
+            >
+              Adicionar um tópico
+            </button>
+          )
+        )}
         <div className="spacer" />
         <button
           className={cls('icon-btn', showMembers && 'active')}
@@ -597,7 +615,7 @@ function renderInline(text: string, keyPrefix: string): { nodes: ReactNode[]; im
   return { nodes, images };
 }
 
-function RichText({ text }: { text: string }) {
+export function RichText({ text }: { text: string }) {
   const parts = text.split(/```(?:[a-zA-Z0-9]*\n)?([\s\S]*?)```/g);
   const out: ReactNode[] = [];
   const images: string[] = [];

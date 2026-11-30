@@ -28,6 +28,7 @@ export interface ChannelRow {
   name: string;
   type: ChannelType;
   position: number;
+  topic: string | null;
   created_at: number;
 }
 
@@ -113,6 +114,7 @@ export const toChannel = (c: ChannelRow) => ({
   name: c.name,
   type: c.type,
   position: c.position,
+  topic: c.topic,
 });
 
 export const toRole = (r: RoleRow) => ({
