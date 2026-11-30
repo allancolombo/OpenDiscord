@@ -82,3 +82,11 @@ export const SMTP_URL = process.env.SMTP_URL || null;
 export const MAIL_FROM = process.env.MAIL_FROM || 'OpenDiscord <no-reply@localhost>';
 /** Endereço público do app, usado nos links dos e-mails (ex.: https://chat.exemplo.com). */
 export const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${process.env.PORT ?? 3001}`).replace(/\/+$/, '');
+
+/** Prévia de links (M7): "off" desliga a busca das páginas. */
+export const LINK_PREVIEWS = process.env.LINK_PREVIEWS !== 'off';
+/**
+ * Só para testes locais: deixa a prévia buscar endereços da rede interna. NUNCA ligue em produção:
+ * qualquer pessoa poderia fazer o servidor acessar serviços internos.
+ */
+export const LINK_PREVIEW_ALLOW_PRIVATE = process.env.LINK_PREVIEW_ALLOW_PRIVATE === '1';

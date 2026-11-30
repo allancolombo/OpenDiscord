@@ -91,6 +91,7 @@ Copie `server/.env.example` para `server/.env`:
 | `ICE_SERVERS` | STUN do Google | JSON com STUN/TURN |
 | `PUBLIC_URL` | `http://localhost:PORT` | Endereço público do app, usado nos links dos e-mails |
 | `SMTP_URL` | vazio | Servidor de e-mail, ex.: `smtp://usuario:senha@smtp.exemplo.com:587`. Vazio: os e-mails (confirmação e "esqueci a senha") só aparecem no log do servidor |
+| `LINK_PREVIEWS` | ligado | `off` desliga a prévia de links (o servidor deixa de acessar as páginas citadas) |
 | `MAIL_FROM` | `OpenDiscord <no-reply@localhost>` | Remetente dos e-mails |
 
 ### "sem resposta do Postgres em …@localhost:5432" no container

@@ -1451,3 +1451,8 @@ export async function resetPassword(token: string, password: string) {
   setToken(res.token);
   await startSession(res.user, res.token);
 }
+
+/** Tira as prévias de links de uma mensagem (M7); o servidor manda a mensagem atualizada. */
+export async function removeEmbeds(messageId: number) {
+  await api(`/messages/${messageId}/embeds`, { method: 'DELETE' });
+}

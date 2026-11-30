@@ -32,6 +32,7 @@ import {
   toggleReaction,
   applyTimeout,
   startDmCall,
+  removeEmbeds,
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, type MentionItem, type Picks } from '../mentions';
@@ -426,6 +427,7 @@ function MessageRow({
           </div>
         )}
         {message.attachments.length > 0 && !editing && <Attachments items={message.attachments} />}
+        {!!message.embeds?.length && !editing && <LinkPreviews message={message} canRemove={canDelete} />}
         {message.reactions.length > 0 && (
           <Reactions
             message={message}
@@ -492,6 +494,42 @@ function MessageRow({
 const IMAGE_MIME = /^image\/(png|jpeg|gif|webp|avif)$/;
 const VIDEO_MIME = /^video\/(mp4|webm)$/;
 const AUDIO_MIME = /^audio\/(mpeg|ogg|wav|webm)$/;
+
+/** Cartões de prévia dos links (M7). */
+function LinkPreviews({ message, canRemove }: { message: Message; canRemove: boolean }) {
+  return (
+    <div className="embeds">
+      {message.embeds!.map((e, i) => (
+        <article key={`${e.url}-${i}`} className={cls('embed', e.largeImage && 'large')} style={e.color ? ({ '--embed-color': e.color } as CSSProperties) : undefined}>
+          <div className="embed-text">
+            {e.siteName && <span className="embed-site">{e.siteName}</span>}
+            {e.title && (
+              <a className="embed-title" href={e.url} target="_blank" rel="noopener noreferrer nofollow">
+                {e.title}
+              </a>
+            )}
+            {e.description && <p className="embed-desc">{e.description}</p>}
+          </div>
+          {e.image && (
+            <a className="embed-image" href={e.url} target="_blank" rel="noopener noreferrer nofollow" tabIndex={-1}>
+              <img src={e.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(ev) => (ev.currentTarget.parentElement!.style.display = 'none')} />
+            </a>
+          )}
+          {canRemove && i === 0 && (
+            <button
+              className="embed-remove"
+              title="Remover prévias"
+              aria-label="Remover prévias dos links"
+              onClick={() => void removeEmbeds(message.id).catch((err) => toast(errorMessage(err)))}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </article>
+      ))}
+    </div>
+  );
+}
 
 function Attachments({ items }: { items: Attachment[] }) {
   const images = items.filter((a) => IMAGE_MIME.test(a.mime));

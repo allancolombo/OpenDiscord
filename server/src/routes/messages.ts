@@ -16,6 +16,7 @@ import * as rt from '../realtime.js';
 import { reopenDm, requireCanDm } from './dms.js';
 import { audit, memberTarget } from '../audit.js';
 import { getChannel, getMessage, isMessageChannel, getReactions, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
+import { refreshEmbeds } from '../linkPreview.js';
 
 export const messagesRouter = Router();
 
@@ -145,6 +146,28 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
   if (channel.type === 'dm') await reopenDm(channel.id);
   await rt.emitToChannel(channel.server_id, channel.id, 'message:new', message);
   res.status(201).json(message);
+  void refreshEmbeds(message.id, message.content, () => emitMessageUpdate(message.id)).catch((err) =>
+    console.error('[prévia] falhou:', err),
+  );
+});
+
+async function emitMessageUpdate(id: number) {
+  const m = await getMessage(id);
+  if (m) await rt.emitToChannel(m.serverId, m.channelId, 'message:update', m);
+}
+
+/** Tirar as prévias de links de uma mensagem (autor ou quem gerencia mensagens). Não voltam mais. */
+messagesRouter.delete('/messages/:id/embeds', async (req, res) => {
+  const me = currentUserId(req);
+  const message = await getMessage(Number(param(req, 'id')));
+  const access = message ? await getChannelAccess(message.serverId, message.channelId, me) : null;
+  if (!message || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Mensagem não encontrada');
+  if (message.author.id !== me && !has(access, Perm.MANAGE_MESSAGES)) {
+    throw new HttpError(403, 'Só quem escreveu (ou quem gerencia mensagens) pode tirar a prévia.');
+  }
+  await q.run(`UPDATE messages SET embeds = '[]', embeds_suppressed = TRUE WHERE id = $1`, message.id);
+  await emitMessageUpdate(message.id);
+  res.status(204).end();
 });
 
 messagesRouter.patch('/messages/:id', async (req, res) => {
@@ -170,6 +193,7 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
   await rt.emitToChannel(message.serverId, message.channelId, 'message:update', updated);
   await emitReplyUpdates(message.serverId, message.id);
   res.json(updated);
+  void refreshEmbeds(message.id, content, () => emitMessageUpdate(message.id)).catch((err) => console.error('[prévia] falhou:', err));
 });
 
 messagesRouter.delete('/messages/:id', async (req, res) => {

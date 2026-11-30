@@ -82,6 +82,8 @@ interface MessageRow {
   r_avatar_id: string | null;
   reactions: { emoji: string; userIds: string[] }[];
   attachments: { id: string; filename: string; mime: string; size: number }[];
+  embeds: unknown[];
+  embeds_suppressed: boolean;
 }
 
 export interface PublicUser {
@@ -204,6 +206,8 @@ const toMessage = (m: MessageRow) => ({
   mentions: { users: m.mention_users, roles: m.mention_roles, everyone: m.mention_everyone },
   reactions: m.reactions,
   attachments: m.attachments.map(toAttachment),
+  embeds: m.embeds_suppressed ? [] : m.embeds,
+  embedsSuppressed: m.embeds_suppressed,
 });
 
 export const getUser = (id: string) => q.one<UserRow>('SELECT * FROM users WHERE id = $1', id);
@@ -284,6 +288,7 @@ const MESSAGE_SELECT = `
   SELECT m.id, m.channel_id, c.server_id, m.author_id, m.content, m.created_at, m.edited_at,
          u.username, u.display_name, u.avatar_color, u.avatar_id,
          m.reply_to_id, m.reply_mention, m.mention_users, m.mention_roles, m.mention_everyone,
+         m.embeds, m.embeds_suppressed,
          r.author_id AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,
          ru.username AS r_username, ru.display_name AS r_display_name,
          ru.avatar_color AS r_avatar_color, ru.avatar_id AS r_avatar_id,

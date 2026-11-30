@@ -100,6 +100,18 @@ export interface Message {
   /** na ordem em que cada emoji apareceu */
   reactions: Reaction[];
   attachments: Attachment[];
+  /** prévias de links (M7) */
+  embeds?: Embed[];
+}
+
+export interface Embed {
+  url: string;
+  siteName: string | null;
+  title: string | null;
+  description: string | null;
+  image: string | null;
+  largeImage: boolean;
+  color: string | null;
 }
 
 export interface Attachment {

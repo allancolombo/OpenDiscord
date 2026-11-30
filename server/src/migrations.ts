@@ -360,4 +360,18 @@ CREATE TABLE notification_prefs (
       CREATE INDEX email_tokens_user_idx ON email_tokens (user_id);
     `,
   },
+  {
+    version: 21,
+    name: 'prévia de links',
+    sql: `
+      ALTER TABLE messages ADD COLUMN embeds JSONB NOT NULL DEFAULT '[]';
+      ALTER TABLE messages ADD COLUMN embeds_suppressed BOOLEAN NOT NULL DEFAULT FALSE;
+      -- Cache por endereço (data NULL = a página não tem prévia), para não buscar de novo a cada mensagem.
+      CREATE TABLE link_previews (
+        url TEXT PRIMARY KEY,
+        data JSONB,
+        fetched_at BIGINT NOT NULL
+      );
+    `,
+  },
 ];
