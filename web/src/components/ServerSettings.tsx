@@ -37,7 +37,7 @@ import type { Ban, Member, Role, ServerDetails } from '../types';
 import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
 import { UserVolumeControls } from './UserVolume';
 import { AuditLogTab } from './AuditLog';
-import { FriendButton, MessageButton } from './Friends';
+import { BlockButton, FriendButton, MessageButton } from './Friends';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
 
@@ -749,6 +749,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const access = useAccess(serverId);
   const member = details?.members.find((m) => m.id === userId);
   const meId = useApp((s) => s.me?.id);
+  const relationKind = useApp((s) => s.relationships[userId]?.kind);
   const inVoice = !!details && Object.values(details.voice).some((list) => list.some((p) => p.userId === userId));
 
   if (!details) return null;
@@ -762,6 +763,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const roles = memberRoles(details, member);
   const isOwner = member.id === details.server.ownerId;
   const isDm = serverId === DM_SERVER;
+  const blocked = relationKind === 'blocked';
 
   return (
     <Modal title={member.displayName}>
@@ -781,8 +783,9 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           )}
           {member.id !== meId && (
             <div className="member-card-actions">
-              <MessageButton userId={member.id} />
+              {!blocked && <MessageButton userId={member.id} />}
               <FriendButton user={member} />
+              <BlockButton user={member} />
             </div>
           )}
         </div>

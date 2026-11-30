@@ -161,6 +161,11 @@ function wireSocket(socket: Socket) {
   socket.on('message:new', (raw: Message) => {
     const m = normalizeMessage(raw);
     if (m.serverId === DM_SERVER) bumpDm(m.channelId, m.id, m.createdAt);
+    if (isBlocked(m.author.id)) {
+      // Mensagem de quem eu bloqueei: entra recolhida, sem som nem notificação.
+      applyMessage(m);
+      return;
+    }
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     // Som conforme as preferências de notificação; menção toca mesmo no canal aberto.
@@ -1265,3 +1270,11 @@ export async function closeDm(channelId: string) {
   await api(`/me/dms/${channelId}`, { method: 'DELETE' });
   removeDmLocal(channelId);
 }
+
+/** Bloquear (D3): desfaz amizade e pedidos; a pessoa não manda mais pedido nem mensagem direta. */
+export async function blockUser(userId: string) {
+  setRelationship(await api<Relationship>(`/me/relationships/${userId}/block`, { method: 'POST' }));
+}
+
+/** A pessoa está bloqueada por mim? */
+export const isBlocked = (userId: string) => useApp.getState().relationships[userId]?.kind === 'blocked';

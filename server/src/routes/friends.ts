@@ -106,3 +106,27 @@ friendsRouter.delete('/me/relationships/:userId', async (req, res) => {
   await pushRelationship(targetId, me);
   res.status(204).end();
 });
+
+/**
+ * Bloquear (D3): desfaz amizade e pedidos dos dois lados e impede pedidos e mensagens
+ * diretas entre os dois. Só quem bloqueou sabe do bloqueio.
+ */
+friendsRouter.post('/me/relationships/:userId/block', async (req, res) => {
+  const me = currentUserId(req);
+  const targetId = param(req, 'userId');
+  if (targetId === me) throw new HttpError(400, 'Você não pode bloquear a si mesmo.');
+  if (!(await q.one('SELECT 1 FROM users WHERE id = $1', targetId))) throw new HttpError(404, 'Pessoa não encontrada');
+  await tx(async (t) => {
+    await t.run(
+      `INSERT INTO relationships (user_id, target_id, kind, since) VALUES ($1, $2, 'blocked', $3)
+       ON CONFLICT (user_id, target_id) DO UPDATE SET kind = 'blocked', since = EXCLUDED.since`,
+      me,
+      targetId,
+      Date.now(),
+    );
+    await t.run(`DELETE FROM relationships WHERE user_id = $1 AND target_id = $2 AND kind <> 'blocked'`, targetId, me);
+  });
+  await pushRelationship(me, targetId);
+  await pushRelationship(targetId, me);
+  res.json(await relationshipOut(me, targetId));
+});

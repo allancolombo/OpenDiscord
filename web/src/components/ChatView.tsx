@@ -159,6 +159,13 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const canSend = can(access, Perm.SEND_MESSAGES);
   const canReact = can(access, Perm.ADD_REACTIONS);
   const [reactPicker, setReactPicker] = useState<{ message: Message; style: CSSProperties } | null>(null);
+  // Bloqueio (D3): mensagens de quem eu bloqueei ficam recolhidas, em blocos seguidos.
+  const relationships = useApp((s) => s.relationships);
+  const blockedIds = useMemo(
+    () => new Set(Object.values(relationships).filter((r) => r.kind === 'blocked').map((r) => r.user.id)),
+    [relationships],
+  );
+  const [revealed, setRevealed] = useState<Set<number>>(() => new Set());
 
   function openReactPicker(message: Message, anchor: HTMLElement) {
     const r = anchor.getBoundingClientRect();
@@ -249,6 +256,23 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
       )}
       {items?.map((m, i) => {
         const prev = items[i - 1];
+        const blockedRun = blockedIds.size > 0 && blockedIds.has(m.author.id);
+        const runStart = blockedRun && !(prev && blockedIds.has(prev.author.id));
+        let runId = m.id;
+        if (blockedRun && !runStart) {
+          for (let k = i - 1; k >= 0 && blockedIds.has(items[k]!.author.id); k--) runId = items[k]!.id;
+        }
+        if (blockedRun && !revealed.has(runId)) {
+          if (!runStart) return null;
+          let n = 0;
+          for (let k = i; k < items.length && blockedIds.has(items[k]!.author.id); k++) n++;
+          return (
+            <div key={m.id} className="blocked-run">
+              <span>{n === 1 ? '1 mensagem bloqueada' : `${n} mensagens bloqueadas`}</span>
+              <button onClick={() => setRevealed((r) => new Set(r).add(runId))}>Mostrar</button>
+            </div>
+          );
+        }
         const newDay = !prev || dayKey(prev.createdAt) !== dayKey(m.createdAt);
         const grouped =
           !!prev && !newDay && prev.author.id === m.author.id && m.createdAt - prev.createdAt < 5 * 60_000;
@@ -257,6 +281,22 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
             {newDay && (
               <div className="day-divider">
                 <span>{formatLongDate(m.createdAt)}</span>
+              </div>
+            )}
+            {blockedRun && runStart && (
+              <div className="blocked-run">
+                <span>Mensagens de alguém que você bloqueou</span>
+                <button
+                  onClick={() =>
+                    setRevealed((r) => {
+                      const next = new Set(r);
+                      next.delete(runId);
+                      return next;
+                    })
+                  }
+                >
+                  Ocultar
+                </button>
               </div>
             )}
             <MessageRow
@@ -828,7 +868,12 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   const [text, setText] = useState(() => drafts.get(channel.id) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTypingSent = useRef(0);
-  const canSend = can(useAccess(details.server.id, channel.id), Perm.SEND_MESSAGES);
+  const blockedDm = useApp((s) => {
+    if (channel.type !== 'dm') return false;
+    const other = s.dms.find((d) => d.id === channel.id)?.recipient.id;
+    return !!other && s.relationships[other]?.kind === 'blocked';
+  });
+  const canSend = can(useAccess(details.server.id, channel.id), Perm.SEND_MESSAGES) && !blockedDm;
   const myTimeout = useMyTimeout(details);
   const replying = useApp((s) => s.replying[channel.id]);
   const me = useApp((s) => s.me);
@@ -1112,7 +1157,9 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
               ? channel.type === 'dm'
                 ? `Mensagem para @${channel.name}`
                 : `Conversar em #${channel.name}`
-              : myTimeout
+              : blockedDm
+                ? 'Você bloqueou esta pessoa. Desbloqueie pelo cartão dela para conversar.'
+                : myTimeout
                 ? `Você está de castigo até ${formatUntil(myTimeout)}.`
                 : 'Você não tem permissão para enviar mensagens neste canal.'
           }

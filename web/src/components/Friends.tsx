@@ -3,14 +3,14 @@
  * (online, todos, pendentes) e um campo para mandar pedido pelo nome de usuário.
  */
 import { useMemo, useState, type FormEvent } from 'react';
-import { Check, MessageCircle, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
-import { acceptFriend, closeDm, goHome, openDm, removeRelationship, sendFriendRequest, startDm } from '../actions';
+import { Ban, Check, MessageCircle, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { acceptFriend, blockUser, closeDm, goHome, openDm, removeRelationship, sendFriendRequest, startDm } from '../actions';
 import { closeModal, DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Relationship } from '../types';
 import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
 
-type Tab = 'online' | 'all' | 'pending' | 'add';
+type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'add';
 
 /** Pedidos recebidos ainda sem resposta (para os marcadores). */
 export function usePendingCount() {
@@ -87,10 +87,12 @@ export function FriendsView() {
   );
   const friends = list.filter((r) => r.kind === 'friend');
   const pending = list.filter((r) => r.kind === 'incoming' || r.kind === 'outgoing');
+  const blocked = list.filter((r) => r.kind === 'blocked');
   const [tab, setTab] = useState<Tab>(() => (friends.length ? 'online' : pending.length ? 'pending' : 'add'));
   const [filter, setFilter] = useState('');
 
-  const shown = (tab === 'online' ? friends.filter((r) => r.user.online) : tab === 'all' ? friends : pending).filter((r) => {
+  const base = tab === 'online' ? friends.filter((r) => r.user.online) : tab === 'all' ? friends : tab === 'blocked' ? blocked : pending;
+  const shown = base.filter((r) => {
     const q = filter.trim().toLowerCase();
     return !q || r.user.displayName.toLowerCase().includes(q) || r.user.username.toLowerCase().includes(q);
   });
@@ -100,6 +102,7 @@ export function FriendsView() {
     { id: 'online', label: 'Online' },
     { id: 'all', label: 'Todos' },
     { id: 'pending', label: 'Pendentes', count: incoming },
+    ...(blocked.length || tab === 'blocked' ? [{ id: 'blocked' as const, label: 'Bloqueados' }] : []),
   ];
 
   return (
@@ -131,7 +134,7 @@ export function FriendsView() {
               <Search size={16} className="dim" />
             </label>
             <h2 className="friends-count">
-              {tab === 'online' ? 'Online' : tab === 'all' ? 'Todos os amigos' : 'Pendentes'} — {shown.length}
+              {tab === 'online' ? 'Online' : tab === 'all' ? 'Todos os amigos' : tab === 'blocked' ? 'Bloqueados' : 'Pendentes'} — {shown.length}
             </h2>
             {shown.length === 0 ? (
               <EmptyFriends tab={tab} filtered={!!filter.trim()} onAdd={() => setTab('add')} />
@@ -169,12 +172,14 @@ function EmptyFriends({ tab, filtered, onAdd }: { tab: Tab; filtered: boolean; o
       ? 'Nenhum amigo online agora.'
       : tab === 'all'
         ? 'Você ainda não adicionou ninguém.'
-        : 'Nenhum pedido de amizade pendente.';
+        : tab === 'blocked'
+          ? 'Ninguém bloqueado.'
+          : 'Nenhum pedido de amizade pendente.';
   return (
     <div className="friends-empty dim">
       <Users size={40} />
       <p>{text}</p>
-      {!filtered && tab !== 'pending' && (
+      {!filtered && (tab === 'online' || tab === 'all') && (
         <button className="btn primary" onClick={onAdd}>
           <UserPlus size={16} /> Adicionar amigo
         </button>
@@ -197,7 +202,15 @@ function FriendRow({ rel }: { rel: Relationship }) {
     }
   }
   const subtitle =
-    kind === 'incoming' ? 'Pedido de amizade recebido' : kind === 'outgoing' ? 'Pedido de amizade enviado' : user.online ? 'Online' : 'Offline';
+    kind === 'incoming'
+      ? 'Pedido de amizade recebido'
+      : kind === 'outgoing'
+        ? 'Pedido de amizade enviado'
+        : kind === 'blocked'
+          ? 'Bloqueado'
+          : user.online
+            ? 'Online'
+            : 'Offline';
 
   return (
     <li className="friend-row">
@@ -234,6 +247,11 @@ function FriendRow({ rel }: { rel: Relationship }) {
             aria-label={`${kind === 'incoming' ? 'Recusar' : 'Cancelar pedido para'} ${user.displayName}`}
           >
             <X size={18} />
+          </button>
+        )}
+        {kind === 'blocked' && (
+          <button className="btn ghost sm" disabled={busy} onClick={() => void act(() => removeRelationship(user.id))}>
+            Desbloquear
           </button>
         )}
         {kind === 'friend' && (
@@ -361,6 +379,38 @@ export function MessageButton({ userId }: { userId: string }) {
       }}
     >
       <MessageCircle size={16} /> Mandar mensagem
+    </button>
+  );
+}
+
+/** Bloquear ou desbloquear alguém (cartão do membro). */
+export function BlockButton({ user }: { user: { id: string; displayName: string } }) {
+  const blocked = useApp((s) => s.relationships[user.id]?.kind === 'blocked');
+  if (blocked) {
+    return (
+      <button className="btn ghost sm" onClick={() => void removeRelationship(user.id).catch((err) => toast(errorMessage(err)))}>
+        Desbloquear
+      </button>
+    );
+  }
+  return (
+    <button
+      className="btn ghost sm danger-text"
+      title="Bloquear"
+      onClick={() =>
+        openModal({
+          type: 'confirm',
+          title: `Bloquear ${user.displayName}?`,
+          message:
+            'A pessoa não vai conseguir mandar mensagem direta nem pedido de amizade para você, e a amizade (se houver) é desfeita. ' +
+            'As mensagens dela nos servidores aparecem recolhidas. Ela não é avisada.',
+          confirmLabel: 'Bloquear',
+          danger: true,
+          onConfirm: () => blockUser(user.id),
+        })
+      }
+    >
+      <Ban size={16} /> Bloquear
     </button>
   );
 }

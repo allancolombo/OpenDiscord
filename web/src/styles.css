@@ -3513,3 +3513,24 @@ button.channel {
 .member-card-actions .friend-state {
   margin-top: 0;
 }
+
+/* ---------- bloqueio ---------- */
+
+.blocked-run {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 16px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--text-3);
+  font-size: 13px;
+}
+.blocked-run button {
+  color: var(--accent);
+  font-weight: 600;
+}
+.blocked-run button:hover {
+  text-decoration: underline;
+}
