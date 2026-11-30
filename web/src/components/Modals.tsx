@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-react';
 import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite, updateChannel } from '../actions';
 import { RichText } from './ChatView';
@@ -23,7 +24,11 @@ export function ModalHost() {
     case 'createServer':
       return <CreateServerModal initialTab={modal.tab ?? 'create'} />;
     case 'createChannel':
-      return <CreateChannelModal serverId={modal.serverId} initialType={modal.channelType} />;
+      return modal.channelType === 'category' ? (
+        <CreateCategoryModal serverId={modal.serverId} />
+      ) : (
+        <CreateChannelModal serverId={modal.serverId} initialType={modal.channelType} initialParent={modal.parentId ?? null} />
+      );
     case 'invite':
       return <InviteModal serverId={modal.serverId} />;
     case 'confirm':
@@ -51,22 +56,36 @@ function EditChannelModal({ serverId, channelId }: { serverId: string; channelId
   const channel = useChannel(serverId, channelId);
   const [name, setName] = useState(channel?.name ?? '');
   const [topic, setTopic] = useState(channel?.topic ?? '');
+  const [parentId, setParentId] = useState<string | null>(channel?.parentId ?? null);
   const { busy, error, submit } = useSubmit(() =>
-    updateChannel(channelId, channel?.type === 'text' ? { name, topic: topic.trim() || null } : { name }),
+    updateChannel(
+      channelId,
+      channel?.type === 'category'
+        ? { name }
+        : channel?.type === 'text'
+          ? { name, topic: topic.trim() || null, parentId }
+          : { name, parentId },
+    ),
   );
   if (!channel) return null;
   const isText = channel.type === 'text';
+  const isCategory = channel.type === 'category';
 
   return (
-    <Modal title="Editar canal">
+    <Modal title={isCategory ? 'Editar categoria' : 'Editar canal'}>
       <form onSubmit={submit}>
         <label className="field">
-          <span>Nome do canal</span>
-          <div className="input-icon">
-            {isText ? <Hash size={16} /> : <Volume2 size={16} />}
+          <span>{isCategory ? 'Nome da categoria' : 'Nome do canal'}</span>
+          {isCategory ? (
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
-          </div>
+          ) : (
+            <div className="input-icon">
+              {isText ? <Hash size={16} /> : <Volume2 size={16} />}
+              <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
+            </div>
+          )}
         </label>
+        {!isCategory && <CategorySelect serverId={serverId} value={parentId} onChange={setParentId} />}
         {isText && (
           <label className="field">
             <span>Tópico</span>
@@ -213,10 +232,63 @@ function CreateServerModal({ initialTab }: { initialTab: 'create' | 'join' }) {
   );
 }
 
-function CreateChannelModal({ serverId, initialType }: { serverId: string; initialType: ChannelType }) {
+function CategorySelect({ serverId, value, onChange }: { serverId: string; value: string | null; onChange: (id: string | null) => void }) {
+  const categories = useApp(
+    useShallow((s) => (s.details[serverId]?.channels ?? []).filter((c) => c.type === 'category').sort((a, b) => a.position - b.position)),
+  );
+  return (
+    <label className="field">
+      <span>Categoria</span>
+      <select className="select" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">Sem categoria</option>
+        {categories.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function CreateCategoryModal({ serverId }: { serverId: string }) {
+  const [name, setName] = useState('');
+  const { busy, error, submit } = useSubmit(() => createChannel(serverId, name, 'category'));
+  return (
+    <Modal title="Criar categoria">
+      <form onSubmit={submit}>
+        <label className="field">
+          <span>Nome da categoria</span>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nova categoria" maxLength={40} required />
+        </label>
+        {error && <div className="form-error">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={closeModal}>
+            Cancelar
+          </button>
+          <button className="btn primary" disabled={busy || !name.trim()}>
+            {busy && <LoaderCircle size={16} className="spin" />}
+            Criar categoria
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function CreateChannelModal({
+  serverId,
+  initialType,
+  initialParent,
+}: {
+  serverId: string;
+  initialType: ChannelType;
+  initialParent: string | null;
+}) {
   const [type, setType] = useState<ChannelType>(initialType);
   const [name, setName] = useState('');
-  const { busy, error, submit } = useSubmit(() => createChannel(serverId, name, type));
+  const [parentId, setParentId] = useState<string | null>(initialParent);
+  const { busy, error, submit } = useSubmit(() => createChannel(serverId, name, type, parentId));
 
   return (
     <Modal title="Criar canal">
@@ -254,6 +326,7 @@ function CreateChannelModal({ serverId, initialType }: { serverId: string; initi
             />
           </div>
         </label>
+        <CategorySelect serverId={serverId} value={parentId} onChange={setParentId} />
         {error && <div className="form-error">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={closeModal}>

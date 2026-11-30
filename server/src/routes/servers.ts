@@ -43,11 +43,23 @@ const channelSchema = z.object({
     .trim()
     .min(1, 'Informe o nome do canal')
     .max(40, 'O nome do canal pode ter no máximo 40 caracteres'),
-  type: z.enum(['text', 'voice'], 'Tipo de canal inválido'),
+  type: z.enum(['text', 'voice', 'category'], 'Tipo de canal inválido'),
+  parentId: z.string().max(64).nullable().optional(),
 });
 
+/** A categoria precisa ser deste servidor e ser uma categoria (não existe categoria dentro de categoria). */
+async function resolveParent(serverId: string, type: ChannelType, parentId: string | null | undefined) {
+  if (!parentId) return null;
+  if (type === 'category') throw new HttpError(400, 'Uma categoria não pode ficar dentro de outra.');
+  const parent = await getChannel(parentId);
+  if (!parent || parent.server_id !== serverId || parent.type !== 'category') {
+    throw new HttpError(400, 'Categoria não encontrada.');
+  }
+  return parent.id;
+}
+
 function normalizeChannelName(name: string, type: ChannelType): string {
-  if (type === 'voice') return name;
+  if (type !== 'text') return name;
   const slug = name
     .toLowerCase()
     .replace(/\s+/g, '-')
@@ -99,20 +111,26 @@ serversRouter.post('/servers', async (req, res) => {
       DEFAULT_EVERYONE_PERMISSIONS,
       now,
     );
-    const defaults: [string, ChannelType][] = [
-      ['geral', 'text'],
-      ['avisos', 'text'],
-      ['Geral', 'voice'],
-      ['Transmissões', 'voice'],
+    const defaults: [string, ChannelType, string | null][] = [
+      ['Canais de texto', 'category', null],
+      ['Canais de voz', 'category', null],
+      ['geral', 'text', 'Canais de texto'],
+      ['avisos', 'text', 'Canais de texto'],
+      ['Geral', 'voice', 'Canais de voz'],
+      ['Transmissões', 'voice', 'Canais de voz'],
     ];
-    for (const [position, [channelName, type]] of defaults.entries()) {
+    const categoryIds = new Map<string, string>();
+    for (const [position, [channelName, type, parent]] of defaults.entries()) {
+      const channelId = randomUUID();
+      if (type === 'category') categoryIds.set(channelName, channelId);
       await t.run(
-        'INSERT INTO channels (id, server_id, name, type, position, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
-        randomUUID(),
+        'INSERT INTO channels (id, server_id, name, type, position, parent_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        channelId,
         id,
         channelName,
         type,
         position,
+        parent ? categoryIds.get(parent)! : null,
         now,
       );
     }
@@ -268,14 +286,16 @@ serversRouter.post('/servers/:id/channels', async (req, res) => {
   );
   if ((stats?.n ?? 0) >= 100) throw new HttpError(400, 'Limite de 100 canais por servidor');
 
+  const parentId = await resolveParent(serverId, body.type, body.parentId);
   const id = randomUUID();
   await q.run(
-    'INSERT INTO channels (id, server_id, name, type, position, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
+    'INSERT INTO channels (id, server_id, name, type, position, parent_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
     id,
     serverId,
     normalizeChannelName(body.name, body.type),
     body.type,
     (stats?.p ?? -1) + 1,
+    parentId,
     Date.now(),
   );
   const channel = toChannel((await getChannel(id))!);
@@ -289,9 +309,14 @@ serversRouter.patch('/channels/:id', async (req, res) => {
     z.object({
       name: channelSchema.shape.name.optional(),
       topic: z.string().trim().max(1024, 'O tópico pode ter no máximo 1024 caracteres').nullable().optional(),
+      parentId: z.string().max(64).nullable().optional(),
     }),
     req.body,
   );
+  if (body.parentId !== undefined) {
+    const parentId = await resolveParent(channel.server_id, channel.type, body.parentId);
+    await q.run('UPDATE channels SET parent_id = $2 WHERE id = $1', channel.id, parentId);
+  }
   if (body.name !== undefined) {
     await q.run('UPDATE channels SET name = $2 WHERE id = $1', channel.id, normalizeChannelName(body.name, channel.type));
   }
@@ -307,6 +332,7 @@ serversRouter.patch('/channels/:id', async (req, res) => {
 serversRouter.delete('/channels/:id', async (req, res) => {
   const channel = await requireChannelManager(param(req, 'id'), currentUserId(req));
   rt.kickVoiceChannel(channel.id, 'O canal de voz foi excluído.');
+  // Excluir uma categoria não exclui os canais: eles ficam sem categoria (ON DELETE SET NULL).
   await q.run('DELETE FROM channels WHERE id = $1', channel.id);
   rt.emitToServer(channel.server_id, 'channel:delete', { id: channel.id, serverId: channel.server_id });
   res.status(204).end();

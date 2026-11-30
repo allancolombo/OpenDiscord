@@ -372,7 +372,13 @@ function applyChannelCreate(channel: Channel) {
 }
 
 function applyChannelDelete(channelId: string, serverId: string) {
-  updateDetails(serverId, (d) => ({ ...d, channels: d.channels.filter((c) => c.id !== channelId) }));
+  // Canais de uma categoria excluída ficam sem categoria.
+  updateDetails(serverId, (d) => ({
+    ...d,
+    channels: d.channels
+      .filter((c) => c.id !== channelId)
+      .map((c) => (c.parentId === channelId ? { ...c, parentId: null } : c)),
+  }));
   useApp.setState((s) => {
     const messages = { ...s.messages };
     delete messages[channelId];
@@ -426,26 +432,32 @@ export async function removeServerIcon(serverId: string) {
   applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/icon`, { method: 'DELETE' }));
 }
 
-export async function createChannel(serverId: string, name: string, type: ChannelType) {
-  const channel = await api<Channel>(`/servers/${serverId}/channels`, { method: 'POST', body: { name, type } });
+export async function createChannel(serverId: string, name: string, type: ChannelType, parentId: string | null = null) {
+  const channel = await api<Channel>(`/servers/${serverId}/channels`, { method: 'POST', body: { name, type, parentId } });
   applyChannelCreate(channel);
   if (type === 'text') selectChannel(serverId, channel.id);
 }
 
-export async function updateChannel(channelId: string, patch: { name?: string; topic?: string | null }) {
+export async function updateChannel(
+  channelId: string,
+  patch: { name?: string; topic?: string | null; parentId?: string | null },
+) {
   const channel = await api<Channel>(`/channels/${channelId}`, { method: 'PATCH', body: patch });
   updateDetails(channel.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === channel.id ? channel : x)) }));
 }
 
 export function confirmDeleteChannel(channel: Channel) {
   const label = channel.type === 'text' ? `#${channel.name}` : channel.name;
+  const isCategory = channel.type === 'category';
   openModal({
     type: 'confirm',
-    title: 'Excluir canal',
-    message: `Tem certeza que deseja excluir ${label}? ${
-      channel.type === 'text' ? 'Todas as mensagens serão apagadas.' : 'Quem estiver na chamada será desconectado.'
-    } Isso não pode ser desfeito.`,
-    confirmLabel: 'Excluir canal',
+    title: isCategory ? 'Excluir categoria' : 'Excluir canal',
+    message: isCategory
+      ? `Tem certeza que deseja excluir a categoria ${label}? Os canais dela não são apagados: ficam sem categoria.`
+      : `Tem certeza que deseja excluir ${label}? ${
+          channel.type === 'text' ? 'Todas as mensagens serão apagadas.' : 'Quem estiver na chamada será desconectado.'
+        } Isso não pode ser desfeito.`,
+    confirmLabel: isCategory ? 'Excluir categoria' : 'Excluir canal',
     danger: true,
     onConfirm: async () => {
       await api(`/channels/${channel.id}`, { method: 'DELETE' });

@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   ChevronDown,
+  FolderPlus,
   Hash,
   HeadphoneOff,
   Headphones,
@@ -34,7 +35,7 @@ import {
 import { can, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
-import { cls } from '../util';
+import { cls, readLocal, writeLocal } from '../util';
 import { leaveVoice, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
 import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
@@ -67,8 +68,26 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
     can(access, Perm.KICK_MEMBERS) ||
     can(access, Perm.BAN_MEMBERS);
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
-  const text = details.channels.filter((c) => c.type === 'text');
-  const voice = details.channels.filter((c) => c.type === 'voice');
+  const [collapsed, toggleCollapsed] = useCollapsedCategories();
+  const categories = details.channels.filter((c) => c.type === 'category').sort((a, b) => a.position - b.position);
+  const categoryIds = new Set(categories.map((c) => c.id));
+  const loose = sortChannels(
+    details.channels.filter((c) => c.type !== 'category' && (!c.parentId || !categoryIds.has(c.parentId))),
+  );
+
+  const renderChannel = (c: Channel) =>
+    c.type === 'text' ? (
+      <TextChannelItem key={c.id} channel={c} active={c.id === activeChannelId} unread={!!unread[c.id]} canManage={canChannels} />
+    ) : (
+      <VoiceChannelItem
+        key={c.id}
+        channel={c}
+        active={c.id === activeChannelId}
+        participants={details.voice[c.id] ?? []}
+        members={members}
+        canManage={canChannels}
+      />
+    );
 
   const menu = (fn: () => void) => () => {
     setMenuOpen(false);
@@ -104,6 +123,14 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
                 Criar canal <Plus size={16} />
               </button>
             )}
+            {canChannels && (
+              <button
+                className="menu-item"
+                onClick={menu(() => openModal({ type: 'createChannel', serverId: server.id, channelType: 'category' }))}
+              >
+                Criar categoria <FolderPlus size={16} />
+              </button>
+            )}
             <div className="menu-sep" />
             {access.isOwner ? (
               <button className="menu-item danger" onClick={menu(() => confirmDeleteServer(server))}>
@@ -119,50 +146,108 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
       )}
 
       <div className="channel-scroll">
-        <ChannelGroup
-          title="Canais de texto"
-          onAdd={canChannels ? () => openModal({ type: 'createChannel', serverId: server.id, channelType: 'text' }) : undefined}
-        >
-          {text.map((c) => (
-            <TextChannelItem
-              key={c.id}
-              channel={c}
-              active={c.id === activeChannelId}
-              unread={!!unread[c.id]}
+        {loose.length > 0 && <section className="channel-group loose">{loose.map(renderChannel)}</section>}
+        {categories.map((cat) => {
+          const children = sortChannels(details.channels.filter((c) => c.parentId === cat.id));
+          const isCollapsed = collapsed.has(cat.id);
+          // Recolhida, a categoria ainda mostra o canal aberto e as chamadas com gente.
+          const visible = isCollapsed
+            ? children.filter((c) => c.id === activeChannelId || (details.voice[c.id]?.length ?? 0) > 0)
+            : children;
+          return (
+            <CategoryGroup
+              key={cat.id}
+              category={cat}
+              collapsed={isCollapsed}
+              onToggle={() => toggleCollapsed(cat.id)}
               canManage={canChannels}
-            />
-          ))}
-        </ChannelGroup>
-
-        <ChannelGroup
-          title="Canais de voz"
-          onAdd={canChannels ? () => openModal({ type: 'createChannel', serverId: server.id, channelType: 'voice' }) : undefined}
-        >
-          {voice.map((c) => (
-            <VoiceChannelItem
-              key={c.id}
-              channel={c}
-              active={c.id === activeChannelId}
-              participants={details.voice[c.id] ?? []}
-              members={members}
-              canManage={canChannels}
-            />
-          ))}
-        </ChannelGroup>
+            >
+              {visible.map(renderChannel)}
+            </CategoryGroup>
+          );
+        })}
       </div>
     </>
   );
 }
 
-function ChannelGroup({ title, onAdd, children }: { title: string; onAdd?: () => void; children: ReactNode }) {
+const TYPE_ORDER: Record<Channel['type'], number> = { text: 0, voice: 1, category: 2 };
+
+/** Como no app de referência: texto antes de voz e, dentro de cada tipo, pela posição. */
+export function sortChannels(list: Channel[]): Channel[] {
+  return [...list].sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.position - b.position || a.id.localeCompare(b.id));
+}
+
+const COLLAPSED_KEY = 'opendiscord.collapsedCategories';
+
+function useCollapsedCategories() {
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(readLocal(COLLAPSED_KEY) ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (id: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      writeLocal(COLLAPSED_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  return [collapsed, toggle] as const;
+}
+
+function CategoryGroup({
+  category,
+  collapsed,
+  onToggle,
+  canManage,
+  children,
+}: {
+  category: Channel;
+  collapsed: boolean;
+  onToggle: () => void;
+  canManage: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className="channel-group">
+    <section className={cls('channel-group', collapsed && 'collapsed')}>
       <div className="channel-group-title">
-        <span>{title}</span>
-        {onAdd && (
-          <button className="icon-btn xs" onClick={onAdd} title="Criar canal" aria-label={`Criar canal em ${title}`}>
-            <Plus size={15} />
-          </button>
+        <button className="category-toggle" onClick={onToggle} aria-expanded={!collapsed} title={collapsed ? 'Expandir' : 'Recolher'}>
+          <ChevronDown size={12} className="category-chevron" />
+          <span className="truncate">{category.name}</span>
+        </button>
+        {canManage && (
+          <span className="category-actions">
+            <button
+              className="icon-btn xs"
+              onClick={() => openModal({ type: 'editChannel', channelId: category.id, serverId: category.serverId })}
+              title="Editar categoria"
+              aria-label={`Editar categoria ${category.name}`}
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              className="icon-btn xs"
+              onClick={() => confirmDeleteChannel(category)}
+              title="Excluir categoria"
+              aria-label={`Excluir categoria ${category.name}`}
+            >
+              <Trash size={13} />
+            </button>
+            <button
+              className="icon-btn xs"
+              onClick={() =>
+                openModal({ type: 'createChannel', serverId: category.serverId, channelType: 'text', parentId: category.id })
+              }
+              title="Criar canal"
+              aria-label={`Criar canal em ${category.name}`}
+            >
+              <Plus size={15} />
+            </button>
+          </span>
         )}
       </div>
       {children}

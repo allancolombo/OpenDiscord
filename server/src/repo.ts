@@ -1,7 +1,7 @@
 import { toAttachment } from './attachments.js';
 import { q } from './db.js';
 
-export type ChannelType = 'text' | 'voice';
+export type ChannelType = 'text' | 'voice' | 'category';
 
 export interface UserRow {
   id: string;
@@ -29,6 +29,7 @@ export interface ChannelRow {
   type: ChannelType;
   position: number;
   topic: string | null;
+  parent_id: string | null;
   created_at: number;
 }
 
@@ -115,6 +116,7 @@ export const toChannel = (c: ChannelRow) => ({
   type: c.type,
   position: c.position,
   topic: c.topic,
+  parentId: c.parent_id,
 });
 
 export const toRole = (r: RoleRow) => ({

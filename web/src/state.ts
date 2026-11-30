@@ -5,7 +5,7 @@ export type ServerSettingsTab = 'overview' | 'roles' | 'members' | 'bans';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }
-  | { type: 'createChannel'; serverId: string; channelType: ChannelType }
+  | { type: 'createChannel'; serverId: string; channelType: ChannelType; parentId?: string | null }
   | { type: 'editChannel'; channelId: string; serverId: string }
   | { type: 'channelTopic'; channelId: string; serverId: string }
   | { type: 'invite'; serverId: string }

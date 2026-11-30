@@ -25,7 +25,7 @@ export interface ServerSummary {
   createdAt: number;
 }
 
-export type ChannelType = 'text' | 'voice';
+export type ChannelType = 'text' | 'voice' | 'category';
 
 export interface Channel {
   id: string;
@@ -35,6 +35,8 @@ export interface Channel {
   position: number;
   /** só canais de texto */
   topic: string | null;
+  /** categoria onde o canal está (null = sem categoria) */
+  parentId: string | null;
 }
 
 export interface Role {

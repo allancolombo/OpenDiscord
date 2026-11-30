@@ -174,4 +174,27 @@ ALTER TABLE members ADD COLUMN voice_muted BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE members ADD COLUMN voice_deafened BOOLEAN NOT NULL DEFAULT FALSE;
 `,
   },
+  {
+    version: 8,
+    name: 'categorias de canal',
+    sql: `
+ALTER TABLE channels DROP CONSTRAINT IF EXISTS channels_type_check;
+ALTER TABLE channels ADD CONSTRAINT channels_type_check CHECK (type IN ('text', 'voice', 'category'));
+ALTER TABLE channels ADD COLUMN parent_id TEXT REFERENCES channels(id) ON DELETE SET NULL;
+CREATE INDEX channels_parent_idx ON channels (parent_id);
+-- Servidores existentes mantêm a mesma cara: os canais vão para "Canais de texto" e "Canais de voz".
+INSERT INTO channels (id, server_id, name, type, position, created_at)
+  SELECT gen_random_uuid()::text, s.id, g.name, 'category', g.pos, (extract(epoch FROM now()) * 1000)::bigint
+    FROM servers s
+    CROSS JOIN (VALUES ('Canais de texto', 'text', 0), ('Canais de voz', 'voice', 1)) AS g(name, kind, pos)
+   WHERE EXISTS (SELECT 1 FROM channels c WHERE c.server_id = s.id AND c.type = g.kind);
+UPDATE channels c
+   SET parent_id = cat.id
+  FROM channels cat
+ WHERE cat.server_id = c.server_id
+   AND cat.type = 'category'
+   AND c.type IN ('text', 'voice')
+   AND cat.name = CASE c.type WHEN 'text' THEN 'Canais de texto' ELSE 'Canais de voz' END;
+`,
+  },
 ];

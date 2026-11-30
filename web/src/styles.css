@@ -2867,3 +2867,57 @@ button.member {
 .mod-state {
   color: var(--red);
 }
+
+/* S1 · categorias de canal */
+.field select.select {
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--bg-rail);
+  color: var(--text);
+  padding: 0 10px;
+  font-size: 14px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+.channel-group.loose {
+  margin-top: 8px;
+}
+.category-toggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  margin-left: -6px;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.category-toggle:hover {
+  color: var(--text-2);
+}
+.category-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+.channel-group.collapsed .category-chevron {
+  transform: rotate(-90deg);
+}
+.category-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.category-actions .icon-btn:not(:last-child) {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.channel-group-title:hover .category-actions .icon-btn,
+.category-actions .icon-btn:focus-visible {
+  opacity: 1;
+}
