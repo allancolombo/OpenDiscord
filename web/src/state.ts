@@ -30,6 +30,9 @@ export type ModalState =
   /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
   | { type: 'group'; channelId?: string; preselect?: string[] }
   | { type: 'folder'; folderId: string }
+  /** I3: troca rápida (Ctrl+K) e lista de atalhos (Ctrl+/) */
+  | { type: 'quickSwitcher' }
+  | { type: 'shortcuts' }
   | {
       type: 'confirm';
       title: string;

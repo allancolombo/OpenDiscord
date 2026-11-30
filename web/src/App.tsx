@@ -17,6 +17,7 @@ import { FriendsView } from './components/Friends';
 import { IncomingCall } from './components/IncomingCall';
 import { showPane, useMobileNavigation } from './mobile';
 import { cls } from './util';
+import { installShortcuts } from './shortcuts';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -59,6 +60,8 @@ export function App() {
 }
 
 function Shell() {
+  // I3: atalhos de teclado (Ctrl+K, Alt+setas...).
+  useEffect(() => installShortcuts(), []);
   const activeServerId = useApp((s) => s.activeServerId);
   const details = useApp((s) => (activeServerId ? s.details[activeServerId] : undefined));
   const channelId = useApp((s) => (activeServerId ? s.activeChannelByServer[activeServerId] : undefined));

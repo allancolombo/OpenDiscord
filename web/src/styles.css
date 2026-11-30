@@ -6532,3 +6532,73 @@ img.emoji-footer-big.custom {
 .webhook-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .webhook-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border, #343440); }
 .webhook-badge { font-size: 9px; font-weight: 700; padding: 2px 4px; border-radius: 3px; background: #5b8cff; color: #fff; }
+
+/* I3: troca rápida e atalhos */
+.qs-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 16px;
+}
+.qs-list {
+  margin-top: 10px;
+  max-height: 340px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.qs-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--text-2);
+  text-align: left;
+}
+.qs-item.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.qs-item.unread .qs-label {
+  color: var(--text);
+  font-weight: 700;
+}
+.qs-label {
+  min-width: 0;
+}
+.qs-where {
+  margin-left: auto;
+  max-width: 45%;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.qs-empty {
+  padding: 12px 4px;
+}
+.qs-hint kbd,
+.shortcuts-table kbd {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-input);
+  font-size: 12px;
+}
+.shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.shortcuts-table td {
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+}
+.shortcuts-table td:first-child {
+  white-space: nowrap;
+  width: 1%;
+  padding-right: 16px;
+}
