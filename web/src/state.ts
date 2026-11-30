@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ChannelType, Message, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
+import type { ChannelType, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
 
 export type ServerSettingsTab = 'overview' | 'roles' | 'members' | 'bans' | 'audit';
 
@@ -57,6 +57,8 @@ export interface AppState {
   pendingFiles: Record<string, PendingFile[]>;
   /** channelId -> resposta sendo escrita na caixa de mensagem */
   replying: Record<string, { message: Message; mention: boolean }>;
+  /** userId -> relação comigo (amigos, pedidos) */
+  relationships: Record<string, Relationship>;
   showMembers: boolean;
   modal: ModalState | null;
   toast: string | null;
@@ -77,6 +79,7 @@ export const initialAppState = (): AppState => ({
   mentions: {},
   replying: {},
   pendingFiles: {},
+  relationships: {},
   showMembers: true,
   modal: null,
   toast: null,

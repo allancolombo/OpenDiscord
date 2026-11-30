@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
-import { LoaderCircle, Plus, UserPlus, WifiOff } from 'lucide-react';
+import { LoaderCircle, WifiOff } from 'lucide-react';
 import { bootstrap } from './actions';
-import { openModal, useApp } from './state';
+import { useApp } from './state';
 import { AuthScreen } from './components/AuthScreen';
 import { ChannelSidebar } from './components/ChannelSidebar';
 import { ChatView } from './components/ChatView';
@@ -11,6 +11,7 @@ import { ModalHost } from './components/Modals';
 import { ServerRail } from './components/ServerRail';
 import { VoiceView } from './components/VoiceView';
 import { Logo } from './components/Logo';
+import { FriendsView } from './components/Friends';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -44,7 +45,6 @@ export function App() {
 
 function Shell() {
   const activeServerId = useApp((s) => s.activeServerId);
-  const servers = useApp((s) => s.servers);
   const details = useApp((s) => (activeServerId ? s.details[activeServerId] : undefined));
   const channelId = useApp((s) => (activeServerId ? s.activeChannelByServer[activeServerId] : undefined));
   const showMembers = useApp((s) => s.showMembers);
@@ -52,7 +52,7 @@ function Shell() {
   const channel = details?.channels.find((c) => c.id === channelId);
 
   let main;
-  if (!activeServerId) main = <Welcome hasServers={servers.length > 0} />;
+  if (!activeServerId) main = <FriendsView />;
   else if (!details)
     main = (
       <div className="center-fill">
@@ -82,28 +82,6 @@ function Shell() {
       </main>
       {details && showMembers && channel?.type === 'text' && <MemberList details={details} />}
       <VoiceAudioLayer />
-    </div>
-  );
-}
-
-function Welcome({ hasServers }: { hasServers: boolean }) {
-  return (
-    <div className="welcome">
-      <span className="welcome-logo">
-        <Logo size={64} />
-      </span>
-      <h1>{hasServers ? 'Escolha um servidor' : 'Bem-vindo ao OpenDiscord'}</h1>
-      <p className="dim">
-        Crie um servidor para sua turma, organize canais de texto e de voz, e transmita sua tela ao vivo.
-      </p>
-      <div className="welcome-actions">
-        <button className="btn primary lg" onClick={() => openModal({ type: 'createServer' })}>
-          <Plus size={18} /> Criar servidor
-        </button>
-        <button className="btn ghost lg" onClick={() => openModal({ type: 'createServer', tab: 'join' })}>
-          <UserPlus size={18} /> Entrar com convite
-        </button>
-      </div>
     </div>
   );
 }

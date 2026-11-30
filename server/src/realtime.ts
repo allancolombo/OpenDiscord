@@ -400,9 +400,7 @@ async function handleConnection(socket: Socket) {
       set?.delete(socket.id);
       if (set && set.size === 0) {
         socketsByUser.delete(userId);
-        for (const id of await serverIdsForUser(userId)) {
-          if (!isOnline(userId)) emitToServer(id, 'presence', { userId, online: false });
-        }
+        if (!isOnline(userId)) await broadcastPresence(userId, false, await serverIdsForUser(userId));
       }
     }),
   );
@@ -412,5 +410,15 @@ async function handleConnection(socket: Socket) {
   const serverIds = await serverIdsForUser(userId);
   if (!socket.connected) return;
   for (const id of serverIds) void socket.join(serverRoom(id));
-  if (cameOnline) for (const id of serverIds) emitToServer(id, 'presence', { userId, online: true });
+  if (cameOnline) await broadcastPresence(userId, true, serverIds);
+}
+
+/** Online/offline vai para os servidores da pessoa e para os amigos dela (D2). */
+async function broadcastPresence(userId: string, online: boolean, serverIds: string[]) {
+  for (const id of serverIds) emitToServer(id, 'presence', { userId, online });
+  const friends = await q.all<{ target_id: string }>(
+    `SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`,
+    userId,
+  );
+  for (const f of friends) emitToUser(f.target_id, 'presence', { userId, online });
 }

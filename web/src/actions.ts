@@ -4,6 +4,7 @@ import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
   AuditPage,
+  Relationship,
   Attachment,
   Ban,
   Channel,
@@ -104,6 +105,7 @@ async function startSession(me: User, token: string) {
   useApp.setState({ servers });
   void loadReadStates();
   void loadNotifPrefs();
+  void loadRelationships();
 
   const invite = consumeInviteParam();
   if (invite) {
@@ -115,6 +117,7 @@ async function startSession(me: User, token: string) {
     }
   }
   const last = readLocal(LAST_SERVER_KEY);
+  if (last === HOME) return;
   const target = servers.find((s) => s.id === last) ?? servers[0];
   if (target) await selectServer(target.id);
 }
@@ -196,7 +199,11 @@ function wireSocket(socket: Socket) {
           changed = true;
         }
       }
-      return changed ? { details } : s;
+      const rel = s.relationships[userId];
+      const relationships = rel && rel.user.online !== online
+        ? { ...s.relationships, [userId]: { ...rel, user: { ...rel.user, online } } }
+        : s.relationships;
+      return changed || relationships !== s.relationships ? { details, relationships } : s;
     });
   });
 
@@ -261,6 +268,14 @@ function wireSocket(socket: Socket) {
 
   socket.on('user:update', (user: User) => applyUserUpdate(user));
 
+  socket.on('relationship:update', (rel: Relationship) => {
+    const before = useApp.getState().relationships[rel.user.id]?.kind;
+    setRelationship(rel);
+    if (rel.kind === 'incoming' && before !== 'incoming') toast(`${rel.user.displayName} mandou um pedido de amizade.`);
+    if (rel.kind === 'friend' && before === 'outgoing') toast(`${rel.user.displayName} aceitou seu pedido de amizade.`);
+  });
+  socket.on('relationship:remove', ({ userId }: { userId: string }) => dropRelationship(userId));
+
   socket.on('server:added', (s: ServerSummary) => addServerLocal(s));
   socket.on('server:update', (s: ServerSummary) => applyServerUpdate(s));
   socket.on('server:delete', ({ id }: { id: string }) => {
@@ -286,10 +301,10 @@ async function resync() {
         : {},
     });
     await Promise.all(Object.keys(useApp.getState().details).map((id) => loadDetails(id)));
-    await Promise.all([loadReadStates(), loadNotifPrefs()]);
+    await Promise.all([loadReadStates(), loadNotifPrefs(), loadRelationships()]);
     const { activeServerId } = useApp.getState();
     if (activeServerId && ids.has(activeServerId)) await selectServer(activeServerId);
-    else if (servers[0]) await selectServer(servers[0].id);
+    else if (activeServerId && servers[0]) await selectServer(servers[0].id);
     else useApp.setState({ activeServerId: null });
   } catch (err) {
     console.warn('[resync]', err);
@@ -319,6 +334,14 @@ setNotificationRule(shouldNotify);
 setNotificationOpener((serverId, channelId) => {
   void selectServer(serverId).then(() => selectChannel(serverId, channelId));
 });
+
+/** Marca no localStorage que a última tela foi o início (amigos). */
+const HOME = '@home';
+
+export function goHome() {
+  useApp.setState({ activeServerId: null });
+  writeLocal(LAST_SERVER_KEY, HOME);
+}
 
 export async function selectServer(serverId: string) {
   useApp.setState({ activeServerId: serverId });
@@ -955,7 +978,9 @@ function applyUserUpdate(user: User) {
           : d,
       ]),
     );
-    return { me: s.me?.id === user.id ? { ...s.me, ...user } : s.me, details };
+    const rel = s.relationships[user.id];
+    const relationships = rel ? { ...s.relationships, [user.id]: { ...rel, user: { ...rel.user, ...user } } } : s.relationships;
+    return { me: s.me?.id === user.id ? { ...s.me, ...user } : s.me, details, relationships };
   });
 }
 
@@ -1075,4 +1100,47 @@ export function applyTimeout(serverId: string, userId: string, timeoutUntil: num
 
 export async function disconnectMember(serverId: string, userId: string) {
   await api(`/servers/${serverId}/members/${userId}/disconnect`, { method: 'POST' });
+}
+
+// ---------------------------------------------------------------------------
+// Amigos (D2)
+// ---------------------------------------------------------------------------
+
+export async function loadRelationships() {
+  try {
+    const list = await api<Relationship[]>('/me/relationships');
+    useApp.setState({ relationships: Object.fromEntries(list.map((r) => [r.user.id, r])) });
+  } catch (err) {
+    console.warn('[amigos]', err);
+  }
+}
+
+function setRelationship(rel: Relationship) {
+  useApp.setState((s) => ({ relationships: { ...s.relationships, [rel.user.id]: rel } }));
+}
+
+function dropRelationship(userId: string) {
+  useApp.setState((s) => {
+    if (!s.relationships[userId]) return s;
+    const relationships = { ...s.relationships };
+    delete relationships[userId];
+    return { relationships };
+  });
+}
+
+/** Pedido pelo nome de usuário (com ou sem @). Se a pessoa já tinha pedido, vira amizade. */
+export async function sendFriendRequest(username: string) {
+  const rel = await api<Relationship>('/me/relationships', { method: 'POST', body: { username } });
+  setRelationship(rel);
+  return rel;
+}
+
+export async function acceptFriend(userId: string) {
+  setRelationship(await api<Relationship>(`/me/relationships/${userId}`, { method: 'PUT' }));
+}
+
+/** Desfaz amizade, cancela pedido enviado ou recusa pedido recebido. */
+export async function removeRelationship(userId: string) {
+  await api(`/me/relationships/${userId}`, { method: 'DELETE' });
+  dropRelationship(userId);
 }

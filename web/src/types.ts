@@ -150,3 +150,12 @@ export interface AuditPage {
   users: User[];
   hasMore: boolean;
 }
+
+export type RelationshipKind = 'friend' | 'outgoing' | 'incoming' | 'blocked';
+
+/** Relação com outra pessoa, do meu ponto de vista (D2). */
+export interface Relationship {
+  user: User & { online: boolean };
+  kind: RelationshipKind;
+  since: number;
+}

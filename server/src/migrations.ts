@@ -284,4 +284,19 @@ CREATE TABLE notification_prefs (
       CREATE INDEX audit_log_server_idx ON audit_log (server_id, created_at DESC);
     `,
   },
+  {
+    version: 16,
+    name: 'amigos e pedidos de amizade',
+    // Uma linha por ponto de vista: amizade e pedido têm as duas pontas; bloqueio (D3) só a de quem bloqueou.
+    sql: `
+      CREATE TABLE relationships (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        target_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('friend', 'outgoing', 'incoming', 'blocked')),
+        since BIGINT NOT NULL,
+        PRIMARY KEY (user_id, target_id)
+      );
+      CREATE INDEX relationships_target_idx ON relationships (target_id);
+    `,
+  },
 ];

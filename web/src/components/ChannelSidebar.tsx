@@ -43,6 +43,7 @@ import { cls, readLocal, writeLocal } from '../util';
 import { leaveVoice, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
 import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
+import { HomeSidebar } from './Friends';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
   return (
@@ -50,9 +51,7 @@ export function ChannelSidebar({ details, activeChannelId }: { details?: ServerD
       {details ? (
         <ServerChannels details={details} activeChannelId={activeChannelId} />
       ) : (
-        <div className="sidebar-empty">
-          <header className="sidebar-header static">OpenDiscord</header>
-        </div>
+        <HomeSidebar />
       )}
       <VoicePanel />
       <UserPanel />

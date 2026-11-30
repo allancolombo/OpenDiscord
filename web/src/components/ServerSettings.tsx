@@ -37,6 +37,7 @@ import type { Ban, Member, Role, ServerDetails } from '../types';
 import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
 import { UserVolumeControls } from './UserVolume';
 import { AuditLogTab } from './AuditLog';
+import { FriendButton } from './Friends';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
 
@@ -775,6 +776,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           <div className="dim small">
             {isOwner ? 'Dono do servidor · ' : ''}Membro desde {formatDateTime(member.joinedAt)}
           </div>
+          {member.id !== meId && <FriendButton user={member} />}
         </div>
       </div>
       <div className="field">

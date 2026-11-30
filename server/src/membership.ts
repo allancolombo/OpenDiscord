@@ -25,4 +25,7 @@ export async function broadcastUserUpdate(user: UserRow) {
   const payload = toPublicUser(user);
   for (const serverId of await serverIdsForUser(user.id)) rt.emitToServer(serverId, 'user:update', payload);
   rt.emitToUser(user.id, 'user:update', payload);
+  // Amigos também veem o nome e a foto novos (D2).
+  const friends = await q.all<{ target_id: string }>('SELECT target_id FROM relationships WHERE user_id = $1', user.id);
+  for (const f of friends) rt.emitToUser(f.target_id, 'user:update', payload);
 }

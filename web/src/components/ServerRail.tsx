@@ -1,11 +1,12 @@
 import { useState, type DragEvent } from 'react';
 import { Plus, Volume2 } from 'lucide-react';
-import { reorderServers, selectServer } from '../actions';
+import { goHome, reorderServers, selectServer } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { openModal, useApp } from '../state';
 import { useVoice } from '../voice/store';
 import { cls, initials } from '../util';
 import { Logo } from './Logo';
+import { usePendingCount } from './Friends';
 
 export function ServerRail() {
   const servers = useApp((s) => s.servers);
@@ -20,6 +21,7 @@ export function ServerRail() {
       .map(([, serverId]) => serverId),
   );
   const mentions = useApp((s) => s.mentions);
+  const pending = usePendingCount();
   const mentionsByServer = new Map<string, number>();
   for (const m of Object.values(mentions)) mentionsByServer.set(m.serverId, (mentionsByServer.get(m.serverId) ?? 0) + m.count);
   // Arrastar para reordenar: a ordem é só sua.
@@ -38,9 +40,22 @@ export function ServerRail() {
 
   return (
     <nav className="rail" aria-label="Servidores">
-      <div className="rail-logo" title="OpenDiscord">
-        <Logo size={30} />
-      </div>
+      <button
+        className={cls('rail-item home', !activeId && 'active')}
+        onClick={goHome}
+        title="Início: amigos"
+        aria-label="Início"
+      >
+        <span className={cls('rail-pill', !activeId && 'active')} />
+        <span className="rail-logo">
+          <Logo size={30} />
+        </span>
+        {pending > 0 && (
+          <span className="rail-mentions" aria-label={`${pending} pedidos de amizade`}>
+            {pending}
+          </span>
+        )}
+      </button>
       <div className="rail-sep" />
       <div className="rail-list">
         {servers.map((s) => {
