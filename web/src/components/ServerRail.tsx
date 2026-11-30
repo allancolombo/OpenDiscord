@@ -15,6 +15,8 @@ import {
   type Block,
 } from '../serverLayout';
 import type { ServerFolder, ServerSummary } from '../types';
+import { contextMenuProps } from './ContextMenu';
+import { serverMenu } from './menus';
 import { cls, initials, readLocal, writeLocal } from '../util';
 import { Logo } from './Logo';
 import { usePendingCount } from './Friends';
@@ -135,6 +137,7 @@ export function ServerRail() {
         key={s.id}
         className={cls('rail-item', active && 'active', inFolder && 'in-folder')}
         onClick={() => void selectServer(s.id)}
+        {...contextMenuProps(() => serverMenu(s), s.name)}
         title={s.name}
         aria-label={s.name}
         draggable

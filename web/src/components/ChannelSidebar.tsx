@@ -52,6 +52,8 @@ import { keyLabel } from '../voice/settings';
 import { useVoice } from '../voice/store';
 import type { NetLevel, NetStat } from '../voice/netStats';
 import { Avatar } from './Avatar';
+import { contextMenuProps } from './ContextMenu';
+import { channelMenu, memberMenu } from './menus';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
@@ -368,7 +370,7 @@ function CategoryGroup({
 }) {
   return (
     <section className={cls('channel-group', collapsed && 'collapsed')}>
-      <div className="channel-group-title" {...dnd}>
+      <div className="channel-group-title" {...dnd} {...contextMenuProps(() => channelMenu(category), category.name)}>
         <button className="category-toggle" onClick={onToggle} aria-expanded={!collapsed} title={collapsed ? 'Expandir' : 'Recolher'}>
           <ChevronDown size={12} className="category-chevron" />
           <span className="truncate">{category.name}</span>
@@ -431,6 +433,7 @@ function TextChannelItem({
   return (
     <div
       {...dnd}
+      {...contextMenuProps(() => channelMenu(channel), `#${channel.name}`)}
       className={cls('channel', active && 'active', unread && 'unread', muted && 'muted')}
       onClick={() => selectChannel(channel.serverId, channel.id)}
       role="button"
@@ -508,6 +511,7 @@ function VoiceChannelItem({
     <div className="voice-channel">
       <div
         {...dnd}
+        {...contextMenuProps(() => channelMenu(channel), channel.name)}
         className={cls('channel', active && 'active', connectedHere && 'connected', unread && 'unread')}
         onClick={open}
         role="button"
@@ -566,6 +570,7 @@ function VoiceChannelItem({
             return (
               <li
                 key={p.socketId}
+                {...(m ? contextMenuProps(() => memberMenu(m, channel.serverId), m.displayName) : {})}
                 className={cls('voice-user', p.screen && 'streaming')}
                 onClick={() => (p.screen ? watchStream(channel.serverId, channel.id, p.socketId) : open())}
                 title={p.screen ? `Assistir à transmissão de ${m?.displayName ?? 'usuário'}` : undefined}

@@ -87,7 +87,11 @@ readsRouter.post('/channels/:id/ack', async (req, res) => {
   const channel = await getChannel(param(req, 'id'));
   const access = channel ? await getChannelAccess(channel.server_id, channel.id, me) : null;
   if (!channel || !isMessageChannel(channel.type) || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
-  const { messageId } = parse(z.object({ messageId: z.number().int().min(0) }), req.body);
+  // I2: sem messageId ("marcar como lido" pelo menu), vale até a mensagem mais nova do canal.
+  const body = parse(z.object({ messageId: z.number().int().min(0).optional() }), req.body ?? {});
+  const messageId =
+    body.messageId ??
+    Number((await q.one<{ id: string | null }>('SELECT max(id)::text AS id FROM messages WHERE channel_id = $1', channel.id))?.id ?? 0);
   const row = await q.one<{ last_read_id: string }>(
     `INSERT INTO read_states (user_id, channel_id, last_read_id) VALUES ($1, $2, $3)
      ON CONFLICT (user_id, channel_id) DO UPDATE SET last_read_id = GREATEST(read_states.last_read_id, EXCLUDED.last_read_id)

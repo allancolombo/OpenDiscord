@@ -1784,6 +1784,17 @@ export function releaseUnread(channelId: string) {
   markRead(channelId);
 }
 
+/** I2: marca um canal como lido até a mensagem mais nova (pelo menu de contexto). */
+export async function markChannelRead(channelId: string) {
+  useApp.setState((s) => {
+    const heldUnread = { ...s.heldUnread };
+    delete heldUnread[channelId];
+    return { heldUnread };
+  });
+  await api(`/channels/${channelId}/ack`, { method: 'POST', body: {} });
+  clearChannelBadges(channelId);
+}
+
 /** Marca todos os canais do servidor como lidos. */
 export async function markServerRead(serverId: string) {
   await api(`/servers/${serverId}/ack`, { method: 'POST' });

@@ -5,6 +5,8 @@ import { openModal } from '../state';
 import type { Member, ServerDetails } from '../types';
 import { cls, formatUntil } from '../util';
 import { Avatar } from './Avatar';
+import { contextMenuProps } from './ContextMenu';
+import { memberMenu } from './menus';
 import { presenceOf } from '../presence';
 
 /**
@@ -50,6 +52,7 @@ function MemberGroup({ title, members, details }: { title: string; members: Memb
           key={m.id}
           className={cls('member', !m.online && 'offline')}
           onClick={() => openModal({ type: 'member', serverId: details.server.id, userId: m.id })}
+          {...contextMenuProps(() => memberMenu(m, details.server.id), m.displayName)}
         >
           <Avatar user={m} size={32} status={presenceOf(m)} />
           <span className="member-names">

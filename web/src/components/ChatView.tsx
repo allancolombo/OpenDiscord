@@ -33,6 +33,7 @@ import {
   Upload,
   Users,
   X,
+  Copy,
   MessageSquare,
 } from 'lucide-react';
 import { BULK_MAX, clearSelection, startSelection, toggleSelected, useSelection } from '../selection';
@@ -88,6 +89,8 @@ import {
 } from '../emoji/data';
 import { useVoice } from '../voice/store';
 import { VoiceView } from './VoiceView';
+import { contextMenuProps } from './ContextMenu';
+import { memberMenu } from './menus';
 import { MobileMenuButton } from './MobileMenuButton';
 import { SearchBox } from './Search';
 import { isMobile, showPane } from '../mobile';
@@ -584,9 +587,44 @@ function MessageRow({
   const openProfile = member
     ? () => openModal({ type: 'member', serverId: message.serverId, userId: member.id })
     : undefined;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const authorMenu = contextMenuProps(() => memberMenu(author, message.serverId), author.displayName);
+  const copy = (text: string, done: string) =>
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => toast(done))
+      .catch(() => toast('Não foi possível copiar.'));
+
+  // I2: as mesmas ações da barra, mais copiar o texto, no clique direito ou toque longo.
+  const menu = contextMenuProps(
+    () =>
+      editing || selecting
+        ? []
+        : [
+            canReact && { label: 'Adicionar reação', icon: <SmilePlus size={15} />, onClick: () => rowRef.current && onAddReaction(message, rowRef.current) },
+            canReply && { label: 'Responder', icon: <CornerUpLeft size={15} />, onClick: () => setReplying(message.channelId, { message, mention: true }) },
+            canEdit && { label: 'Editar', icon: <Pencil size={15} />, onClick: () => setEditing(true) },
+            canPin && {
+              label: message.pinned ? 'Desafixar' : 'Fixar',
+              icon: message.pinned ? <PinOff size={15} /> : <Pin size={15} />,
+              onClick: () => void setPinned(message, !message.pinned).catch((err) => toast(errorMessage(err))),
+            },
+            'sep',
+            !!message.content && { label: 'Copiar texto', icon: <Copy size={15} />, onClick: () => copy(message.content, 'Texto copiado.') },
+            { label: 'Copiar link', icon: <Link2 size={15} />, onClick: () => copy(messageLink(message), 'Link da mensagem copiado.') },
+            { label: 'Marcar como não lida', icon: <MailWarning size={15} />, onClick: () => void markUnread(message).catch((err) => toast(errorMessage(err))) },
+            'sep',
+            canModerate && message.reactions.length > 0 && { label: 'Limpar reações', icon: <Eraser size={15} />, onClick: () => confirmClearReactions(message), danger: true },
+            canModerate && !!message.serverId && { label: 'Selecionar várias', icon: <ListChecks size={15} />, onClick: () => startSelection(message.channelId, message.id) },
+            canDelete && { label: 'Apagar mensagem', icon: <Trash size={15} />, onClick: () => confirmDeleteMessage(message), danger: true },
+          ],
+    'Mensagem',
+  );
 
   return (
     <div
+      ref={rowRef}
+      {...menu}
       id={`msg-${message.id}`}
       className={cls('msg', grouped && 'grouped', editing && 'editing', mentionsMe && 'mentions-me', selecting && 'selectable', selected && 'selected')}
       aria-selected={selecting ? selected : undefined}
@@ -614,7 +652,7 @@ function MessageRow({
         {grouped ? (
           <span className="msg-hover-time">{formatTime(message.createdAt)}</span>
         ) : (
-          <button className="msg-avatar" onClick={openProfile} disabled={!openProfile} aria-label={`Perfil de ${author.displayName}`}>
+          <button className="msg-avatar" onClick={openProfile} disabled={!openProfile} aria-label={`Perfil de ${author.displayName}`} {...authorMenu}>
             <Avatar user={author} size={40} />
           </button>
         )}
@@ -622,7 +660,7 @@ function MessageRow({
       <div className="msg-body">
         {!grouped && (
           <div className="msg-head">
-            <button className="msg-author" style={{ color: nameColor }} onClick={openProfile} disabled={!openProfile}>
+            <button className="msg-author" style={{ color: nameColor }} onClick={openProfile} disabled={!openProfile} {...authorMenu}>
               {author.displayName}
             </button>
             <span className="msg-time">{formatDateTime(message.createdAt)}</span>
@@ -1501,6 +1539,15 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     update(next);
     el?.focus();
   }
+
+  // I2: "Mencionar" no menu de uma pessoa insere o @nome aqui.
+  const insertRef = useRef(insertAtCaret);
+  insertRef.current = insertAtCaret;
+  useEffect(() => {
+    const onInsert = (e: Event) => insertRef.current((e as CustomEvent<string>).detail);
+    window.addEventListener('od:composer-insert', onInsert);
+    return () => window.removeEventListener('od:composer-insert', onInsert);
+  }, []);
 
   function chooseMention(item: MentionItem) {
     if (!mention) return;
