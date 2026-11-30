@@ -103,4 +103,15 @@ CREATE TABLE messages (
 CREATE INDEX messages_channel_idx ON messages (channel_id, id);
 `,
   },
+  {
+    version: 2,
+    name: 'respostas a mensagens',
+    sql: `
+-- Sem chave estrangeira de propósito: se a original for apagada, a resposta
+-- continua sabendo que era uma resposta e mostra "mensagem apagada".
+ALTER TABLE messages ADD COLUMN reply_to_id BIGINT;
+ALTER TABLE messages ADD COLUMN reply_mention BOOLEAN NOT NULL DEFAULT TRUE;
+CREATE INDEX messages_reply_to_idx ON messages (reply_to_id) WHERE reply_to_id IS NOT NULL;
+`,
+  },
 ];

@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Hash, LoaderCircle, Pencil, Trash, Users } from 'lucide-react';
+import { AtSign, CornerUpLeft, Hash, LoaderCircle, Pencil, Trash, Users, X } from 'lucide-react';
 import { confirmDeleteMessage, editMessage, emitTyping, loadMessages, sendMessage } from '../actions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
-import { openModal, toast, useApp } from '../state';
-import type { Channel, Member, Message, ServerDetails } from '../types';
+import { openModal, setReplying, toast, useApp } from '../state';
+import type { Channel, Member, Message, MessageReply, ServerDetails } from '../types';
 import { cls, dayKey, errorMessage, formatDateTime, formatLongDate, formatTime } from '../util';
 import { Avatar } from './Avatar';
 
@@ -38,7 +38,9 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const data = useApp((s) => s.messages[channel.id]);
   const me = useApp((s) => s.me)!;
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
-  const canModerate = can(useAccess(details.server.id), Perm.MANAGE_MESSAGES);
+  const access = useAccess(details.server.id);
+  const canModerate = can(access, Perm.MANAGE_MESSAGES);
+  const canSend = can(access, Perm.SEND_MESSAGES);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -107,6 +109,11 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
               nameColor={roleColor(details, members.get(m.author.id))}
               canEdit={m.author.id === me.id}
               canDelete={m.author.id === me.id || canModerate}
+              canReply={canSend}
+              mentionsMe={
+                m.author.id !== me.id && m.replyMention && m.replyTo?.deleted === false && m.replyTo.author.id === me.id
+              }
+              members={members}
             />
           </Fragment>
         );
@@ -122,6 +129,9 @@ function MessageRow({
   nameColor,
   canEdit,
   canDelete,
+  canReply,
+  mentionsMe,
+  members,
 }: {
   message: Message;
   grouped: boolean;
@@ -129,15 +139,24 @@ function MessageRow({
   nameColor?: string;
   canEdit: boolean;
   canDelete: boolean;
+  canReply: boolean;
+  mentionsMe: boolean;
+  members: Map<string, Member>;
 }) {
   const [editing, setEditing] = useState(false);
+  // Uma resposta sempre mostra cabeçalho próprio, mesmo seguida de outra do mesmo autor.
+  grouped = grouped && !message.replyTo;
   const author = member ?? message.author;
   const openProfile = member
     ? () => openModal({ type: 'member', serverId: message.serverId, userId: member.id })
     : undefined;
 
   return (
-    <div className={cls('msg', grouped && 'grouped', editing && 'editing')}>
+    <div
+      id={`msg-${message.id}`}
+      className={cls('msg', grouped && 'grouped', editing && 'editing', mentionsMe && 'mentions-me')}
+    >
+      {message.replyTo && <ReplyPreview reply={message.replyTo} members={members} />}
       <div className="msg-gutter">
         {grouped ? (
           <span className="msg-hover-time">{formatTime(message.createdAt)}</span>
@@ -165,8 +184,18 @@ function MessageRow({
           </div>
         )}
       </div>
-      {!editing && (canEdit || canDelete) && (
+      {!editing && (canReply || canEdit || canDelete) && (
         <div className="msg-actions">
+          {canReply && (
+            <button
+              className="icon-btn xs"
+              onClick={() => setReplying(message.channelId, { message, mention: true })}
+              title="Responder"
+              aria-label="Responder mensagem"
+            >
+              <CornerUpLeft size={15} />
+            </button>
+          )}
           {canEdit && (
             <button className="icon-btn xs" onClick={() => setEditing(true)} title="Editar" aria-label="Editar mensagem">
               <Pencil size={15} />
@@ -186,6 +215,38 @@ function MessageRow({
       )}
     </div>
   );
+}
+
+/** Linha acima de uma resposta com o trecho da mensagem original. */
+function ReplyPreview({ reply, members }: { reply: MessageReply; members: Map<string, Member> }) {
+  if (reply.deleted) {
+    return (
+      <div className="msg-reply deleted">
+        <span className="msg-reply-text">A mensagem original foi apagada.</span>
+      </div>
+    );
+  }
+  const author = members.get(reply.author.id) ?? reply.author;
+  return (
+    <button className="msg-reply" onClick={() => jumpToMessage(reply.id)} title="Ir para a mensagem original">
+      <Avatar user={author} size={16} />
+      <span className="msg-reply-author">{author.displayName}</span>
+      <span className="msg-reply-text truncate">{reply.content.replace(/\s+/g, ' ')}</span>
+    </button>
+  );
+}
+
+function jumpToMessage(id: number) {
+  const el = document.getElementById(`msg-${id}`);
+  if (!el) {
+    toast('A mensagem original é antiga demais e não está carregada. Role para cima para encontrá-la.');
+    return;
+  }
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.remove('flash');
+  void el.offsetWidth; // reinicia a animação se clicar de novo
+  el.classList.add('flash');
+  window.setTimeout(() => el.classList.remove('flash'), 2500);
 }
 
 function EditBox({ message, onDone }: { message: Message; onDone: () => void }) {
@@ -320,6 +381,12 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTypingSent = useRef(0);
   const canSend = can(useAccess(details.server.id), Perm.SEND_MESSAGES);
+  const replying = useApp((s) => s.replying[channel.id]);
+  const me = useApp((s) => s.me);
+
+  useEffect(() => {
+    if (replying) ref.current?.focus();
+  }, [replying]);
 
   useEffect(() => {
     setText(drafts.get(channel.id) ?? '');
@@ -344,18 +411,26 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   async function send() {
     const content = text.trim();
     if (!content) return;
+    const reply = replying;
     update('');
+    setReplying(channel.id, null);
     lastTypingSent.current = 0;
     try {
-      await sendMessage(channel.id, content);
+      await sendMessage(channel.id, content, reply ? { messageId: reply.message.id, mention: reply.mention } : null);
     } catch (err) {
       setText(content);
       drafts.set(channel.id, content);
+      if (reply) setReplying(channel.id, reply);
       toast(errorMessage(err));
     }
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Escape' && replying) {
+      e.preventDefault();
+      setReplying(channel.id, null);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void send();
@@ -364,7 +439,34 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
 
   return (
     <div className="composer-wrap">
-      <div className={cls('composer', !canSend && 'locked')}>
+      {replying && canSend && (
+        <div className="reply-bar">
+          <span className="truncate">
+            Respondendo a <strong>{details.members.find((m) => m.id === replying.message.author.id)?.displayName ?? replying.message.author.displayName}</strong>
+          </span>
+          <div className="spacer" />
+          {replying.message.author.id !== me?.id && (
+            <button
+              className={cls('reply-mention', replying.mention && 'on')}
+              onClick={() => setReplying(channel.id, { ...replying, mention: !replying.mention })}
+              title={replying.mention ? 'O autor será avisado. Clique para não avisar.' : 'O autor não será avisado. Clique para avisar.'}
+              aria-pressed={replying.mention}
+            >
+              <AtSign size={14} />
+              {replying.mention ? 'mencionar' : 'sem menção'}
+            </button>
+          )}
+          <button
+            className="icon-btn xs"
+            onClick={() => setReplying(channel.id, null)}
+            title="Cancelar resposta (Esc)"
+            aria-label="Cancelar resposta"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      <div className={cls('composer', !canSend && 'locked', replying && canSend && 'replying')}>
         <textarea
           ref={ref}
           rows={1}

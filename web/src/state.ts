@@ -41,6 +41,8 @@ export interface AppState {
   typing: Record<string, Record<string, number>>;
   /** channelId -> serverId, para canais com mensagens não lidas */
   unread: Record<string, string>;
+  /** channelId -> resposta sendo escrita na caixa de mensagem */
+  replying: Record<string, { message: Message; mention: boolean }>;
   showMembers: boolean;
   modal: ModalState | null;
   toast: string | null;
@@ -58,6 +60,7 @@ export const initialAppState = (): AppState => ({
   messages: {},
   typing: {},
   unread: {},
+  replying: {},
   showMembers: true,
   modal: null,
   toast: null,
@@ -90,4 +93,13 @@ export function findParticipant(socketId: string): VoiceParticipant | undefined 
     }
   }
   return undefined;
+}
+
+export function setReplying(channelId: string, reply: { message: Message; mention: boolean } | null) {
+  useApp.setState((s) => {
+    const replying = { ...s.replying };
+    if (reply) replying[channelId] = reply;
+    else delete replying[channelId];
+    return { replying };
+  });
 }

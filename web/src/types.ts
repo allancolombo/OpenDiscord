@@ -43,6 +43,11 @@ export interface Role {
   isDefault: boolean;
 }
 
+/** Mensagem citada numa resposta. */
+export type MessageReply =
+  | { id: number; deleted: true }
+  | { id: number; deleted: false; content: string; author: User };
+
 export interface Message {
   id: number;
   channelId: string;
@@ -51,6 +56,9 @@ export interface Message {
   createdAt: number;
   editedAt: number | null;
   author: User;
+  replyTo: MessageReply | null;
+  /** a resposta avisa o autor da original */
+  replyMention: boolean;
 }
 
 export interface VoiceParticipant {

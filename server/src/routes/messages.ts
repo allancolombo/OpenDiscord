@@ -4,16 +4,22 @@ import { q } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { getAccess, has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
-import { getChannel, getMessage, listMessages, type ChannelRow } from '../repo.js';
+import { getChannel, getMessage, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
 
 export const messagesRouter = Router();
 
-const contentSchema = z.object({
-  content: z
-    .string('Mensagem vazia')
-    .trim()
-    .min(1, 'Mensagem vazia')
-    .max(2000, 'A mensagem pode ter no máximo 2000 caracteres'),
+const content = z
+  .string('Mensagem vazia')
+  .trim()
+  .min(1, 'Mensagem vazia')
+  .max(2000, 'A mensagem pode ter no máximo 2000 caracteres');
+
+const contentSchema = z.object({ content });
+
+const sendSchema = z.object({
+  content,
+  replyTo: z.number().int().positive().nullish(),
+  replyMention: z.boolean().optional(),
 });
 
 async function requireTextChannel(channelId: string, userId: string): Promise<{ channel: ChannelRow; access: Access }> {
@@ -47,14 +53,25 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
   const me = currentUserId(req);
   const { channel, access } = await requireTextChannel(param(req, 'id'), me);
   if (!has(access, Perm.SEND_MESSAGES)) throw new HttpError(403, 'Você não tem permissão para enviar mensagens aqui.');
-  const { content } = parse(contentSchema, req.body);
+  const body = parse(sendSchema, req.body);
+  let replyTo: number | null = null;
+  if (body.replyTo) {
+    const original = await getMessage(body.replyTo);
+    if (!original || original.channelId !== channel.id) {
+      throw new HttpError(400, 'Só dá para responder a mensagens deste canal.');
+    }
+    replyTo = original.id;
+  }
   rateLimit(me);
   const row = await q.one<{ id: number }>(
-    'INSERT INTO messages (channel_id, author_id, content, created_at) VALUES ($1, $2, $3, $4) RETURNING id',
+    `INSERT INTO messages (channel_id, author_id, content, created_at, reply_to_id, reply_mention)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
     channel.id,
     me,
-    content,
+    body.content,
     Date.now(),
+    replyTo,
+    body.replyMention ?? true,
   );
   const message = (await getMessage(row!.id))!;
   rt.emitToServer(channel.server_id, 'message:new', message);
@@ -70,6 +87,7 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
   await q.run('UPDATE messages SET content = $2, edited_at = $3 WHERE id = $1', message.id, content, Date.now());
   const updated = (await getMessage(message.id))!;
   rt.emitToServer(message.serverId, 'message:update', updated);
+  await emitReplyUpdates(message.serverId, message.id);
   res.json(updated);
 });
 
@@ -83,5 +101,14 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
   }
   await q.run('DELETE FROM messages WHERE id = $1', message.id);
   rt.emitToServer(message.serverId, 'message:delete', { id: message.id, channelId: message.channelId });
+  await emitReplyUpdates(message.serverId, message.id);
   res.status(204).end();
 });
+
+/** A original mudou ou sumiu: reenvia as respostas para o trecho citado acompanhar. */
+async function emitReplyUpdates(serverId: string, originalId: number) {
+  for (const id of await listReplyIds(originalId)) {
+    const reply = await getMessage(id);
+    if (reply) rt.emitToServer(serverId, 'message:update', reply);
+  }
+}

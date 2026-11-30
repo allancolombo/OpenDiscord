@@ -148,7 +148,10 @@ function wireSocket(socket: Socket) {
   socket.on('message:new', (m: Message) => {
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
-    if (m.author.id !== s.me?.id && (activeChannel !== m.channelId || document.hidden)) playSound('message');
+    const repliedToMe = !!m.replyMention && m.replyTo?.deleted === false && m.replyTo.author.id === s.me?.id;
+    if (m.author.id !== s.me?.id && (repliedToMe || activeChannel !== m.channelId || document.hidden)) {
+      playSound('message');
+    }
     applyMessage(m);
   });
   socket.on('message:update', (m: Message) => applyMessageUpdate(m));
@@ -546,13 +549,24 @@ function applyMessageUpdate(m: Message) {
 function applyMessageDelete(id: number, channelId: string) {
   useApp.setState((s) => {
     const cur = s.messages[channelId];
-    if (!cur) return s;
-    return setChannelMessages(s, channelId, { items: cur.items.filter((x) => x.id !== id) });
+    const next: Partial<AppState> = {};
+    if (cur) Object.assign(next, setChannelMessages(s, channelId, { items: cur.items.filter((x) => x.id !== id) }));
+    if (s.replying[channelId]?.message.id === id) {
+      const replying = { ...s.replying };
+      delete replying[channelId];
+      next.replying = replying;
+    }
+    return next;
   });
 }
 
-export async function sendMessage(channelId: string, content: string) {
-  applyMessage(await api<Message>(`/channels/${channelId}/messages`, { method: 'POST', body: { content } }));
+export async function sendMessage(
+  channelId: string,
+  content: string,
+  reply?: { messageId: number; mention: boolean } | null,
+) {
+  const body = reply ? { content, replyTo: reply.messageId, replyMention: reply.mention } : { content };
+  applyMessage(await api<Message>(`/channels/${channelId}/messages`, { method: 'POST', body }));
 }
 
 export async function editMessage(id: number, content: string) {

@@ -54,6 +54,14 @@ interface MessageRow {
   display_name: string;
   avatar_color: string;
   avatar_id: string | null;
+  reply_to_id: number | null;
+  reply_mention: boolean;
+  r_author_id: string | null;
+  r_content: string | null;
+  r_username: string | null;
+  r_display_name: string | null;
+  r_avatar_color: string | null;
+  r_avatar_id: string | null;
 }
 
 export interface PublicUser {
@@ -104,6 +112,26 @@ export const toRole = (r: RoleRow) => ({
   isDefault: r.is_default,
 });
 
+/** Trecho da mensagem original mostrado na resposta. */
+export const REPLY_SNIPPET_LENGTH = 100;
+
+function toReply(m: MessageRow) {
+  if (m.reply_to_id === null) return null;
+  if (m.r_author_id === null) return { id: m.reply_to_id, deleted: true as const };
+  return {
+    id: m.reply_to_id,
+    deleted: false as const,
+    content: m.r_content!.slice(0, REPLY_SNIPPET_LENGTH),
+    author: toPublicUser({
+      id: m.r_author_id,
+      username: m.r_username!,
+      display_name: m.r_display_name!,
+      avatar_color: m.r_avatar_color!,
+      avatar_id: m.r_avatar_id,
+    }),
+  };
+}
+
 const toMessage = (m: MessageRow) => ({
   id: m.id,
   channelId: m.channel_id,
@@ -118,6 +146,8 @@ const toMessage = (m: MessageRow) => ({
     avatar_color: m.avatar_color,
     avatar_id: m.avatar_id,
   }),
+  replyTo: toReply(m),
+  replyMention: m.reply_mention,
 });
 
 export const getUser = (id: string) => q.one<UserRow>('SELECT * FROM users WHERE id = $1', id);
@@ -172,10 +202,24 @@ export async function listMembers(serverId: string, isOnline: (userId: string) =
 
 const MESSAGE_SELECT = `
   SELECT m.id, m.channel_id, c.server_id, m.author_id, m.content, m.created_at, m.edited_at,
-         u.username, u.display_name, u.avatar_color, u.avatar_id
+         u.username, u.display_name, u.avatar_color, u.avatar_id,
+         m.reply_to_id, m.reply_mention,
+         r.author_id AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,
+         ru.username AS r_username, ru.display_name AS r_display_name,
+         ru.avatar_color AS r_avatar_color, ru.avatar_id AS r_avatar_id
     FROM messages m
     JOIN users u ON u.id = m.author_id
-    JOIN channels c ON c.id = m.channel_id`;
+    JOIN channels c ON c.id = m.channel_id
+    LEFT JOIN messages r ON r.id = m.reply_to_id
+    LEFT JOIN users ru ON ru.id = r.author_id`;
+
+export type PublicMessage = ReturnType<typeof toMessage>;
+
+/** Respostas a uma mensagem (para avisar os clientes quando a original muda). */
+export async function listReplyIds(messageId: number): Promise<number[]> {
+  const rows = await q.all<{ id: number }>('SELECT id FROM messages WHERE reply_to_id = $1', messageId);
+  return rows.map((r) => r.id);
+}
 
 export async function getMessage(id: number) {
   if (!Number.isSafeInteger(id) || id <= 0) return undefined;
