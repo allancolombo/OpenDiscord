@@ -12,6 +12,7 @@ import { cls, errorMessage } from '../util';
 import { MemberModal, ServerSettingsModal } from './ServerSettings';
 import { ProfileModal, VoiceSettingsModal } from './SettingsModals';
 import { AccountModal } from './AccountModal';
+import { GroupPickerModal } from './Groups';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -52,6 +53,8 @@ export function ModalHost() {
       return <NotificationSettingsModal serverId={modal.serverId} channelId={modal.channelId} />;
     case 'channelTopic':
       return <ChannelTopicModal serverId={modal.serverId} channelId={modal.channelId} />;
+    case 'group':
+      return <GroupPickerModal channelId={modal.channelId} preselect={modal.preselect} />;
   }
 }
 

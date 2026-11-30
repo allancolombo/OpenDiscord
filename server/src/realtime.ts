@@ -196,6 +196,11 @@ async function broadcastDmVoice(channelId: string) {
 
 /** Pode ligar na conversa: sem bloqueio e ainda amigos ou num servidor em comum. */
 async function canCallDm(channelId: string, userId: string): Promise<string | null> {
+  const group = await q.one<{ dm_group: boolean }>('SELECT dm_group FROM channels WHERE id = $1', channelId);
+  if (group?.dm_group) {
+    const inside = await q.one('SELECT 1 FROM dm_participants WHERE channel_id = $1 AND user_id = $2', channelId, userId);
+    return inside ? null : 'Conversa não encontrada.';
+  }
   const other = await q.one<{ user_id: string }>(
     'SELECT user_id FROM dm_participants WHERE channel_id = $1 AND user_id <> $2',
     channelId,

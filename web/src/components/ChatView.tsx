@@ -16,6 +16,11 @@ import {
   PhoneMissed,
   ArrowRight,
   Pencil,
+  UserPlus,
+  UserMinus,
+  LogOut,
+  Crown,
+  Image as ImageIcon,
   Pin,
   PinOff,
   Smile,
@@ -55,6 +60,7 @@ import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate,
 import { Avatar } from './Avatar';
 import { CustomEmoji, MentionContext, RichText } from './Markdown';
 import { InboxButton } from './Inbox';
+import { DmAvatar, GroupHeaderButtons, GroupTitle } from './Groups';
 import { reactionKey, toPlainText } from '../markdown';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import {
@@ -67,7 +73,6 @@ import {
   withSkin,
   type EmojiEntry,
 } from '../emoji/data';
-import { presenceOf } from '../presence';
 import { useVoice } from '../voice/store';
 import { VoiceView } from './VoiceView';
 import { MobileMenuButton } from './MobileMenuButton';
@@ -88,6 +93,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
   // Chamada privada (D5): alguém na chamada desta conversa, ou eu.
   const dmCallActive = channel.type === 'dm' && (details.voice[channel.id]?.length ?? 0) > 0;
   const inThisCall = useVoice((v) => v.status !== 'idle' && v.channelId === channel.id);
+  const dmGroup = useApp((s) => (channel.type === 'dm' ? s.dms.find((d) => d.id === channel.id && d.group) : undefined));
 
   return (
     <section
@@ -124,7 +130,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
       <header className="main-header">
         <MobileMenuButton />
         {channel.type === 'dm' ? <DmHeaderAvatar channelId={channel.id} /> : <Hash size={22} className="dim" />}
-        <h1 className="truncate channel-title">{channel.name}</h1>
+        {dmGroup ? <GroupTitle dm={dmGroup} /> : <h1 className="truncate channel-title">{channel.name}</h1>}
         {channel.type === 'dm' ? null : channel.topic ? (
           <button
             className="channel-topic truncate"
@@ -154,6 +160,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
             <Phone size={20} />
           </button>
         )}
+        {dmGroup && <GroupHeaderButtons dm={dmGroup} />}
         {channel.type !== 'dm' && <SearchBox details={details} />}
         <PinsButton channel={channel} />
         {channel.type !== 'dm' && (
@@ -200,6 +207,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const canPin = canModerate || can(access, Perm.PIN_MESSAGES);
   const canSend = can(access, Perm.SEND_MESSAGES);
   const canReact = can(access, Perm.ADD_REACTIONS);
+  const isGroup = useApp((s) => channel.type === 'dm' && !!s.dms.find((d) => d.id === channel.id)?.group);
   const [reactPicker, setReactPicker] = useState<{ message: Message; style: CSSProperties } | null>(null);
   // Bloqueio (D3): mensagens de quem eu bloqueei ficam recolhidas, em blocos seguidos.
   const relationships = useApp((s) => s.relationships);
@@ -306,7 +314,11 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
             <>
               <DmHeaderAvatar channelId={channel.id} size={72} />
               <h2>{channel.name}</h2>
-              <p className="dim">Este é o começo da sua conversa privada com {channel.name}. Só vocês dois veem estas mensagens.</p>
+              <p className="dim">
+                {isGroup
+                  ? `Este é o começo do grupo ${channel.name}. Só quem está no grupo vê estas mensagens.`
+                  : `Este é o começo da sua conversa privada com ${channel.name}. Só vocês dois veem estas mensagens.`}
+              </p>
             </>
           ) : (
             <>
@@ -326,16 +338,18 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
       )}
       {items?.map((m, i) => {
         const prev = items[i - 1];
-        const blockedRun = blockedIds.size > 0 && blockedIds.has(m.author.id);
-        const runStart = blockedRun && !(prev && blockedIds.has(prev.author.id));
+        // Avisos automáticos (entrada, fixar…) não contam como mensagem da pessoa bloqueada.
+        const isBlocked = (x: Message) => blockedIds.has(x.author.id) && (x.type ?? 'default') === 'default';
+        const blockedRun = blockedIds.size > 0 && isBlocked(m);
+        const runStart = blockedRun && !(prev && isBlocked(prev));
         let runId = m.id;
         if (blockedRun && !runStart) {
-          for (let k = i - 1; k >= 0 && blockedIds.has(items[k]!.author.id); k--) runId = items[k]!.id;
+          for (let k = i - 1; k >= 0 && isBlocked(items[k]!); k--) runId = items[k]!.id;
         }
         if (blockedRun && !revealed.has(runId)) {
           if (!runStart) return null;
           let n = 0;
-          for (let k = i; k < items.length && blockedIds.has(items[k]!.author.id); k++) n++;
+          for (let k = i; k < items.length && isBlocked(items[k]!); k++) n++;
           return (
             <div key={m.id} className="blocked-run">
               <span>{n === 1 ? '1 mensagem bloqueada' : `${n} mensagens bloqueadas`}</span>
@@ -793,6 +807,7 @@ function SystemMessage({ message, author, canDelete }: { message: Message; autho
     );
   }
   if (message.type === 'call') return <CallNotice message={message} author={author} />;
+  if (message.type?.startsWith('group_')) return <GroupNotice message={message} author={author} />;
   if (message.type === 'pin') {
     return (
       <div id={`msg-${message.id}`} className="msg system pin">
@@ -844,6 +859,42 @@ function formatDuration(ms: number) {
   const h = Math.floor(m / 60);
   const rest = m % 60;
   return `${h} ${h === 1 ? 'hora' : 'horas'}${rest ? ` e ${rest} min` : ''}`;
+}
+
+/** D4: avisos do grupo (entrou, saiu, nome, ícone, dono). */
+function GroupNotice({ message, author }: { message: Message; author: { displayName: string } }) {
+  const details = useContext(MentionContext);
+  let info: { userId?: string; name?: string } = {};
+  try {
+    info = JSON.parse(message.content || '{}');
+  } catch {
+    /* sem dados */
+  }
+  const who = <strong>{author.displayName}</strong>;
+  const target = <strong>{details?.members.find((m) => m.id === info.userId)?.displayName ?? 'alguém'}</strong>;
+  const [icon, text] =
+    message.type === 'group_add'
+      ? [<UserPlus size={16} key="i" />, <>{who} adicionou {target} ao grupo.</>]
+      : message.type === 'group_remove'
+        ? [<UserMinus size={16} key="i" />, <>{who} tirou {target} do grupo.</>]
+        : message.type === 'group_leave'
+          ? [<LogOut size={16} key="i" />, <>{who} saiu do grupo.</>]
+          : message.type === 'group_name'
+            ? [<Pencil size={16} key="i" />, info.name ? <>{who} mudou o nome do grupo para <strong>{info.name}</strong>.</> : <>{who} tirou o nome do grupo.</>]
+            : message.type === 'group_icon'
+              ? [<ImageIcon size={16} key="i" />, <>{who} trocou o ícone do grupo.</>]
+              : [<Crown size={16} key="i" />, <>{who} passou o grupo para {target}.</>];
+  return (
+    <div id={`msg-${message.id}`} className={cls('msg system group', message.type)}>
+      <span className={cls('system-icon', message.type === 'group_add' && 'join', (message.type === 'group_remove' || message.type === 'group_leave') && 'leave')}>
+        {icon}
+      </span>
+      <span className="system-text">
+        {text}
+        <span className="msg-time"> {formatDateTime(message.createdAt)}</span>
+      </span>
+    </div>
+  );
 }
 
 /** M12: aviso de chamada na conversa privada. */
@@ -1136,7 +1187,7 @@ function autosize(el: HTMLTextAreaElement) {
 function DmHeaderAvatar({ channelId, size = 26 }: { channelId: string; size?: number }) {
   const dm = useApp((s) => s.dms.find((d) => d.id === channelId));
   if (!dm) return null;
-  return <Avatar user={dm.recipient} size={size} status={presenceOf(dm.recipient)} />;
+  return <DmAvatar dm={dm} size={size} />;
 }
 
 /** Fim do meu castigo neste servidor (ou null). Ao acabar, libera sozinho. */
@@ -1156,9 +1207,12 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   const [text, setText] = useState(() => drafts.get(channel.id) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTypingSent = useRef(0);
+  const isGroupChat = useApp((s) => channel.type === 'dm' && !!s.dms.find((d) => d.id === channel.id)?.group);
   const blockedDm = useApp((s) => {
     if (channel.type !== 'dm') return false;
-    const other = s.dms.find((d) => d.id === channel.id)?.recipient.id;
+    const dm = s.dms.find((d) => d.id === channel.id);
+    if (dm?.group) return false;
+    const other = dm?.recipient.id;
     return !!other && s.relationships[other]?.kind === 'blocked';
   });
   const canSend = can(useAccess(details.server.id, channel.id), Perm.SEND_MESSAGES) && !blockedDm;
@@ -1453,7 +1507,9 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           placeholder={
             canSend
               ? channel.type === 'dm'
-                ? `Mensagem para @${channel.name}`
+                ? isGroupChat
+                  ? `Mensagem para ${channel.name}`
+                  : `Mensagem para @${channel.name}`
                 : `Conversar em #${channel.name}`
               : blockedDm
                 ? 'Você bloqueou esta pessoa. Desbloqueie pelo cartão dela para conversar.'

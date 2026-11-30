@@ -44,6 +44,10 @@ export interface ChannelRow {
   topic: string | null;
   parent_id: string | null;
   created_at: number;
+  /** grupo privado (D4) */
+  dm_group?: boolean;
+  dm_owner_id?: string | null;
+  icon_id?: string | null;
 }
 
 export interface RoleRow {

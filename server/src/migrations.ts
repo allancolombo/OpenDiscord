@@ -439,4 +439,15 @@ CREATE TABLE notification_prefs (
       CREATE INDEX messages_mention_everyone_idx ON messages (channel_id, id) WHERE mention_everyone;
     `,
   },
+  {
+    version: 27,
+    name: 'grupos privados',
+    sql: `
+      -- Grupo privado (D4): conversa 'dm' com até 10 pessoas, nome e ícone opcionais e um dono.
+      ALTER TABLE channels ADD COLUMN dm_group BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE channels ADD COLUMN dm_owner_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+      ALTER TABLE channels ADD COLUMN icon_id TEXT;
+      ALTER TABLE dm_participants ADD COLUMN joined_at BIGINT NOT NULL DEFAULT 0;
+    `,
+  },
 ];

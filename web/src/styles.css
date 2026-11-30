@@ -4787,3 +4787,134 @@ img.emoji-footer-big.custom {
   width: 100%;
   margin-top: 6px;
 }
+
+/* ---------- grupos privados (D4) ---------- */
+
+.dm-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dm-new-group {
+  color: var(--text-3);
+}
+.dm-new-group:hover {
+  color: var(--text);
+}
+.dm-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.dm-sub {
+  font-size: 11px;
+}
+.group-avatar {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--accent);
+  color: #fff;
+  flex-shrink: 0;
+}
+.group-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.group-avatar-stack {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-block;
+}
+.group-avatar-stack .back {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.group-avatar-stack .front {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+.group-avatar-stack .front .avatar {
+  box-shadow: 0 0 0 2px var(--bg-2, #1b1e27);
+}
+.group-title {
+  background: none;
+  border: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: text;
+  min-width: 0;
+}
+.group-title:hover {
+  background: var(--bg-hover);
+}
+.group-title-input {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  background: var(--bg-input, #11131a);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 2px 6px;
+  min-width: 200px;
+}
+.group-pick-list {
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 10px 0;
+  display: grid;
+  gap: 2px;
+}
+.group-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.group-pick:hover,
+.group-pick.on {
+  background: var(--bg-hover);
+}
+.group-pick input {
+  margin-left: auto;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.group-panel-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.group-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.group-member:hover {
+  background: var(--bg-hover);
+}
+.group-owner {
+  color: #f0b232;
+  display: inline-flex;
+}
+.group-leave {
+  margin: 8px 14px 14px;
+}
+.system-icon.leave {
+  color: var(--danger, #ed4245);
+}

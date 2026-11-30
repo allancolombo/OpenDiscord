@@ -281,8 +281,15 @@ function wireSocket(socket: Socket) {
           changed = true;
         }
       }
-      const dms = s.dms.some((d) => d.recipient.id === userId && (d.recipient.online !== online || d.recipient.status !== status))
-        ? s.dms.map((d) => (d.recipient.id === userId ? { ...d, recipient: { ...d.recipient, online, status } } : d))
+      const dms = s.dms.some(
+        (d) =>
+          (d.recipient.id === userId && (d.recipient.online !== online || d.recipient.status !== status)) ||
+          d.group?.recipients.some((u) => u.id === userId),
+      )
+        ? s.dms.map((d) => {
+            const set = <T extends { id: string }>(u: T) => (u.id === userId ? { ...u, online, status } : u);
+            return { ...d, recipient: set(d.recipient), group: d.group ? { ...d.group, recipients: d.group.recipients.map(set) } : d.group };
+          })
         : s.dms;
       if (dms !== s.dms) {
         changed = true;
@@ -1293,13 +1300,15 @@ function buildDmDetails(
   });
   const members = new Map<string, Member>();
   if (me) members.set(me.id, asMember(me, true));
-  for (const d of dms) members.set(d.recipient.id, asMember(d.recipient, d.recipient.online));
+  for (const d of dms) {
+    for (const u of d.group?.recipients ?? [d.recipient]) members.set(u.id, asMember(u, u.online));
+  }
   return {
     server: { id: DM_SERVER, name: 'Mensagens diretas', ownerId: '', iconUrl: null, createdAt: 0 },
     channels: dms.map((d) => ({
       id: d.id,
       serverId: DM_SERVER,
-      name: d.recipient.displayName,
+      name: dmTitle(d),
       type: 'dm' as const,
       position: 0,
       topic: null,
@@ -1726,4 +1735,54 @@ export async function loadMentions(f: MentionFilters & { serverId?: string; befo
 
 export async function dismissMention(messageId: number) {
   await api(`/me/mentions/${messageId}`, { method: 'DELETE' });
+}
+
+// ---------------------------------------------------------------------------
+// Grupos privados (D4)
+// ---------------------------------------------------------------------------
+
+export const MAX_GROUP = 10;
+
+/** Nome da conversa: o do grupo, ou os nomes das pessoas. */
+export function dmTitle(d: DirectMessage): string {
+  if (!d.group) return d.recipient.displayName;
+  if (d.group.name) return d.group.name;
+  const names = d.group.recipients.map((u) => u.displayName);
+  return names.length ? names.join(', ') : 'Grupo sem ninguém';
+}
+
+export async function createGroup(userIds: string[]) {
+  const dm = await api<DirectMessage>('/me/groups', { method: 'POST', body: { userIds } });
+  upsertDm(dm);
+  openDm(dm.id);
+}
+
+export async function addToGroup(channelId: string, userIds: string[]) {
+  for (const id of userIds) upsertDm(await api<DirectMessage>(`/me/groups/${channelId}/members/${id}`, { method: 'PUT' }));
+}
+
+export async function removeFromGroup(channelId: string, userId: string) {
+  await api(`/me/groups/${channelId}/members/${userId}`, { method: 'DELETE' });
+}
+
+export async function leaveGroup(channelId: string) {
+  const me = useApp.getState().me;
+  if (!me) return;
+  await api(`/me/groups/${channelId}/members/${me.id}`, { method: 'DELETE' });
+  removeDmLocal(channelId);
+}
+
+export async function renameGroup(channelId: string, name: string) {
+  upsertDm(await api<DirectMessage>(`/me/groups/${channelId}`, { method: 'PATCH', body: { name } }));
+}
+
+export async function setGroupIcon(channelId: string, file: File | null) {
+  const dm = file
+    ? await api<DirectMessage>(`/me/groups/${channelId}/icon`, { method: 'PUT', file: await squareImage(file, 256) })
+    : await api<DirectMessage>(`/me/groups/${channelId}/icon`, { method: 'DELETE' });
+  upsertDm(dm);
+}
+
+export async function transferGroup(channelId: string, userId: string) {
+  upsertDm(await api<DirectMessage>(`/me/groups/${channelId}/owner`, { method: 'PUT', body: { userId } }));
 }

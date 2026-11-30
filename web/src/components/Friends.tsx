@@ -4,7 +4,8 @@
  */
 import { useMemo, useState, type FormEvent } from 'react';
 import { Ban, Check, MessageCircle, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
-import { acceptFriend, blockUser, closeDm, goHome, openDm, removeRelationship, sendFriendRequest, startDm } from '../actions';
+import { acceptFriend, blockUser, closeDm, dmTitle, goHome, openDm, removeRelationship, sendFriendRequest, startDm } from '../actions';
+import { DmAvatar } from './Groups';
 import { closeModal, DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Relationship } from '../types';
 import { cls, errorMessage } from '../util';
@@ -39,7 +40,17 @@ export function HomeSidebar() {
             </span>
           )}
         </button>
-        <h3 className="dm-heading">Mensagens diretas</h3>
+        <h3 className="dm-heading">
+          Mensagens diretas
+          <button
+            className="icon-btn xs dm-new-group"
+            title="Nova conversa em grupo"
+            aria-label="Nova conversa em grupo"
+            onClick={() => openModal({ type: 'group' })}
+          >
+            <Plus size={14} />
+          </button>
+        </h3>
         {dms.length === 0 && <p className="dim small dm-empty">Abra uma conversa pela lista de amigos ou pelo cartão de alguém.</p>}
         {dms.map((d) => {
           const count = mentions[d.id]?.count ?? 0;
@@ -48,13 +59,20 @@ export function HomeSidebar() {
               key={d.id}
               role="button"
               tabIndex={0}
-              aria-label={`Conversa com ${d.recipient.displayName}${count ? `, ${count} mensagens novas` : ''}`}
+              aria-label={`Conversa com ${dmTitle(d)}${count ? `, ${count} mensagens novas` : ''}`}
               className={cls('channel dm-item', activeDm === d.id && 'active', !!unread[d.id] && activeDm !== d.id && 'unread')}
               onClick={() => openDm(d.id)}
               onKeyDown={(e) => e.key === 'Enter' && openDm(d.id)}
             >
-              <Avatar user={d.recipient} size={28} status={presenceOf(d.recipient)} />
-              <span className="channel-name truncate">{d.recipient.displayName}</span>
+              <DmAvatar dm={d} size={28} />
+              <span className="dm-names">
+                <span className="channel-name truncate">{dmTitle(d)}</span>
+                {d.group && (
+                  <span className="dm-sub dim truncate">
+                    {d.group.recipients.length + 1} {d.group.recipients.length ? 'membros' : 'membro'}
+                  </span>
+                )}
+              </span>
               {count > 0 && activeDm !== d.id ? (
                 <span className="mention-badge" aria-label={`${count} mensagens novas`}>
                   {Math.min(count, 99)}
@@ -63,7 +81,7 @@ export function HomeSidebar() {
                 <button
                   className="dm-close"
                   title="Fechar conversa"
-                  aria-label={`Fechar conversa com ${d.recipient.displayName}`}
+                  aria-label={`Fechar conversa com ${dmTitle(d)}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     void closeDm(d.id).catch((err) => toast(errorMessage(err)));

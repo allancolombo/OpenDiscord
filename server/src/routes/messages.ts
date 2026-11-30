@@ -120,7 +120,7 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     if (original.type !== 'default') throw new HttpError(400, 'Não dá para responder a um aviso automático.');
     replyTo = original.id;
   }
-  if (channel.type === 'dm') {
+  if (channel.type === 'dm' && !channel.dm_group) {
     // Bloqueio (D3) ou ninguém mais em comum: a conversa fica só para leitura.
     const other = await q.one<{ user_id: string }>(
       'SELECT user_id FROM dm_participants WHERE channel_id = $1 AND user_id <> $2',

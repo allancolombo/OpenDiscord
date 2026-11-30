@@ -206,9 +206,20 @@ export interface Relationship {
 }
 
 /** Conversa privada (D1), como aparece na lista do início. */
+export type DmUser = User & { online: boolean; status?: Presence };
+
 export interface DirectMessage {
   id: string;
-  recipient: User & { online: boolean; status?: Presence };
+  /** a outra pessoa (no grupo, a primeira das outras) */
+  recipient: DmUser;
   lastMessageId: number;
   lastActivityAt: number;
+  /** grupo privado (D4); null na conversa a dois */
+  group?: {
+    name: string | null;
+    iconUrl: string | null;
+    ownerId: string | null;
+    /** todos menos eu */
+    recipients: DmUser[];
+  } | null;
 }
