@@ -425,4 +425,18 @@ CREATE TABLE notification_prefs (
       UPDATE roles SET permissions = permissions | 16777216 WHERE permissions & 2 <> 0;
     `,
   },
+  {
+    version: 26,
+    name: 'caixa de menções',
+    sql: `
+      -- Menções que a pessoa tirou da caixa (a mensagem continua no canal).
+      CREATE TABLE mention_dismissals (
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        message_id BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        PRIMARY KEY (user_id, message_id)
+      );
+      CREATE INDEX messages_mention_roles_idx ON messages USING GIN (mention_roles);
+      CREATE INDEX messages_mention_everyone_idx ON messages (channel_id, id) WHERE mention_everyone;
+    `,
+  },
 ];

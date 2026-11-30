@@ -13,6 +13,7 @@ import { authRouter } from './routes/auth.js';
 import { mediaPublicRouter } from './routes/media.js';
 import { messagesRouter } from './routes/messages.js';
 import { emojisRouter } from './routes/emojis.js';
+import { inboxRouter } from './routes/inbox.js';
 import { profileRouter } from './routes/profile.js';
 import { rolesRouter } from './routes/roles.js';
 import { readsRouter } from './routes/reads.js';
@@ -43,7 +44,7 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api/media', mediaPublicRouter);
 app.use('/api/attachments', attachmentsPublicRouter);
 app.use('/api/auth', authRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, inboxRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

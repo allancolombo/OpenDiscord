@@ -1705,3 +1705,25 @@ export async function deleteEmoji(emoji: CustomEmoji) {
   await api(`/emojis/${emoji.id}`, { method: 'DELETE' });
   updateDetails(emoji.serverId, (d) => ({ ...d, emojis: (d.emojis ?? []).filter((e) => e.id !== emoji.id) }));
 }
+
+// ---------------------------------------------------------------------------
+// Caixa de menções (N4)
+// ---------------------------------------------------------------------------
+
+export interface MentionFilters {
+  everyone: boolean;
+  roles: boolean;
+  thisServer: boolean;
+}
+
+export async function loadMentions(f: MentionFilters & { serverId?: string; before?: number }) {
+  const qs = new URLSearchParams({ everyone: f.everyone ? '1' : '0', roles: f.roles ? '1' : '0' });
+  if (f.serverId) qs.set('serverId', f.serverId);
+  if (f.before) qs.set('before', String(f.before));
+  const page = await api<{ messages: Message[]; hasMore: boolean }>(`/me/mentions?${qs}`);
+  return { messages: page.messages.map(normalizeMessage), hasMore: page.hasMore };
+}
+
+export async function dismissMention(messageId: number) {
+  await api(`/me/mentions/${messageId}`, { method: 'DELETE' });
+}

@@ -4750,3 +4750,40 @@ img.emoji-footer-big.custom {
   border-color: var(--accent);
   outline: none;
 }
+
+/* ---------- caixa de menções (N4) ---------- */
+
+.inbox-panel {
+  width: min(520px, calc(100vw - 24px));
+}
+.inbox-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+  font-size: 13px;
+  color: var(--text-2);
+}
+.inbox-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.inbox-filters label.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.inbox-where {
+  font-size: 12px;
+  margin: 10px 4px 4px;
+  color: var(--text-2);
+}
+.inbox-where strong {
+  color: var(--text);
+}
+.inbox-more {
+  width: 100%;
+  margin-top: 6px;
+}

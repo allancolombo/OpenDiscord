@@ -54,6 +54,7 @@ import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, 
 import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
 import { CustomEmoji, MentionContext, RichText } from './Markdown';
+import { InboxButton } from './Inbox';
 import { reactionKey, toPlainText } from '../markdown';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import {
@@ -175,6 +176,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
             </button>
           </>
         )}
+        <InboxButton />
       </header>
       {channel.type === 'dm' && (dmCallActive || inThisCall) && <VoiceView details={details} channel={channel} embedded />}
       <MentionContext.Provider value={details}>
