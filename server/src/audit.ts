@@ -32,10 +32,14 @@ export type AuditAction =
   | 'message.unpin'
   | 'emoji.create'
   | 'emoji.update'
-  | 'emoji.delete';
+  | 'emoji.delete'
+  | 'automod.create'
+  | 'automod.update'
+  | 'automod.delete'
+  | 'automod.trigger';
 
 export interface AuditTarget {
-  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji';
+  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'rule';
   id: string | null;
   name?: string | null;
 }

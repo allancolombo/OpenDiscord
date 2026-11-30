@@ -5,6 +5,7 @@ import { installPushToTalk } from './voice/ptt';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
+  AutomodRule,
   AccountEmail,
   AuditPage,
   ChosenStatus,
@@ -1915,4 +1916,23 @@ export function liveStatus(u: { customStatus?: CustomStatus | null } | null | un
 /** S8: passar o servidor para outro membro. */
 export async function transferServer(serverId: string, userId: string, password: string) {
   applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/owner`, { method: 'PUT', body: { userId, password } }));
+}
+
+// ---------------------------------------------------------------------------
+// Filtro automático (MD6)
+// ---------------------------------------------------------------------------
+
+export async function listAutomod(serverId: string): Promise<AutomodRule[]> {
+  return api<AutomodRule[]>(`/servers/${serverId}/automod`);
+}
+
+export async function saveAutomodRule(serverId: string, rule: Omit<AutomodRule, 'id' | 'createdAt'> & { id?: string }): Promise<AutomodRule> {
+  const { id, ...body } = rule;
+  return id
+    ? api<AutomodRule>(`/servers/${serverId}/automod/${id}`, { method: 'PUT', body })
+    : api<AutomodRule>(`/servers/${serverId}/automod`, { method: 'POST', body });
+}
+
+export async function deleteAutomodRule(serverId: string, ruleId: string) {
+  await api(`/servers/${serverId}/automod/${ruleId}`, { method: 'DELETE' });
 }

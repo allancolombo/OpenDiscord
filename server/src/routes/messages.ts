@@ -18,6 +18,7 @@ import { reopenDm, requireCanDm, applyMessageRequests } from './dms.js';
 import { audit, memberTarget } from '../audit.js';
 import { getChannel, getMessage, isMessageChannel, getReactions, listMessages, listPinned, listReplyIds, type ChannelRow } from '../repo.js';
 import { refreshEmbeds } from '../linkPreview.js';
+import { checkAutomod } from './automod.js';
 
 export const messagesRouter = Router();
 
@@ -158,6 +159,7 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     throw new HttpError(403, 'Você não tem permissão para anexar arquivos aqui.');
   }
   rateLimit(me);
+  await checkAutomod(channel, access, me, body.content);
   await slowmode(channel, access, me);
   const pending = channel.type === 'dm' && !channel.dm_group ? await applyMessageRequests(channel.id, me) : undefined;
   const mentions = await mentionsFor(channel.server_id, channel.id, body.content, me, pending);
@@ -218,12 +220,18 @@ messagesRouter.delete('/messages/:id/embeds', async (req, res) => {
 messagesRouter.patch('/messages/:id', async (req, res) => {
   const me = currentUserId(req);
   const message = await getMessage(Number(param(req, 'id')));
-  if (!message || !has(await getChannelAccess(message.serverId, message.channelId, me), Perm.VIEW_CHANNEL)) {
+  const editAccess = message ? await getChannelAccess(message.serverId, message.channelId, me) : null;
+  if (!message || !has(editAccess, Perm.VIEW_CHANNEL)) {
     throw new HttpError(404, 'Mensagem não encontrada');
   }
   if (message.author.id !== me) throw new HttpError(403, 'Você só pode editar suas próprias mensagens');
   if (message.type !== 'default') throw new HttpError(400, 'Avisos automáticos não podem ser editados.');
   const { content } = parse(contentSchema, req.body);
+  // MD6: a edição também passa pelo filtro automático (menos o de spam repetido).
+  if (message.serverId) {
+    const ch = await getChannel(message.channelId);
+    if (ch) await checkAutomod(ch, editAccess!, me, content, true);
+  }
   const mentions = await mentionsFor(message.serverId, message.channelId, content, me);
   await q.run(
     `UPDATE messages SET content = $2, edited_at = $3, mention_users = $4, mention_roles = $5, mention_everyone = $6

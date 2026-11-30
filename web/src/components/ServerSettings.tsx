@@ -50,6 +50,7 @@ import { StatusLine } from './CustomStatus';
 import { BlockButton, FriendButton, MessageButton } from './Friends';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
+import { AutomodTab } from './Automod';
 import { presenceOf } from '../presence';
 
 const ROLE_COLORS = [
@@ -83,6 +84,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
     tabs.push({ id: 'members', label: 'Membros' });
   }
   if (can(access, Perm.BAN_MEMBERS)) tabs.push({ id: 'bans', label: 'Banimentos' });
+  if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'automod', label: 'Filtro automático' });
   if (can(access, Perm.VIEW_AUDIT_LOG)) tabs.push({ id: 'audit', label: 'Registro de auditoria' });
   const [tab, setTab] = useState<ServerSettingsTab | undefined>(
     tabs.some((t) => t.id === initialTab) ? initialTab : tabs[0]?.id,
@@ -108,6 +110,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
             {tab === 'emojis' && <EmojisTab details={details} />}
             {tab === 'members' && <MembersTab details={details} access={access} />}
             {tab === 'bans' && <BansTab serverId={serverId} />}
+            {tab === 'automod' && <AutomodTab details={details} />}
             {tab === 'audit' && <AuditLogTab details={details} />}
           </div>
         </div>

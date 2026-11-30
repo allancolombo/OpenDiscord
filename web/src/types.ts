@@ -255,3 +255,19 @@ export interface UserProfile {
   mutualServers: { id: string; name: string; iconUrl: string | null }[];
   mutualFriends: User[];
 }
+
+/** MD6: regra do filtro automático. */
+export type AutomodKind = 'keyword' | 'mentions' | 'links' | 'spam';
+export interface AutomodRule {
+  id: string;
+  name: string;
+  kind: AutomodKind;
+  enabled: boolean;
+  config: { words?: string[]; allow?: string[]; limit?: number; allowDomains?: string[]; count?: number; seconds?: number };
+  block: boolean;
+  alertChannelId: string | null;
+  timeoutSeconds: number;
+  exemptRoles: string[];
+  exemptChannels: string[];
+  createdAt?: number;
+}

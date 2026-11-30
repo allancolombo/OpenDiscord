@@ -513,4 +513,27 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 33,
+    name: 'filtro automático',
+    sql: `
+      -- MD6: regras de moderação automática por servidor.
+      CREATE TABLE automod_rules (
+        id               TEXT PRIMARY KEY,
+        server_id        TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        name             TEXT NOT NULL,
+        kind             TEXT NOT NULL CHECK (kind IN ('keyword', 'mentions', 'links', 'spam')),
+        enabled          BOOLEAN NOT NULL DEFAULT TRUE,
+        config           JSONB NOT NULL DEFAULT '{}',
+        block            BOOLEAN NOT NULL DEFAULT TRUE,
+        alert_channel_id TEXT REFERENCES channels(id) ON DELETE SET NULL,
+        timeout_seconds  INTEGER NOT NULL DEFAULT 0,
+        exempt_roles     TEXT[] NOT NULL DEFAULT '{}',
+        exempt_channels  TEXT[] NOT NULL DEFAULT '{}',
+        created_by       TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at       BIGINT NOT NULL
+      );
+      CREATE INDEX automod_rules_server_idx ON automod_rules (server_id);
+    `,
+  },
 ];

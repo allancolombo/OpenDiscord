@@ -18,6 +18,7 @@ import {
   Phone,
   PhoneMissed,
   ArrowRight,
+  ShieldAlert,
   Pencil,
   UserPlus,
   UserMinus,
@@ -52,6 +53,7 @@ import {
   removeEmbeds,
   loadPins,
   goToMessage,
+  selectChannel,
   markUnread,
   releaseUnread,
   messageLink,
@@ -912,6 +914,7 @@ function SystemMessage({ message, author, canDelete }: { message: Message; autho
     );
   }
   if (message.type === 'call') return <CallNotice message={message} author={author} />;
+  if (message.type === 'automod') return <AutomodNotice message={message} author={author} canDelete={canDelete} />;
   if (message.type?.startsWith('group_')) return <GroupNotice message={message} author={author} />;
   if (message.type === 'pin') {
     return (
@@ -1003,6 +1006,46 @@ function GroupNotice({ message, author }: { message: Message; author: { displayN
 }
 
 /** M12: aviso de chamada na conversa privada. */
+/** MD6: aviso do filtro automático no canal da moderação. */
+function AutomodNotice({ message, author, canDelete }: { message: Message; author: { displayName: string }; canDelete: boolean }) {
+  let d: { ruleName?: string; reason?: string; channelId?: string; channelName?: string; content?: string; blocked?: boolean; timeoutUntil?: number | null } = {};
+  try {
+    d = JSON.parse(message.content);
+  } catch {
+    /* aviso antigo ou corrompido */
+  }
+  return (
+    <div id={`msg-${message.id}`} className="msg system automod">
+      <span className="system-icon automod">
+        <ShieldAlert size={16} />
+      </span>
+      <div className="system-text">
+        <div>
+          Filtro automático {d.blocked ? 'bloqueou' : 'sinalizou'} uma mensagem de <strong>{author.displayName}</strong> em{' '}
+          {d.channelId ? (
+            <button className="link-button" onClick={() => selectChannel(message.serverId, d.channelId!)}>
+              #{d.channelName ?? '?'}
+            </button>
+          ) : (
+            <strong>#?</strong>
+          )}
+          <span className="msg-time"> {formatDateTime(message.createdAt)}</span>
+        </div>
+        <blockquote className="automod-quote">{d.content}</blockquote>
+        <small className="dim">
+          Regra: {d.ruleName ?? '?'} ({d.reason ?? 'sem detalhe'})
+          {d.timeoutUntil ? ` · castigo até ${formatDateTime(d.timeoutUntil)}` : ''}
+        </small>
+      </div>
+      {canDelete && (
+        <button className="icon-btn xs system-delete" onClick={() => confirmDeleteMessage(message)} title="Apagar aviso" aria-label="Apagar aviso">
+          <Trash size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function CallNotice({ message, author }: { message: Message; author: { id?: string; displayName: string } }) {
   const meId = useApp((s) => s.me?.id);
   let info: { startedAt?: number; endedAt?: number; answered?: boolean } = {};

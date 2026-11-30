@@ -184,6 +184,32 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
     }
     case 'emoji.delete':
       return { text: <>apagou o emoji {b(`:${target.name ?? 'emoji'}:`)}</>, lines };
+    case 'automod.create':
+      return { text: <>criou a regra do filtro automático {b(target.name ?? '?')}</>, lines };
+    case 'automod.update':
+      for (const c of e.changes) {
+        if (c.key === 'enabled') lines.push(c.new ? 'Ligou a regra' : 'Desligou a regra');
+        if (c.key === 'name') lines.push(<>Nome: {show(c.old)} → {show(c.new)}</>);
+        if (c.key === 'config') lines.push('Mudou o que a regra procura');
+        if (c.key === 'block') lines.push(c.new ? 'Passou a bloquear' : 'Deixou de bloquear');
+      }
+      return { text: <>editou a regra do filtro automático {b(target.name ?? '?')}</>, lines };
+    case 'automod.delete':
+      return { text: <>excluiu a regra do filtro automático {b(target.name ?? '?')}</>, lines };
+    case 'automod.trigger': {
+      const ch = change(e, 'channel')?.new as { name?: string } | undefined;
+      const why = change(e, 'reason')?.new;
+      if (why) lines.push(<>Motivo: {String(why)}</>);
+      if (change(e, 'timeoutUntil')?.new) lines.push(<>Castigo até {formatDateTime(Number(change(e, 'timeoutUntil')!.new))}</>);
+      return {
+        text: (
+          <>
+            teve uma mensagem {change(e, 'blocked')?.new ? 'bloqueada' : 'sinalizada'} pela regra {b(target.name ?? '?')} em {b(`#${ch?.name ?? '?'}`)}
+          </>
+        ),
+        lines,
+      };
+    }
     case 'channel.create':
       if (change(e, 'private')?.new) lines.push('Privado');
       return { text: <>criou {channelLabel(change(e, 'type')?.new, target.name)}</>, lines };

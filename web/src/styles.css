@@ -5160,3 +5160,147 @@ img.emoji-footer-big.custom {
 .ban-purge {
   margin-top: 8px;
 }
+
+/* MD6: filtro automático */
+.automod-new {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.automod-kind {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid transparent;
+  color: var(--text-1, inherit);
+  cursor: pointer;
+}
+.automod-kind:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.automod-kind:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.automod-kind span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.automod-kind small,
+.automod-rule small {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.automod-plus {
+  color: var(--text-2);
+}
+.automod-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.automod-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.automod-rule.off {
+  opacity: 0.55;
+}
+.automod-rule-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.automod-rule-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.automod-editor h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0;
+}
+.automod-editor h4 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+.automod-editor textarea {
+  width: 100%;
+  resize: vertical;
+}
+.automod-exempt fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+}
+.automod-exempt legend {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 14px;
+}
+.msg.system.automod {
+  align-items: flex-start;
+}
+.system-icon.automod {
+  color: var(--yellow, #f5b83d);
+}
+.automod-quote {
+  margin: 6px 0 4px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--yellow, #f5b83d);
+  background: rgba(245, 184, 61, 0.06);
+  border-radius: 0 6px 6px 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.check-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.automod-exempt .check-row {
+  justify-content: flex-start;
+}
+.automod-switch input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.automod-editor .topic-input {
+  color: inherit;
+  font: inherit;
+}
