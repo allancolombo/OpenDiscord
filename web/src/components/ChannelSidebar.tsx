@@ -37,13 +37,14 @@ import {
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { accessOf, can, isPrivateChannel, Perm, useAccess } from '../permissions';
-import { openModal, useApp } from '../state';
+import { openModal, toast, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
-import { cls, readLocal, writeLocal } from '../util';
+import { cls, errorMessage, readLocal, writeLocal } from '../util';
 import { leaveVoice, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
 import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
 import { HomeSidebar } from './Friends';
+import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
   return (
@@ -625,19 +626,61 @@ function UserPanel() {
       speaking: !!(s.selfId && s.speaking[s.selfId]) })),
   );
   const micOff = muted || deafened;
+  const myStatus = useApp((s) => s.myStatus);
+  const idle = useApp((s) => s.idle);
+  const presence = myPresence(myStatus, idle, connected);
+  const [statusOpen, setStatusOpen] = useState(false);
 
   return (
     <div className="user-panel">
+      {statusOpen && (
+        <>
+          <div className="menu-backdrop" onClick={() => setStatusOpen(false)} />
+          <div className="menu status-menu" role="menu" aria-label="Status">
+            {STATUS_OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                role="menuitemradio"
+                aria-checked={myStatus === o.value}
+                className={cls('menu-item status-item', myStatus === o.value && 'active')}
+                onClick={() => {
+                  setStatusOpen(false);
+                  void setMyStatus(o.value).catch((err) => toast(errorMessage(err)));
+                }}
+              >
+                <span className={cls('status-dot', o.value)} />
+                <span className="status-text">
+                  <span>{o.label}</span>
+                  {o.detail && <span className="dim small">{o.detail}</span>}
+                </span>
+              </button>
+            ))}
+            <div className="menu-sep" />
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
+                openModal({ type: 'profile' });
+              }}
+            >
+              Editar perfil <Pencil size={16} />
+            </button>
+          </div>
+        </>
+      )}
       <button
         className="user-identity"
-        onClick={() => openModal({ type: 'profile' })}
-        title="Meu perfil: foto e nome"
-        aria-label="Abrir meu perfil"
+        onClick={() => setStatusOpen((o) => !o)}
+        title="Status e perfil"
+        aria-label="Mudar status ou abrir meu perfil"
+        aria-haspopup="menu"
       >
-        <Avatar user={me} size={34} status={connected ? 'online' : 'offline'} speaking={speaking} />
+        <Avatar user={me} size={34} status={presence} speaking={speaking} />
         <span className="user-names">
           <span className="truncate strong">{me.displayName}</span>
-          <span className="truncate dim small">{connected ? `@${me.username}` : 'Reconectando…'}</span>
+          <span className="truncate dim small">
+            {!connected ? 'Reconectando…' : presence === 'online' ? `@${me.username}` : presence === 'invisible' ? 'Invisível' : PRESENCE_LABEL[presence]}
+          </span>
         </span>
       </button>
       <button

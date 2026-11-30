@@ -58,9 +58,10 @@ authRouter.post('/login', async (req, res) => {
   if (!user || !(await verifyPassword(body.password, user.password_hash))) {
     throw new HttpError(401, 'Usuário ou senha incorretos');
   }
-  res.json({ token: signToken(user.id), user: toPublicUser(user) });
+  res.json({ token: signToken(user.id), user: { ...toPublicUser(user), status: user.status } });
 });
 
 authRouter.get('/me', requireAuth, async (req, res) => {
-  res.json(toPublicUser((await getUser(currentUserId(req)))!));
+  const user = (await getUser(currentUserId(req)))!;
+  res.json({ ...toPublicUser(user), status: user.status });
 });

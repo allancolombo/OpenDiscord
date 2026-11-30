@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ChannelType, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
+import type { ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
 
 /**
  * As conversas privadas (D1) vivem num "servidor" local com este id: assim o chat,
@@ -48,6 +48,10 @@ export interface AppState {
   bootError: string | null;
   connected: boolean;
   me: User | null;
+  /** status que escolhi (U1) */
+  myStatus: ChosenStatus;
+  /** app sem uso há alguns minutos (ausente automático) */
+  idle: boolean;
   servers: ServerSummary[];
   details: Record<string, ServerDetails>;
   activeServerId: string | null;
@@ -77,6 +81,8 @@ export const initialAppState = (): AppState => ({
   bootError: null,
   connected: false,
   me: null,
+  myStatus: 'online',
+  idle: false,
   servers: [],
   details: {},
   activeServerId: null,

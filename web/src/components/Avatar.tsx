@@ -1,10 +1,11 @@
+import type { Presence } from '../types';
 import type { User } from '../types';
 import { cls, initials } from '../util';
 
 interface Props {
   user?: (Pick<User, 'displayName' | 'avatarColor'> & { avatarUrl?: string | null }) | null;
   size?: number;
-  status?: 'online' | 'offline';
+  status?: Presence | 'invisible';
   speaking?: boolean;
 }
 

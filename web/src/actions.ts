@@ -4,6 +4,8 @@ import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
   AuditPage,
+  ChosenStatus,
+  Presence,
   DirectMessage,
   Relationship,
   Attachment,
@@ -28,6 +30,7 @@ import { notifyMessage, setNotificationOpener, setNotificationRule } from './not
 import { errorMessage, readLocal, writeLocal } from './util';
 import { attachVoiceSocket, joinVoice, leaveVoice } from './voice/engine';
 import { useVoice } from './voice/store';
+import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 
 const LAST_SERVER_KEY = 'opendiscord.lastServer';
 const INVITE_PARAM = 'convite';
@@ -90,16 +93,18 @@ export async function register(username: string, password: string, displayName: 
 }
 
 export function logout() {
+  stopIdleWatch();
   leaveVoice();
   disconnectSocket();
   setToken(null);
   useApp.setState(initialAppState());
 }
 
-async function startSession(me: User, token: string) {
-  useApp.setState({ me });
+async function startSession(me: User & { status?: ChosenStatus }, token: string) {
+  useApp.setState({ me, myStatus: me.status ?? 'online' });
   const socket = connectSocket(token);
   wireSocket(socket);
+  watchIdle(socket);
   attachVoiceSocket(socket);
 
   const servers = await api<ServerSummary[]>('/servers');
@@ -169,7 +174,7 @@ function wireSocket(socket: Socket) {
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     // Som conforme as preferências de notificação; menção toca mesmo no canal aberto.
-    if (shouldNotify(m) && (mentionsUser(m, s.me, s.details[m.serverId]) || activeChannel !== m.channelId || document.hidden)) {
+    if (!isDoNotDisturb() && shouldNotify(m) && (mentionsUser(m, s.me, s.details[m.serverId]) || activeChannel !== m.channelId || document.hidden)) {
       playSound('message');
     }
     applyMessage(m);
@@ -200,26 +205,28 @@ function wireSocket(socket: Socket) {
     }));
   });
 
-  socket.on('presence', ({ userId, online }: { userId: string; online: boolean }) => {
+  socket.on('status:self', ({ status }: { status: ChosenStatus }) => useApp.setState({ myStatus: status }));
+  socket.on('presence', ({ userId, online, status: st }: { userId: string; online: boolean; status?: Presence }) => {
+    const status: Presence = st ?? (online ? 'online' : 'offline');
     useApp.setState((s) => {
       let changed = false;
       const details = { ...s.details };
       for (const [id, d] of Object.entries(details)) {
-        if (d.members.some((m) => m.id === userId && m.online !== online)) {
-          details[id] = { ...d, members: d.members.map((m) => (m.id === userId ? { ...m, online } : m)) };
+        if (d.members.some((m) => m.id === userId && (m.online !== online || m.status !== status))) {
+          details[id] = { ...d, members: d.members.map((m) => (m.id === userId ? { ...m, online, status } : m)) };
           changed = true;
         }
       }
-      const dms = s.dms.some((d) => d.recipient.id === userId && d.recipient.online !== online)
-        ? s.dms.map((d) => (d.recipient.id === userId ? { ...d, recipient: { ...d.recipient, online } } : d))
+      const dms = s.dms.some((d) => d.recipient.id === userId && (d.recipient.online !== online || d.recipient.status !== status))
+        ? s.dms.map((d) => (d.recipient.id === userId ? { ...d, recipient: { ...d.recipient, online, status } } : d))
         : s.dms;
       if (dms !== s.dms) {
         changed = true;
         details[DM_SERVER] = buildDmDetails(dms, s.me);
       }
       const rel = s.relationships[userId];
-      const relationships = rel && rel.user.online !== online
-        ? { ...s.relationships, [userId]: { ...rel, user: { ...rel.user, online } } }
+      const relationships = rel && (rel.user.online !== online || rel.user.status !== status)
+        ? { ...s.relationships, [userId]: { ...rel, user: { ...rel.user, online, status } } }
         : s.relationships;
       return changed || relationships !== s.relationships ? { details, relationships, dms } : s;
     });
@@ -1188,7 +1195,7 @@ const DM_PERMS = Perm.VIEW_CHANNEL | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | P
 
 /** "Servidor" local das conversas: um canal por conversa e as duas pessoas como membros. */
 function buildDmDetails(dms: DirectMessage[], me: User | null): ServerDetails {
-  const asMember = (u: User, online: boolean): Member => ({
+  const asMember = (u: User & { status?: Presence }, online: boolean): Member => ({
     ...u,
     nickname: null,
     globalName: u.displayName,

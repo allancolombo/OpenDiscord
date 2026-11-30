@@ -3534,3 +3534,72 @@ button.channel {
 .blocked-run button:hover {
   text-decoration: underline;
 }
+
+/* ---------- status (U1) ---------- */
+
+.avatar-status.idle {
+  background: var(--yellow);
+  -webkit-mask: radial-gradient(circle at 25% 25%, transparent 32%, #000 33%);
+  mask: radial-gradient(circle at 25% 25%, transparent 32%, #000 33%);
+}
+.avatar-status.dnd {
+  background: var(--red);
+}
+.avatar-status.dnd::after {
+  content: '';
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  top: calc(50% - 1.5px);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bg-side);
+}
+.avatar-status.invisible {
+  background: #5b6476;
+}
+.avatar-status.invisible::after {
+  content: '';
+  position: absolute;
+  inset: 28%;
+  border-radius: 50%;
+  background: var(--bg-side);
+}
+.status-menu {
+  top: auto;
+  bottom: 64px;
+  left: 8px;
+  right: 8px;
+}
+.status-item {
+  justify-content: flex-start;
+  gap: 10px;
+  text-align: left;
+}
+.status-item.active {
+  background: var(--bg-active);
+}
+.status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.status-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex: none;
+  position: relative;
+}
+.status-dot.online {
+  background: var(--green);
+}
+.status-dot.idle {
+  background: var(--yellow);
+}
+.status-dot.dnd {
+  background: var(--red);
+}
+.status-dot.invisible {
+  border: 3px solid #5b6476;
+}

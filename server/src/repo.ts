@@ -15,6 +15,8 @@ export interface UserRow {
   avatar_color: string;
   avatar_id: string | null;
   created_at: number;
+  /** status escolhido (U1); o que os outros veem sai de realtime.presenceOf */
+  status: 'online' | 'idle' | 'dnd' | 'invisible';
 }
 
 export interface ServerRow {
@@ -230,7 +232,7 @@ export async function memberRoleIds(serverId: string, userId: string): Promise<s
   return rows.map((r) => r.role_id);
 }
 
-export async function listMembers(serverId: string, isOnline: (userId: string) => boolean) {
+export async function listMembers(serverId: string, presenceOf: (userId: string) => 'online' | 'idle' | 'dnd' | 'offline') {
   const rows = await q.all<
     Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'> & {
       joined_at: number;
@@ -254,7 +256,8 @@ export async function listMembers(serverId: string, isOnline: (userId: string) =
     joinedAt: r.joined_at,
     roleIds: r.role_ids,
     timeoutUntil: r.timeout_until && Number(r.timeout_until) > Date.now() ? Number(r.timeout_until) : null,
-    online: isOnline(r.id),
+    online: presenceOf(r.id) !== 'offline',
+    status: presenceOf(r.id),
   }));
 }
 

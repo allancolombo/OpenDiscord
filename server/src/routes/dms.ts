@@ -33,7 +33,7 @@ const DM_SELECT = `
 
 const toDm = (r: DmRow) => ({
   id: r.channel_id,
-  recipient: { ...toPublicUser(r), online: rt.isOnline(r.id) },
+  recipient: { ...toPublicUser(r), online: rt.isOnline(r.id), status: rt.presenceOf(r.id) },
   lastMessageId: Number(r.last_message_id ?? 0),
   /** para ordenar a lista: a mensagem mais recente, ou quando a conversa foi aberta */
   lastActivityAt: Number(r.last_message_at ?? r.created),

@@ -17,7 +17,7 @@ friendsRouter.get('/me/relationships', async (req, res) => {
       WHERE r.user_id = $1 ORDER BY lower(u.display_name)`,
     me,
   );
-  res.json(rows.map((r) => ({ user: { ...toPublicUser(r), online: rt.isOnline(r.id) }, kind: r.kind, since: Number(r.since) })));
+  res.json(rows.map((r) => ({ user: { ...toPublicUser(r), online: rt.isOnline(r.id), status: rt.presenceOf(r.id) }, kind: r.kind, since: Number(r.since) })));
 });
 
 async function setPair(a: string, b: string, kindA: RelationshipKind, kindB: RelationshipKind) {

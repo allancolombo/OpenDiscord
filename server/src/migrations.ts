@@ -318,4 +318,10 @@ CREATE TABLE notification_prefs (
       CREATE INDEX dm_participants_user_idx ON dm_participants (user_id);
     `,
   },
+  {
+    version: 18,
+    name: 'status escolhido pela pessoa',
+    sql: `ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'online'
+            CHECK (status IN ('online', 'idle', 'dnd', 'invisible'));`,
+  },
 ];

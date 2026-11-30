@@ -9,6 +9,7 @@ import { closeModal, DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Relationship } from '../types';
 import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
+import { PRESENCE_LABEL, presenceOf } from '../presence';
 
 type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'add';
 
@@ -51,7 +52,7 @@ export function HomeSidebar() {
               onClick={() => openDm(d.id)}
               onKeyDown={(e) => e.key === 'Enter' && openDm(d.id)}
             >
-              <Avatar user={d.recipient} size={28} status={d.recipient.online ? 'online' : 'offline'} />
+              <Avatar user={d.recipient} size={28} status={presenceOf(d.recipient)} />
               <span className="channel-name truncate">{d.recipient.displayName}</span>
               {count > 0 && activeDm !== d.id ? (
                 <span className="mention-badge" aria-label={`${count} mensagens novas`}>
@@ -208,13 +209,11 @@ function FriendRow({ rel }: { rel: Relationship }) {
         ? 'Pedido de amizade enviado'
         : kind === 'blocked'
           ? 'Bloqueado'
-          : user.online
-            ? 'Online'
-            : 'Offline';
+          : PRESENCE_LABEL[presenceOf(user)];
 
   return (
     <li className="friend-row">
-      <Avatar user={user} size={36} status={kind === 'friend' ? (user.online ? 'online' : 'offline') : undefined} />
+      <Avatar user={user} size={36} status={kind === 'friend' ? presenceOf(user) : undefined} />
       <span className="friend-names">
         <span className="truncate strong">{user.displayName}</span>
         <span className="truncate dim small">

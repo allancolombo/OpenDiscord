@@ -51,7 +51,45 @@ function str(value: unknown, max = 128): string | null {
 // API usada pelas rotas REST
 // ---------------------------------------------------------------------------
 
-export const isOnline = (userId: string) => (socketsByUser.get(userId)?.size ?? 0) > 0;
+// --- Presença (U1) ----------------------------------------------------------
+
+/** Status escolhido pela pessoa; "invisível" aparece como offline para os outros. */
+export type ChosenStatus = 'online' | 'idle' | 'dnd' | 'invisible';
+/** O que os outros veem. */
+export type Presence = 'online' | 'idle' | 'dnd' | 'offline';
+
+const chosenStatus = new Map<string, ChosenStatus>();
+/** sockets cujo app está sem uso há alguns minutos (o cliente avisa) */
+const idleSockets = new Set<string>();
+const lastPresence = new Map<string, Presence>();
+
+export function presenceOf(userId: string): Presence {
+  const sockets = socketsByUser.get(userId);
+  if (!sockets || sockets.size === 0) return 'offline';
+  const chosen = chosenStatus.get(userId) ?? 'online';
+  if (chosen === 'invisible') return 'offline';
+  if (chosen === 'dnd' || chosen === 'idle') return chosen;
+  return [...sockets].every((id) => idleSockets.has(id)) ? 'idle' : 'online';
+}
+
+/** Online para os outros (invisível conta como offline). */
+export const isOnline = (userId: string) => presenceOf(userId) !== 'offline';
+
+/** Recalcula e, se mudou, avisa servidores e amigos. */
+async function refreshPresence(userId: string) {
+  const now = presenceOf(userId);
+  if ((lastPresence.get(userId) ?? 'offline') === now) return;
+  if (now === 'offline') lastPresence.delete(userId);
+  else lastPresence.set(userId, now);
+  await broadcastPresence(userId, now, await serverIdsForUser(userId));
+}
+
+/** A pessoa trocou o status (rota PATCH /me/status). */
+export async function setChosenStatus(userId: string, status: ChosenStatus) {
+  chosenStatus.set(userId, status);
+  emitToUser(userId, 'status:self', { status });
+  await refreshPresence(userId);
+}
 
 export function emitToServer(serverId: string, event: string, payload: unknown) {
   io?.to(serverRoom(serverId)).emit(event, payload);
@@ -244,11 +282,13 @@ export function initRealtime(httpServer: HttpServer) {
     try {
       const token = field(socket.handshake.auth, 'token');
       const userId = typeof token === 'string' ? verifyToken(token) : null;
-      if (!userId || !(await getUser(userId))) {
+      const user = userId ? await getUser(userId) : undefined;
+      if (!userId || !user) {
         next(new Error('unauthorized'));
         return;
       }
       socket.data.userId = userId;
+      socket.data.status = user.status;
       next();
     } catch (err) {
       console.error('[socket] auth', err);
@@ -278,6 +318,15 @@ async function handleConnection(socket: Socket) {
     socketsByUser.set(userId, sockets);
   }
   sockets.add(socket.id);
+  if (!chosenStatus.has(userId)) chosenStatus.set(userId, (socket.data.status as ChosenStatus | undefined) ?? 'online');
+
+  // Ausente automático: o cliente avisa quando fica alguns minutos sem uso e quando volta.
+  socket.on('presence:idle', (payload: unknown) => {
+    const idle = field(payload, 'idle') === true;
+    if (idle) idleSockets.add(socket.id);
+    else idleSockets.delete(socket.id);
+    void refreshPresence(userId).catch((err) => console.error('[socket] ausente', err));
+  });
 
   socket.on('typing', (payload: unknown) => {
     const channelId = str(field(payload, 'channelId'));
@@ -409,7 +458,11 @@ async function handleConnection(socket: Socket) {
       set?.delete(socket.id);
       if (set && set.size === 0) {
         socketsByUser.delete(userId);
-        if (!isOnline(userId)) await broadcastPresence(userId, false, await serverIdsForUser(userId));
+      }
+      idleSockets.delete(socket.id);
+      await refreshPresence(userId);
+      if (!socketsByUser.has(userId)) {
+        chosenStatus.delete(userId);
       }
     }),
   );
@@ -419,15 +472,17 @@ async function handleConnection(socket: Socket) {
   const serverIds = await serverIdsForUser(userId);
   if (!socket.connected) return;
   for (const id of serverIds) void socket.join(serverRoom(id));
-  if (cameOnline) await broadcastPresence(userId, true, serverIds);
+  if (cameOnline || !lastPresence.has(userId)) await refreshPresence(userId);
 }
 
-/** Online/offline vai para os servidores da pessoa e para os amigos dela (D2). */
-async function broadcastPresence(userId: string, online: boolean, serverIds: string[]) {
-  for (const id of serverIds) emitToServer(id, 'presence', { userId, online });
+/** Presença vai para os servidores da pessoa e para os amigos dela (D2). */
+async function broadcastPresence(userId: string, status: Presence, serverIds: string[]) {
+  const online = status !== 'offline';
+  const payload = { userId, online, status };
+  for (const id of serverIds) emitToServer(id, 'presence', payload);
   const friends = await q.all<{ target_id: string }>(
     `SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`,
     userId,
   );
-  for (const f of friends) emitToUser(f.target_id, 'presence', { userId, online });
+  for (const f of friends) emitToUser(f.target_id, 'presence', payload);
 }

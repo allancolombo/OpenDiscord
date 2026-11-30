@@ -40,6 +40,7 @@ import { AuditLogTab } from './AuditLog';
 import { BlockButton, FriendButton, MessageButton } from './Friends';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
+import { presenceOf } from '../presence';
 
 const ROLE_COLORS = [
   '#f0545c', '#ff8a4c', '#f5b83d', '#3ecf8e', '#22b8cf', '#5b8cff',
@@ -434,7 +435,7 @@ function MembersTab({ details, access }: { details: ServerDetails; access: Acces
         {list.map((m) => (
           <div key={m.id} className={cls('member-row', openId === m.id && 'open')}>
             <button className="member-row-head" onClick={() => setOpenId(openId === m.id ? null : m.id)}>
-              <Avatar user={m} size={32} status={m.online ? 'online' : 'offline'} />
+              <Avatar user={m} size={32} status={presenceOf(m)} />
               <span className="member-row-names">
                 <span className="truncate strong" style={{ color: roleColor(details, m) }}>
                   {m.displayName}
@@ -768,7 +769,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   return (
     <Modal title={member.displayName}>
       <div className="member-card">
-        <Avatar user={member} size={80} status={member.online ? 'online' : 'offline'} />
+        <Avatar user={member} size={80} status={presenceOf(member)} />
         <div className="member-card-info">
           <div className="member-card-name" style={{ color: roleColor(details, member) }}>
             {member.displayName} {isOwner && <Crown size={16} className="owner-crown" />}

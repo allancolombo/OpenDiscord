@@ -7,12 +7,18 @@ export interface User {
 }
 
 /** Dentro de um servidor, `displayName` já vem com o apelido aplicado. */
+/** O que os outros veem (U1). */
+export type Presence = 'online' | 'idle' | 'dnd' | 'offline';
+/** O que a pessoa escolhe. */
+export type ChosenStatus = 'online' | 'idle' | 'dnd' | 'invisible';
+
 export interface Member extends User {
   /** apelido neste servidor */
   nickname: string | null;
   /** nome de exibição da conta (sem apelido) */
   globalName: string;
   online: boolean;
+  status?: Presence;
   joinedAt: number;
   roleIds: string[];
   /** fim do castigo (ms); null = sem castigo */
@@ -155,7 +161,7 @@ export type RelationshipKind = 'friend' | 'outgoing' | 'incoming' | 'blocked';
 
 /** Relação com outra pessoa, do meu ponto de vista (D2). */
 export interface Relationship {
-  user: User & { online: boolean };
+  user: User & { online: boolean; status?: Presence };
   kind: RelationshipKind;
   since: number;
 }
@@ -163,7 +169,7 @@ export interface Relationship {
 /** Conversa privada (D1), como aparece na lista do início. */
 export interface DirectMessage {
   id: string;
-  recipient: User & { online: boolean };
+  recipient: User & { online: boolean; status?: Presence };
   lastMessageId: number;
   lastActivityAt: number;
 }

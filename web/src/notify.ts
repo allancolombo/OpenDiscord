@@ -57,6 +57,8 @@ export function notifyMessage(m: Message, text: string) {
   if (!enabled || currentPermission() !== 'granted') return;
   const s = useApp.getState();
   if (m.author.id === s.me?.id) return;
+  // Não perturbe (U1): nada de notificação de mensagem.
+  if (s.myStatus === 'dnd') return;
   const active = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
   // Quem está olhando para o canal não precisa de aviso.
   if (active === m.channelId && !document.hidden && document.hasFocus()) return;

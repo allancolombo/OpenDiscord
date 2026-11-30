@@ -4,6 +4,7 @@ import { openModal } from '../state';
 import type { Member, ServerDetails } from '../types';
 import { cls, formatUntil } from '../util';
 import { Avatar } from './Avatar';
+import { presenceOf } from '../presence';
 
 /**
  * Online agrupados pelo cargo "em destaque" mais alto de cada um (como no Discord);
@@ -49,7 +50,7 @@ function MemberGroup({ title, members, details }: { title: string; members: Memb
           className={cls('member', !m.online && 'offline')}
           onClick={() => openModal({ type: 'member', serverId: details.server.id, userId: m.id })}
         >
-          <Avatar user={m} size={32} status={m.online ? 'online' : 'offline'} />
+          <Avatar user={m} size={32} status={presenceOf(m)} />
           <span className="member-name truncate" style={{ color: roleColor(details, m) }}>
             {m.displayName}
           </span>

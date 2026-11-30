@@ -51,6 +51,7 @@ import {
   withSkin,
   type EmojiEntry,
 } from '../emoji/data';
+import { presenceOf } from '../presence';
 
 export function ChatView({ details, channel }: { details: ServerDetails; channel: Channel }) {
   const showMembers = useApp((s) => s.showMembers);
@@ -848,7 +849,7 @@ function autosize(el: HTMLTextAreaElement) {
 function DmHeaderAvatar({ channelId, size = 26 }: { channelId: string; size?: number }) {
   const dm = useApp((s) => s.dms.find((d) => d.id === channelId));
   if (!dm) return null;
-  return <Avatar user={dm.recipient} size={size} status={dm.recipient.online ? 'online' : 'offline'} />;
+  return <Avatar user={dm.recipient} size={size} status={presenceOf(dm.recipient)} />;
 }
 
 /** Fim do meu castigo neste servidor (ou null). Ao acabar, libera sozinho. */

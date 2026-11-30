@@ -6,6 +6,7 @@ import { currentUserId, parse } from '../http.js';
 import { deleteMedia, storeImage } from '../media.js';
 import { broadcastUserUpdate } from '../membership.js';
 import { getUser, toPublicUser, type UserRow } from '../repo.js';
+import * as rt from '../realtime.js';
 
 export const profileRouter = Router();
 
@@ -52,4 +53,13 @@ profileRouter.delete('/me/avatar', async (req, res) => {
   });
   await broadcastUserUpdate(user);
   res.json(toPublicUser(user));
+});
+
+/** Status escolhido (U1): online, ausente, não perturbe ou invisível. Vale em todos os aparelhos. */
+profileRouter.patch('/me/status', async (req, res) => {
+  const me = currentUserId(req);
+  const { status } = parse(z.object({ status: z.enum(['online', 'idle', 'dnd', 'invisible']) }), req.body);
+  await q.run('UPDATE users SET status = $2 WHERE id = $1', me, status);
+  await rt.setChosenStatus(me, status);
+  res.json({ status });
 });

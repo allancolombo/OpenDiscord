@@ -186,7 +186,7 @@ serversRouter.post('/servers/join', async (req, res) => {
     rt.addUserToServerRoom(me, server.id);
     rt.emitToServer(server.id, 'member:join', {
       serverId: server.id,
-      member: { ...toMember(toPublicUser((await getUser(me))!), null), joinedAt: now, roleIds: [], online: rt.isOnline(me) },
+      member: { ...toMember(toPublicUser((await getUser(me))!), null), joinedAt: now, roleIds: [], online: rt.isOnline(me), status: rt.presenceOf(me) },
     });
     rt.emitToUser(me, 'server:added', toServer(server));
   }
@@ -203,7 +203,7 @@ serversRouter.get('/servers/:id', async (req, res) => {
   const [channels, roles, members] = await Promise.all([
     listChannels(serverId, visible),
     listRoles(serverId),
-    listMembers(serverId, rt.isOnline),
+    listMembers(serverId, rt.presenceOf),
   ]);
   res.json({
     server: toServer(server),

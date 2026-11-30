@@ -34,7 +34,7 @@ export async function relationshipOut(userId: string, targetId: string) {
   );
   const user = await getUser(targetId);
   if (!row || !user) return null;
-  return { user: { ...toPublicUser(user), online: rt.isOnline(targetId) }, kind: row.kind, since: Number(row.since) };
+  return { user: { ...toPublicUser(user), online: rt.isOnline(targetId), status: rt.presenceOf(targetId) }, kind: row.kind, since: Number(row.since) };
 }
 
 /** Avisa `userId` (todas as abas) de como ficou a relação com `targetId`. */
