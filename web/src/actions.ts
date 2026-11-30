@@ -185,6 +185,19 @@ function wireSocket(socket: Socket) {
   });
   socket.on('message:update', (m: Message) => applyMessageUpdate(normalizeMessage(m)));
   socket.on('dm:open', (dm: DirectMessage) => upsertDm(dm));
+  socket.on('call:ring', ({ channelId, callerId }: { channelId: string; callerId: string }) => {
+    const v = useVoice.getState();
+    if (v.status !== 'idle' && v.channelId === channelId) return;
+    if (!useApp.getState().dms.some((d) => d.id === channelId)) void loadDms();
+    useApp.setState({ incomingCall: { channelId, callerId } });
+    startRinging();
+  });
+  socket.on('call:answered', ({ channelId }: { channelId: string }) => stopIncomingCall(channelId));
+  socket.on('call:ended', ({ channelId }: { channelId: string }) => stopIncomingCall(channelId));
+  socket.on('call:declined', ({ userId }: { channelId: string; userId: string }) => {
+    const who = useApp.getState().dms.find((d) => d.recipient.id === userId)?.recipient.displayName ?? 'A pessoa';
+    toast(`${who} recusou a chamada.`);
+  });
   socket.on('dm:close', ({ id }: { id: string }) => removeDmLocal(id));
   socket.on('notif:settings', (p: NotifPref) => applyNotifPref(p));
   socket.on('read:ack', ({ channelId, lastReadId }: { channelId: string; lastReadId: number }) => {
@@ -222,7 +235,7 @@ function wireSocket(socket: Socket) {
         : s.dms;
       if (dms !== s.dms) {
         changed = true;
-        details[DM_SERVER] = buildDmDetails(dms, s.me);
+        details[DM_SERVER] = buildDmDetails(dms, s.me, s.details[DM_SERVER]?.voice);
       }
       const rel = s.relationships[userId];
       const relationships = rel && (rel.user.online !== online || rel.user.status !== status)
@@ -1015,7 +1028,7 @@ function applyUserUpdate(user: User) {
     const relationships = rel ? { ...s.relationships, [user.id]: { ...rel, user: { ...rel.user, ...user } } } : s.relationships;
     const dms = s.dms.map((d) => (d.recipient.id === user.id ? { ...d, recipient: { ...d.recipient, ...user } } : d));
     const me = s.me?.id === user.id ? { ...s.me, ...user } : s.me;
-    if (s.dms.length) details[DM_SERVER] = buildDmDetails(dms, me);
+    if (s.dms.length) details[DM_SERVER] = buildDmDetails(dms, me, s.details[DM_SERVER]?.voice);
     return { me, details, relationships, dms };
   });
 }
@@ -1194,7 +1207,11 @@ function normalizeMessage(m: Message): Message {
 const DM_PERMS = Perm.VIEW_CHANNEL | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.ATTACH_FILES | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;
 
 /** "Servidor" local das conversas: um canal por conversa e as duas pessoas como membros. */
-function buildDmDetails(dms: DirectMessage[], me: User | null): ServerDetails {
+function buildDmDetails(
+  dms: DirectMessage[],
+  me: User | null,
+  voice: Record<string, VoiceParticipant[]> = {},
+): ServerDetails {
   const asMember = (u: User & { status?: Presence }, online: boolean): Member => ({
     ...u,
     nickname: null,
@@ -1222,18 +1239,23 @@ function buildDmDetails(dms: DirectMessage[], me: User | null): ServerDetails {
       { id: `${DM_SERVER}:everyone`, serverId: DM_SERVER, name: '@everyone', color: null, position: 0, permissions: DM_PERMS, hoist: false, mentionable: false, isDefault: true },
     ],
     members: [...members.values()],
-    voice: {},
+    voice,
   };
 }
 
 function setDms(dms: DirectMessage[]) {
   const sorted = [...dms].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
-  useApp.setState((s) => ({ dms: sorted, details: { ...s.details, [DM_SERVER]: buildDmDetails(sorted, s.me) } }));
+  useApp.setState((s) => ({ dms: sorted, details: { ...s.details, [DM_SERVER]: buildDmDetails(sorted, s.me, s.details[DM_SERVER]?.voice) } }));
 }
 
 export async function loadDms() {
   try {
-    setDms(await api<DirectMessage[]>('/me/dms'));
+    const [dms, voice] = await Promise.all([
+      api<DirectMessage[]>('/me/dms'),
+      api<Record<string, VoiceParticipant[]>>('/me/dms/voice'),
+    ]);
+    setDms(dms);
+    updateDetails(DM_SERVER, (d) => ({ ...d, voice }));
   } catch (err) {
     console.warn('[conversas]', err);
   }
@@ -1285,3 +1307,43 @@ export async function blockUser(userId: string) {
 
 /** A pessoa está bloqueada por mim? */
 export const isBlocked = (userId: string) => useApp.getState().relationships[userId]?.kind === 'blocked';
+
+// ---------------------------------------------------------------------------
+// Chamada privada (D5)
+// ---------------------------------------------------------------------------
+
+let ringTimer: number | undefined;
+let ringStop: number | undefined;
+
+function startRinging() {
+  window.clearInterval(ringTimer);
+  window.clearTimeout(ringStop);
+  // Não perturbe: aparece o aviso, mas sem som.
+  const ring = () => {
+    if (!isDoNotDisturb()) playSound('ring');
+  };
+  ring();
+  ringTimer = window.setInterval(ring, 2500);
+  // Ninguém atendeu em 45 s: para de tocar (a chamada continua para quem ligou).
+  ringStop = window.setTimeout(() => stopIncomingCall(), 45_000);
+}
+
+function stopIncomingCall(channelId?: string) {
+  const current = useApp.getState().incomingCall;
+  if (channelId && current?.channelId !== channelId) return;
+  window.clearInterval(ringTimer);
+  window.clearTimeout(ringStop);
+  useApp.setState({ incomingCall: null });
+}
+
+/** Ligar ou atender: entra na chamada da conversa e abre a conversa. */
+export async function startDmCall(channelId: string) {
+  stopIncomingCall(channelId);
+  openDm(channelId);
+  await joinVoice(DM_SERVER, channelId);
+}
+
+export function declineDmCall(channelId: string) {
+  stopIncomingCall(channelId);
+  getSocket()?.emit('call:decline', { channelId });
+}

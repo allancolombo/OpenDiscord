@@ -12,6 +12,7 @@ import { ServerRail } from './components/ServerRail';
 import { VoiceView } from './components/VoiceView';
 import { Logo } from './components/Logo';
 import { FriendsView } from './components/Friends';
+import { IncomingCall } from './components/IncomingCall';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -38,6 +39,7 @@ export function App() {
     <>
       {me ? <Shell /> : <AuthScreen />}
       <ModalHost />
+      {me && <IncomingCall />}
       <Toast />
     </>
   );

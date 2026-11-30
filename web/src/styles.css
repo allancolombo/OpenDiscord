@@ -3603,3 +3603,68 @@ button.channel {
 .status-dot.invisible {
   border: 3px solid #5b6476;
 }
+
+/* ---------- chamada privada (D5) ---------- */
+
+.voice-view.embedded {
+  flex: none;
+  height: min(46vh, 420px);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-stage);
+}
+.voice-view.embedded .voice-lobby-card {
+  padding: 16px;
+}
+.stage-overlay.calling {
+  pointer-events: none;
+}
+.incoming-call {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  min-width: 340px;
+}
+.incoming-ring {
+  border-radius: 50%;
+  animation: ring-pulse 1.2s ease-out infinite;
+}
+@keyframes ring-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(62, 207, 142, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 16px rgba(62, 207, 142, 0);
+  }
+}
+.incoming-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.incoming-actions {
+  display: flex;
+  gap: 10px;
+}
+.round-btn.big {
+  width: 44px;
+  height: 44px;
+}
+.round-btn.danger-fill {
+  background: var(--red);
+  color: #fff;
+}
+.round-btn.ok-fill {
+  background: var(--green);
+  color: #06261a;
+}

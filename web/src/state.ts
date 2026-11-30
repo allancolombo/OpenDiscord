@@ -71,6 +71,8 @@ export interface AppState {
   relationships: Record<string, Relationship>;
   /** conversas privadas abertas, da mais recente para a mais antiga */
   dms: DirectMessage[];
+  /** chamada privada tocando para mim (D5) */
+  incomingCall: { channelId: string; callerId: string } | null;
   showMembers: boolean;
   modal: ModalState | null;
   toast: string | null;
@@ -95,6 +97,7 @@ export const initialAppState = (): AppState => ({
   pendingFiles: {},
   relationships: {},
   dms: [],
+  incomingCall: null,
   showMembers: true,
   modal: null,
   toast: null,

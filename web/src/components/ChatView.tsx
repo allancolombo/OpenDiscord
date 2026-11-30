@@ -10,6 +10,7 @@ import {
   Hash,
   LoaderCircle,
   Paperclip,
+  Phone,
   Pencil,
   Smile,
   SmilePlus,
@@ -32,6 +33,7 @@ import {
   sendMessage,
   toggleReaction,
   applyTimeout,
+  startDmCall,
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, TOKEN, type MentionItem, type Picks } from '../mentions';
@@ -52,6 +54,8 @@ import {
   type EmojiEntry,
 } from '../emoji/data';
 import { presenceOf } from '../presence';
+import { useVoice } from '../voice/store';
+import { VoiceView } from './VoiceView';
 
 export function ChatView({ details, channel }: { details: ServerDetails; channel: Channel }) {
   const showMembers = useApp((s) => s.showMembers);
@@ -63,6 +67,10 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
   const dragDepth = useRef(0);
 
   const hasFiles = (e: ReactDragEvent) => e.dataTransfer.types.includes('Files');
+
+  // Chamada privada (D5): alguém na chamada desta conversa, ou eu.
+  const dmCallActive = channel.type === 'dm' && (details.voice[channel.id]?.length ?? 0) > 0;
+  const inThisCall = useVoice((v) => v.status !== 'idle' && v.channelId === channel.id);
 
   return (
     <section
@@ -118,6 +126,16 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
           )
         )}
         <div className="spacer" />
+        {channel.type === 'dm' && !inThisCall && (
+          <button
+            className="icon-btn"
+            onClick={() => void startDmCall(channel.id).catch((err) => toast(errorMessage(err)))}
+            title={dmCallActive ? 'Entrar na chamada' : 'Iniciar chamada de voz'}
+            aria-label={dmCallActive ? 'Entrar na chamada' : 'Iniciar chamada de voz'}
+          >
+            <Phone size={20} />
+          </button>
+        )}
         {channel.type !== 'dm' && (
           <>
             <button
@@ -139,6 +157,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
           </>
         )}
       </header>
+      {channel.type === 'dm' && (dmCallActive || inThisCall) && <VoiceView details={details} channel={channel} embedded />}
       <MentionContext.Provider value={details}>
         <MessageList details={details} channel={channel} />
       </MentionContext.Provider>

@@ -18,7 +18,8 @@ export type SoundId =
   | 'streamStart'
   | 'streamStop'
   | 'message'
-  | 'disconnect';
+  | 'disconnect'
+  | 'ring';
 
 export type SoundCategory = 'calls' | 'controls' | 'stream' | 'messages';
 
@@ -28,6 +29,7 @@ const CATEGORY_OF: Record<SoundId, SoundCategory> = {
   peerJoin: 'calls',
   peerLeave: 'calls',
   disconnect: 'calls',
+  ring: 'calls',
   mute: 'controls',
   unmute: 'controls',
   deafen: 'controls',
@@ -146,6 +148,12 @@ const SOUNDS: Record<SoundId, Note[]> = {
   message: [
     { freq: 987.77, to: 1318.5, at: 0, dur: 0.07, gain: 0.8 },
     { freq: 1318.5, at: 0.06, dur: 0.14, gain: 0.5 },
+  ],
+  // chamada privada chegando: três toques curtos, repetidos enquanto toca
+  ring: [
+    { freq: 698.46, at: 0, dur: 0.18, type: 'triangle' },
+    { freq: 880, at: 0.2, dur: 0.18, type: 'triangle' },
+    { freq: 1046.5, at: 0.4, dur: 0.3, type: 'triangle' },
   ],
   disconnect: [
     { freq: 440, to: 220, at: 0, dur: 0.3, type: 'sawtooth', gain: 0.35 },

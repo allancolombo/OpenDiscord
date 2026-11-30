@@ -64,6 +64,12 @@ async function requireCanDm(me: string, other: string) {
   if (!shared) throw new HttpError(403, 'Vocês precisam ser amigos ou estar num mesmo servidor para conversar.');
 }
 
+/** Chamadas em andamento nas minhas conversas (D5), no mesmo formato dos canais de voz. */
+dmsRouter.get('/me/dms/voice', async (req, res) => {
+  const mine = await q.all<{ channel_id: string }>('SELECT channel_id FROM dm_participants WHERE user_id = $1', currentUserId(req));
+  res.json(rt.voiceStates(rt.DM_VOICE, new Set(mine.map((r) => r.channel_id))));
+});
+
 /** Abre (ou reabre) a conversa com uma pessoa. */
 dmsRouter.post('/me/dms', async (req, res) => {
   const me = currentUserId(req);

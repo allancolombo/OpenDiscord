@@ -8,6 +8,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  PhoneCall,
   PhoneOff,
   ScreenShare,
   ScreenShareOff,
@@ -55,7 +56,8 @@ function pickRemoteStreams(remote: RemoteView | undefined, p: VoiceParticipant) 
   return { user, screen };
 }
 
-export function VoiceView({ details, channel }: { details: ServerDetails; channel: Channel }) {
+/** `embedded`: dentro da conversa privada (D5), sem cabeçalho e mais baixo. */
+export function VoiceView({ details, channel, embedded }: { details: ServerDetails; channel: Channel; embedded?: boolean }) {
   const participants = details.voice[channel.id] ?? [];
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
   const v = useVoice(
@@ -74,7 +76,8 @@ export function VoiceView({ details, channel }: { details: ServerDetails; channe
   const joined = v.status !== 'idle' && v.channelId === channel.id;
   const canConnect = can(useAccess(channel.serverId, channel.id), Perm.CONNECT);
 
-  const header = (
+  const isDm = channel.type === 'dm';
+  const header = embedded ? null : (
     <header className="main-header">
       <Volume2 size={22} className="dim" />
       <h1 className="truncate">{channel.name}</h1>
@@ -86,18 +89,22 @@ export function VoiceView({ details, channel }: { details: ServerDetails; channe
 
   if (!joined) {
     return (
-      <section className="voice-view">
+      <section className={cls('voice-view', embedded && 'embedded')}>
         {header}
         <div className="voice-lobby">
           <div className="voice-lobby-card">
-            <div className="lobby-icon">
-              <Volume2 size={34} />
-            </div>
-            <h2>{channel.name}</h2>
+            {!embedded && (
+              <div className="lobby-icon">
+                <Volume2 size={34} />
+              </div>
+            )}
+            {!embedded && <h2>{channel.name}</h2>}
             <p className="dim">
-              {participants.length === 0
-                ? 'Ninguém está aqui ainda. Entre e chame o pessoal!'
-                : `${participants.length} ${participants.length === 1 ? 'pessoa está' : 'pessoas estão'} na chamada`}
+              {isDm
+                ? `Chamada em andamento com ${channel.name}`
+                : participants.length === 0
+                  ? 'Ninguém está aqui ainda. Entre e chame o pessoal!'
+                  : `${participants.length} ${participants.length === 1 ? 'pessoa está' : 'pessoas estão'} na chamada`}
             </p>
             {participants.length > 0 && (
               <div className="lobby-avatars">
@@ -140,12 +147,17 @@ export function VoiceView({ details, channel }: { details: ServerDetails; channe
   const rows = Math.max(1, Math.ceil(tiles.length / cols));
 
   return (
-    <section className="voice-view in-call">
+    <section className={cls('voice-view in-call', embedded && 'embedded')}>
       {header}
       <div className="stage-wrap">
         {v.status === 'connecting' && (
           <div className="stage-overlay">
             <LoaderCircle size={22} className="spin" /> Conectando à chamada…
+          </div>
+        )}
+        {isDm && v.status !== 'connecting' && participants.length === 1 && (
+          <div className="stage-overlay calling">
+            <PhoneCall size={18} /> Chamando {channel.name}…
           </div>
         )}
         {focused ? (
