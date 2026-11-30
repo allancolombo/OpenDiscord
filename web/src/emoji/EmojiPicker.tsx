@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { LoaderCircle, Search } from 'lucide-react';
 import { cls } from '../util';
 import {
@@ -37,10 +37,12 @@ export function EmojiPicker({
   onPick,
   onClose,
   className,
+  style,
 }: {
   onPick: (emoji: string, keepOpen: boolean) => void;
   onClose: () => void;
   className?: string;
+  style?: CSSProperties;
 }) {
   const data = useEmojiData();
   const [query, setQuery] = useState('');
@@ -113,7 +115,7 @@ export function EmojiPicker({
   );
 
   return (
-    <div ref={rootRef} className={cls('emoji-picker', className)} role="dialog" aria-label="Escolher emoji">
+    <div ref={rootRef} className={cls('emoji-picker', className)} style={style} role="dialog" aria-label="Escolher emoji">
       <div className="emoji-top">
         <label className="emoji-search">
           <Search size={15} className="dim" />

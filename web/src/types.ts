@@ -59,6 +59,13 @@ export interface Message {
   replyTo: MessageReply | null;
   /** a resposta avisa o autor da original */
   replyMention: boolean;
+  /** na ordem em que cada emoji apareceu */
+  reactions: Reaction[];
+}
+
+export interface Reaction {
+  emoji: string;
+  userIds: string[];
 }
 
 export interface VoiceParticipant {

@@ -106,7 +106,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 - Contas com usuário/senha (scrypt + JWT), **foto de perfil** e nome de exibição
 - Servidores com **ícone** e convite por código ou link (`/?convite=CODIGO`)
 - **Cargos com permissões** (estilo Discord): `@everyone`, cargos com cor, ordem e destaque na lista de membros; expulsar, banir/desbanir e desconectar da chamada
-- Canais de texto: histórico com rolagem infinita, editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
+- Canais de texto: histórico com rolagem infinita, responder, reações, seletor de emoji, editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
 - Canais de voz: microfone com **supressão de ruído por IA** (RNNoise), ensurdecer, indicador de fala, câmera e **transmissão de tela** com presets de qualidade
 - **Sons** de entrar/sair, mutar, ensurdecer, transmissão e mensagem nova (com volume e liga/desliga por tipo)
 
@@ -120,7 +120,8 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 | Gerenciar canais | Criar, renomear e excluir canais |
 | Convidar pessoas | Ver o link de convite |
 | Expulsar / Banir / Desconectar membros | Moderação, só sobre quem está abaixo na hierarquia |
-| Enviar mensagens / Gerenciar mensagens | Escrever / apagar mensagens de outros |
+| Enviar mensagens / Gerenciar mensagens | Escrever / apagar mensagens de outros e limpar reações |
+| Adicionar reações | Colocar um emoji novo numa mensagem (somar-se a uma reação existente é livre) |
 | Conectar / Falar / Vídeo e transmissão | Entrar na voz / usar microfone / câmera e tela |
 
 O dono do servidor tem tudo e não pode ser alvo de ninguém. Ninguém concede uma permissão que não tem. **Todas as regras são validadas no servidor**; no front elas só escondem botões.

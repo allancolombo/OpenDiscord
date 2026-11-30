@@ -20,6 +20,7 @@ export const Perm = {
   SPEAK: 1 << 10,
   VIDEO: 1 << 11,
   MOVE_MEMBERS: 1 << 12,
+  ADD_REACTIONS: 1 << 13,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
@@ -55,7 +56,16 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
     title: 'Texto',
     items: [
       { flag: Perm.SEND_MESSAGES, label: 'Enviar mensagens', detail: 'Escrever nos canais de texto.' },
-      { flag: Perm.MANAGE_MESSAGES, label: 'Gerenciar mensagens', detail: 'Apagar mensagens de outras pessoas.' },
+      {
+        flag: Perm.ADD_REACTIONS,
+        label: 'Adicionar reações',
+        detail: 'Colocar emojis novos nas mensagens. Somar-se a uma reação existente é sempre permitido.',
+      },
+      {
+        flag: Perm.MANAGE_MESSAGES,
+        label: 'Gerenciar mensagens',
+        detail: 'Apagar mensagens de outras pessoas e limpar reações.',
+      },
     ],
   },
   {

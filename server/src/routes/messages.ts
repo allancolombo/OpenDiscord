@@ -4,7 +4,7 @@ import { q } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { getAccess, has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
-import { getChannel, getMessage, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
+import { getChannel, getMessage, getReactions, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
 
 export const messagesRouter = Router();
 
@@ -112,3 +112,98 @@ async function emitReplyUpdates(serverId: string, originalId: number) {
     if (reply) rt.emitToServer(serverId, 'message:update', reply);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Reações
+// ---------------------------------------------------------------------------
+
+const MAX_DISTINCT_REACTIONS = 20;
+
+/**
+ * Aceita um único emoji Unicode (com tom de pele, variação, ZWJ ou bandeira).
+ * Texto comum, espaços e emojis personalizados ficam de fora.
+ */
+const EMOJI_RE =
+  /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?:[\u{E0020}-\u{E007F}]+)?$/u;
+
+function parseEmoji(raw: string): string {
+  let emoji: string;
+  try {
+    emoji = decodeURIComponent(raw);
+  } catch {
+    throw new HttpError(400, 'Emoji inválido');
+  }
+  if (emoji.length > 32 || !EMOJI_RE.test(emoji)) throw new HttpError(400, 'Emoji inválido');
+  return emoji;
+}
+
+const recentReactions = new Map<string, number[]>();
+function reactionRateLimit(userId: string) {
+  const now = Date.now();
+  const recent = (recentReactions.get(userId) ?? []).filter((t) => now - t < 5000);
+  if (recent.length >= 20) throw new HttpError(429, 'Calma! Você está reagindo rápido demais.');
+  recent.push(now);
+  recentReactions.set(userId, recent);
+}
+
+async function reactionTarget(messageId: string, userId: string) {
+  const message = await getMessage(Number(messageId));
+  const access = message ? await getAccess(message.serverId, userId) : null;
+  if (!message || !access) throw new HttpError(404, 'Mensagem não encontrada');
+  return { message, access };
+}
+
+async function emitReactions(serverId: string, channelId: string, id: number) {
+  const reactions = await getReactions(id);
+  rt.emitToServer(serverId, 'message:reactions', { id, channelId, reactions });
+  return reactions;
+}
+
+messagesRouter.put('/messages/:id/reactions/:emoji', async (req, res) => {
+  const me = currentUserId(req);
+  const { message, access } = await reactionTarget(param(req, 'id'), me);
+  const emoji = parseEmoji(param(req, 'emoji'));
+  const existing = message.reactions.find((r) => r.emoji === emoji);
+  if (existing?.userIds.includes(me)) {
+    res.json(message.reactions);
+    return;
+  }
+  if (!existing) {
+    if (!has(access, Perm.ADD_REACTIONS)) throw new HttpError(403, 'Você não tem permissão para adicionar reações.');
+    if (message.reactions.length >= MAX_DISTINCT_REACTIONS) {
+      throw new HttpError(400, `Esta mensagem já tem ${MAX_DISTINCT_REACTIONS} reações diferentes.`);
+    }
+  }
+  reactionRateLimit(me);
+  await q.run(
+    'INSERT INTO reactions (message_id, user_id, emoji, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+    message.id,
+    me,
+    emoji,
+    Date.now(),
+  );
+  res.json(await emitReactions(message.serverId, message.channelId, message.id));
+});
+
+messagesRouter.delete('/messages/:id/reactions/:emoji', async (req, res) => {
+  const me = currentUserId(req);
+  const { message } = await reactionTarget(param(req, 'id'), me);
+  const emoji = parseEmoji(param(req, 'emoji'));
+  reactionRateLimit(me);
+  const removed = await q.run(
+    'DELETE FROM reactions WHERE message_id = $1 AND user_id = $2 AND emoji = $3',
+    message.id,
+    me,
+    emoji,
+  );
+  res.json(removed ? await emitReactions(message.serverId, message.channelId, message.id) : message.reactions);
+});
+
+/** Limpa todas as reações (moderação). */
+messagesRouter.delete('/messages/:id/reactions', async (req, res) => {
+  const me = currentUserId(req);
+  const { message, access } = await reactionTarget(param(req, 'id'), me);
+  if (!has(access, Perm.MANAGE_MESSAGES)) throw new HttpError(403, 'Você não tem permissão para limpar reações.');
+  await q.run('DELETE FROM reactions WHERE message_id = $1', message.id);
+  res.json(await emitReactions(message.serverId, message.channelId, message.id));
+});

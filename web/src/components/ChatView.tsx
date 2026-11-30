@@ -1,9 +1,17 @@
-import { Fragment, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { AtSign, CornerUpLeft, Hash, LoaderCircle, Pencil, Smile, Trash, Users, X } from 'lucide-react';
-import { confirmDeleteMessage, editMessage, emitTyping, loadMessages, sendMessage } from '../actions';
+import { Fragment, type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { AtSign, CornerUpLeft, Eraser, Hash, LoaderCircle, Pencil, Smile, SmilePlus, Trash, Users, X } from 'lucide-react';
+import {
+  confirmClearReactions,
+  confirmDeleteMessage,
+  editMessage,
+  emitTyping,
+  loadMessages,
+  sendMessage,
+  toggleReaction,
+} from '../actions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
-import type { Channel, Member, Message, MessageReply, ServerDetails } from '../types';
+import type { Channel, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
 import { cls, dayKey, errorMessage, formatDateTime, formatLongDate, formatTime } from '../util';
 import { Avatar } from './Avatar';
 import { EmojiPicker } from '../emoji/EmojiPicker';
@@ -52,6 +60,22 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const access = useAccess(details.server.id);
   const canModerate = can(access, Perm.MANAGE_MESSAGES);
   const canSend = can(access, Perm.SEND_MESSAGES);
+  const canReact = can(access, Perm.ADD_REACTIONS);
+  const [reactPicker, setReactPicker] = useState<{ message: Message; style: CSSProperties } | null>(null);
+
+  function openReactPicker(message: Message, anchor: HTMLElement) {
+    const r = anchor.getBoundingClientRect();
+    const height = Math.min(420, window.innerHeight * 0.7);
+    const below = r.bottom + 6 + height < window.innerHeight;
+    setReactPicker({
+      message,
+      style: {
+        position: 'fixed',
+        right: Math.max(8, window.innerWidth - r.right),
+        ...(below ? { top: r.bottom + 6 } : { bottom: Math.max(8, window.innerHeight - r.top + 6) }),
+      },
+    });
+  }
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -121,6 +145,10 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
               canEdit={m.author.id === me.id}
               canDelete={m.author.id === me.id || canModerate}
               canReply={canSend}
+              canReact={canReact}
+              canModerate={canModerate}
+              meId={me.id}
+              onAddReaction={openReactPicker}
               mentionsMe={
                 m.author.id !== me.id && m.replyMention && m.replyTo?.deleted === false && m.replyTo.author.id === me.id
               }
@@ -129,6 +157,19 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
           </Fragment>
         );
       })}
+      {reactPicker && (
+        <EmojiPicker
+          style={reactPicker.style}
+          onClose={() => setReactPicker(null)}
+          onPick={(emoji, keepOpen) => {
+            // Usa a versão mais recente da mensagem (as reações podem ter mudado com o painel aberto).
+            const latest = items?.find((x) => x.id === reactPicker.message.id) ?? reactPicker.message;
+            const already = latest.reactions.some((r) => r.emoji === emoji && r.userIds.includes(me.id));
+            if (!already) void toggleReaction(latest, emoji);
+            if (!keepOpen) setReactPicker(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -141,6 +182,10 @@ function MessageRow({
   canEdit,
   canDelete,
   canReply,
+  canReact,
+  canModerate,
+  meId,
+  onAddReaction,
   mentionsMe,
   members,
 }: {
@@ -151,6 +196,10 @@ function MessageRow({
   canEdit: boolean;
   canDelete: boolean;
   canReply: boolean;
+  canReact: boolean;
+  canModerate: boolean;
+  meId: string;
+  onAddReaction: (message: Message, anchor: HTMLElement) => void;
   mentionsMe: boolean;
   members: Map<string, Member>;
 }) {
@@ -194,9 +243,28 @@ function MessageRow({
             {message.editedAt && <span className="msg-edited">(editado)</span>}
           </div>
         )}
+        {message.reactions.length > 0 && (
+          <Reactions
+            message={message}
+            members={members}
+            meId={meId}
+            canReact={canReact}
+            onAdd={(anchor) => onAddReaction(message, anchor)}
+          />
+        )}
       </div>
-      {!editing && (canReply || canEdit || canDelete) && (
+      {!editing && (canReact || canReply || canEdit || canDelete) && (
         <div className="msg-actions">
+          {canReact && (
+            <button
+              className="icon-btn xs"
+              onClick={(e) => onAddReaction(message, e.currentTarget)}
+              title="Adicionar reação"
+              aria-label="Adicionar reação"
+            >
+              <SmilePlus size={15} />
+            </button>
+          )}
           {canReply && (
             <button
               className="icon-btn xs"
@@ -212,6 +280,16 @@ function MessageRow({
               <Pencil size={15} />
             </button>
           )}
+          {canModerate && message.reactions.length > 0 && (
+            <button
+              className="icon-btn xs danger-hover"
+              onClick={() => confirmClearReactions(message)}
+              title="Limpar reações"
+              aria-label="Limpar reações"
+            >
+              <Eraser size={15} />
+            </button>
+          )}
           {canDelete && (
             <button
               className="icon-btn xs danger-hover"
@@ -223,6 +301,56 @@ function MessageRow({
             </button>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+function Reactions({
+  message,
+  members,
+  meId,
+  canReact,
+  onAdd,
+}: {
+  message: Message;
+  members: Map<string, Member>;
+  meId: string;
+  canReact: boolean;
+  onAdd: (anchor: HTMLElement) => void;
+}) {
+  const who = (r: Reaction) => {
+    const names = r.userIds.map((id) => (id === meId ? 'Você' : (members.get(id)?.displayName ?? 'Alguém')));
+    const shown = names.slice(0, 10).join(', ');
+    return names.length > 10 ? `${shown} e mais ${names.length - 10}` : shown;
+  };
+  return (
+    <div className="reactions">
+      {message.reactions.map((r) => {
+        const mine = r.userIds.includes(meId);
+        return (
+          <button
+            key={r.emoji}
+            className={cls('reaction', mine && 'mine')}
+            onClick={() => void toggleReaction(message, r.emoji)}
+            title={`${who(r)} reagiu com ${r.emoji}`}
+            aria-label={`${r.emoji}: ${r.userIds.length} ${r.userIds.length === 1 ? 'reação' : 'reações'}${mine ? ', incluindo a sua' : ''}`}
+            aria-pressed={mine}
+          >
+            <span className="reaction-emoji">{r.emoji}</span>
+            <span className="reaction-count">{r.userIds.length}</span>
+          </button>
+        );
+      })}
+      {canReact && message.reactions.length < 20 && (
+        <button
+          className="reaction add"
+          onClick={(e) => onAdd(e.currentTarget)}
+          title="Adicionar reação"
+          aria-label="Adicionar reação"
+        >
+          <SmilePlus size={16} />
+        </button>
       )}
     </div>
   );

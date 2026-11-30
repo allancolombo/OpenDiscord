@@ -62,6 +62,7 @@ interface MessageRow {
   r_display_name: string | null;
   r_avatar_color: string | null;
   r_avatar_id: string | null;
+  reactions: { emoji: string; userIds: string[] }[];
 }
 
 export interface PublicUser {
@@ -148,6 +149,7 @@ const toMessage = (m: MessageRow) => ({
   }),
   replyTo: toReply(m),
   replyMention: m.reply_mention,
+  reactions: m.reactions,
 });
 
 export const getUser = (id: string) => q.one<UserRow>('SELECT * FROM users WHERE id = $1', id);
@@ -200,13 +202,29 @@ export async function listMembers(serverId: string, isOnline: (userId: string) =
   return rows.map((r) => ({ ...toPublicUser(r), joinedAt: r.joined_at, roleIds: r.role_ids, online: isOnline(r.id) }));
 }
 
+/** Reações agrupadas por emoji, na ordem em que cada emoji apareceu. */
+const REACTIONS_SQL = `COALESCE((
+    SELECT json_agg(json_build_object('emoji', x.emoji, 'userIds', x.user_ids) ORDER BY x.first_at, x.emoji)
+      FROM (SELECT emoji, array_agg(user_id ORDER BY created_at) AS user_ids, min(created_at) AS first_at
+              FROM reactions WHERE message_id = $$MID$$ GROUP BY emoji) x
+  ), '[]'::json)`;
+
+export async function getReactions(messageId: number): Promise<{ emoji: string; userIds: string[] }[]> {
+  const row = await q.one<{ reactions: { emoji: string; userIds: string[] }[] }>(
+    `SELECT ${REACTIONS_SQL.replace('$$MID$$', '$1')} AS reactions`,
+    messageId,
+  );
+  return row?.reactions ?? [];
+}
+
 const MESSAGE_SELECT = `
   SELECT m.id, m.channel_id, c.server_id, m.author_id, m.content, m.created_at, m.edited_at,
          u.username, u.display_name, u.avatar_color, u.avatar_id,
          m.reply_to_id, m.reply_mention,
          r.author_id AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,
          ru.username AS r_username, ru.display_name AS r_display_name,
-         ru.avatar_color AS r_avatar_color, ru.avatar_id AS r_avatar_id
+         ru.avatar_color AS r_avatar_color, ru.avatar_id AS r_avatar_id,
+         ${REACTIONS_SQL.replace('$$MID$$', 'm.id')} AS reactions
     FROM messages m
     JOIN users u ON u.id = m.author_id
     JOIN channels c ON c.id = m.channel_id

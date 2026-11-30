@@ -8,6 +8,7 @@ import type {
   ChannelType,
   Member,
   Message,
+  Reaction,
   Role,
   ServerDetails,
   ServerSummary,
@@ -155,6 +156,9 @@ function wireSocket(socket: Socket) {
     applyMessage(m);
   });
   socket.on('message:update', (m: Message) => applyMessageUpdate(m));
+  socket.on('message:reactions', ({ id, channelId, reactions }: { id: number; channelId: string; reactions: Reaction[] }) =>
+    applyReactions(channelId, id, reactions),
+  );
   socket.on('message:delete', ({ id, channelId }: { id: number; channelId: string }) =>
     applyMessageDelete(id, channelId),
   );
@@ -571,6 +575,41 @@ export async function sendMessage(
 
 export async function editMessage(id: number, content: string) {
   applyMessageUpdate(await api<Message>(`/messages/${id}`, { method: 'PATCH', body: { content } }));
+}
+
+function applyReactions(channelId: string, id: number, reactions: Reaction[]) {
+  useApp.setState((s) => {
+    const cur = s.messages[channelId];
+    if (!cur) return s;
+    return setChannelMessages(s, channelId, {
+      items: cur.items.map((x) => (x.id === id ? { ...x, reactions } : x)),
+    });
+  });
+}
+
+/** Coloca ou tira a minha reação com este emoji. */
+export async function toggleReaction(m: Message, emoji: string) {
+  const me = useApp.getState().me?.id;
+  const mine = !!me && m.reactions.some((r) => r.emoji === emoji && r.userIds.includes(me));
+  const path = `/messages/${m.id}/reactions/${encodeURIComponent(emoji)}`;
+  try {
+    applyReactions(m.channelId, m.id, await api<Reaction[]>(path, { method: mine ? 'DELETE' : 'PUT' }));
+  } catch (err) {
+    toast(errorMessage(err));
+  }
+}
+
+export function confirmClearReactions(m: Message) {
+  openModal({
+    type: 'confirm',
+    title: 'Limpar reações',
+    message: 'Remover todas as reações desta mensagem?',
+    confirmLabel: 'Limpar',
+    danger: true,
+    onConfirm: async () => {
+      applyReactions(m.channelId, m.id, await api<Reaction[]>(`/messages/${m.id}/reactions`, { method: 'DELETE' }));
+    },
+  });
 }
 
 export function confirmDeleteMessage(m: Message) {

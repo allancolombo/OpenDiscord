@@ -114,4 +114,19 @@ ALTER TABLE messages ADD COLUMN reply_mention BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE INDEX messages_reply_to_idx ON messages (reply_to_id) WHERE reply_to_id IS NOT NULL;
 `,
   },
+  {
+    version: 3,
+    name: 'reações',
+    sql: `
+CREATE TABLE reactions (
+  message_id BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  emoji      TEXT NOT NULL,
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (message_id, emoji, user_id)
+);
+-- Adicionar reações (1 << 13) passa a valer para todos em todos os servidores.
+UPDATE roles SET permissions = permissions | 8192 WHERE is_default;
+`,
+  },
 ];

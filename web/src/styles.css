@@ -1075,6 +1075,46 @@ p {
 .reply-mention.on {
   color: var(--accent);
 }
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--bg-elev);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.reaction:hover {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.reaction.mine {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.reaction-emoji {
+  font-size: 16px;
+  line-height: 1;
+}
+.reaction.add {
+  visibility: hidden;
+  color: var(--text-3);
+}
+.msg:hover .reaction.add,
+.reaction.add:focus-visible {
+  visibility: visible;
+}
 .msg-actions {
   position: absolute;
   right: 16px;
