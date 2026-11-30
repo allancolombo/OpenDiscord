@@ -7,6 +7,7 @@ import { ChannelSidebar } from './components/ChannelSidebar';
 import { ChatView } from './components/ChatView';
 import { VoiceAudioLayer } from './components/Media';
 import { MemberList } from './components/MemberList';
+import { SearchPanel } from './components/Search';
 import { ModalHost } from './components/Modals';
 import { ServerRail } from './components/ServerRail';
 import { VoiceView } from './components/VoiceView';
@@ -62,8 +63,9 @@ function Shell() {
   const connected = useApp((s) => s.connected);
   const channel = details?.channels.find((c) => c.id === channelId);
   const pane = useApp((s) => s.mobilePane);
+  const searching = useApp((s) => !!activeServerId && s.search?.serverId === activeServerId);
   const membersAvailable = !!details && channel?.type === 'text';
-  useMobileNavigation(membersAvailable);
+  useMobileNavigation(membersAvailable || searching);
 
   // Celular: tocar num canal ou conversa abre o canal; tocar num servidor mostra os canais dele.
   function onNavigate(e: React.MouseEvent) {
@@ -103,7 +105,11 @@ function Shell() {
         )}
         {main}
       </main>
-      {membersAvailable && (showMembers || pane === 'members') && <MemberList details={details} />}
+      {searching && details ? (
+        <SearchPanel details={details} />
+      ) : (
+        membersAvailable && (showMembers || pane === 'members') && <MemberList details={details} />
+      )}
       {pane === 'members' && <div className="mobile-backdrop" onClick={() => showPane('main')} aria-hidden />}
       <VoiceAudioLayer />
     </div>

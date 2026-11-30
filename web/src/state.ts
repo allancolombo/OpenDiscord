@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { MobilePane } from './mobile';
+import type { SearchParams } from './actions';
 import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
 
 /**
@@ -78,6 +79,8 @@ export interface AppState {
   /** chamada privada tocando para mim (D5) */
   incomingCall: { channelId: string; callerId: string } | null;
   showMembers: boolean;
+  /** busca aberta (M9): no lugar da lista de membros */
+  search: { serverId: string; params: SearchParams; page: number } | null;
   /** mensagem para onde a lista deve rolar e destacar (M10) */
   jumpTarget: { channelId: string; messageId: number; nonce: number } | null;
   /** canal -> versão da lista de fixadas (M8); muda quando alguém fixa ou desafixa */
@@ -113,6 +116,7 @@ export const initialAppState = (): AppState => ({
   mobilePane: 'nav',
   pinsRev: {},
   jumpTarget: null,
+  search: null,
   modal: null,
   toast: null,
 });

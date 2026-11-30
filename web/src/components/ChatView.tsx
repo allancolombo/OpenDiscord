@@ -65,6 +65,7 @@ import { presenceOf } from '../presence';
 import { useVoice } from '../voice/store';
 import { VoiceView } from './VoiceView';
 import { MobileMenuButton } from './MobileMenuButton';
+import { SearchBox } from './Search';
 import { isMobile, showPane } from '../mobile';
 
 export function ChatView({ details, channel }: { details: ServerDetails; channel: Channel }) {
@@ -147,6 +148,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
             <Phone size={20} />
           </button>
         )}
+        {channel.type !== 'dm' && <SearchBox details={details} />}
         <PinsButton channel={channel} />
         {channel.type !== 'dm' && (
           <>

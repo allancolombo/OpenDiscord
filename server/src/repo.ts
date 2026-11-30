@@ -322,6 +322,13 @@ export async function getMessage(id: number) {
 }
 
 /** Mensagens em ordem decrescente de id (mais novas primeiro). */
+export async function getMessagesByIds(ids: number[]) {
+  if (!ids.length) return [];
+  const rows = await q.all<MessageRow>(`${MESSAGE_SELECT} WHERE m.id = ANY($1::bigint[])`, ids.map(String));
+  const byId = new Map(rows.map((r) => [Number(r.id), toMessage(r)]));
+  return ids.map((id) => byId.get(id)).filter((m): m is PublicMessage => !!m);
+}
+
 export async function listPinned(channelId: string) {
   const rows = await q.all<MessageRow>(
     `${MESSAGE_SELECT} WHERE m.channel_id = $1 AND m.pinned_at IS NOT NULL ORDER BY m.pinned_at DESC`,

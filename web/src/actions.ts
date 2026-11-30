@@ -1569,3 +1569,39 @@ export async function goToMessage(serverId: string, channelId: string, messageId
   }
   useApp.setState({ jumpTarget: { channelId, messageId, nonce: ++jumpNonce } });
 }
+
+// --- Busca (M9) ----------------------------------------------------------------------
+
+export interface SearchParams {
+  q?: string;
+  authorId?: string;
+  channelId?: string;
+  mentions?: string;
+  has?: 'file' | 'image' | 'link';
+  before?: number;
+  after?: number;
+  sort?: 'new' | 'old';
+}
+
+export interface SearchResult {
+  message: Message;
+  before: Message | null;
+  after: Message | null;
+}
+
+export async function searchMessages(serverId: string, params: SearchParams, page: number) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') qs.set(k, String(v));
+  if (page) qs.set('page', String(page));
+  const res = await api<{ total: number; capped: boolean; pageSize: number; results: SearchResult[] }>(
+    `/servers/${serverId}/search?${qs.toString()}`,
+  );
+  return {
+    ...res,
+    results: res.results.map((r) => ({
+      message: normalizeMessage(r.message),
+      before: r.before ? normalizeMessage(r.before) : null,
+      after: r.after ? normalizeMessage(r.after) : null,
+    })),
+  };
+}

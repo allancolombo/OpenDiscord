@@ -385,4 +385,15 @@ CREATE TABLE notification_prefs (
       CREATE INDEX messages_pinned_idx ON messages (channel_id, pinned_at DESC) WHERE pinned_at IS NOT NULL;
     `,
   },
+  {
+    version: 23,
+    name: 'busca de mensagens',
+    sql: `
+      -- Tira acentos (sem depender da extensão unaccent): "função" e "funcao" acham o mesmo.
+      CREATE FUNCTION od_unaccent(t TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE PARALLEL SAFE AS 'SELECT translate(lower(t),
+          ''áàâãäåāăąçćčďéèêëēėęěíìîïīįñńňóòôõöøōőřśšşťúùûüūůűųýÿžźż'',
+          ''aaaaaaaaacccdeeeeeeeeiiiiiinnnoooooooorsssttuuuuuuuuyyzzz'')';
+      CREATE INDEX messages_search_idx ON messages USING GIN (to_tsvector('simple', od_unaccent(content)));
+    `,
+  },
 ];
