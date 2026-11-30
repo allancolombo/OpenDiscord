@@ -4,7 +4,7 @@
  */
 import { create } from 'zustand';
 import { mentionsUser } from './mentions';
-import { useApp } from './state';
+import { DM_SERVER, useApp } from './state';
 import type { Message } from './types';
 import { readLocal, writeLocal } from './util';
 
@@ -68,7 +68,8 @@ export function notifyMessage(m: Message, text: string) {
   const server = s.servers.find((x) => x.id === m.serverId)?.name;
   const body = text.trim() || (m.attachments.length ? `📎 ${m.attachments.length} anexo(s)` : '');
   try {
-    const n = new Notification(channel ? `${author} (#${channel}${server ? `, ${server}` : ''})` : author, {
+    const title = m.serverId === DM_SERVER || !channel ? author : `${author} (#${channel}${server ? `, ${server}` : ''})`;
+    const n = new Notification(title, {
       body: body.length > 180 ? `${body.slice(0, 177)}…` : body,
       icon: m.author.avatarUrl ?? undefined,
       // Uma notificação por canal: a nova substitui a anterior.

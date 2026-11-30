@@ -32,12 +32,12 @@ import {
   useAccess,
   type Access,
 } from '../permissions';
-import { closeModal, toast, useApp, type ServerSettingsTab } from '../state';
+import { closeModal, DM_SERVER, toast, useApp, type ServerSettingsTab } from '../state';
 import type { Ban, Member, Role, ServerDetails } from '../types';
 import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
 import { UserVolumeControls } from './UserVolume';
 import { AuditLogTab } from './AuditLog';
-import { FriendButton } from './Friends';
+import { FriendButton, MessageButton } from './Friends';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
 
@@ -761,6 +761,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   }
   const roles = memberRoles(details, member);
   const isOwner = member.id === details.server.ownerId;
+  const isDm = serverId === DM_SERVER;
 
   return (
     <Modal title={member.displayName}>
@@ -773,18 +774,27 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           <div className="dim">
             {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
           </div>
-          <div className="dim small">
-            {isOwner ? 'Dono do servidor · ' : ''}Membro desde {formatDateTime(member.joinedAt)}
+          {!isDm && (
+            <div className="dim small">
+              {isOwner ? 'Dono do servidor · ' : ''}Membro desde {formatDateTime(member.joinedAt)}
+            </div>
+          )}
+          {member.id !== meId && (
+            <div className="member-card-actions">
+              <MessageButton userId={member.id} />
+              <FriendButton user={member} />
+            </div>
+          )}
+        </div>
+      </div>
+      {!isDm && (
+        <div className="field">
+          <span>Cargos</span>
+          <div className="role-chips wrap">
+            {roles.length ? roles.map((r) => <RoleChip key={r.id} role={r} />) : <span className="dim small">Sem cargos</span>}
           </div>
-          {member.id !== meId && <FriendButton user={member} />}
         </div>
-      </div>
-      <div className="field">
-        <span>Cargos</span>
-        <div className="role-chips wrap">
-          {roles.length ? roles.map((r) => <RoleChip key={r.id} role={r} />) : <span className="dim small">Sem cargos</span>}
-        </div>
-      </div>
+      )}
       {inVoice && member.id !== meId && (
         <div className="field">
           <span>Na chamada</span>

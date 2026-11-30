@@ -115,7 +115,13 @@ function broadcastVoice(serverId: string) {
 }
 
 /** Evento de um canal (mensagens, digitando…) só para quem vê o canal. */
-export async function emitToChannel(serverId: string, channelId: string, event: string, payload: unknown, exceptUser?: string) {
+export async function emitToChannel(serverId: string | null, channelId: string, event: string, payload: unknown, exceptUser?: string) {
+  if (serverId === null) {
+    // Conversa privada: vai para os participantes.
+    const rows = await q.all<{ user_id: string }>('SELECT user_id FROM dm_participants WHERE channel_id = $1', channelId);
+    for (const r of rows) if (r.user_id !== exceptUser) emitToUser(r.user_id, event, payload);
+    return;
+  }
   const res = await onlineSnapshot(serverId);
   if (!res) return;
   for (const userId of res.users) {
@@ -278,7 +284,10 @@ async function handleConnection(socket: Socket) {
     if (!channelId) return;
     void getChannel(channelId)
       .then(async (channel) => {
-        if (!channel || channel.type !== 'text' || !socket.rooms.has(serverRoom(channel.server_id))) return;
+        if (!channel) return;
+        if (channel.type === 'dm') {
+          if (!(await getChannelAccess(null, channel.id, userId))) return;
+        } else if (channel.type !== 'text' || !channel.server_id || !socket.rooms.has(serverRoom(channel.server_id))) return;
         await emitToChannel(channel.server_id, channel.id, 'typing', { channelId, userId }, userId);
       })
       .catch((err) => console.error('[socket] digitando', err));
@@ -290,7 +299,7 @@ async function handleConnection(socket: Socket) {
       const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
       const channelId = str(field(payload, 'channelId'));
       const channel = channelId ? await getChannel(channelId) : undefined;
-      if (!channel || channel.type !== 'voice' || !socket.rooms.has(serverRoom(channel.server_id))) {
+      if (!channel || channel.type !== 'voice' || !channel.server_id || !socket.rooms.has(serverRoom(channel.server_id))) {
         reply({ error: 'Canal de voz não encontrado.' });
         return;
       }

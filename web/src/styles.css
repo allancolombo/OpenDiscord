@@ -3465,3 +3465,51 @@ span.mention {
 .friend-btn {
   margin-top: 8px;
 }
+
+/* ---------- mensagens diretas ---------- */
+
+button.channel {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+}
+.dm-heading {
+  margin: 16px 8px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.dm-empty {
+  margin: 0 8px;
+}
+.dm-item {
+  height: 42px;
+  gap: 10px;
+}
+.dm-close {
+  margin-left: auto;
+  display: none;
+  color: var(--text-3);
+  padding: 2px;
+  border-radius: 4px;
+}
+.dm-item:hover .dm-close,
+.dm-item.active .dm-close {
+  display: grid;
+}
+.dm-close:hover {
+  color: var(--text);
+}
+.member-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.member-card-actions .friend-btn,
+.member-card-actions .friend-state {
+  margin-top: 0;
+}

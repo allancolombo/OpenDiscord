@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { LoaderCircle, WifiOff } from 'lucide-react';
 import { bootstrap } from './actions';
-import { useApp } from './state';
+import { DM_SERVER, useApp } from './state';
 import { AuthScreen } from './components/AuthScreen';
 import { ChannelSidebar } from './components/ChannelSidebar';
 import { ChatView } from './components/ChatView';
@@ -71,7 +71,7 @@ function Shell() {
   return (
     <div className="app">
       <ServerRail />
-      <ChannelSidebar details={details} activeChannelId={channelId} />
+      <ChannelSidebar details={activeServerId === DM_SERVER ? undefined : details} activeChannelId={channelId} />
       <main className="main">
         {!connected && (
           <div className="offline-bar">

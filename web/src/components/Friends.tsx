@@ -3,9 +3,9 @@
  * (online, todos, pendentes) e um campo para mandar pedido pelo nome de usuário.
  */
 import { useMemo, useState, type FormEvent } from 'react';
-import { Check, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
-import { acceptFriend, removeRelationship, sendFriendRequest } from '../actions';
-import { openModal, toast, useApp } from '../state';
+import { Check, MessageCircle, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { acceptFriend, closeDm, goHome, openDm, removeRelationship, sendFriendRequest, startDm } from '../actions';
+import { closeModal, DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Relationship } from '../types';
 import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
@@ -20,11 +20,15 @@ export function usePendingCount() {
 
 export function HomeSidebar() {
   const pending = usePendingCount();
+  const dms = useApp((s) => s.dms);
+  const activeDm = useApp((s) => (s.activeServerId === DM_SERVER ? s.activeChannelByServer[DM_SERVER] : null));
+  const unread = useApp((s) => s.unread);
+  const mentions = useApp((s) => s.mentions);
   return (
     <div className="sidebar-empty home-sidebar">
       <header className="sidebar-header static">Início</header>
       <div className="channel-scroll">
-        <div className="channel active home-link" aria-current="page">
+        <button className={cls('channel home-link', !activeDm && 'active')} onClick={goHome} aria-current={activeDm ? undefined : 'page'}>
           <Users size={18} />
           <span className="channel-name">Amigos</span>
           {pending > 0 && (
@@ -32,7 +36,43 @@ export function HomeSidebar() {
               {pending}
             </span>
           )}
-        </div>
+        </button>
+        <h3 className="dm-heading">Mensagens diretas</h3>
+        {dms.length === 0 && <p className="dim small dm-empty">Abra uma conversa pela lista de amigos ou pelo cartão de alguém.</p>}
+        {dms.map((d) => {
+          const count = mentions[d.id]?.count ?? 0;
+          return (
+            <div
+              key={d.id}
+              role="button"
+              tabIndex={0}
+              aria-label={`Conversa com ${d.recipient.displayName}${count ? `, ${count} mensagens novas` : ''}`}
+              className={cls('channel dm-item', activeDm === d.id && 'active', !!unread[d.id] && activeDm !== d.id && 'unread')}
+              onClick={() => openDm(d.id)}
+              onKeyDown={(e) => e.key === 'Enter' && openDm(d.id)}
+            >
+              <Avatar user={d.recipient} size={28} status={d.recipient.online ? 'online' : 'offline'} />
+              <span className="channel-name truncate">{d.recipient.displayName}</span>
+              {count > 0 && activeDm !== d.id ? (
+                <span className="mention-badge" aria-label={`${count} mensagens novas`}>
+                  {Math.min(count, 99)}
+                </span>
+              ) : (
+                <button
+                  className="dm-close"
+                  title="Fechar conversa"
+                  aria-label={`Fechar conversa com ${d.recipient.displayName}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void closeDm(d.id).catch((err) => toast(errorMessage(err)));
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -169,6 +209,17 @@ function FriendRow({ rel }: { rel: Relationship }) {
         </span>
       </span>
       <span className="friend-actions">
+        {kind === 'friend' && (
+          <button
+            className="round-btn"
+            disabled={busy}
+            onClick={() => void act(() => startDm(user.id))}
+            title="Mandar mensagem"
+            aria-label={`Mandar mensagem para ${user.displayName}`}
+          >
+            <MessageCircle size={18} />
+          </button>
+        )}
         {kind === 'incoming' && (
           <button className="round-btn ok" disabled={busy} onClick={() => void act(() => acceptFriend(user.id))} title="Aceitar" aria-label={`Aceitar ${user.displayName}`}>
             <Check size={18} />
@@ -288,6 +339,28 @@ export function FriendButton({ user }: { user: { id: string; username: string } 
   return (
     <button className="btn ghost sm friend-btn" disabled={busy} onClick={() => void act(() => sendFriendRequest(user.username))}>
       <UserPlus size={16} /> Adicionar amigo
+    </button>
+  );
+}
+
+/** Botão do cartão de membro para abrir a conversa privada. */
+export function MessageButton({ userId }: { userId: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      className="btn primary sm friend-btn"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        startDm(userId)
+          .then(closeModal)
+          .catch((err) => {
+            toast(errorMessage(err));
+            setBusy(false);
+          });
+      }}
+    >
+      <MessageCircle size={16} /> Mandar mensagem
     </button>
   );
 }

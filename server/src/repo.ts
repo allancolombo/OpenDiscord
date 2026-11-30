@@ -2,7 +2,10 @@ import { toAttachment } from './attachments.js';
 import type { Overwrite } from './channel-perms.js';
 import { q } from './db.js';
 
-export type ChannelType = 'text' | 'voice' | 'category';
+export type ChannelType = 'text' | 'voice' | 'category' | 'dm';
+
+/** Canais onde se escreve: texto de servidor e conversa privada. */
+export const isMessageChannel = (type: ChannelType) => type === 'text' || type === 'dm';
 
 export interface UserRow {
   id: string;
@@ -25,7 +28,8 @@ export interface ServerRow {
 
 export interface ChannelRow {
   id: string;
-  server_id: string;
+  /** null nas conversas privadas (tipo 'dm') */
+  server_id: string | null;
   name: string;
   type: ChannelType;
   position: number;
@@ -50,7 +54,7 @@ export interface RoleRow {
 interface MessageRow {
   id: number;
   channel_id: string;
-  server_id: string;
+  server_id: string | null;
   author_id: string;
   content: string;
   created_at: number;

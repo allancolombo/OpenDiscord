@@ -299,4 +299,23 @@ CREATE TABLE notification_prefs (
       CREATE INDEX relationships_target_idx ON relationships (target_id);
     `,
   },
+  {
+    version: 17,
+    name: 'mensagens diretas',
+    // Conversa privada é um canal sem servidor (tipo 'dm'): reaproveita mensagens, anexos, reações e lidas.
+    sql: `
+      ALTER TABLE channels ALTER COLUMN server_id DROP NOT NULL;
+      ALTER TABLE channels DROP CONSTRAINT channels_type_check;
+      ALTER TABLE channels ADD CONSTRAINT channels_type_check CHECK (type IN ('text', 'voice', 'category', 'dm'));
+      ALTER TABLE channels ADD CONSTRAINT channels_dm_no_server CHECK ((type = 'dm') = (server_id IS NULL));
+      ALTER TABLE channels ADD COLUMN dm_key TEXT UNIQUE;
+      CREATE TABLE dm_participants (
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        open BOOLEAN NOT NULL DEFAULT TRUE,
+        PRIMARY KEY (channel_id, user_id)
+      );
+      CREATE INDEX dm_participants_user_idx ON dm_participants (user_id);
+    `,
+  },
 ];

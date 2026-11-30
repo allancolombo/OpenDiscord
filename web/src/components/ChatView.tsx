@@ -96,9 +96,9 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
         </div>
       )}
       <header className="main-header">
-        <Hash size={22} className="dim" />
+        {channel.type === 'dm' ? <DmHeaderAvatar channelId={channel.id} /> : <Hash size={22} className="dim" />}
         <h1 className="truncate channel-title">{channel.name}</h1>
-        {channel.topic ? (
+        {channel.type === 'dm' ? null : channel.topic ? (
           <button
             className="channel-topic truncate"
             onClick={() => openModal({ type: 'channelTopic', channelId: channel.id, serverId: channel.serverId })}
@@ -117,22 +117,26 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
           )
         )}
         <div className="spacer" />
-        <button
-          className={cls('icon-btn', channelMuted && 'active')}
-          onClick={() => openModal({ type: 'notifications', serverId: details.server.id, channelId: channel.id })}
-          title={channelMuted ? 'Canal silenciado: configurações de notificação' : 'Configurações de notificação do canal'}
-          aria-label="Configurações de notificação do canal"
-        >
-          {channelMuted ? <BellOff size={20} /> : <Bell size={20} />}
-        </button>
-        <button
-          className={cls('icon-btn', showMembers && 'active')}
-          onClick={() => useApp.setState({ showMembers: !showMembers })}
-          title={showMembers ? 'Ocultar membros' : 'Mostrar membros'}
-          aria-label={showMembers ? 'Ocultar lista de membros' : 'Mostrar lista de membros'}
-        >
-          <Users size={20} />
-        </button>
+        {channel.type !== 'dm' && (
+          <>
+            <button
+              className={cls('icon-btn', channelMuted && 'active')}
+              onClick={() => openModal({ type: 'notifications', serverId: details.server.id, channelId: channel.id })}
+              title={channelMuted ? 'Canal silenciado: configurações de notificação' : 'Configurações de notificação do canal'}
+              aria-label="Configurações de notificação do canal"
+            >
+              {channelMuted ? <BellOff size={20} /> : <Bell size={20} />}
+            </button>
+            <button
+              className={cls('icon-btn', showMembers && 'active')}
+              onClick={() => useApp.setState({ showMembers: !showMembers })}
+              title={showMembers ? 'Ocultar membros' : 'Mostrar membros'}
+              aria-label={showMembers ? 'Ocultar lista de membros' : 'Mostrar lista de membros'}
+            >
+              <Users size={20} />
+            </button>
+          </>
+        )}
       </header>
       <MentionContext.Provider value={details}>
         <MessageList details={details} channel={channel} />
@@ -221,11 +225,21 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
     <div className="messages" ref={scrollRef} onScroll={onScroll}>
       {data?.loaded && !data.hasMore && (
         <div className="channel-intro">
-          <div className="channel-intro-icon">
-            <Hash size={36} />
-          </div>
-          <h2>Boas-vindas a #{channel.name}!</h2>
-          <p className="dim">Este é o começo do canal #{channel.name}.</p>
+          {channel.type === 'dm' ? (
+            <>
+              <DmHeaderAvatar channelId={channel.id} size={72} />
+              <h2>{channel.name}</h2>
+              <p className="dim">Este é o começo da sua conversa privada com {channel.name}. Só vocês dois veem estas mensagens.</p>
+            </>
+          ) : (
+            <>
+              <div className="channel-intro-icon">
+                <Hash size={36} />
+              </div>
+              <h2>Boas-vindas a #{channel.name}!</h2>
+              <p className="dim">Este é o começo do canal #{channel.name}.</p>
+            </>
+          )}
         </div>
       )}
       {(!data?.loaded || data.loading) && (
@@ -257,7 +271,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
               canModerate={canModerate}
               meId={me.id}
               onAddReaction={openReactPicker}
-              mentionsMe={mentionsUser(m, me, details)}
+              mentionsMe={channel.type !== 'dm' && mentionsUser(m, me, details)}
               members={members}
             />
           </Fragment>
@@ -790,6 +804,13 @@ function autosize(el: HTMLTextAreaElement) {
   el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
 }
 
+/** Foto da outra pessoa da conversa privada (cabeçalho e início da conversa). */
+function DmHeaderAvatar({ channelId, size = 26 }: { channelId: string; size?: number }) {
+  const dm = useApp((s) => s.dms.find((d) => d.id === channelId));
+  if (!dm) return null;
+  return <Avatar user={dm.recipient} size={size} status={dm.recipient.online ? 'online' : 'offline'} />;
+}
+
 /** Fim do meu castigo neste servidor (ou null). Ao acabar, libera sozinho. */
 function useMyTimeout(details: ServerDetails): number | null {
   const meId = useApp((s) => s.me?.id);
@@ -1088,7 +1109,9 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           disabled={!canSend}
           placeholder={
             canSend
-              ? `Conversar em #${channel.name}`
+              ? channel.type === 'dm'
+                ? `Mensagem para @${channel.name}`
+                : `Conversar em #${channel.name}`
               : myTimeout
                 ? `Você está de castigo até ${formatUntil(myTimeout)}.`
                 : 'Você não tem permissão para enviar mensagens neste canal.'

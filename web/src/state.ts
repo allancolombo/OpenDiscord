@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import type { ChannelType, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
+import type { ChannelType, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
+
+/**
+ * As conversas privadas (D1) vivem num "servidor" local com este id: assim o chat,
+ * as lidas e as menções funcionam igual aos canais. Ele nunca vai para a API.
+ */
+export const DM_SERVER = '@me';
 
 export type ServerSettingsTab = 'overview' | 'roles' | 'members' | 'bans' | 'audit';
 
@@ -59,6 +65,8 @@ export interface AppState {
   replying: Record<string, { message: Message; mention: boolean }>;
   /** userId -> relação comigo (amigos, pedidos) */
   relationships: Record<string, Relationship>;
+  /** conversas privadas abertas, da mais recente para a mais antiga */
+  dms: DirectMessage[];
   showMembers: boolean;
   modal: ModalState | null;
   toast: string | null;
@@ -80,6 +88,7 @@ export const initialAppState = (): AppState => ({
   replying: {},
   pendingFiles: {},
   relationships: {},
+  dms: [],
   showMembers: true,
   modal: null,
   toast: null,

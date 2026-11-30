@@ -2,7 +2,7 @@ import { useState, type DragEvent } from 'react';
 import { Plus, Volume2 } from 'lucide-react';
 import { goHome, reorderServers, selectServer } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
-import { openModal, useApp } from '../state';
+import { DM_SERVER, openModal, useApp } from '../state';
 import { useVoice } from '../voice/store';
 import { cls, initials } from '../util';
 import { Logo } from './Logo';
@@ -24,6 +24,9 @@ export function ServerRail() {
   const pending = usePendingCount();
   const mentionsByServer = new Map<string, number>();
   for (const m of Object.values(mentions)) mentionsByServer.set(m.serverId, (mentionsByServer.get(m.serverId) ?? 0) + m.count);
+  const home = !activeId || activeId === DM_SERVER;
+  // No início: pedidos de amizade + mensagens privadas não vistas.
+  const homeCount = pending + (mentionsByServer.get(DM_SERVER) ?? 0);
   // Arrastar para reordenar: a ordem é só sua.
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<{ id: string; where: 'before' | 'after' } | null>(null);
@@ -41,18 +44,19 @@ export function ServerRail() {
   return (
     <nav className="rail" aria-label="Servidores">
       <button
-        className={cls('rail-item home', !activeId && 'active')}
+        className={cls('rail-item home', home && 'active')}
         onClick={goHome}
         title="Início: amigos"
         aria-label="Início"
       >
-        <span className={cls('rail-pill', !activeId && 'active')} />
+        <span className={cls('rail-pill', home && 'active')} />
         <span className="rail-logo">
           <Logo size={30} />
         </span>
-        {pending > 0 && (
-          <span className="rail-mentions" aria-label={`${pending} pedidos de amizade`}>
-            {pending}
+        {homeCount > 0 && (
+          <span className="rail-mentions" aria-label={`${homeCount} avisos no início`}>
+            {Math.min(homeCount, 99)}
+            {homeCount > 99 ? '+' : ''}
           </span>
         )}
       </button>

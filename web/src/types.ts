@@ -27,7 +27,7 @@ export interface ServerSummary {
   createdAt: number;
 }
 
-export type ChannelType = 'text' | 'voice' | 'category';
+export type ChannelType = 'text' | 'voice' | 'category' | 'dm';
 
 export interface Channel {
   id: string;
@@ -158,4 +158,12 @@ export interface Relationship {
   user: User & { online: boolean };
   kind: RelationshipKind;
   since: number;
+}
+
+/** Conversa privada (D1), como aparece na lista do início. */
+export interface DirectMessage {
+  id: string;
+  recipient: User & { online: boolean };
+  lastMessageId: number;
+  lastActivityAt: number;
 }

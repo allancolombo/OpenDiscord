@@ -161,8 +161,16 @@ export function visibleChannelIds(s: PermSnapshot, userId: string): Set<string> 
   return out;
 }
 
-/** Atalho para uma pessoa e um canal. */
-export async function getChannelAccess(serverId: string, channelId: string, userId: string): Promise<Access | null> {
+/** O que cada participante pode numa conversa privada (D1). Ninguém modera: cada um só apaga o seu. */
+export const DM_PERMISSIONS =
+  Perm.VIEW_CHANNEL | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.ATTACH_FILES | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;
+
+/** Atalho para uma pessoa e um canal. `serverId` null = conversa privada. */
+export async function getChannelAccess(serverId: string | null, channelId: string, userId: string): Promise<Access | null> {
+  if (serverId === null) {
+    const inside = await q.one('SELECT 1 FROM dm_participants WHERE channel_id = $1 AND user_id = $2', channelId, userId);
+    return inside ? { perms: DM_PERMISSIONS, top: 0, isOwner: false } : null;
+  }
   const s = await loadSnapshot(serverId, [userId]);
   return s ? channelAccess(s, userId, channelId) : null;
 }

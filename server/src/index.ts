@@ -17,6 +17,7 @@ import { rolesRouter } from './routes/roles.js';
 import { readsRouter } from './routes/reads.js';
 import { auditRouter } from './routes/audit.js';
 import { friendsRouter } from './routes/friends.js';
+import { dmsRouter } from './routes/dms.js';
 import { serversRouter } from './routes/servers.js';
 
 await waitForDatabase();
@@ -40,7 +41,7 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api/media', mediaPublicRouter);
 app.use('/api/attachments', attachmentsPublicRouter);
 app.use('/api/auth', authRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

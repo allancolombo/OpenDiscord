@@ -9,7 +9,7 @@ import { q } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { has, Perm } from '../permissions.js';
 import * as rt from '../realtime.js';
-import { getChannel, serverIdsForUser } from '../repo.js';
+import { getChannel, isMessageChannel, serverIdsForUser } from '../repo.js';
 
 export const readsRouter = Router();
 
@@ -37,7 +37,7 @@ readsRouter.get('/me/read-states', async (req, res) => {
   const me = currentUserId(req);
   const rows = await q.all<{
     channel_id: string;
-    server_id: string;
+    server_id: string | null;
     last_message_id: string | null;
     last_read_id: string;
     mentions: number;
@@ -50,7 +50,17 @@ readsRouter.get('/me/read-states', async (req, res) => {
        FROM channels c
        JOIN members m ON m.server_id = c.server_id AND m.user_id = $1
        LEFT JOIN read_states rs ON rs.channel_id = c.id AND rs.user_id = $1
-      WHERE c.type = 'text'`,
+      WHERE c.type = 'text'
+     UNION ALL
+     SELECT c.id, NULL,
+            (SELECT max(id) FROM messages x WHERE x.channel_id = c.id),
+            COALESCE(rs.last_read_id, 0),
+            (SELECT count(*) FROM messages x
+              WHERE x.channel_id = c.id AND x.id > COALESCE(rs.last_read_id, 0) AND ${MENTIONS_ME})::int
+       FROM channels c
+       JOIN dm_participants p ON p.channel_id = c.id AND p.user_id = $1
+       LEFT JOIN read_states rs ON rs.channel_id = c.id AND rs.user_id = $1
+      WHERE c.type = 'dm'`,
     me,
   );
   // Só canais que a pessoa vê.
@@ -61,7 +71,7 @@ readsRouter.get('/me/read-states', async (req, res) => {
   }
   res.json(
     rows
-      .filter((r) => visible.has(r.channel_id))
+      .filter((r) => r.server_id === null || visible.has(r.channel_id))
       .map((r) => ({
         channelId: r.channel_id,
         serverId: r.server_id,
@@ -76,7 +86,7 @@ readsRouter.post('/channels/:id/ack', async (req, res) => {
   const me = currentUserId(req);
   const channel = await getChannel(param(req, 'id'));
   const access = channel ? await getChannelAccess(channel.server_id, channel.id, me) : null;
-  if (!channel || channel.type !== 'text' || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
+  if (!channel || !isMessageChannel(channel.type) || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
   const { messageId } = parse(z.object({ messageId: z.number().int().min(0) }), req.body);
   const row = await q.one<{ last_read_id: string }>(
     `INSERT INTO read_states (user_id, channel_id, last_read_id) VALUES ($1, $2, $3)

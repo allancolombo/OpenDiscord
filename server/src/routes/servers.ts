@@ -76,17 +76,21 @@ function normalizeChannelName(name: string, type: ChannelType): string {
 }
 
 /** "Gerenciar canais" vale canal a canal: uma exceção pode dar ou tirar só daquele canal. */
-async function requireChannelManager(channelId: string, userId: string): Promise<ChannelRow> {
+type ServerChannelRow = ChannelRow & { server_id: string };
+
+async function requireChannelManager(channelId: string, userId: string): Promise<ServerChannelRow> {
   const channel = await getChannel(channelId);
-  const access = channel ? await getChannelAccess(channel.server_id, channel.id, userId) : null;
-  if (!channel || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
+  // Conversas privadas não são gerenciadas por aqui.
+  if (!channel || channel.server_id === null) throw new HttpError(404, 'Canal não encontrado');
+  const access = await getChannelAccess(channel.server_id, channel.id, userId);
+  if (!has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
   if (!has(access, Perm.MANAGE_CHANNELS)) throw new HttpError(403, 'Você não tem permissão para gerenciar este canal.');
-  return channel;
+  return channel as ServerChannelRow;
 }
 
 async function channelOut(channelId: string) {
   const channel = (await getChannel(channelId))!;
-  return (await listChannels(channel.server_id, new Set([channelId])))[0];
+  return (await listChannels(channel.server_id!, new Set([channelId])))[0];
 }
 
 // --- Servidores -------------------------------------------------------------
@@ -565,7 +569,7 @@ serversRouter.delete('/channels/:id/permissions/:type/:targetId', async (req, re
 
 /** Exceção de canal no registro: para quem (cargo ou pessoa) e o que liberou/negou. */
 async function auditOverwrite(
-  channel: ChannelRow,
+  channel: ServerChannelRow,
   me: string,
   targetType: 'role' | 'member',
   targetId: string,

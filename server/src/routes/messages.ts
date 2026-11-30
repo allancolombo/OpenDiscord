@@ -13,8 +13,9 @@ import { getChannelAccess, loadSnapshot } from '../channel-perms.js';
 import { resolveMentions } from '../mentions.js';
 import { has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
+import { reopenDm, requireCanDm } from './dms.js';
 import { audit, memberTarget } from '../audit.js';
-import { getChannel, getMessage, getReactions, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
+import { getChannel, getMessage, isMessageChannel, getReactions, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
 
 export const messagesRouter = Router();
 
@@ -43,8 +44,24 @@ async function requireTextChannel(channelId: string, userId: string): Promise<{ 
   const channel = await getChannel(channelId);
   const access = channel ? await getChannelAccess(channel.server_id, channel.id, userId) : null;
   if (!channel || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
-  if (channel.type !== 'text') throw new HttpError(400, 'Este canal não aceita mensagens');
+  if (!isMessageChannel(channel.type)) throw new HttpError(400, 'Este canal não aceita mensagens');
   return { channel, access: access! };
+}
+
+/**
+ * Menções da mensagem. Na conversa privada (D1) toda mensagem conta como menção
+ * para quem recebe: é o que acende o contador e a notificação.
+ */
+async function mentionsFor(serverId: string | null, channelId: string, content: string, me: string) {
+  if (serverId === null) {
+    const others = await q.all<{ user_id: string }>(
+      'SELECT user_id FROM dm_participants WHERE channel_id = $1 AND user_id <> $2',
+      channelId,
+      me,
+    );
+    return { users: others.map((o) => o.user_id), roles: [] as string[], everyone: false };
+  }
+  return resolveMentions(content, (await loadSnapshot(serverId, [me]))!, channelId, me);
 }
 
 // Limite simples em memória: 8 mensagens a cada 5 segundos por usuário.
@@ -84,11 +101,20 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     }
     replyTo = original.id;
   }
+  if (channel.type === 'dm') {
+    // Bloqueio (D3) ou ninguém mais em comum: a conversa fica só para leitura.
+    const other = await q.one<{ user_id: string }>(
+      'SELECT user_id FROM dm_participants WHERE channel_id = $1 AND user_id <> $2',
+      channel.id,
+      me,
+    );
+    if (other) await requireCanDm(me, other.user_id);
+  }
   if (body.attachments.length && !has(access, Perm.ATTACH_FILES)) {
     throw new HttpError(403, 'Você não tem permissão para anexar arquivos aqui.');
   }
   rateLimit(me);
-  const mentions = await resolveMentions(body.content, (await loadSnapshot(channel.server_id, [me]))!, channel.id, me);
+  const mentions = await mentionsFor(channel.server_id, channel.id, body.content, me);
   const row = await tx(async (t) => {
     const inserted = await t.one<{ id: number }>(
       `INSERT INTO messages (channel_id, author_id, content, created_at, reply_to_id, reply_mention,
@@ -116,6 +142,7 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     return inserted;
   });
   const message = (await getMessage(row!.id))!;
+  if (channel.type === 'dm') await reopenDm(channel.id);
   await rt.emitToChannel(channel.server_id, channel.id, 'message:new', message);
   res.status(201).json(message);
 });
@@ -128,7 +155,7 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
   }
   if (message.author.id !== me) throw new HttpError(403, 'Você só pode editar suas próprias mensagens');
   const { content } = parse(contentSchema, req.body);
-  const mentions = await resolveMentions(content, (await loadSnapshot(message.serverId, [me]))!, message.channelId, me);
+  const mentions = await mentionsFor(message.serverId, message.channelId, content, me);
   await q.run(
     `UPDATE messages SET content = $2, edited_at = $3, mention_users = $4, mention_roles = $5, mention_everyone = $6
       WHERE id = $1`,
@@ -156,7 +183,7 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
   await q.run('DELETE FROM messages WHERE id = $1', message.id);
   if (message.author.id !== me) {
     const channel = await getChannel(message.channelId);
-    await audit(message.serverId, me, 'message.delete', await memberTarget(message.serverId, message.author.id), [
+    await audit(message.serverId!, me, 'message.delete', await memberTarget(message.serverId!, message.author.id), [
       { key: 'channel', new: { id: message.channelId, name: channel?.name ?? null } },
     ]);
   }
@@ -167,7 +194,7 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
 });
 
 /** A original mudou ou sumiu: reenvia as respostas para o trecho citado acompanhar. */
-async function emitReplyUpdates(serverId: string, originalId: number) {
+async function emitReplyUpdates(serverId: string | null, originalId: number) {
   for (const id of await listReplyIds(originalId)) {
     const reply = await getMessage(id);
     if (reply) await rt.emitToChannel(serverId, reply.channelId, 'message:update', reply);
@@ -214,7 +241,7 @@ async function reactionTarget(messageId: string, userId: string) {
   return { message, access };
 }
 
-async function emitReactions(serverId: string, channelId: string, id: number) {
+async function emitReactions(serverId: string | null, channelId: string, id: number) {
   const reactions = await getReactions(id);
   await rt.emitToChannel(serverId, channelId, 'message:reactions', { id, channelId, reactions });
   return reactions;
@@ -266,7 +293,7 @@ messagesRouter.delete('/messages/:id/reactions', async (req, res) => {
   const { message, access } = await reactionTarget(param(req, 'id'), me);
   if (!has(access, Perm.MANAGE_MESSAGES)) throw new HttpError(403, 'Você não tem permissão para limpar reações.');
   await q.run('DELETE FROM reactions WHERE message_id = $1', message.id);
-  await audit(message.serverId, me, 'message.reactions_clear', { type: 'message', id: String(message.id) }, [
+  await audit(message.serverId!, me, 'message.reactions_clear', { type: 'message', id: String(message.id) }, [
     { key: 'channel', new: { id: message.channelId, name: (await getChannel(message.channelId))?.name ?? null } },
   ]);
   res.json(await emitReactions(message.serverId, message.channelId, message.id));

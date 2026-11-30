@@ -303,7 +303,7 @@ function useChannelDnd(details: ServerDetails, enabled: boolean) {
   return { bind };
 }
 
-const TYPE_ORDER: Record<Channel['type'], number> = { text: 0, voice: 1, category: 2 };
+const TYPE_ORDER: Record<Channel['type'], number> = { text: 0, voice: 1, category: 2, dm: 3 };
 
 /** Como no app de referência: texto antes de voz e, dentro de cada tipo, pela posição. */
 export function sortChannels(list: Channel[]): Channel[] {

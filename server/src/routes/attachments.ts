@@ -14,7 +14,7 @@ import { q } from '../db.js';
 import { currentUserId, HttpError, param } from '../http.js';
 import { getChannelAccess } from '../channel-perms.js';
 import { has, Perm } from '../permissions.js';
-import { getChannel } from '../repo.js';
+import { getChannel, isMessageChannel } from '../repo.js';
 
 export const attachmentsRouter = Router();
 
@@ -37,7 +37,7 @@ attachmentsRouter.post('/channels/:id/attachments', async (req, res) => {
   const channel = await getChannel(param(req, 'id'));
   const access = channel ? await getChannelAccess(channel.server_id, channel.id, me) : null;
   if (!channel || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
-  if (channel.type !== 'text') throw new HttpError(400, 'Este canal não aceita mensagens');
+  if (!isMessageChannel(channel.type)) throw new HttpError(400, 'Este canal não aceita mensagens');
   if (!has(access, Perm.SEND_MESSAGES) || !has(access, Perm.ATTACH_FILES)) {
     throw new HttpError(403, 'Você não tem permissão para anexar arquivos aqui.');
   }

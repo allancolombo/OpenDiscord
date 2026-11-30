@@ -1,9 +1,10 @@
 import type { Socket } from 'socket.io-client';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
-import { initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
+import { DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
   AuditPage,
+  DirectMessage,
   Relationship,
   Attachment,
   Ban,
@@ -106,6 +107,7 @@ async function startSession(me: User, token: string) {
   void loadReadStates();
   void loadNotifPrefs();
   void loadRelationships();
+  void loadDms();
 
   const invite = consumeInviteParam();
   if (invite) {
@@ -156,7 +158,9 @@ function wireSocket(socket: Socket) {
     }
   });
 
-  socket.on('message:new', (m: Message) => {
+  socket.on('message:new', (raw: Message) => {
+    const m = normalizeMessage(raw);
+    if (m.serverId === DM_SERVER) bumpDm(m.channelId, m.id, m.createdAt);
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     // Som conforme as preferências de notificação; menção toca mesmo no canal aberto.
@@ -169,7 +173,9 @@ function wireSocket(socket: Socket) {
     const active = st.activeServerId ? st.activeChannelByServer[st.activeServerId] : undefined;
     if (active === m.channelId && m.author.id !== st.me?.id) markRead(m.channelId);
   });
-  socket.on('message:update', (m: Message) => applyMessageUpdate(m));
+  socket.on('message:update', (m: Message) => applyMessageUpdate(normalizeMessage(m)));
+  socket.on('dm:open', (dm: DirectMessage) => upsertDm(dm));
+  socket.on('dm:close', ({ id }: { id: string }) => removeDmLocal(id));
   socket.on('notif:settings', (p: NotifPref) => applyNotifPref(p));
   socket.on('read:ack', ({ channelId, lastReadId }: { channelId: string; lastReadId: number }) => {
     // Lido em outra aba ou dispositivo.
@@ -199,11 +205,18 @@ function wireSocket(socket: Socket) {
           changed = true;
         }
       }
+      const dms = s.dms.some((d) => d.recipient.id === userId && d.recipient.online !== online)
+        ? s.dms.map((d) => (d.recipient.id === userId ? { ...d, recipient: { ...d.recipient, online } } : d))
+        : s.dms;
+      if (dms !== s.dms) {
+        changed = true;
+        details[DM_SERVER] = buildDmDetails(dms, s.me);
+      }
       const rel = s.relationships[userId];
       const relationships = rel && rel.user.online !== online
         ? { ...s.relationships, [userId]: { ...rel, user: { ...rel.user, online } } }
         : s.relationships;
-      return changed || relationships !== s.relationships ? { details, relationships } : s;
+      return changed || relationships !== s.relationships ? { details, relationships, dms } : s;
     });
   });
 
@@ -294,16 +307,20 @@ async function resync() {
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     useApp.setState({
       servers,
-      details: Object.fromEntries(Object.entries(s.details).filter(([id]) => ids.has(id))),
+      details: Object.fromEntries(Object.entries(s.details).filter(([id]) => ids.has(id) || id === DM_SERVER)),
       // Mantém só o canal aberto (sem piscar a tela); os outros recarregam ao abrir.
       messages: activeChannel && s.messages[activeChannel]
         ? { [activeChannel]: { ...s.messages[activeChannel]!, loaded: false } }
         : {},
     });
     await Promise.all(Object.keys(useApp.getState().details).map((id) => loadDetails(id)));
-    await Promise.all([loadReadStates(), loadNotifPrefs(), loadRelationships()]);
-    const { activeServerId } = useApp.getState();
-    if (activeServerId && ids.has(activeServerId)) await selectServer(activeServerId);
+    await Promise.all([loadReadStates(), loadNotifPrefs(), loadRelationships(), loadDms()]);
+    const { activeServerId, activeChannelByServer } = useApp.getState();
+    if (activeServerId === DM_SERVER) {
+      const dm = activeChannelByServer[DM_SERVER];
+      if (dm && useApp.getState().dms.some((d) => d.id === dm)) openDm(dm);
+      else goHome();
+    } else if (activeServerId && ids.has(activeServerId)) await selectServer(activeServerId);
     else if (activeServerId && servers[0]) await selectServer(servers[0].id);
     else useApp.setState({ activeServerId: null });
   } catch (err) {
@@ -332,6 +349,7 @@ export async function loadDetails(serverId: string): Promise<ServerDetails | und
 
 setNotificationRule(shouldNotify);
 setNotificationOpener((serverId, channelId) => {
+  if (serverId === DM_SERVER) return openDm(channelId);
   void selectServer(serverId).then(() => selectChannel(serverId, channelId));
 });
 
@@ -365,7 +383,7 @@ export function selectChannel(serverId: string, channelId: string) {
     activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId },
   }));
   const channel = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId);
-  if (channel?.type === 'text') {
+  if (channel?.type === 'text' || channel?.type === 'dm') {
     void ensureMessages(channelId);
     markRead(channelId);
   }
@@ -660,6 +678,7 @@ export async function loadMessages(channelId: string, older: boolean) {
   try {
     const query = older ? `?limit=50&before=${oldest!.id}` : '?limit=50';
     const res = await api<{ messages: Message[]; hasMore: boolean }>(`/channels/${channelId}/messages${query}`);
+    res.messages = res.messages.map(normalizeMessage);
     useApp.setState((s) => {
       const existing = s.messages[channelId]?.items ?? [];
       let items: Message[];
@@ -690,7 +709,8 @@ const acked = new Map<string, number>();
 
 interface ReadState {
   channelId: string;
-  serverId: string;
+  /** null nas conversas privadas */
+  serverId: string | null;
   lastMessageId: number;
   lastReadId: number;
   mentions: number;
@@ -704,8 +724,9 @@ export async function loadReadStates() {
     for (const r of list) {
       latestMessage.set(r.channelId, Math.max(latestMessage.get(r.channelId) ?? 0, r.lastMessageId));
       acked.set(r.channelId, r.lastReadId);
-      if (r.lastMessageId > r.lastReadId) unread[r.channelId] = r.serverId;
-      if (r.mentions > 0) mentions[r.channelId] = { serverId: r.serverId, count: r.mentions };
+      const serverId = r.serverId ?? DM_SERVER;
+      if (r.lastMessageId > r.lastReadId) unread[r.channelId] = serverId;
+      if (r.mentions > 0) mentions[r.channelId] = { serverId, count: r.mentions };
     }
     useApp.setState({ unread, mentions });
     const s = useApp.getState();
@@ -832,7 +853,7 @@ export async function sendMessage(
       ...(reply ? { replyTo: reply.messageId, replyMention: reply.mention } : {}),
       ...(uploaded.length ? { attachments: uploaded.map((a) => a.id) } : {}),
     };
-    applyMessage(await api<Message>(`/channels/${channelId}/messages`, { method: 'POST', body }));
+    applyMessage(normalizeMessage(await api<Message>(`/channels/${channelId}/messages`, { method: 'POST', body })));
   } catch (err) {
     for (const a of uploaded) void api(`/attachments/${a.id}`, { method: 'DELETE' }).catch(() => {});
     throw err;
@@ -898,7 +919,7 @@ export function clearPendingFiles(channelId: string) {
 }
 
 export async function editMessage(id: number, content: string) {
-  applyMessageUpdate(await api<Message>(`/messages/${id}`, { method: 'PATCH', body: { content } }));
+  applyMessageUpdate(normalizeMessage(await api<Message>(`/messages/${id}`, { method: 'PATCH', body: { content } })));
 }
 
 function applyReactions(channelId: string, id: number, reactions: Reaction[]) {
@@ -980,7 +1001,10 @@ function applyUserUpdate(user: User) {
     );
     const rel = s.relationships[user.id];
     const relationships = rel ? { ...s.relationships, [user.id]: { ...rel, user: { ...rel.user, ...user } } } : s.relationships;
-    return { me: s.me?.id === user.id ? { ...s.me, ...user } : s.me, details, relationships };
+    const dms = s.dms.map((d) => (d.recipient.id === user.id ? { ...d, recipient: { ...d.recipient, ...user } } : d));
+    const me = s.me?.id === user.id ? { ...s.me, ...user } : s.me;
+    if (s.dms.length) details[DM_SERVER] = buildDmDetails(dms, me);
+    return { me, details, relationships, dms };
   });
 }
 
@@ -1143,4 +1167,101 @@ export async function acceptFriend(userId: string) {
 export async function removeRelationship(userId: string) {
   await api(`/me/relationships/${userId}`, { method: 'DELETE' });
   dropRelationship(userId);
+}
+
+// ---------------------------------------------------------------------------
+// Mensagens diretas (D1)
+// ---------------------------------------------------------------------------
+
+/** O servidor manda serverId null nas conversas privadas; aqui elas usam o id local. */
+function normalizeMessage(m: Message): Message {
+  return m.serverId ? m : { ...m, serverId: DM_SERVER };
+}
+
+/** Tudo que só a conversa privada pode (espelho de DM_PERMISSIONS do servidor). */
+const DM_PERMS = Perm.VIEW_CHANNEL | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.ATTACH_FILES | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;
+
+/** "Servidor" local das conversas: um canal por conversa e as duas pessoas como membros. */
+function buildDmDetails(dms: DirectMessage[], me: User | null): ServerDetails {
+  const asMember = (u: User, online: boolean): Member => ({
+    ...u,
+    nickname: null,
+    globalName: u.displayName,
+    online,
+    joinedAt: 0,
+    roleIds: [],
+  });
+  const members = new Map<string, Member>();
+  if (me) members.set(me.id, asMember(me, true));
+  for (const d of dms) members.set(d.recipient.id, asMember(d.recipient, d.recipient.online));
+  return {
+    server: { id: DM_SERVER, name: 'Mensagens diretas', ownerId: '', iconUrl: null, createdAt: 0 },
+    channels: dms.map((d) => ({
+      id: d.id,
+      serverId: DM_SERVER,
+      name: d.recipient.displayName,
+      type: 'dm' as const,
+      position: 0,
+      topic: null,
+      parentId: null,
+      overwrites: [],
+    })),
+    roles: [
+      { id: `${DM_SERVER}:everyone`, serverId: DM_SERVER, name: '@everyone', color: null, position: 0, permissions: DM_PERMS, hoist: false, mentionable: false, isDefault: true },
+    ],
+    members: [...members.values()],
+    voice: {},
+  };
+}
+
+function setDms(dms: DirectMessage[]) {
+  const sorted = [...dms].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  useApp.setState((s) => ({ dms: sorted, details: { ...s.details, [DM_SERVER]: buildDmDetails(sorted, s.me) } }));
+}
+
+export async function loadDms() {
+  try {
+    setDms(await api<DirectMessage[]>('/me/dms'));
+  } catch (err) {
+    console.warn('[conversas]', err);
+  }
+}
+
+function upsertDm(dm: DirectMessage) {
+  setDms([dm, ...useApp.getState().dms.filter((d) => d.id !== dm.id)]);
+}
+
+function removeDmLocal(id: string) {
+  const s = useApp.getState();
+  setDms(s.dms.filter((d) => d.id !== id));
+  if (s.activeServerId === DM_SERVER && s.activeChannelByServer[DM_SERVER] === id) goHome();
+}
+
+/** Mensagem nova numa conversa: sobe para o topo da lista. */
+function bumpDm(channelId: string, messageId: number, at: number) {
+  const dms = useApp.getState().dms;
+  const dm = dms.find((d) => d.id === channelId);
+  if (!dm) {
+    void loadDms();
+    return;
+  }
+  setDms(dms.map((d) => (d.id === channelId ? { ...d, lastMessageId: messageId, lastActivityAt: Math.max(d.lastActivityAt, at) } : d)));
+}
+
+export function openDm(channelId: string) {
+  writeLocal(LAST_SERVER_KEY, HOME);
+  selectChannel(DM_SERVER, channelId);
+}
+
+/** Abre (ou cria) a conversa com alguém e vai para ela. */
+export async function startDm(userId: string) {
+  const dm = await api<DirectMessage>('/me/dms', { method: 'POST', body: { userId } });
+  upsertDm(dm);
+  openDm(dm.id);
+}
+
+/** Tira a conversa da lista (o histórico continua e ela volta com a próxima mensagem). */
+export async function closeDm(channelId: string) {
+  await api(`/me/dms/${channelId}`, { method: 'DELETE' });
+  removeDmLocal(channelId);
 }
