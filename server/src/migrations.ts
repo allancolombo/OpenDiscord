@@ -197,4 +197,9 @@ UPDATE channels c
    AND cat.name = CASE c.type WHEN 'text' THEN 'Canais de texto' ELSE 'Canais de voz' END;
 `,
   },
+  {
+    version: 9,
+    name: 'ordem dos servidores por pessoa',
+    sql: `ALTER TABLE members ADD COLUMN sort_position INTEGER;`,
+  },
 ];

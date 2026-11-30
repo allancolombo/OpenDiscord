@@ -2921,3 +2921,43 @@ button.member {
 .category-actions .icon-btn:focus-visible {
   opacity: 1;
 }
+
+/* S3 · arrastar para reordenar */
+.channel[data-drop],
+.channel-group-title[data-drop],
+.rail-item[data-drop] {
+  position: relative;
+}
+.channel[data-drop='before']::before,
+.channel[data-drop='after']::after,
+.channel-group-title[data-drop='before']::before,
+.channel-group-title[data-drop='after']::after,
+.rail-item[data-drop='before']::before,
+.rail-item[data-drop='after']::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.channel[data-drop='before']::before,
+.channel-group-title[data-drop='before']::before,
+.rail-item[data-drop='before']::before {
+  top: -1px;
+}
+.channel[data-drop='after']::after,
+.channel-group-title[data-drop='after']::after,
+.rail-item[data-drop='after']::after {
+  bottom: -1px;
+}
+.channel-group-title[data-drop='into'] {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-radius: 6px;
+}
+.channel[draggable='true'] {
+  -webkit-user-drag: element;
+}

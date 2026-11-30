@@ -108,7 +108,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 - Contas com usuário/senha (scrypt + JWT), **foto de perfil**, nome de exibição e apelido por servidor
 - Servidores com **ícone** e convite por código ou link (`/?convite=CODIGO`)
 - **Cargos com permissões** (estilo Discord): `@everyone`, cargos com cor, ordem e destaque na lista de membros; expulsar, banir/desbanir e desconectar da chamada
-- Categorias de canal (criar, recolher, mover canais entre elas)
+- Categorias de canal (criar, recolher, mover canais entre elas) e arrastar para reordenar canais, categorias e servidores
 - Canais de texto: histórico com rolagem infinita, responder, reações, seletor de emoji, anexos (arrastar, colar ou escolher), editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
 - Canais de voz: escolha de microfone, saída de áudio e câmera, teste de microfone, **supressão de ruído por IA** (RNNoise), volume por pessoa e silenciar para mim, ensurdecer, moderação (silenciar, ensurdecer e mover pessoas), indicador de fala, câmera e **transmissão de tela** com presets de qualidade
 - **Sons** de entrar/sair, mutar, ensurdecer, transmissão e mensagem nova (com volume e liga/desliga por tipo)

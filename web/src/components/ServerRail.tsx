@@ -1,5 +1,6 @@
+import { useState, type DragEvent } from 'react';
 import { Plus, Volume2 } from 'lucide-react';
-import { selectServer } from '../actions';
+import { reorderServers, selectServer } from '../actions';
 import { openModal, useApp } from '../state';
 import { useVoice } from '../voice/store';
 import { cls, initials } from '../util';
@@ -11,6 +12,19 @@ export function ServerRail() {
   const unread = useApp((s) => s.unread);
   const voiceServerId = useVoice((s) => (s.status === 'idle' ? null : s.serverId));
   const unreadServers = new Set(Object.values(unread));
+  // Arrastar para reordenar: a ordem é só sua.
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; where: 'before' | 'after' } | null>(null);
+  const whereFor = (e: DragEvent) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+  };
+  function drop(targetId: string, where: 'before' | 'after') {
+    if (!dragId || dragId === targetId) return;
+    const ids = servers.map((s) => s.id).filter((id) => id !== dragId);
+    ids.splice(ids.indexOf(targetId) + (where === 'after' ? 1 : 0), 0, dragId);
+    void reorderServers(ids);
+  }
 
   return (
     <nav className="rail" aria-label="Servidores">
@@ -29,6 +43,30 @@ export function ServerRail() {
               onClick={() => void selectServer(s.id)}
               title={s.name}
               aria-label={s.name}
+              draggable
+              data-drop={over?.id === s.id ? over.where : undefined}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', s.name);
+                setDragId(s.id);
+              }}
+              onDragEnd={() => {
+                setDragId(null);
+                setOver(null);
+              }}
+              onDragOver={(e) => {
+                if (!dragId || dragId === s.id) return;
+                e.preventDefault();
+                const where = whereFor(e);
+                if (over?.id !== s.id || over.where !== where) setOver({ id: s.id, where });
+              }}
+              onDragLeave={() => setOver((o) => (o?.id === s.id ? null : o))}
+              onDrop={(e) => {
+                e.preventDefault();
+                drop(s.id, whereFor(e));
+                setDragId(null);
+                setOver(null);
+              }}
             >
               <span className={cls('rail-pill', active ? 'active' : hasUnread && 'unread')} />
               <span className={cls('rail-icon', s.iconUrl && 'has-image')}>

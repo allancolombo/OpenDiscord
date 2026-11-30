@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   ChevronDown,
@@ -29,6 +29,7 @@ import {
   confirmDeleteServer,
   confirmLeaveServer,
   openVoiceChannel,
+  reorderChannels,
   selectChannel,
   watchStream,
 } from '../actions';
@@ -75,9 +76,18 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
     details.channels.filter((c) => c.type !== 'category' && (!c.parentId || !categoryIds.has(c.parentId))),
   );
 
+  const dnd = useChannelDnd(details, canChannels);
+
   const renderChannel = (c: Channel) =>
     c.type === 'text' ? (
-      <TextChannelItem key={c.id} channel={c} active={c.id === activeChannelId} unread={!!unread[c.id]} canManage={canChannels} />
+      <TextChannelItem
+        key={c.id}
+        channel={c}
+        active={c.id === activeChannelId}
+        unread={!!unread[c.id]}
+        canManage={canChannels}
+        dnd={dnd.bind(c)}
+      />
     ) : (
       <VoiceChannelItem
         key={c.id}
@@ -86,6 +96,7 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         participants={details.voice[c.id] ?? []}
         members={members}
         canManage={canChannels}
+        dnd={dnd.bind(c)}
       />
     );
 
@@ -161,6 +172,7 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
               collapsed={isCollapsed}
               onToggle={() => toggleCollapsed(cat.id)}
               canManage={canChannels}
+              dnd={dnd.bind(cat)}
             >
               {visible.map(renderChannel)}
             </CategoryGroup>
@@ -169,6 +181,109 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
       </div>
     </>
   );
+}
+
+type DropWhere = 'before' | 'after' | 'into';
+export interface DndProps {
+  draggable?: boolean;
+  onDragStart?: (e: DragEvent) => void;
+  onDragEnd?: () => void;
+  onDragOver?: (e: DragEvent) => void;
+  onDragLeave?: (e: DragEvent) => void;
+  onDrop?: (e: DragEvent) => void;
+  'data-drop'?: DropWhere;
+}
+
+/**
+ * Arrastar e soltar na lista de canais (só para quem pode gerenciar canais):
+ * - canal sobre canal: vai para antes/depois dele, na mesma categoria;
+ * - canal sobre o título de uma categoria: entra no fim dela;
+ * - categoria sobre categoria: troca a ordem das categorias.
+ */
+function useChannelDnd(details: ServerDetails, enabled: boolean) {
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; where: DropWhere } | null>(null);
+  const byId = new Map(details.channels.map((c) => [c.id, c]));
+
+  function whereFor(e: DragEvent, target: Channel): DropWhere | null {
+    const dragged = dragId ? byId.get(dragId) : undefined;
+    if (!dragged || dragged.id === target.id) return null;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const upper = e.clientY < rect.top + rect.height / 2;
+    if (dragged.type === 'category') return target.type === 'category' ? (upper ? 'before' : 'after') : null;
+    if (target.type === 'category') return 'into';
+    return upper ? 'before' : 'after';
+  }
+
+  function drop(target: Channel, where: DropWhere) {
+    const dragged = dragId ? byId.get(dragId) : undefined;
+    if (!dragged) return;
+    if (dragged.type === 'category') {
+      const cats = details.channels
+        .filter((c) => c.type === 'category' && c.id !== dragged.id)
+        .sort((a, b) => a.position - b.position);
+      const at = cats.findIndex((c) => c.id === target.id) + (where === 'after' ? 1 : 0);
+      cats.splice(at, 0, dragged);
+      void reorderChannels(
+        details.server.id,
+        cats.map((c, position) => ({ id: c.id, position, parentId: null })),
+      );
+      return;
+    }
+    const parentId = where === 'into' ? target.id : target.parentId && byId.has(target.parentId) ? target.parentId : null;
+    const siblings = sortChannels(
+      details.channels.filter(
+        (c) => c.type !== 'category' && c.id !== dragged.id && (c.parentId && byId.has(c.parentId) ? c.parentId : null) === parentId,
+      ),
+    );
+    const at = where === 'into' ? siblings.length : siblings.findIndex((c) => c.id === target.id) + (where === 'after' ? 1 : 0);
+    siblings.splice(at, 0, { ...dragged, parentId });
+    void reorderChannels(
+      details.server.id,
+      siblings.map((c, position) => ({ id: c.id, position, parentId })),
+    );
+  }
+
+  function bind(channel: Channel): DndProps {
+    if (!enabled) return {};
+    return {
+      draggable: true,
+      onDragStart: (e) => {
+        e.stopPropagation();
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', channel.name);
+        setDragId(channel.id);
+      },
+      onDragEnd: () => {
+        setDragId(null);
+        setOver(null);
+      },
+      onDragOver: (e) => {
+        const where = whereFor(e, channel);
+        if (!where) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        if (over?.id !== channel.id || over.where !== where) setOver({ id: channel.id, where });
+      },
+      onDragLeave: (e) => {
+        if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) {
+          setOver((o) => (o?.id === channel.id ? null : o));
+        }
+      },
+      onDrop: (e) => {
+        const where = whereFor(e, channel);
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(null);
+        setDragId(null);
+        if (where) drop(channel, where);
+      },
+      'data-drop': over?.id === channel.id ? over.where : undefined,
+    };
+  }
+
+  return { bind };
 }
 
 const TYPE_ORDER: Record<Channel['type'], number> = { text: 0, voice: 1, category: 2 };
@@ -204,17 +319,19 @@ function CategoryGroup({
   collapsed,
   onToggle,
   canManage,
+  dnd,
   children,
 }: {
   category: Channel;
   collapsed: boolean;
   onToggle: () => void;
   canManage: boolean;
+  dnd: DndProps;
   children: ReactNode;
 }) {
   return (
     <section className={cls('channel-group', collapsed && 'collapsed')}>
-      <div className="channel-group-title">
+      <div className="channel-group-title" {...dnd}>
         <button className="category-toggle" onClick={onToggle} aria-expanded={!collapsed} title={collapsed ? 'Expandir' : 'Recolher'}>
           <ChevronDown size={12} className="category-chevron" />
           <span className="truncate">{category.name}</span>
@@ -260,14 +377,17 @@ function TextChannelItem({
   active,
   unread,
   canManage,
+  dnd,
 }: {
   channel: Channel;
   active: boolean;
   unread: boolean;
   canManage: boolean;
+  dnd: DndProps;
 }) {
   return (
     <div
+      {...dnd}
       className={cls('channel', active && 'active', unread && 'unread')}
       onClick={() => selectChannel(channel.serverId, channel.id)}
       role="button"
@@ -312,12 +432,14 @@ function VoiceChannelItem({
   participants,
   members,
   canManage,
+  dnd,
 }: {
   channel: Channel;
   active: boolean;
   participants: VoiceParticipant[];
   members: Map<string, Member>;
   canManage: boolean;
+  dnd: DndProps;
 }) {
   const { connectedHere, speaking } = useVoice(
     useShallow((s) => ({ connectedHere: s.status !== 'idle' && s.channelId === channel.id, speaking: s.speaking })),
@@ -327,6 +449,7 @@ function VoiceChannelItem({
   return (
     <div className="voice-channel">
       <div
+        {...dnd}
         className={cls('channel', active && 'active', connectedHere && 'connected')}
         onClick={open}
         role="button"

@@ -81,7 +81,7 @@ async function requireChannelManager(channelId: string, userId: string): Promise
 serversRouter.get('/servers', async (req, res) => {
   const rows = await q.all<ServerRow>(
     `SELECT s.* FROM servers s JOIN members m ON m.server_id = s.id
-      WHERE m.user_id = $1 ORDER BY m.joined_at`,
+      WHERE m.user_id = $1 ORDER BY m.sort_position NULLS LAST, m.joined_at`,
     currentUserId(req),
   );
   res.json(rows.map(toServer));
@@ -274,7 +274,69 @@ serversRouter.post('/servers/:id/leave', async (req, res) => {
   res.status(204).end();
 });
 
+/** Ordem dos servidores na barra lateral: é de cada pessoa, não do servidor. */
+serversRouter.put('/me/server-order', async (req, res) => {
+  const me = currentUserId(req);
+  const { serverIds } = parse(
+    z.object({ serverIds: z.array(z.string().max(64)).max(500) }),
+    req.body,
+  );
+  if (new Set(serverIds).size !== serverIds.length) throw new HttpError(400, 'Lista com servidores repetidos.');
+  await tx(async (t) => {
+    for (const [position, serverId] of serverIds.entries()) {
+      await t.run('UPDATE members SET sort_position = $3 WHERE user_id = $1 AND server_id = $2', me, serverId, position);
+    }
+  });
+  rt.emitToUser(me, 'servers:order', { serverIds });
+  res.status(204).end();
+});
+
 // --- Canais -----------------------------------------------------------------
+
+/**
+ * Reordena canais e categorias de uma vez (arrastar e soltar). Recebe só os itens
+ * que mudaram: posição e, para canais, a categoria.
+ */
+serversRouter.put('/servers/:id/channels/order', async (req, res) => {
+  const serverId = param(req, 'id');
+  await requirePerm(serverId, currentUserId(req), Perm.MANAGE_CHANNELS, 'gerenciar canais');
+  const { channels: items } = parse(
+    z.object({
+      channels: z
+        .array(
+          z.object({
+            id: z.string().max(64),
+            position: z.number().int().min(0).max(10_000),
+            parentId: z.string().max(64).nullable().optional(),
+          }),
+        )
+        .min(1)
+        .max(200),
+    }),
+    req.body,
+  );
+  const rows = await q.all<ChannelRow>('SELECT * FROM channels WHERE server_id = $1', serverId);
+  const byId = new Map(rows.map((c) => [c.id, c]));
+  for (const item of items) {
+    const channel = byId.get(item.id);
+    if (!channel) throw new HttpError(400, 'Canal não encontrado neste servidor.');
+    if (item.parentId) {
+      if (channel.type === 'category') throw new HttpError(400, 'Uma categoria não pode ficar dentro de outra.');
+      if (byId.get(item.parentId)?.type !== 'category') throw new HttpError(400, 'Categoria não encontrada.');
+    }
+  }
+  await tx(async (t) => {
+    for (const item of items) {
+      const channel = byId.get(item.id)!;
+      const parentId = item.parentId === undefined ? channel.parent_id : item.parentId;
+      await t.run('UPDATE channels SET position = $2, parent_id = $3 WHERE id = $1', item.id, item.position, parentId);
+    }
+  });
+  const updated = await q.all<ChannelRow>('SELECT * FROM channels WHERE server_id = $1 ORDER BY position, created_at', serverId);
+  const channels = updated.map(toChannel);
+  rt.emitToServer(serverId, 'channels:order', { serverId, channels });
+  res.json(channels);
+});
 
 serversRouter.post('/servers/:id/channels', async (req, res) => {
   const serverId = param(req, 'id');

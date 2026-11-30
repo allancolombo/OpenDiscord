@@ -192,6 +192,10 @@ function wireSocket(socket: Socket) {
   );
 
   socket.on('channel:create', (c: Channel) => applyChannelCreate(c));
+  socket.on('channels:order', ({ serverId, channels }: { serverId: string; channels: Channel[] }) =>
+    updateDetails(serverId, (d) => ({ ...d, channels: sortChannels(channels) })),
+  );
+  socket.on('servers:order', ({ serverIds }: { serverIds: string[] }) => applyServerOrder(serverIds));
   socket.on('channel:update', (c: Channel) =>
     updateDetails(c.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === c.id ? c : x)) })),
   );
@@ -362,6 +366,48 @@ function removeServerLocal(serverId: string) {
   if (wasActive) {
     const next = useApp.getState().servers[0];
     if (next) void selectServer(next.id);
+  }
+}
+
+/** Arrastar e soltar canais: aplica na hora e confirma no servidor (desfaz se falhar). */
+export async function reorderChannels(serverId: string, items: { id: string; position: number; parentId: string | null }[]) {
+  const before = useApp.getState().details[serverId]?.channels;
+  if (!before || items.length === 0) return;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  updateDetails(serverId, (d) => ({
+    ...d,
+    channels: sortChannels(
+      d.channels.map((c) => {
+        const i = byId.get(c.id);
+        return i ? { ...c, position: i.position, parentId: i.parentId } : c;
+      }),
+    ),
+  }));
+  try {
+    const channels = await api<Channel[]>(`/servers/${serverId}/channels/order`, { method: 'PUT', body: { channels: items } });
+    updateDetails(serverId, (d) => ({ ...d, channels: sortChannels(channels) }));
+  } catch (err) {
+    updateDetails(serverId, (d) => ({ ...d, channels: before }));
+    toast(errorMessage(err));
+  }
+}
+
+function applyServerOrder(serverIds: string[]) {
+  const rank = new Map(serverIds.map((id, i) => [id, i]));
+  useApp.setState((s) => ({
+    servers: [...s.servers].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)),
+  }));
+}
+
+/** A ordem dos servidores é de cada pessoa. */
+export async function reorderServers(serverIds: string[]) {
+  const before = useApp.getState().servers;
+  applyServerOrder(serverIds);
+  try {
+    await api('/me/server-order', { method: 'PUT', body: { serverIds } });
+  } catch (err) {
+    useApp.setState({ servers: before });
+    toast(errorMessage(err));
   }
 }
 
