@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useContext, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   AtSign,
   Bell,
@@ -28,20 +28,20 @@ import {
   editMessage,
   emitTyping,
   loadMessages,
-  openVoiceChannel,
-  selectChannel,
   sendMessage,
   toggleReaction,
   applyTimeout,
   startDmCall,
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
-import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, TOKEN, type MentionItem, type Picks } from '../mentions';
+import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, type MentionItem, type Picks } from '../mentions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
 import type { Attachment, Channel, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
 import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
+import { MentionContext, RichText } from './Markdown';
+import { toPlainText } from '../markdown';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import {
   emojiDataSync,
@@ -116,7 +116,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
             onClick={() => openModal({ type: 'channelTopic', channelId: channel.id, serverId: channel.serverId })}
             title="Ver o tópico completo"
           >
-            {plainMentions(channel.topic, details).replace(/\*\*|`/g, '').replace(/\s+/g, ' ')}
+            {plainMentions(channel.topic, details)}
           </button>
         ) : (
           can(access, Perm.MANAGE_CHANNELS) && (
@@ -422,8 +422,7 @@ function MessageRow({
           <EditBox message={message} onDone={() => setEditing(false)} />
         ) : (
           <div className="msg-content">
-            <RichText text={message.content} />
-            {message.editedAt && <span className="msg-edited">(editado)</span>}
+            <RichText text={message.content} suffix={message.editedAt ? <span className="msg-edited">(editado)</span> : undefined} />
           </div>
         )}
         {message.attachments.length > 0 && !editing && <Attachments items={message.attachments} />}
@@ -682,132 +681,14 @@ function EditBox({ message, onDone }: { message: Message; onDone: () => void }) 
 }
 
 // ---------------------------------------------------------------------------
-// Formatação: ```bloco```, `código`, **negrito**, links e imagens
+// Formatação: ver Markdown.tsx (M6)
 // ---------------------------------------------------------------------------
 
-const INLINE =
-  /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|`([^`\n]+)`|\*\*([^*\n]+)\*\*|<@!?([0-9a-zA-Z-]{1,64})>|<@&([0-9a-zA-Z-]{1,64})>|<#([0-9a-zA-Z-]{1,64})>|(?<![\w@])@(everyone|here)\b/g;
+export { MentionContext, RichText };
 
-/** Servidor da conversa, para mostrar nomes nas menções. */
-export const MentionContext = createContext<ServerDetails | null>(null);
-
-/** Troca os marcadores pelos nomes (para trechos de texto puro). */
+/** Troca os marcadores pelos nomes e tira a formatação (para trechos de texto puro). */
 export function plainMentions(text: string, details: ServerDetails | null | undefined): string {
-  return text.replace(TOKEN, (_m, userId?: string, roleId?: string, channelId?: string) =>
-    userId
-      ? `@${details?.members.find((x) => x.id === userId)?.displayName ?? 'usuário'}`
-      : roleId
-        ? `@${details?.roles.find((x) => x.id === roleId)?.name ?? 'cargo'}`
-        : `#${details?.channels.find((x) => x.id === channelId)?.name ?? 'canal'}`,
-  );
-}
-const IMAGE_URL = /\.(png|jpe?g|gif|webp|avif)(\?.*)?$/i;
-
-function renderInline(
-  text: string,
-  keyPrefix: string,
-  details: ServerDetails | null,
-  meId: string | undefined,
-): { nodes: ReactNode[]; images: string[] } {
-  const nodes: ReactNode[] = [];
-  const images: string[] = [];
-  let last = 0;
-  let match: RegExpExecArray | null;
-  INLINE.lastIndex = 0;
-  while ((match = INLINE.exec(text))) {
-    if (match.index > last) nodes.push(text.slice(last, match.index));
-    const key = `${keyPrefix}-${match.index}`;
-    if (match[1]) {
-      nodes.push(
-        <a key={key} href={match[1]} target="_blank" rel="noopener noreferrer nofollow">
-          {match[1]}
-        </a>,
-      );
-      if (IMAGE_URL.test(match[1])) images.push(match[1]);
-    } else if (match[2]) {
-      nodes.push(<code key={key}>{match[2]}</code>);
-    } else if (match[3]) {
-      nodes.push(<strong key={key}>{match[3]}</strong>);
-    } else if (match[4]) {
-      const userId = match[4];
-      const member = details?.members.find((m) => m.id === userId);
-      nodes.push(
-        <button
-          key={key}
-          className={cls('mention', userId === meId && 'me')}
-          onClick={() => details && member && openModal({ type: 'member', serverId: details.server.id, userId })}
-        >
-          @{member?.displayName ?? 'usuário desconhecido'}
-        </button>,
-      );
-    } else if (match[5]) {
-      const role = details?.roles.find((r) => r.id === match![5]);
-      const mine = !!role && !!details?.members.find((m) => m.id === meId)?.roleIds.includes(role.id);
-      nodes.push(
-        <span
-          key={key}
-          className={cls('mention role', mine && 'me')}
-          style={role?.color ? ({ '--mention-color': role.color } as CSSProperties) : undefined}
-        >
-          @{role?.name ?? 'cargo excluído'}
-        </span>,
-      );
-    } else if (match[6]) {
-      const c = details?.channels.find((x) => x.id === match![6]);
-      nodes.push(
-        c ? (
-          <button
-            key={key}
-            className="mention channel"
-            onClick={() => (c.type === 'voice' ? void openVoiceChannel(c.serverId, c.id) : selectChannel(c.serverId, c.id))}
-          >
-            {c.type === 'voice' ? '🔊' : '#'}
-            {c.name}
-          </button>
-        ) : (
-          <span key={key} className="mention channel unknown" title="Você não tem acesso a este canal">
-            #sem-acesso
-          </span>
-        ),
-      );
-    } else if (match[7]) {
-      nodes.push(
-        <span key={key} className="mention everyone">
-          @{match[7]}
-        </span>,
-      );
-    }
-    last = match.index + match[0].length;
-  }
-  if (last < text.length) nodes.push(text.slice(last));
-  return { nodes, images };
-}
-
-export function RichText({ text }: { text: string }) {
-  const details = useContext(MentionContext);
-  const meId = useApp((s) => s.me?.id);
-  const parts = text.split(/```(?:[a-zA-Z0-9]*\n)?([\s\S]*?)```/g);
-  const out: ReactNode[] = [];
-  const images: string[] = [];
-  parts.forEach((part, i) => {
-    if (i % 2 === 1) {
-      out.push(<pre key={`pre-${i}`}>{part.replace(/\n$/, '')}</pre>);
-    } else if (part) {
-      const r = renderInline(part, `t${i}`, details, meId);
-      out.push(<Fragment key={`t-${i}`}>{r.nodes}</Fragment>);
-      images.push(...r.images);
-    }
-  });
-  return (
-    <>
-      <span className="msg-text">{out}</span>
-      {images.slice(0, 4).map((src) => (
-        <a key={src} className="msg-image" href={src} target="_blank" rel="noopener noreferrer nofollow">
-          <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" />
-        </a>
-      ))}
-    </>
-  );
+  return toPlainText(text, details);
 }
 
 // ---------------------------------------------------------------------------

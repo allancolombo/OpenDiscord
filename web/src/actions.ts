@@ -26,7 +26,8 @@ import type {
 import { squareImage } from './image';
 import { can, myAccess, Perm } from './permissions';
 import { playSound } from './sounds';
-import { mentionsUser, plainText } from './mentions';
+import { mentionsUser } from './mentions';
+import { toPlainText as plainText } from './markdown';
 import { applyNotifPref, loadNotifPrefs, shouldNotify, type NotifPref } from './notifPrefs';
 import { notifyMessage, setNotificationOpener, setNotificationRule } from './notify';
 import { errorMessage, readLocal, writeLocal } from './util';

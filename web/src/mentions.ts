@@ -140,18 +140,5 @@ export function mentionsUser(message: Message, me: User | null | undefined, deta
   return !!message.replyMention && message.replyTo?.deleted === false && message.replyTo.author.id === me.id;
 }
 
-/** Texto puro, com nomes no lugar dos marcadores e sem formatação (notificações, trechos). */
-export function plainText(content: string, details: ServerDetails | undefined): string {
-  return content
-    .replace(TOKEN, (_m, userId?: string, roleId?: string, channelId?: string) =>
-      userId
-        ? `@${details?.members.find((x) => x.id === userId)?.displayName ?? 'usuário'}`
-        : roleId
-          ? `@${details?.roles.find((x) => x.id === roleId)?.name ?? 'cargo'}`
-          : `#${details?.channels.find((x) => x.id === channelId)?.name ?? 'canal'}`,
-    )
-    .replace(/```[a-zA-Z0-9]*\n?|```|\*\*|`/g, '')
-    .replace(/\s+/g, ' ');
-}
 
 export type { Role };

@@ -4013,3 +4013,125 @@ kbd,
   background: var(--green);
   color: #0b0d12;
 }
+
+/* ---------- formatação das mensagens (M6) ---------- */
+
+.msg-text {
+  white-space: normal;
+}
+.md-p {
+  white-space: pre-wrap;
+}
+.md-h {
+  margin: 6px 0 2px;
+  line-height: 1.3;
+  color: var(--text);
+}
+.md-h1 {
+  font-size: 22px;
+}
+.md-h2 {
+  font-size: 19px;
+}
+.md-h3 {
+  font-size: 16px;
+}
+.md-quote {
+  margin: 2px 0;
+  padding: 0 0 0 12px;
+  border-left: 4px solid #4a5263;
+  border-radius: 2px;
+}
+.md-list {
+  margin: 2px 0;
+  padding-left: 22px;
+  white-space: pre-wrap;
+}
+.md-list li::marker {
+  color: var(--text-3);
+}
+.msg-content u {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.masked-link::after {
+  content: '↗';
+  font-size: 0.75em;
+  margin-left: 2px;
+  opacity: 0.6;
+}
+.md-time {
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.spoiler {
+  border-radius: 4px;
+  background: #3a404d;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.spoiler:not(.open) .spoiler-content {
+  opacity: 0;
+}
+.spoiler:not(.open):hover {
+  background: #474e5d;
+}
+.spoiler.open {
+  background: rgba(255, 255, 255, 0.08);
+  cursor: auto;
+}
+.spoiler:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.md-pre {
+  position: relative;
+}
+.md-pre[data-lang]::before {
+  content: attr(data-lang);
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+  font-family: inherit;
+}
+.md-pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+}
+.hl-comment {
+  color: #6f7a8f;
+  font-style: italic;
+}
+.hl-string {
+  color: #9fd98b;
+}
+.hl-number,
+.hl-literal {
+  color: #f0b46c;
+}
+.hl-keyword {
+  color: #c79bff;
+}
+.hl-func {
+  color: #7cc4ff;
+}
+.hl-key {
+  color: #7fd6e0;
+}
+.hl-add {
+  color: #7ad48d;
+  background: rgba(62, 207, 142, 0.1);
+}
+.hl-del {
+  color: #ff8f8f;
+  background: rgba(255, 90, 90, 0.1);
+}
+.hl-meta {
+  color: #7cc4ff;
+}
