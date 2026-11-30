@@ -1,5 +1,15 @@
 import { create } from 'zustand';
-import { loadDevice, loadNoiseMode, loadQuality, type NoiseMode, type StreamQuality } from './settings';
+import {
+  loadDevice,
+  loadInputMode,
+  loadNoiseMode,
+  loadPttDelay,
+  loadPttKey,
+  loadQuality,
+  type InputMode,
+  type NoiseMode,
+  type StreamQuality,
+} from './settings';
 
 export interface RemoteView {
   streams: MediaStream[];
@@ -38,6 +48,14 @@ export interface VoiceState {
   /** silenciado/ensurdecido por um moderador do servidor */
   serverMuted: boolean;
   serverDeafened: boolean;
+  /** V3: detecção de voz ou apertar para falar */
+  inputMode: InputMode;
+  /** tecla (KeyboardEvent.code) ou botão do mouse (`Mouse4`) */
+  pttKey: string;
+  /** atraso ao soltar, em ms */
+  pttDelay: number;
+  /** a tecla está apertada (ou ainda no atraso ao soltar) */
+  pttActive: boolean;
 }
 
 export const idleVoice = {
@@ -56,6 +74,7 @@ export const idleVoice = {
   activeNoise: null,
   serverMuted: false,
   serverDeafened: false,
+  pttActive: false,
 };
 
 export const useVoice = create<VoiceState>(() => ({
@@ -68,4 +87,7 @@ export const useVoice = create<VoiceState>(() => ({
   inputDevice: loadDevice('input'),
   outputDevice: loadDevice('output'),
   cameraDevice: loadDevice('camera'),
+  inputMode: loadInputMode(),
+  pttKey: loadPttKey(),
+  pttDelay: loadPttDelay(),
 }));

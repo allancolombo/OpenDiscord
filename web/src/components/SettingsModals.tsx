@@ -8,8 +8,9 @@ import { setDesktopNotifications, useNotify } from '../notify';
 import { closeModal, openModal, toast, useApp } from '../state';
 import { cls, errorMessage } from '../util';
 import { canPickOutput, deviceLabel, startMicTest, useDevices, type MicTest } from '../voice/devices';
-import { setDevice, setNoiseMode, setStreamQuality } from '../voice/engine';
-import { NOISE_MODES, STREAM_PRESETS } from '../voice/settings';
+import { setDevice, setInputMode, setNoiseMode, setPttDelay, setPttKey, setStreamQuality } from '../voice/engine';
+import { setCapturingKey } from '../voice/ptt';
+import { keyLabel, NOISE_MODES, STREAM_PRESETS } from '../voice/settings';
 import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
 import { Modal, useSubmit } from './Modals';
@@ -122,6 +123,7 @@ export function VoiceSettingsModal() {
   return (
     <Modal title="Voz, vídeo, sons e notificações" subtitle="As mudanças valem na hora, inclusive no meio da chamada.">
       <DeviceSettings />
+      <InputModeSettings />
 
       <div className="field">
         <span>Supressão de ruído do microfone</span>
@@ -390,4 +392,91 @@ function MicTestPanel({ inputId, outputId }: { inputId: string; outputId: string
 
 function toastError() {
   toast('Não foi possível acessar o microfone para o teste.');
+}
+
+// ---------------------------------------------------------------------------
+// Modo de entrada (V3)
+// ---------------------------------------------------------------------------
+
+function InputModeSettings() {
+  const { inputMode, pttKey, pttDelay } = useVoice(
+    useShallow((s) => ({ inputMode: s.inputMode, pttKey: s.pttKey, pttDelay: s.pttDelay })),
+  );
+  const [capturing, setCapturing] = useState(false);
+
+  useEffect(() => {
+    if (!capturing) return;
+    setCapturingKey(true);
+    const finish = (code: string | null) => {
+      if (code) setPttKey(code);
+      setCapturing(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      finish(e.code === 'Escape' ? null : e.code);
+    };
+    const onMouse = (e: MouseEvent) => {
+      if (e.button < 3) return;
+      e.preventDefault();
+      finish(`Mouse${e.button + 1}`);
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('mousedown', onMouse, true);
+    return () => {
+      setCapturingKey(false);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('mousedown', onMouse, true);
+    };
+  }, [capturing]);
+
+  const modes = [
+    { id: 'voice' as const, label: 'Detecção de voz', detail: 'O microfone transmite sempre que você fala.' },
+    { id: 'ptt' as const, label: 'Apertar para falar', detail: 'Só transmite enquanto você segura uma tecla.' },
+  ];
+
+  return (
+    <div className="field">
+      <span>Modo de entrada</span>
+      <div className="choice-list two">
+        {modes.map((m) => (
+          <button key={m.id} type="button" className={cls('choice', inputMode === m.id && 'active')} onClick={() => setInputMode(m.id)}>
+            <span>
+              <strong>{m.label}</strong>
+              <small>{m.detail}</small>
+            </span>
+            {inputMode === m.id && <Check size={18} className="choice-check" />}
+          </button>
+        ))}
+      </div>
+      {inputMode === 'ptt' && (
+        <div className="ptt-settings">
+          <div className="ptt-key-row">
+            <span className="dim small">Tecla</span>
+            <kbd className="ptt-key">{capturing ? 'Aperte uma tecla…' : keyLabel(pttKey)}</kbd>
+            <button type="button" className="btn ghost sm" onClick={() => setCapturing((c) => !c)}>
+              {capturing ? 'Cancelar' : 'Alterar tecla'}
+            </button>
+          </div>
+          <label className="volume-row">
+            <span>Atraso ao soltar</span>
+            <input
+              type="range"
+              min={0}
+              max={1000}
+              step={20}
+              value={pttDelay}
+              onChange={(e) => setPttDelay(Number(e.target.value))}
+              aria-label="Atraso ao soltar a tecla"
+            />
+            <span className="volume-value">{pttDelay} ms</span>
+          </label>
+          <p className="field-note">
+            No navegador, a tecla só funciona com a janela do app em foco. Letras e números não contam enquanto você
+            digita numa caixa de texto. Também dá para usar os botões laterais do mouse.
+          </p>
+        </div>
+      )}
+    </div>
+  );
 }

@@ -42,7 +42,8 @@ import { accessOf, can, isPrivateChannel, Perm, useAccess } from '../permissions
 import { openModal, toast, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls, errorMessage, readLocal, writeLocal } from '../util';
-import { leaveVoice, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
+import { leaveVoice, setPushToTalk, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
+import { keyLabel } from '../voice/settings';
 import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
 import { HomeSidebar } from './Friends';
@@ -563,6 +564,9 @@ function VoicePanel() {
       camera: s.camera,
       screen: s.screen,
       connStates: s.connStates,
+      inputMode: s.inputMode,
+      pttActive: s.pttActive,
+      pttKey: s.pttKey,
     })),
   );
   const details = useApp((s) => (v.serverId ? s.details[v.serverId] : undefined));
@@ -615,7 +619,29 @@ function VoicePanel() {
           {v.screen ? <ScreenShareOff size={16} /> : <ScreenShare size={16} />} {v.screen ? 'Parar' : 'Transmitir'}
         </button>
       </div>
+      {v.inputMode === 'ptt' && v.status === 'connected' && <PushToTalkBar active={v.pttActive} pttKey={v.pttKey} />}
     </div>
+  );
+}
+
+/** V3: lembra a tecla e oferece um botão de segurar (útil no celular). */
+function PushToTalkBar({ active, pttKey }: { active: boolean; pttKey: string }) {
+  return (
+    <button
+      className={cls('ptt-hold no-swipe', active && 'on')}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setPushToTalk(true);
+      }}
+      onPointerUp={() => setPushToTalk(false)}
+      onPointerCancel={() => setPushToTalk(false, true)}
+      onContextMenu={(e) => e.preventDefault()}
+      aria-pressed={active}
+      aria-label="Segure para falar"
+    >
+      <Mic size={15} />
+      {active ? 'Transmitindo…' : <>Segure <kbd>{keyLabel(pttKey)}</kbd> ou aqui para falar</>}
+    </button>
   );
 }
 

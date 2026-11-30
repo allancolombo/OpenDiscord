@@ -1,5 +1,6 @@
 import type { Socket } from 'socket.io-client';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
+import { installPushToTalk } from './voice/ptt';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
@@ -117,6 +118,7 @@ async function startSession(full: SelfUser, token: string) {
   wireSocket(socket);
   watchIdle(socket);
   attachVoiceSocket(socket);
+  installPushToTalk();
 
   const servers = await api<ServerSummary[]>('/servers');
   useApp.setState({ servers });

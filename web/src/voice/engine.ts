@@ -30,6 +30,10 @@ import {
   type NoiseMode,
   type StreamPreset,
   type StreamQuality,
+  saveInputMode,
+  savePttKey,
+  savePttDelay,
+  type InputMode,
 } from './settings';
 import { idleVoice, useVoice } from './store';
 
@@ -254,9 +258,50 @@ async function reopenMic() {
 const micBlocked = () => !speakAllowed || state().serverMuted || state().serverDeafened;
 const effectiveMuted = () => state().muted || state().deafened || !tracks.mic || micBlocked();
 
+/** No modo apertar para falar, o microfone só transmite com a tecla apertada (V3). */
+const pttGate = () => state().inputMode !== 'ptt' || state().pttActive;
+
 function applyMicEnabled() {
   const { muted, deafened, serverDeafened } = state();
-  if (tracks.mic) tracks.mic.enabled = !muted && !deafened && !serverDeafened && !micBlocked();
+  if (tracks.mic) tracks.mic.enabled = !muted && !deafened && !serverDeafened && !micBlocked() && pttGate();
+}
+
+// --- Apertar para falar (V3) ------------------------------------------------------
+
+let pttReleaseTimer: number | undefined;
+
+/** A tecla foi apertada (true) ou solta (false). Soltar respeita o atraso configurado. */
+export function setPushToTalk(down: boolean, immediate = false) {
+  if (state().inputMode !== 'ptt') return;
+  window.clearTimeout(pttReleaseTimer);
+  const apply = (active: boolean) => {
+    if (state().pttActive === active) return;
+    useVoice.setState({ pttActive: active });
+    applyMicEnabled();
+    if (state().status === 'connected' && !state().muted && !state().deafened && !micBlocked()) {
+      playSound(active ? 'pttOn' : 'pttOff');
+    }
+  };
+  if (down) apply(true);
+  else if (immediate || state().pttDelay <= 0) apply(false);
+  else pttReleaseTimer = window.setTimeout(() => apply(false), state().pttDelay);
+}
+
+export function setInputMode(mode: InputMode) {
+  saveInputMode(mode);
+  window.clearTimeout(pttReleaseTimer);
+  useVoice.setState({ inputMode: mode, pttActive: false });
+  applyMicEnabled();
+}
+
+export function setPttKey(code: string) {
+  savePttKey(code);
+  useVoice.setState({ pttKey: code });
+}
+
+export function setPttDelay(ms: number) {
+  savePttDelay(ms);
+  useVoice.setState({ pttDelay: ms });
 }
 
 function sendUpdate() {
