@@ -1,6 +1,7 @@
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  Bell,
   ChevronDown,
   FolderPlus,
   Hash,
@@ -34,6 +35,7 @@ import {
   selectChannel,
   watchStream,
 } from '../actions';
+import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { accessOf, can, isPrivateChannel, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
@@ -61,6 +63,7 @@ export function ChannelSidebar({ details, activeChannelId }: { details?: ServerD
 function ServerChannels({ details, activeChannelId }: { details: ServerDetails; activeChannelId?: string }) {
   const unread = useApp((s) => s.unread);
   const mentions = useApp((s) => s.mentions);
+  const prefs = useNotifPrefs();
   const [menuOpen, setMenuOpen] = useState(false);
   const { server } = details;
   const access = useAccess(server.id);
@@ -89,7 +92,8 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         key={c.id}
         channel={c}
         active={c.id === activeChannelId}
-        unread={!!unread[c.id]}
+        unread={!!unread[c.id] && !isChannelMuted(server.id, c.id, prefs)}
+        muted={isChannelMuted(server.id, c.id, prefs)}
         mentions={mentions[c.id]?.count ?? 0}
         canManage={canManage(c)}
         isPrivate={isPrivateChannel(details, c)}
@@ -134,6 +138,12 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
                 Configurações do servidor <Settings size={16} />
               </button>
             )}
+            <button
+              className="menu-item"
+              onClick={menu(() => openModal({ type: 'notifications', serverId: server.id }))}
+            >
+              Configurações de notificação <Bell size={16} />
+            </button>
             {canChannels && (
               <button
                 className="menu-item"
@@ -384,6 +394,7 @@ function TextChannelItem({
   channel,
   active,
   unread,
+  muted,
   mentions,
   canManage,
   isPrivate,
@@ -392,6 +403,7 @@ function TextChannelItem({
   channel: Channel;
   active: boolean;
   unread: boolean;
+  muted: boolean;
   mentions: number;
   canManage: boolean;
   isPrivate: boolean;
@@ -400,7 +412,7 @@ function TextChannelItem({
   return (
     <div
       {...dnd}
-      className={cls('channel', active && 'active', unread && 'unread')}
+      className={cls('channel', active && 'active', unread && 'unread', muted && 'muted')}
       onClick={() => selectChannel(channel.serverId, channel.id)}
       role="button"
       tabIndex={0}

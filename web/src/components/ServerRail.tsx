@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from 'react';
 import { Plus, Volume2 } from 'lucide-react';
 import { reorderServers, selectServer } from '../actions';
+import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { openModal, useApp } from '../state';
 import { useVoice } from '../voice/store';
 import { cls, initials } from '../util';
@@ -11,7 +12,13 @@ export function ServerRail() {
   const activeId = useApp((s) => s.activeServerId);
   const unread = useApp((s) => s.unread);
   const voiceServerId = useVoice((s) => (s.status === 'idle' ? null : s.serverId));
-  const unreadServers = new Set(Object.values(unread));
+  const prefs = useNotifPrefs();
+  // Canais e servidores silenciados não acendem o marcador de mensagens novas.
+  const unreadServers = new Set(
+    Object.entries(unread)
+      .filter(([channelId, serverId]) => !isChannelMuted(serverId, channelId, prefs))
+      .map(([, serverId]) => serverId),
+  );
   const mentions = useApp((s) => s.mentions);
   const mentionsByServer = new Map<string, number>();
   for (const m of Object.values(mentions)) mentionsByServer.set(m.serverId, (mentionsByServer.get(m.serverId) ?? 0) + m.count);

@@ -20,7 +20,8 @@ import { squareImage } from './image';
 import { can, myAccess, Perm } from './permissions';
 import { playSound } from './sounds';
 import { mentionsUser, plainText } from './mentions';
-import { notifyMessage, setNotificationOpener } from './notify';
+import { applyNotifPref, loadNotifPrefs, shouldNotify, type NotifPref } from './notifPrefs';
+import { notifyMessage, setNotificationOpener, setNotificationRule } from './notify';
 import { errorMessage, readLocal, writeLocal } from './util';
 import { attachVoiceSocket, joinVoice, leaveVoice } from './voice/engine';
 import { useVoice } from './voice/store';
@@ -101,6 +102,7 @@ async function startSession(me: User, token: string) {
   const servers = await api<ServerSummary[]>('/servers');
   useApp.setState({ servers });
   void loadReadStates();
+  void loadNotifPrefs();
 
   const invite = consumeInviteParam();
   if (invite) {
@@ -153,8 +155,8 @@ function wireSocket(socket: Socket) {
   socket.on('message:new', (m: Message) => {
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
-    const repliedToMe = mentionsUser(m, s.me, s.details[m.serverId]);
-    if (m.author.id !== s.me?.id && (repliedToMe || activeChannel !== m.channelId || document.hidden)) {
+    // Som conforme as preferências de notificação; menção toca mesmo no canal aberto.
+    if (shouldNotify(m) && (mentionsUser(m, s.me, s.details[m.serverId]) || activeChannel !== m.channelId || document.hidden)) {
       playSound('message');
     }
     applyMessage(m);
@@ -164,6 +166,7 @@ function wireSocket(socket: Socket) {
     if (active === m.channelId && m.author.id !== st.me?.id) markRead(m.channelId);
   });
   socket.on('message:update', (m: Message) => applyMessageUpdate(m));
+  socket.on('notif:settings', (p: NotifPref) => applyNotifPref(p));
   socket.on('read:ack', ({ channelId, lastReadId }: { channelId: string; lastReadId: number }) => {
     // Lido em outra aba ou dispositivo.
     acked.set(channelId, Math.max(acked.get(channelId) ?? 0, lastReadId));
@@ -278,7 +281,7 @@ async function resync() {
         : {},
     });
     await Promise.all(Object.keys(useApp.getState().details).map((id) => loadDetails(id)));
-    await loadReadStates();
+    await Promise.all([loadReadStates(), loadNotifPrefs()]);
     const { activeServerId } = useApp.getState();
     if (activeServerId && ids.has(activeServerId)) await selectServer(activeServerId);
     else if (servers[0]) await selectServer(servers[0].id);
@@ -307,6 +310,7 @@ export async function loadDetails(serverId: string): Promise<ServerDetails | und
   }
 }
 
+setNotificationRule(shouldNotify);
 setNotificationOpener((serverId, channelId) => {
   void selectServer(serverId).then(() => selectChannel(serverId, channelId));
 });

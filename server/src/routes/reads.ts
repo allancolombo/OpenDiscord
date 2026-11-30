@@ -91,3 +91,86 @@ readsRouter.post('/channels/:id/ack', async (req, res) => {
   rt.emitToUser(me, 'read:ack', { channelId: channel.id, lastReadId });
   res.json({ lastReadId });
 });
+
+// ---------------------------------------------------------------------------
+// Preferências de notificação (por servidor e por canal, de cada pessoa)
+// ---------------------------------------------------------------------------
+
+interface PrefRow {
+  target_type: 'server' | 'channel';
+  target_id: string;
+  level: 'all' | 'mentions' | 'none' | null;
+  muted_until: string | null;
+  suppress_everyone: boolean;
+}
+
+const toPref = (r: PrefRow) => ({
+  type: r.target_type,
+  id: r.target_id,
+  level: r.level,
+  mutedUntil: r.muted_until === null ? null : Number(r.muted_until),
+  suppressEveryone: r.suppress_everyone,
+});
+
+readsRouter.get('/me/notification-settings', async (req, res) => {
+  const rows = await q.all<PrefRow>('SELECT * FROM notification_prefs WHERE user_id = $1', currentUserId(req));
+  res.json(rows.map(toPref));
+});
+
+readsRouter.put('/me/notification-settings/:type/:id', async (req, res) => {
+  const me = currentUserId(req);
+  const type = parse(z.enum(['server', 'channel']), param(req, 'type'));
+  const id = param(req, 'id');
+  const body = parse(
+    z.object({
+      /** null = herdar (do servidor, ou o padrão "todas") */
+      level: z.enum(['all', 'mentions', 'none']).nullable().optional(),
+      /** ms desde 1970; -1 = até a pessoa desfazer; null = não silenciado */
+      mutedUntil: z.number().int().min(-1).nullable().optional(),
+      suppressEveryone: z.boolean().optional(),
+    }),
+    req.body,
+  );
+  if (type === 'server') {
+    if (!(await q.one('SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2', id, me))) {
+      throw new HttpError(404, 'Servidor não encontrado');
+    }
+  } else {
+    const channel = await getChannel(id);
+    const access = channel ? await getChannelAccess(channel.server_id, channel.id, me) : null;
+    if (!channel || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
+  }
+  const prev = await q.one<PrefRow>(
+    'SELECT * FROM notification_prefs WHERE user_id = $1 AND target_type = $2 AND target_id = $3',
+    me,
+    type,
+    id,
+  );
+  const next = {
+    level: body.level === undefined ? (prev?.level ?? null) : body.level,
+    mutedUntil: body.mutedUntil === undefined ? (prev?.muted_until ?? null) : body.mutedUntil,
+    suppressEveryone: body.suppressEveryone ?? prev?.suppress_everyone ?? false,
+  };
+  let out;
+  if (next.level === null && next.mutedUntil === null && !next.suppressEveryone) {
+    await q.run('DELETE FROM notification_prefs WHERE user_id = $1 AND target_type = $2 AND target_id = $3', me, type, id);
+    out = { type, id, level: null, mutedUntil: null, suppressEveryone: false };
+  } else {
+    const row = await q.one<PrefRow>(
+      `INSERT INTO notification_prefs (user_id, target_type, target_id, level, muted_until, suppress_everyone)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (user_id, target_type, target_id)
+       DO UPDATE SET level = EXCLUDED.level, muted_until = EXCLUDED.muted_until, suppress_everyone = EXCLUDED.suppress_everyone
+       RETURNING *`,
+      me,
+      type,
+      id,
+      next.level,
+      next.mutedUntil,
+      next.suppressEveryone,
+    );
+    out = toPref(row!);
+  }
+  rt.emitToUser(me, 'notif:settings', out);
+  res.json(out);
+});

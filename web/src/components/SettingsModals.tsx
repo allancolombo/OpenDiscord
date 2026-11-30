@@ -254,7 +254,7 @@ function DesktopNotificationSettings() {
               ? 'Este navegador não mostra notificações.'
               : permission === 'denied'
                 ? 'O navegador está bloqueando as notificações deste site. Libere nas configurações do site (ícone ao lado do endereço) e volte aqui.'
-                : 'Avisa fora do app quando alguém menciona você e você não está olhando o canal.'}
+                : 'Avisa fora do app quando chega mensagem e você não está olhando o canal, conforme a configuração de notificação de cada servidor e canal.'}
           </small>
         </span>
       </label>

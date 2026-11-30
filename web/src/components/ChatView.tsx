@@ -1,6 +1,8 @@
 import { createContext, Fragment, useContext, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   AtSign,
+  Bell,
+  BellOff,
   CornerUpLeft,
   Download,
   Eraser,
@@ -30,6 +32,7 @@ import {
   sendMessage,
   toggleReaction,
 } from '../actions';
+import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, TOKEN, type MentionItem, type Picks } from '../mentions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
@@ -50,6 +53,8 @@ import {
 
 export function ChatView({ details, channel }: { details: ServerDetails; channel: Channel }) {
   const showMembers = useApp((s) => s.showMembers);
+  const prefs = useNotifPrefs();
+  const channelMuted = isChannelMuted(details.server.id, channel.id, prefs);
   const access = useAccess(details.server.id, channel.id);
   const canAttach = can(access, Perm.SEND_MESSAGES) && can(access, Perm.ATTACH_FILES);
   const [dragging, setDragging] = useState(false);
@@ -111,6 +116,14 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
           )
         )}
         <div className="spacer" />
+        <button
+          className={cls('icon-btn', channelMuted && 'active')}
+          onClick={() => openModal({ type: 'notifications', serverId: details.server.id, channelId: channel.id })}
+          title={channelMuted ? 'Canal silenciado: configurações de notificação' : 'Configurações de notificação do canal'}
+          aria-label="Configurações de notificação do canal"
+        >
+          {channelMuted ? <BellOff size={20} /> : <Bell size={20} />}
+        </button>
         <button
           className={cls('icon-btn', showMembers && 'active')}
           onClick={() => useApp.setState({ showMembers: !showMembers })}

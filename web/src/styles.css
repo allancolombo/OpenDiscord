@@ -3162,3 +3162,20 @@ span.mention {
 .channel:hover .mention-badge {
   display: none;
 }
+
+/* N2 · preferências de notificação */
+.channel.muted .channel-name,
+.channel.muted .channel-icon {
+  opacity: 0.45;
+}
+.mute-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-rail);
+  font-size: 14px;
+  color: var(--text-2);
+}

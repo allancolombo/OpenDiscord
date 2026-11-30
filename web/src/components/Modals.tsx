@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-react';
 import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite, updateChannel } from '../actions';
 import { ChannelPermissions } from './ChannelPermissions';
+import { NotificationSettingsModal } from './NotificationSettings';
 import { MentionContext, RichText } from './ChatView';
 import { can, Perm, useAccess } from '../permissions';
 import { closeModal, openModal, toast, useApp, type ModalState } from '../state';
@@ -44,6 +45,8 @@ export function ModalHost() {
       return <MemberModal serverId={modal.serverId} userId={modal.userId} />;
     case 'editChannel':
       return <EditChannelModal serverId={modal.serverId} channelId={modal.channelId} />;
+    case 'notifications':
+      return <NotificationSettingsModal serverId={modal.serverId} channelId={modal.channelId} />;
     case 'channelTopic':
       return <ChannelTopicModal serverId={modal.serverId} channelId={modal.channelId} />;
   }

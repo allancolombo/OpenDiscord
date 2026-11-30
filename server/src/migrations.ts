@@ -245,4 +245,19 @@ INSERT INTO read_states (user_id, channel_id, last_read_id)
     FROM members m JOIN channels c ON c.server_id = m.server_id AND c.type = 'text';
 `,
   },
+  {
+    version: 13,
+    name: 'preferências de notificação',
+    sql: `
+CREATE TABLE notification_prefs (
+  user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_type       TEXT NOT NULL CHECK (target_type IN ('server', 'channel')),
+  target_id         TEXT NOT NULL,
+  level             TEXT CHECK (level IN ('all', 'mentions', 'none')),
+  muted_until       BIGINT,
+  suppress_everyone BOOLEAN NOT NULL DEFAULT FALSE,
+  PRIMARY KEY (user_id, target_type, target_id)
+);
+`,
+  },
 ];

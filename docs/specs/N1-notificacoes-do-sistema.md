@@ -17,4 +17,5 @@
 - Desligado por padrão. A escolha fica salva no navegador.
 - Se o navegador bloquear, a opção aparece desativada com a explicação de como liberar.
 - Mensagens da própria pessoa nunca notificam.
-- Quais mensagens notificam pode ser ajustado por servidor e por canal (N2).
+- Com a N2, quais mensagens notificam segue as configurações de notificação de cada servidor e canal
+  (padrão: todas as mensagens). Antes dela, só menções notificavam.

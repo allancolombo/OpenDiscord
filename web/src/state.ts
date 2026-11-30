@@ -8,6 +8,7 @@ export type ModalState =
   | { type: 'createChannel'; serverId: string; channelType: ChannelType; parentId?: string | null }
   | { type: 'editChannel'; channelId: string; serverId: string }
   | { type: 'channelTopic'; channelId: string; serverId: string }
+  | { type: 'notifications'; serverId: string; channelId?: string }
   | { type: 'invite'; serverId: string }
   | { type: 'serverSettings'; serverId: string; tab?: ServerSettingsTab }
   | { type: 'member'; serverId: string; userId: string }
