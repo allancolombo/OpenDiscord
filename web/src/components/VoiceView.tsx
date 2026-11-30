@@ -36,6 +36,7 @@ import { Avatar } from './Avatar';
 import { VoiceStateIcon } from './ChannelSidebar';
 import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
+import { MobileMenuButton } from './MobileMenuButton';
 
 interface TileData {
   id: string;
@@ -79,6 +80,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
   const isDm = channel.type === 'dm';
   const header = embedded ? null : (
     <header className="main-header">
+      <MobileMenuButton />
       <Volume2 size={22} className="dim" />
       <h1 className="truncate">{channel.name}</h1>
       <span className="dim small">

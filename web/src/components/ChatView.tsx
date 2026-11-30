@@ -56,6 +56,8 @@ import {
 import { presenceOf } from '../presence';
 import { useVoice } from '../voice/store';
 import { VoiceView } from './VoiceView';
+import { MobileMenuButton } from './MobileMenuButton';
+import { isMobile, showPane } from '../mobile';
 
 export function ChatView({ details, channel }: { details: ServerDetails; channel: Channel }) {
   const showMembers = useApp((s) => s.showMembers);
@@ -105,6 +107,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
         </div>
       )}
       <header className="main-header">
+        <MobileMenuButton />
         {channel.type === 'dm' ? <DmHeaderAvatar channelId={channel.id} /> : <Hash size={22} className="dim" />}
         <h1 className="truncate channel-title">{channel.name}</h1>
         {channel.type === 'dm' ? null : channel.topic ? (
@@ -148,7 +151,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
             </button>
             <button
               className={cls('icon-btn', showMembers && 'active')}
-              onClick={() => useApp.setState({ showMembers: !showMembers })}
+              onClick={() => (isMobile() ? showPane('members') : useApp.setState({ showMembers: !showMembers }))}
               title={showMembers ? 'Ocultar membros' : 'Mostrar membros'}
               aria-label={showMembers ? 'Ocultar lista de membros' : 'Mostrar lista de membros'}
             >

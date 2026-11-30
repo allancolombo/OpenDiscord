@@ -26,6 +26,7 @@ import {
   VideoOff,
   Volume2,
   X,
+  Download,
 } from 'lucide-react';
 import {
   confirmDeleteChannel,
@@ -46,6 +47,7 @@ import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
+import { installApp, useCanInstall } from '../mobile';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
   return (
@@ -631,6 +633,7 @@ function UserPanel() {
   const idle = useApp((s) => s.idle);
   const presence = myPresence(myStatus, idle, connected);
   const [statusOpen, setStatusOpen] = useState(false);
+  const canInstall = useCanInstall();
 
   return (
     <div className="user-panel">
@@ -675,6 +678,17 @@ function UserPanel() {
             >
               Conta e segurança <KeyRound size={16} />
             </button>
+            {canInstall && (
+              <button
+                className="menu-item"
+                onClick={() => {
+                  setStatusOpen(false);
+                  void installApp();
+                }}
+              >
+                Instalar app <Download size={16} />
+              </button>
+            )}
           </div>
         </>
       )}

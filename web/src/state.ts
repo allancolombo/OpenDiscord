@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { MobilePane } from './mobile';
 import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
 
 /**
@@ -77,6 +78,8 @@ export interface AppState {
   /** chamada privada tocando para mim (D5) */
   incomingCall: { channelId: string; callerId: string } | null;
   showMembers: boolean;
+  /** painel visível no celular (I1) */
+  mobilePane: MobilePane;
   modal: ModalState | null;
   toast: string | null;
 }
@@ -103,6 +106,7 @@ export const initialAppState = (): AppState => ({
   dms: [],
   incomingCall: null,
   showMembers: true,
+  mobilePane: 'nav',
   modal: null,
   toast: null,
 });

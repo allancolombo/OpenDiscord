@@ -48,6 +48,8 @@ app.use('/api', (_req, res) => {
 
 // Em produção o próprio servidor entrega o front compilado (web/dist).
 if (existsSync(WEB_DIST)) {
+  // Arquivos com hash no nome nunca mudam: o navegador pode guardar para sempre.
+  app.use('/assets', express.static(path.join(WEB_DIST, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
   app.use(express.static(WEB_DIST));
   app.use((req, res, next) => {
     if (req.method === 'GET' && !req.path.startsWith('/socket.io')) {

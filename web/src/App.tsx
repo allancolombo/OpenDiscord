@@ -13,6 +13,7 @@ import { VoiceView } from './components/VoiceView';
 import { Logo } from './components/Logo';
 import { FriendsView } from './components/Friends';
 import { IncomingCall } from './components/IncomingCall';
+import { showPane, useMobileNavigation } from './mobile';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -60,6 +61,18 @@ function Shell() {
   const showMembers = useApp((s) => s.showMembers);
   const connected = useApp((s) => s.connected);
   const channel = details?.channels.find((c) => c.id === channelId);
+  const pane = useApp((s) => s.mobilePane);
+  const membersAvailable = !!details && channel?.type === 'text';
+  useMobileNavigation(membersAvailable);
+
+  // Celular: tocar num canal ou conversa abre o canal; tocar num servidor mostra os canais dele.
+  function onNavigate(e: React.MouseEvent) {
+    const target = e.target as HTMLElement;
+    const hit = target.closest('button, [role=button]');
+    if (!hit) return;
+    if (hit.closest('.sidebar') && hit.classList.contains('channel')) showPane('main');
+    else if (hit.closest('.rail') && hit.closest('.rail-item')) showPane('nav');
+  }
 
   let main;
   if (!activeServerId) main = <FriendsView />;
@@ -79,7 +92,7 @@ function Shell() {
     );
 
   return (
-    <div className="app">
+    <div className="app" data-pane={pane} onClick={onNavigate}>
       <ServerRail />
       <ChannelSidebar details={activeServerId === DM_SERVER ? undefined : details} activeChannelId={channelId} />
       <main className="main">
@@ -90,7 +103,8 @@ function Shell() {
         )}
         {main}
       </main>
-      {details && showMembers && channel?.type === 'text' && <MemberList details={details} />}
+      {membersAvailable && (showMembers || pane === 'members') && <MemberList details={details} />}
+      {pane === 'members' && <div className="mobile-backdrop" onClick={() => showPane('main')} aria-hidden />}
       <VoiceAudioLayer />
     </div>
   );

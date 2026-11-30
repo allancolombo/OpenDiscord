@@ -10,6 +10,7 @@ import type { Relationship } from '../types';
 import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
 import { PRESENCE_LABEL, presenceOf } from '../presence';
+import { MobileMenuButton } from './MobileMenuButton';
 
 type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'add';
 
@@ -109,6 +110,7 @@ export function FriendsView() {
   return (
     <div className="friends">
       <header className="main-header friends-header">
+        <MobileMenuButton />
         <Users size={22} className="dim" />
         <h1>Amigos</h1>
         <span className="friends-sep" />
