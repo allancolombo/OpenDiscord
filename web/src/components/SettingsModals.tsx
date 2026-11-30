@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Check, Headphones, ImagePlus, LoaderCircle, LogOut, Mic, Play, Trash } from 'lucide-react';
+import { Check, Headphones, ImagePlus, KeyRound, LoaderCircle, LogOut, Mic, Play, Trash } from 'lucide-react';
 import { logout, removeAvatar, updateProfile, uploadAvatar } from '../actions';
 import { pickImageFile } from '../image';
 import { playSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
 import { setDesktopNotifications, useNotify } from '../notify';
-import { closeModal, toast, useApp } from '../state';
+import { closeModal, openModal, toast, useApp } from '../state';
 import { cls, errorMessage } from '../util';
 import { canPickOutput, deviceLabel, startMicTest, useDevices, type MicTest } from '../voice/devices';
 import { setDevice, setNoiseMode, setStreamQuality } from '../voice/engine';
@@ -82,7 +82,10 @@ export function ProfileModal() {
         <p className="field-note">Usuário de login: @{me.username}</p>
         {error && <div className="form-error">{error}</div>}
         <div className="modal-actions">
-          <button type="button" className="btn ghost danger-text" onClick={logout}>
+          <button type="button" className="btn ghost" onClick={() => openModal({ type: 'account' })}>
+            <KeyRound size={16} /> Conta e segurança
+          </button>
+          <button type="button" className="btn ghost danger-text" onClick={() => logout()}>
             <LogOut size={16} /> Sair da conta
           </button>
           <div className="spacer" />

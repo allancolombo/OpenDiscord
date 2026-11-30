@@ -92,7 +92,9 @@ export async function register(username: string, password: string, displayName: 
   await startSession(res.user, res.token);
 }
 
-export function logout() {
+export function logout(opts: { remote?: boolean } = {}) {
+  // Encerra a sessão no servidor (A2); sem esperar, para sair na hora mesmo offline.
+  if (opts.remote !== false && getToken()) void api('/auth/logout', { method: 'POST' }).catch(() => {});
   stopIdleWatch();
   leaveVoice();
   disconnectSocket();
@@ -156,10 +158,14 @@ function wireSocket(socket: Socket) {
     void resync();
   });
   socket.on('disconnect', () => useApp.setState({ connected: false }));
+  socket.on('session:revoked', () => {
+    logout({ remote: false });
+    toast('Esta sessão foi encerrada em outro aparelho. Entre novamente.');
+  });
   socket.on('connect_error', (err) => {
     if (err.message === 'unauthorized') {
+      logout({ remote: false });
       toast('Sua sessão expirou. Entre novamente.');
-      logout();
     }
   });
 
@@ -1346,4 +1352,35 @@ export async function startDmCall(channelId: string) {
 export function declineDmCall(channelId: string) {
   stopIncomingCall(channelId);
   getSocket()?.emit('call:decline', { channelId });
+}
+
+// ---------------------------------------------------------------------------
+// Conta: senha e sessões (A2)
+// ---------------------------------------------------------------------------
+
+export interface SessionInfo {
+  id: string;
+  current: boolean;
+  device: string;
+  ip: string | null;
+  createdAt: number;
+  lastSeenAt: number;
+}
+
+export const listSessions = () => api<SessionInfo[]>('/auth/sessions');
+
+export async function endSession(id: string) {
+  await api(`/auth/sessions/${id}`, { method: 'DELETE' });
+}
+
+export async function endOtherSessions() {
+  return api<{ ended: number }>('/auth/sessions', { method: 'DELETE' });
+}
+
+/** Troca a senha; devolve quantas outras sessões foram encerradas. */
+export async function changePassword(current: string, next: string): Promise<number> {
+  const res = await api<{ endedSessions: number; token?: string }>('/auth/password', { method: 'POST', body: { current, next } });
+  // Token antigo (de antes das sessões): o servidor manda um novo para este aparelho.
+  if (res.token) setToken(res.token);
+  return res.endedSessions;
 }

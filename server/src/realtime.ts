@@ -97,6 +97,29 @@ export async function setChosenStatus(userId: string, status: ChosenStatus) {
   await refreshPresence(userId);
 }
 
+/**
+ * Sessão encerrada (A2): avisa e desconecta os sockets dela. Com `exceptSession`,
+ * encerra todas as da pessoa menos essa (tokens antigos, sem sessão, também caem).
+ */
+export function disconnectSessions(userId: string, opts: { only?: string; exceptSession?: string | null }) {
+  for (const socketId of socketsByUser.get(userId) ?? []) {
+    const socket = io?.sockets.sockets.get(socketId);
+    if (!socket) continue;
+    const sid = (socket.data.sessionId as string | null | undefined) ?? null;
+    // Quem pede com token antigo (sem sessão) não derruba as próprias abas antigas aqui:
+    // elas recebem 401 na próxima requisição.
+    const hit =
+      opts.only !== undefined
+        ? sid === opts.only
+        : opts.exceptSession === null || opts.exceptSession === undefined
+          ? sid !== null
+          : sid === null || sid !== opts.exceptSession;
+    if (!hit) continue;
+    socket.emit('session:revoked', {});
+    socket.disconnect(true);
+  }
+}
+
 export function emitToServer(serverId: string, event: string, payload: unknown) {
   io?.to(serverRoom(serverId)).emit(event, payload);
 }
@@ -341,13 +364,15 @@ export function initRealtime(httpServer: HttpServer) {
   io.use(async (socket, next) => {
     try {
       const token = field(socket.handshake.auth, 'token');
-      const userId = typeof token === 'string' ? verifyToken(token) : null;
+      const info = typeof token === 'string' ? await verifyToken(token) : null;
+      const userId = info?.userId;
       const user = userId ? await getUser(userId) : undefined;
       if (!userId || !user) {
         next(new Error('unauthorized'));
         return;
       }
       socket.data.userId = userId;
+      socket.data.sessionId = info!.sessionId;
       socket.data.status = user.status;
       next();
     } catch (err) {

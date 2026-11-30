@@ -324,4 +324,22 @@ CREATE TABLE notification_prefs (
     sql: `ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'online'
             CHECK (status IN ('online', 'idle', 'dnd', 'invisible'));`,
   },
+  {
+    version: 19,
+    name: 'sessões e troca de senha',
+    sql: `
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at BIGINT NOT NULL,
+        last_seen_at BIGINT NOT NULL,
+        user_agent TEXT,
+        ip TEXT
+      );
+      CREATE INDEX sessions_user_idx ON sessions (user_id);
+      -- Tokens antigos (sem sessão) emitidos antes disto deixam de valer quando a pessoa
+      -- troca a senha ou encerra as outras sessões.
+      ALTER TABLE users ADD COLUMN sessions_reset_at BIGINT NOT NULL DEFAULT 0;
+    `,
+  },
 ];

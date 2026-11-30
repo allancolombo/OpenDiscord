@@ -11,6 +11,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  KeyRound,
   Pencil,
   PhoneOff,
   Plus,
@@ -664,6 +665,15 @@ function UserPanel() {
               }}
             >
               Editar perfil <Pencil size={16} />
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
+                openModal({ type: 'account' });
+              }}
+            >
+              Conta e segurança <KeyRound size={16} />
             </button>
           </div>
         </>

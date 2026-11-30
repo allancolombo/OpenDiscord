@@ -11,6 +11,7 @@ import type { ChannelType } from '../types';
 import { cls, errorMessage } from '../util';
 import { MemberModal, ServerSettingsModal } from './ServerSettings';
 import { ProfileModal, VoiceSettingsModal } from './SettingsModals';
+import { AccountModal } from './AccountModal';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -39,6 +40,8 @@ export function ModalHost() {
       return <VoiceSettingsModal />;
     case 'profile':
       return <ProfileModal />;
+    case 'account':
+      return <AccountModal />;
     case 'serverSettings':
       return <ServerSettingsModal serverId={modal.serverId} initialTab={modal.tab} />;
     case 'member':

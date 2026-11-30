@@ -17,6 +17,8 @@ export interface UserRow {
   created_at: number;
   /** status escolhido (U1); o que os outros veem sai de realtime.presenceOf */
   status: 'online' | 'idle' | 'dnd' | 'invisible';
+  /** tokens sem sessão emitidos antes disto não valem mais (A2) */
+  sessions_reset_at: string;
 }
 
 export interface ServerRow {

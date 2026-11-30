@@ -19,6 +19,7 @@ export type ModalState =
   | { type: 'serverSettings'; serverId: string; tab?: ServerSettingsTab }
   | { type: 'member'; serverId: string; userId: string }
   | { type: 'profile' }
+  | { type: 'account' }
   | { type: 'voiceSettings' }
   | {
       type: 'confirm';

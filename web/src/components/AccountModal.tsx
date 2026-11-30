@@ -1,0 +1,158 @@
+/**
+ * Conta e segurança (A2): trocar a senha e ver/encerrar as sessões abertas em
+ * outros aparelhos e navegadores.
+ */
+import { useEffect, useState, type FormEvent } from 'react';
+import { LoaderCircle, LogOut, Monitor, Smartphone } from 'lucide-react';
+import { changePassword, endOtherSessions, endSession, listSessions, type SessionInfo } from '../actions';
+import { toast } from '../state';
+import { cls, errorMessage, formatDateTime } from '../util';
+import { Modal } from './Modals';
+
+export function AccountModal() {
+  // Trocar a senha encerra as outras sessões: a lista recarrega.
+  const [rev, setRev] = useState(0);
+  return (
+    <Modal title="Conta e segurança" subtitle="Senha e aparelhos conectados à sua conta." wide>
+      <PasswordForm onChanged={() => setRev((r) => r + 1)} />
+      <Sessions rev={rev} />
+    </Modal>
+  );
+}
+
+function PasswordForm({ onChanged }: { onChanged: () => void }) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setDone(null);
+    if (next !== confirm) {
+      setError('A confirmação não é igual à nova senha.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const ended = await changePassword(current, next);
+      onChanged();
+      setCurrent('');
+      setNext('');
+      setConfirm('');
+      setDone(
+        ended > 0
+          ? `Senha trocada. ${ended === 1 ? '1 outra sessão foi encerrada' : `${ended} outras sessões foram encerradas`}.`
+          : 'Senha trocada.',
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="account-section" onSubmit={(e) => void submit(e)}>
+      <h3>Trocar senha</h3>
+      <p className="dim small">Ao trocar, as outras sessões abertas são encerradas. Esta continua conectada.</p>
+      <label className="field">
+        <span>Senha atual</span>
+        <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+      </label>
+      <div className="account-row">
+        <label className="field">
+          <span>Nova senha</span>
+          <input type="password" autoComplete="new-password" minLength={6} value={next} onChange={(e) => setNext(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>Confirmar nova senha</span>
+          <input type="password" autoComplete="new-password" minLength={6} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+        </label>
+      </div>
+      {error && <div className="form-error">{error}</div>}
+      {done && <p className="small account-ok">{done}</p>}
+      <div className="modal-actions">
+        <div className="spacer" />
+        <button className="btn primary" disabled={busy || !current || next.length < 6}>
+          {busy && <LoaderCircle size={16} className="spin" />}
+          Trocar senha
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Sessions({ rev }: { rev: number }) {
+  const [list, setList] = useState<SessionInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      setList((await listSessions()).sort((a, b) => Number(b.current) - Number(a.current)));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, [rev]);
+
+  const others = list?.filter((s) => !s.current) ?? [];
+
+  return (
+    <section className="account-section">
+      <h3>Aparelhos conectados</h3>
+      <p className="dim small">Cada navegador ou aparelho onde você entrou. Encerre os que não reconhece.</p>
+      {error && <div className="form-error">{error}</div>}
+      {!list && !error && <LoaderCircle size={20} className="spin dim" />}
+      <ul className="session-list">
+        {list?.map((s) => (
+          <li key={s.id} className={cls('session', s.current && 'current')}>
+            <span className="session-icon">{/Android|iOS/.test(s.device) ? <Smartphone size={20} /> : <Monitor size={20} />}</span>
+            <span className="session-info">
+              <strong>
+                {s.device}
+                {s.current && <span className="session-badge">Este aparelho</span>}
+              </strong>
+              <span className="dim small">
+                {s.ip ? `IP ${s.ip} · ` : ''}
+                {s.current ? 'Ativo agora' : `Último uso: ${formatDateTime(s.lastSeenAt)}`} · Entrou: {formatDateTime(s.createdAt)}
+              </span>
+            </span>
+            {!s.current && (
+              <button
+                className="btn ghost sm"
+                onClick={() =>
+                  void endSession(s.id)
+                    .then(() => setList((l) => l?.filter((x) => x.id !== s.id) ?? null))
+                    .catch((err) => toast(errorMessage(err)))
+                }
+              >
+                Encerrar
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {others.length > 0 && (
+        <button
+          className="btn ghost danger-text"
+          onClick={() =>
+            void endOtherSessions()
+              .then(() => {
+                toast('As outras sessões foram encerradas.');
+                return load();
+              })
+              .catch((err) => toast(errorMessage(err)))
+          }
+        >
+          <LogOut size={16} /> Encerrar todas as outras sessões
+        </button>
+      )}
+    </section>
+  );
+}
