@@ -33,6 +33,7 @@ import { presetById } from '../voice/settings';
 import { useVoice, type RemoteView } from '../voice/store';
 import { Avatar } from './Avatar';
 import { VideoView } from './Media';
+import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 
 interface TileData {
   id: string;
@@ -235,7 +236,10 @@ function Tile({
           {kind === 'screen' ? `Tela de ${name}` : name}
           {isSelf && kind === 'user' ? ' (você)' : ''}
         </span>
+        {!isSelf && kind === 'user' && <UserVolumeBadge userId={p.userId} />}
       </div>
+
+      {!isSelf && kind === 'user' && <TileVolumeButton userId={p.userId} />}
 
       <button className="tile-fs" onClick={fullscreen} title="Tela cheia" aria-label="Tela cheia">
         {document.fullscreenElement === ref.current && ref.current ? <Minimize2 size={16} /> : <Maximize2 size={16} />}

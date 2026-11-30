@@ -2782,3 +2782,69 @@ button.member {
 .mic-monitor {
   white-space: nowrap;
 }
+
+/* V2 · volume por pessoa */
+.user-volume {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+}
+.user-volume-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+}
+.user-volume input[type='range'] {
+  all: revert;
+  width: 100%;
+  accent-color: var(--accent, #5865f2);
+}
+.user-volume-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.user-volume-check input {
+  all: revert;
+}
+.user-volume .btn {
+  align-self: flex-start;
+}
+.tile-vol {
+  position: absolute;
+  right: 50px;
+  top: 10px;
+  z-index: 3;
+}
+.tile-vol-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.tile:hover .tile-vol-btn,
+.tile-vol.open .tile-vol-btn {
+  opacity: 1;
+}
+.tile-vol-pop {
+  position: absolute;
+  right: 0;
+  top: 40px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-floating, #111214);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  cursor: default;
+}
+.vol-pct {
+  font-size: 11px;
+  opacity: 0.8;
+}

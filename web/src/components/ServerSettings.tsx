@@ -32,6 +32,7 @@ import {
 import { closeModal, toast, useApp, type ServerSettingsTab } from '../state';
 import type { Ban, Member, Role, ServerDetails } from '../types';
 import { cls, errorMessage, formatDateTime, initials } from '../util';
+import { UserVolumeControls } from './UserVolume';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
 
@@ -624,6 +625,8 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const details = useApp((s) => s.details[serverId]);
   const access = useAccess(serverId);
   const member = details?.members.find((m) => m.id === userId);
+  const meId = useApp((s) => s.me?.id);
+  const inVoice = !!details && Object.values(details.voice).some((list) => list.some((p) => p.userId === userId));
 
   if (!details) return null;
   if (!member) {
@@ -658,6 +661,12 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           {roles.length ? roles.map((r) => <RoleChip key={r.id} role={r} />) : <span className="dim small">Sem cargos</span>}
         </div>
       </div>
+      {inVoice && member.id !== meId && (
+        <div className="field">
+          <span>Na chamada</span>
+          <UserVolumeControls userId={member.id} />
+        </div>
+      )}
       <MemberManager details={details} member={member} access={access} quiet />
     </Modal>
   );
