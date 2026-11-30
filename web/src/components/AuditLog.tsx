@@ -262,6 +262,18 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
       const ch = change(e, 'channel')?.new as { name?: string } | undefined;
       return { text: <>apagou uma mensagem de {who} em {b(`#${ch?.name ?? '?'}`)}</>, lines };
     }
+    case 'message.pin':
+    case 'message.unpin': {
+      const ch = change(e, 'channel')?.new as { name?: string } | undefined;
+      return {
+        text: (
+          <>
+            {e.action === 'message.pin' ? 'fixou' : 'desafixou'} uma mensagem de {who} em {b(`#${ch?.name ?? '?'}`)}
+          </>
+        ),
+        lines,
+      };
+    }
     case 'message.reactions_clear': {
       const ch = change(e, 'channel')?.new as { name?: string } | undefined;
       return { text: <>limpou as reações de uma mensagem em {b(`#${ch?.name ?? '?'}`)}</>, lines };

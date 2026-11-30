@@ -102,6 +102,10 @@ export interface Message {
   attachments: Attachment[];
   /** prévias de links (M7) */
   embeds?: Embed[];
+  /** 'default' = mensagem comum; 'pin' e outros = avisos automáticos (M8, M12) */
+  type?: string;
+  pinned?: boolean;
+  pinnedAt?: number | null;
 }
 
 export interface Embed {

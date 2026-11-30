@@ -84,6 +84,8 @@ interface MessageRow {
   attachments: { id: string; filename: string; mime: string; size: number }[];
   embeds: unknown[];
   embeds_suppressed: boolean;
+  type: string;
+  pinned_at: string | null;
 }
 
 export interface PublicUser {
@@ -206,6 +208,9 @@ const toMessage = (m: MessageRow) => ({
   mentions: { users: m.mention_users, roles: m.mention_roles, everyone: m.mention_everyone },
   reactions: m.reactions,
   attachments: m.attachments.map(toAttachment),
+  type: m.type,
+  pinned: m.pinned_at !== null,
+  pinnedAt: m.pinned_at === null ? null : Number(m.pinned_at),
   embeds: m.embeds_suppressed ? [] : m.embeds,
   embedsSuppressed: m.embeds_suppressed,
 });
@@ -288,7 +293,7 @@ const MESSAGE_SELECT = `
   SELECT m.id, m.channel_id, c.server_id, m.author_id, m.content, m.created_at, m.edited_at,
          u.username, u.display_name, u.avatar_color, u.avatar_id,
          m.reply_to_id, m.reply_mention, m.mention_users, m.mention_roles, m.mention_everyone,
-         m.embeds, m.embeds_suppressed,
+         m.embeds, m.embeds_suppressed, m.type, m.pinned_at,
          r.author_id AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,
          ru.username AS r_username, ru.display_name AS r_display_name,
          ru.avatar_color AS r_avatar_color, ru.avatar_id AS r_avatar_id,
@@ -317,6 +322,14 @@ export async function getMessage(id: number) {
 }
 
 /** Mensagens em ordem decrescente de id (mais novas primeiro). */
+export async function listPinned(channelId: string) {
+  const rows = await q.all<MessageRow>(
+    `${MESSAGE_SELECT} WHERE m.channel_id = $1 AND m.pinned_at IS NOT NULL ORDER BY m.pinned_at DESC`,
+    channelId,
+  );
+  return rows.map(toMessage);
+}
+
 export async function listMessages(channelId: string, before: number | null, limit: number) {
   const rows =
     before === null

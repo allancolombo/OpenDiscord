@@ -15,7 +15,7 @@ import { has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
 import { reopenDm, requireCanDm } from './dms.js';
 import { audit, memberTarget } from '../audit.js';
-import { getChannel, getMessage, isMessageChannel, getReactions, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
+import { getChannel, getMessage, isMessageChannel, getReactions, listMessages, listPinned, listReplyIds, type ChannelRow } from '../repo.js';
 import { refreshEmbeds } from '../linkPreview.js';
 
 export const messagesRouter = Router();
@@ -100,6 +100,7 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     if (!original || original.channelId !== channel.id) {
       throw new HttpError(400, 'Só dá para responder a mensagens deste canal.');
     }
+    if (original.type !== 'default') throw new HttpError(400, 'Não dá para responder a um aviso automático.');
     replyTo = original.id;
   }
   if (channel.type === 'dm') {
@@ -177,6 +178,7 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
     throw new HttpError(404, 'Mensagem não encontrada');
   }
   if (message.author.id !== me) throw new HttpError(403, 'Você só pode editar suas próprias mensagens');
+  if (message.type !== 'default') throw new HttpError(400, 'Avisos automáticos não podem ser editados.');
   const { content } = parse(contentSchema, req.body);
   const mentions = await mentionsFor(message.serverId, message.channelId, content, me);
   await q.run(
@@ -321,4 +323,77 @@ messagesRouter.delete('/messages/:id/reactions', async (req, res) => {
     { key: 'channel', new: { id: message.channelId, name: (await getChannel(message.channelId))?.name ?? null } },
   ]);
   res.json(await emitReactions(message.serverId, message.channelId, message.id));
+});
+
+// --- Mensagens fixadas (M8) ---------------------------------------------------------
+
+export const MAX_PINS = 50;
+const canPin = (access: Access | null) => has(access, Perm.PIN_MESSAGES) || has(access, Perm.MANAGE_MESSAGES);
+
+messagesRouter.get('/channels/:id/pins', async (req, res) => {
+  const { channel } = await requireTextChannel(param(req, 'id'), currentUserId(req));
+  res.json(await listPinned(channel.id));
+});
+
+async function pinTarget(req: { params: Record<string, string> }, me: string) {
+  const { channel, access } = await requireTextChannel(String(req.params.id), me);
+  if (!canPin(access)) throw new HttpError(403, 'Você não tem permissão para fixar mensagens neste canal.');
+  const message = await getMessage(Number(req.params.messageId));
+  if (!message || message.channelId !== channel.id) throw new HttpError(404, 'Mensagem não encontrada');
+  if (message.type !== 'default') throw new HttpError(400, 'Avisos automáticos não podem ser fixados.');
+  return { channel, message };
+}
+
+messagesRouter.put('/channels/:id/pins/:messageId', async (req, res) => {
+  const me = currentUserId(req);
+  const { channel, message } = await pinTarget(req, me);
+  if (message.pinned) {
+    res.status(204).end();
+    return;
+  }
+  const count = await q.one<{ n: number }>('SELECT count(*)::int AS n FROM messages WHERE channel_id = $1 AND pinned_at IS NOT NULL', channel.id);
+  if ((count?.n ?? 0) >= MAX_PINS) {
+    throw new HttpError(400, `Este canal já tem ${MAX_PINS} mensagens fixadas. Desafixe alguma antes.`);
+  }
+  const now = Date.now();
+  const notice = await tx(async (t) => {
+    await t.run('UPDATE messages SET pinned_at = $2, pinned_by = $3 WHERE id = $1', message.id, now, me);
+    // Aviso no canal: "fulano fixou uma mensagem", apontando para ela.
+    return t.one<{ id: number }>(
+      `INSERT INTO messages (channel_id, author_id, content, created_at, reply_to_id, reply_mention, type)
+       VALUES ($1, $2, '', $3, $4, FALSE, 'pin') RETURNING id`,
+      channel.id,
+      me,
+      now,
+      message.id,
+    );
+  });
+  if (channel.server_id) {
+    await audit(channel.server_id, me, 'message.pin', await memberTarget(channel.server_id, message.author.id), [
+      { key: 'channel', new: { id: channel.id, name: channel.name } },
+    ]);
+  }
+  await emitMessageUpdate(message.id);
+  const n = await getMessage(notice!.id);
+  if (n) await rt.emitToChannel(channel.server_id, channel.id, 'message:new', n);
+  await rt.emitToChannel(channel.server_id, channel.id, 'channel:pins', { channelId: channel.id });
+  res.status(204).end();
+});
+
+messagesRouter.delete('/channels/:id/pins/:messageId', async (req, res) => {
+  const me = currentUserId(req);
+  const { channel, message } = await pinTarget(req, me);
+  if (!message.pinned) {
+    res.status(204).end();
+    return;
+  }
+  await q.run('UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = $1', message.id);
+  if (channel.server_id) {
+    await audit(channel.server_id, me, 'message.unpin', await memberTarget(channel.server_id, message.author.id), [
+      { key: 'channel', new: { id: channel.id, name: channel.name } },
+    ]);
+  }
+  await emitMessageUpdate(message.id);
+  await rt.emitToChannel(channel.server_id, channel.id, 'channel:pins', { channelId: channel.id });
+  res.status(204).end();
 });

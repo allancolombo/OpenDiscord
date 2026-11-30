@@ -163,7 +163,7 @@ export function visibleChannelIds(s: PermSnapshot, userId: string): Set<string> 
 
 /** O que cada participante pode numa conversa privada (D1). Ninguém modera: cada um só apaga o seu. */
 export const DM_PERMISSIONS =
-  Perm.VIEW_CHANNEL | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.ATTACH_FILES | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;
+  Perm.VIEW_CHANNEL | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.ATTACH_FILES | Perm.PIN_MESSAGES | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;
 
 /** Atalho para uma pessoa e um canal. `serverId` null = conversa privada. */
 export async function getChannelAccess(serverId: string | null, channelId: string, userId: string): Promise<Access | null> {

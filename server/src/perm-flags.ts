@@ -36,6 +36,8 @@ export const Perm = {
   MODERATE_MEMBERS: 1 << 21,
   /** ver o registro de auditoria (quem mudou o quê no servidor) */
   VIEW_AUDIT_LOG: 1 << 22,
+  /** fixar e desafixar mensagens */
+  PIN_MESSAGES: 1 << 23,
 } as const;
 
 /** O que sobra para quem está de castigo: ver os canais e ler. */
@@ -54,6 +56,7 @@ export const CHANNEL_PERMISSIONS =
   Perm.SEND_MESSAGES |
   Perm.MENTION_EVERYONE |
   Perm.MANAGE_MESSAGES |
+  Perm.PIN_MESSAGES |
   Perm.ADD_REACTIONS |
   Perm.ATTACH_FILES |
   Perm.CONNECT |

@@ -12,6 +12,8 @@ import {
   Paperclip,
   Phone,
   Pencil,
+  Pin,
+  PinOff,
   Smile,
   SmilePlus,
   Trash,
@@ -33,6 +35,8 @@ import {
   applyTimeout,
   startDmCall,
   removeEmbeds,
+  loadPins,
+  setPinned,
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, type MentionItem, type Picks } from '../mentions';
@@ -140,6 +144,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
             <Phone size={20} />
           </button>
         )}
+        <PinsButton channel={channel} />
         {channel.type !== 'dm' && (
           <>
             <button
@@ -180,6 +185,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
   const access = useAccess(details.server.id, channel.id);
   const canModerate = can(access, Perm.MANAGE_MESSAGES);
+  const canPin = canModerate || can(access, Perm.PIN_MESSAGES);
   const canSend = can(access, Perm.SEND_MESSAGES);
   const canReact = can(access, Perm.ADD_REACTIONS);
   const [reactPicker, setReactPicker] = useState<{ message: Message; style: CSSProperties } | null>(null);
@@ -299,7 +305,23 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
         }
         const newDay = !prev || dayKey(prev.createdAt) !== dayKey(m.createdAt);
         const grouped =
-          !!prev && !newDay && prev.author.id === m.author.id && m.createdAt - prev.createdAt < 5 * 60_000;
+          !!prev &&
+          !newDay &&
+          (prev.type ?? 'default') === 'default' &&
+          prev.author.id === m.author.id &&
+          m.createdAt - prev.createdAt < 5 * 60_000;
+        if ((m.type ?? 'default') !== 'default') {
+          return (
+            <Fragment key={m.id}>
+              {newDay && (
+                <div className="day-divider">
+                  <span>{formatLongDate(m.createdAt)}</span>
+                </div>
+              )}
+              <SystemMessage message={m} author={members.get(m.author.id) ?? m.author} canDelete={canModerate} />
+            </Fragment>
+          );
+        }
         return (
           <Fragment key={m.id}>
             {newDay && (
@@ -333,6 +355,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
               canReply={canSend}
               canReact={canReact}
               canModerate={canModerate}
+              canPin={canPin}
               meId={me.id}
               onAddReaction={openReactPicker}
               mentionsMe={channel.type !== 'dm' && mentionsUser(m, me, details)}
@@ -368,6 +391,7 @@ function MessageRow({
   canReply,
   canReact,
   canModerate,
+  canPin,
   meId,
   onAddReaction,
   mentionsMe,
@@ -382,6 +406,7 @@ function MessageRow({
   canReply: boolean;
   canReact: boolean;
   canModerate: boolean;
+  canPin: boolean;
   meId: string;
   onAddReaction: (message: Message, anchor: HTMLElement) => void;
   mentionsMe: boolean;
@@ -417,6 +442,11 @@ function MessageRow({
               {author.displayName}
             </button>
             <span className="msg-time">{formatDateTime(message.createdAt)}</span>
+            {message.pinned && (
+              <span className="msg-pinned" title="Mensagem fixada">
+                <Pin size={12} />
+              </span>
+            )}
           </div>
         )}
         {editing ? (
@@ -438,7 +468,7 @@ function MessageRow({
           />
         )}
       </div>
-      {!editing && (canReact || canReply || canEdit || canDelete) && (
+      {!editing && (canReact || canReply || canEdit || canDelete || canPin) && (
         <div className="msg-actions">
           {canReact && (
             <button
@@ -463,6 +493,16 @@ function MessageRow({
           {canEdit && (
             <button className="icon-btn xs" onClick={() => setEditing(true)} title="Editar" aria-label="Editar mensagem">
               <Pencil size={15} />
+            </button>
+          )}
+          {canPin && (
+            <button
+              className="icon-btn xs"
+              onClick={() => void setPinned(message, !message.pinned).catch((err) => toast(errorMessage(err)))}
+              title={message.pinned ? 'Desafixar' : 'Fixar'}
+              aria-label={message.pinned ? 'Desafixar mensagem' : 'Fixar mensagem'}
+            >
+              {message.pinned ? <PinOff size={15} /> : <Pin size={15} />}
             </button>
           )}
           {canModerate && message.reactions.length > 0 && (
@@ -637,6 +677,140 @@ function ReplyPreview({ reply, members }: { reply: MessageReply; members: Map<st
       <span className="msg-reply-author">{author.displayName}</span>
       <span className="msg-reply-text truncate">{plainMentions(reply.content, details).replace(/\s+/g, ' ')}</span>
     </button>
+  );
+}
+
+/** Aviso automático no canal (M8: "fixou uma mensagem"). */
+function SystemMessage({ message, author, canDelete }: { message: Message; author: { displayName: string }; canDelete: boolean }) {
+  if (message.type === 'pin') {
+    return (
+      <div id={`msg-${message.id}`} className="msg system">
+        <span className="system-icon">
+          <Pin size={16} />
+        </span>
+        <span className="system-text">
+          <strong>{author.displayName}</strong> fixou{' '}
+          {message.replyTo && !message.replyTo.deleted ? (
+            <button className="link-button" onClick={() => jumpToMessage(message.replyTo!.id)}>
+              uma mensagem
+            </button>
+          ) : (
+            'uma mensagem'
+          )}{' '}
+          neste canal.{' '}
+          <button className="link-button" onClick={() => document.getElementById('pins-button')?.click()}>
+            Ver as fixadas
+          </button>
+          <span className="msg-time"> {formatDateTime(message.createdAt)}</span>
+        </span>
+        {canDelete && (
+          <button className="icon-btn xs system-delete" onClick={() => confirmDeleteMessage(message)} title="Apagar aviso" aria-label="Apagar aviso">
+            <Trash size={14} />
+          </button>
+        )}
+      </div>
+    );
+  }
+  return null;
+}
+
+/** Botão do cabeçalho com a lista de mensagens fixadas do canal (M8). */
+function PinsButton({ channel }: { channel: Channel }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="pins-anchor">
+      <button
+        id="pins-button"
+        className={cls('icon-btn', open && 'active')}
+        onClick={() => setOpen((o) => !o)}
+        title="Mensagens fixadas"
+        aria-label="Mensagens fixadas"
+        aria-expanded={open}
+      >
+        <Pin size={20} />
+      </button>
+      {open && <PinsPanel channel={channel} onClose={() => setOpen(false)} />}
+    </span>
+  );
+}
+
+function PinsPanel({ channel, onClose }: { channel: Channel; onClose: () => void }) {
+  const details = useContext(MentionContext);
+  const rev = useApp((s) => s.pinsRev[channel.id] ?? 0);
+  const access = useAccess(channel.serverId, channel.id);
+  const canPin = can(access, Perm.MANAGE_MESSAGES) || can(access, Perm.PIN_MESSAGES);
+  const [items, setItems] = useState<Message[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadPins(channel.id)
+      .then((list) => alive && setItems(list))
+      .catch((err) => toast(errorMessage(err)));
+    return () => {
+      alive = false;
+    };
+  }, [channel.id, rev]);
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <>
+      <div className="menu-backdrop" onClick={onClose} />
+      <div className="pins-panel" role="dialog" aria-label="Mensagens fixadas">
+        <header>
+          <Pin size={16} /> Mensagens fixadas
+          {items && <span className="dim small">{items.length}</span>}
+        </header>
+        <div className="pins-list">
+          {!items && <LoaderCircle size={20} className="spin dim" />}
+          {items?.length === 0 && (
+            <div className="pins-empty">
+              <Pin size={28} />
+              <p>Nenhuma mensagem fixada neste canal ainda.</p>
+              {canPin && <p className="dim small">Passe o mouse numa mensagem e use o alfinete para fixá-la.</p>}
+            </div>
+          )}
+          {items?.map((m) => {
+            const author = details?.members.find((x) => x.id === m.author.id) ?? m.author;
+            return (
+              <article key={m.id} className="pin-item">
+                <div className="pin-head">
+                  <Avatar user={author} size={24} />
+                  <strong>{author.displayName}</strong>
+                  <span className="msg-time">{formatDateTime(m.createdAt)}</span>
+                  <div className="spacer" />
+                  <button
+                    className="btn ghost sm"
+                    onClick={() => {
+                      onClose();
+                      window.setTimeout(() => jumpToMessage(m.id), 50);
+                    }}
+                  >
+                    Ir para
+                  </button>
+                  {canPin && (
+                    <button
+                      className="icon-btn xs"
+                      title="Desafixar"
+                      aria-label="Desafixar mensagem"
+                      onClick={() => void setPinned(m, false).catch((err) => toast(errorMessage(err)))}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                <div className="msg-content pin-content">
+                  <RichText text={m.content} />
+                  {m.attachments.length > 0 && <span className="dim small">📎 {m.attachments.length === 1 ? '1 anexo' : `${m.attachments.length} anexos`}</span>}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+    </>
   );
 }
 

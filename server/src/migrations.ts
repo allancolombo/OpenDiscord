@@ -374,4 +374,15 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 22,
+    name: 'mensagens fixadas e mensagens de sistema',
+    sql: `
+      -- 'default' = mensagem comum; os outros tipos são avisos automáticos (M8, M12).
+      ALTER TABLE messages ADD COLUMN type TEXT NOT NULL DEFAULT 'default';
+      ALTER TABLE messages ADD COLUMN pinned_at BIGINT;
+      ALTER TABLE messages ADD COLUMN pinned_by TEXT REFERENCES users(id) ON DELETE SET NULL;
+      CREATE INDEX messages_pinned_idx ON messages (channel_id, pinned_at DESC) WHERE pinned_at IS NOT NULL;
+    `,
+  },
 ];

@@ -25,7 +25,9 @@ export type AuditAction =
   | 'member.voice'
   | 'member.disconnect'
   | 'message.delete'
-  | 'message.reactions_clear';
+  | 'message.reactions_clear'
+  | 'message.pin'
+  | 'message.unpin';
 
 export interface AuditTarget {
   type: 'server' | 'channel' | 'role' | 'member' | 'message';

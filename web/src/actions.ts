@@ -192,11 +192,11 @@ function wireSocket(socket: Socket) {
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     // Som conforme as preferências de notificação; menção toca mesmo no canal aberto.
-    if (!isDoNotDisturb() && shouldNotify(m) && (mentionsUser(m, s.me, s.details[m.serverId]) || activeChannel !== m.channelId || document.hidden)) {
+    if ((m.type ?? 'default') === 'default' && !isDoNotDisturb() && shouldNotify(m) && (mentionsUser(m, s.me, s.details[m.serverId]) || activeChannel !== m.channelId || document.hidden)) {
       playSound('message');
     }
     applyMessage(m);
-    notifyMessage(m, plainText(m.content, useApp.getState().details[m.serverId]));
+    if ((m.type ?? 'default') === 'default') notifyMessage(m, plainText(m.content, useApp.getState().details[m.serverId]));
     const st = useApp.getState();
     const active = st.activeServerId ? st.activeChannelByServer[st.activeServerId] : undefined;
     if (active === m.channelId && m.author.id !== st.me?.id) markRead(m.channelId);
@@ -238,6 +238,9 @@ function wireSocket(socket: Socket) {
 
   socket.on('user:email', (e: { email: string | null; emailVerified: boolean }) =>
     useApp.setState((s) => ({ account: { ...s.account, ...e } })),
+  );
+  socket.on('channel:pins', ({ channelId }: { channelId: string }) =>
+    useApp.setState((s) => ({ pinsRev: { ...s.pinsRev, [channelId]: (s.pinsRev[channelId] ?? 0) + 1 } })),
   );
   socket.on('status:self', ({ status }: { status: ChosenStatus }) => useApp.setState({ myStatus: status }));
   socket.on('presence', ({ userId, online, status: st }: { userId: string; online: boolean; status?: Presence }) => {
@@ -1455,4 +1458,14 @@ export async function resetPassword(token: string, password: string) {
 /** Tira as prévias de links de uma mensagem (M7); o servidor manda a mensagem atualizada. */
 export async function removeEmbeds(messageId: number) {
   await api(`/messages/${messageId}/embeds`, { method: 'DELETE' });
+}
+
+// --- Mensagens fixadas (M8) ----------------------------------------------------------
+
+export async function loadPins(channelId: string): Promise<Message[]> {
+  return (await api<Message[]>(`/channels/${channelId}/pins`)).map(normalizeMessage);
+}
+
+export async function setPinned(message: Message, pinned: boolean) {
+  await api(`/channels/${message.channelId}/pins/${message.id}`, { method: pinned ? 'PUT' : 'DELETE' });
 }

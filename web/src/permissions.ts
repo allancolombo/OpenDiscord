@@ -30,6 +30,7 @@ export const Perm = {
   MENTION_EVERYONE: 1 << 20,
   MODERATE_MEMBERS: 1 << 21,
   VIEW_AUDIT_LOG: 1 << 22,
+  PIN_MESSAGES: 1 << 23,
 } as const;
 
 /** O que sobra para quem está de castigo: só ver os canais (espelho do servidor). */
@@ -47,6 +48,7 @@ export const CHANNEL_PERMISSIONS =
   Perm.SEND_MESSAGES |
   Perm.MENTION_EVERYONE |
   Perm.MANAGE_MESSAGES |
+  Perm.PIN_MESSAGES |
   Perm.ADD_REACTIONS |
   Perm.ATTACH_FILES |
   Perm.CONNECT |
@@ -129,7 +131,12 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
       {
         flag: Perm.MANAGE_MESSAGES,
         label: 'Gerenciar mensagens',
-        detail: 'Apagar mensagens de outras pessoas e limpar reações.',
+        detail: 'Apagar mensagens de outras pessoas, limpar reações e fixar mensagens.',
+      },
+      {
+        flag: Perm.PIN_MESSAGES,
+        label: 'Fixar mensagens',
+        detail: 'Fixar e desafixar mensagens no canal, sem poder apagar as dos outros.',
       },
     ],
   },
