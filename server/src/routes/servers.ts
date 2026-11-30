@@ -401,6 +401,102 @@ serversRouter.put('/me/server-order', async (req, res) => {
   res.status(204).end();
 });
 
+// --- Pastas de servidores (S7) ----------------------------------------------
+
+interface FolderOut {
+  id: string;
+  name: string;
+  color: string | null;
+  serverIds: string[];
+}
+
+/** Pastas da pessoa, com os servidores na ordem da barra. Pastas vazias somem. */
+async function listFolders(userId: string): Promise<FolderOut[]> {
+  await q.run(
+    'DELETE FROM server_folders f WHERE f.user_id = $1 AND NOT EXISTS (SELECT 1 FROM members m WHERE m.folder_id = f.id)',
+    userId,
+  );
+  const folders = await q.all<{ id: string; name: string; color: string | null }>(
+    'SELECT id, name, color FROM server_folders WHERE user_id = $1 ORDER BY created_at',
+    userId,
+  );
+  const items = await q.all<{ folder_id: string; server_id: string }>(
+    'SELECT folder_id, server_id FROM members WHERE user_id = $1 AND folder_id IS NOT NULL ORDER BY sort_position NULLS LAST, joined_at',
+    userId,
+  );
+  return folders.map((f) => ({ ...f, serverIds: items.filter((i) => i.folder_id === f.id).map((i) => i.server_id) }));
+}
+
+serversRouter.get('/me/folders', async (req, res) => {
+  res.json(await listFolders(currentUserId(req)));
+});
+
+const folderColor = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida')
+  .nullable();
+
+/**
+ * Salva a barra inteira de uma vez: ordem dos servidores e pastas (criar, mudar,
+ * juntar, desfazer). Pastas que não vierem na lista deixam de existir.
+ */
+serversRouter.put('/me/server-layout', async (req, res) => {
+  const me = currentUserId(req);
+  const body = parse(
+    z.object({
+      serverIds: z.array(z.string().max(64)).max(500),
+      folders: z
+        .array(
+          z.object({
+            id: z.string().max(64).optional(),
+            name: z.string().trim().max(32, 'O nome da pasta pode ter até 32 caracteres.').default(''),
+            color: folderColor.default(null),
+            serverIds: z.array(z.string().max(64)).min(1).max(200),
+          }),
+        )
+        .max(100),
+    }),
+    req.body,
+  );
+  if (new Set(body.serverIds).size !== body.serverIds.length) throw new HttpError(400, 'Lista com servidores repetidos.');
+  const inFolders = body.folders.flatMap((f) => f.serverIds);
+  if (new Set(inFolders).size !== inFolders.length) throw new HttpError(400, 'Um servidor só pode estar em uma pasta.');
+  const mine = new Set(
+    (await q.all<{ server_id: string }>('SELECT server_id FROM members WHERE user_id = $1', me)).map((r) => r.server_id),
+  );
+  await tx(async (t) => {
+    for (const [position, serverId] of body.serverIds.entries()) {
+      await t.run('UPDATE members SET sort_position = $3 WHERE user_id = $1 AND server_id = $2', me, serverId, position);
+    }
+    await t.run('UPDATE members SET folder_id = NULL WHERE user_id = $1', me);
+    const keep: string[] = [];
+    for (const f of body.folders) {
+      const ids = f.serverIds.filter((id) => mine.has(id));
+      if (!ids.length) continue;
+      let id = f.id;
+      if (id && (await t.one('SELECT 1 FROM server_folders WHERE id = $1 AND user_id = $2', id, me))) {
+        await t.run('UPDATE server_folders SET name = $2, color = $3 WHERE id = $1', id, f.name, f.color);
+      } else {
+        id = newId();
+        await t.run(
+          'INSERT INTO server_folders (id, user_id, name, color, created_at) VALUES ($1, $2, $3, $4, $5)',
+          id,
+          me,
+          f.name,
+          f.color,
+          Date.now() + keep.length,
+        );
+      }
+      keep.push(id);
+      await t.run('UPDATE members SET folder_id = $3 WHERE user_id = $1 AND server_id = ANY($2)', me, ids, id);
+    }
+    await t.run('DELETE FROM server_folders WHERE user_id = $1 AND NOT (id = ANY($2))', me, keep);
+  });
+  const folders = await listFolders(me);
+  rt.emitToUser(me, 'servers:layout', { serverIds: body.serverIds, folders });
+  res.json({ serverIds: body.serverIds, folders });
+});
+
 // --- Canais -----------------------------------------------------------------
 
 /**

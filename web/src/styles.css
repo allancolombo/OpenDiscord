@@ -4649,12 +4649,14 @@ kbd,
 .msg.system .call-join {
   margin-left: 12px;
 }
-.system-settings {
+.system-settings,
+.afk-settings {
   margin-top: 28px;
   display: grid;
   gap: 12px;
 }
-.system-settings h3 {
+.system-settings h3,
+.afk-settings h3 {
   margin: 0;
   font-size: 13px;
   text-transform: uppercase;
@@ -5385,4 +5387,65 @@ img.emoji-footer-big.custom {
 }
 .channel-count.limit.full {
   color: var(--danger, #ed4245);
+}
+
+/* S7: pastas de servidores */
+.rail-folder {
+  width: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.rail-folder.open {
+  position: relative;
+  padding-bottom: 8px;
+}
+.rail-folder.open::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 12px;
+  right: 12px;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--folder-color) 18%, transparent);
+  pointer-events: none;
+}
+.rail-item.folder .folder-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: 1fr;
+  gap: 3px;
+  padding: 7px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--folder-color) 30%, var(--bg-elev));
+}
+.folder-mini {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--bg-rail);
+  display: grid;
+  place-items: center;
+  font-size: 8px;
+  font-weight: 700;
+  overflow: hidden;
+}
+.folder-mini img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rail-item.folder .folder-icon {
+  background: transparent;
+}
+.rail-item.folder[data-drop='into'] .rail-icon,
+.rail-item[data-drop='into'] .rail-icon {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 16px;
+}
+.rail-item.in-folder {
+  z-index: 1;
 }

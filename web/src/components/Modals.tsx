@@ -4,6 +4,7 @@ import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-r
 import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite, updateChannel } from '../actions';
 import { ChannelPermissions } from './ChannelPermissions';
 import { CustomInviteForm } from './Invites';
+import { FolderModal } from './FolderModal';
 import { NotificationSettingsModal } from './NotificationSettings';
 import { MentionContext, RichText } from './ChatView';
 import { can, Perm, useAccess } from '../permissions';
@@ -60,6 +61,8 @@ export function ModalHost() {
       return <CustomStatusModal />;
     case 'group':
       return <GroupPickerModal channelId={modal.channelId} preselect={modal.preselect} />;
+    case 'folder':
+      return <FolderModal folderId={modal.folderId} />;
   }
 }
 

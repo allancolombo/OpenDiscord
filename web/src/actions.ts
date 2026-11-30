@@ -6,6 +6,7 @@ import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
   AutomodRule,
+  ServerFolder,
   Invite,
   AccountEmail,
   AuditPage,
@@ -130,6 +131,7 @@ async function startSession(full: SelfUser, token: string) {
 
   const servers = await api<ServerSummary[]>('/servers');
   useApp.setState({ servers });
+  void loadFolders();
   void loadReadStates();
   void loadNotifPrefs();
   void loadRelationships();
@@ -328,6 +330,10 @@ function wireSocket(socket: Socket) {
     applyChannelsSync(serverId, channels),
   );
   socket.on('servers:order', ({ serverIds }: { serverIds: string[] }) => applyServerOrder(serverIds));
+  socket.on('servers:layout', ({ serverIds, folders }: { serverIds: string[]; folders: ServerFolder[] }) => {
+    applyServerOrder(serverIds);
+    useApp.setState({ folders });
+  });
   socket.on('channel:update', (c: Channel) =>
     updateDetails(c.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === c.id ? c : x)) })),
   );
@@ -399,6 +405,7 @@ function wireSocket(socket: Socket) {
 async function resync() {
   try {
     const servers = await api<ServerSummary[]>('/servers');
+    void loadFolders();
     const ids = new Set(servers.map((s) => s.id));
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
@@ -603,6 +610,32 @@ function applyServerOrder(serverIds: string[]) {
   useApp.setState((s) => ({
     servers: [...s.servers].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)),
   }));
+}
+
+/** S7: pastas da barra de servidores. */
+export async function loadFolders() {
+  try {
+    useApp.setState({ folders: await api<ServerFolder[]>('/me/folders') });
+  } catch {
+    /* sem pastas: a barra mostra os servidores soltos */
+  }
+}
+
+/** S7: salva a barra inteira (ordem e pastas). Aplica na hora e desfaz se o servidor recusar. */
+export async function saveServerLayout(serverIds: string[], folders: ServerFolder[]) {
+  const before = { servers: useApp.getState().servers, folders: useApp.getState().folders };
+  applyServerOrder(serverIds);
+  useApp.setState({ folders });
+  try {
+    const res = await api<{ serverIds: string[]; folders: ServerFolder[] }>('/me/server-layout', {
+      method: 'PUT',
+      body: { serverIds, folders: folders.map((f) => ({ ...f, id: f.id.startsWith('new-') ? undefined : f.id })) },
+    });
+    useApp.setState({ folders: res.folders });
+  } catch (err) {
+    useApp.setState(before);
+    toast(errorMessage(err));
+  }
 }
 
 /** A ordem dos servidores é de cada pessoa. */

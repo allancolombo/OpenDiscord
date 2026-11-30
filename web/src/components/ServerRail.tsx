@@ -1,15 +1,41 @@
-import { useState, type DragEvent } from 'react';
-import { Plus, Volume2 } from 'lucide-react';
-import { goHome, reorderServers, selectServer } from '../actions';
+import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { Folder, Plus, Volume2 } from 'lucide-react';
+import { goHome, saveServerLayout, selectServer } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { DM_SERVER, openModal, useApp } from '../state';
 import { useVoice } from '../voice/store';
-import { cls, initials } from '../util';
+import {
+  addToFolder,
+  fromBlocks,
+  mergeServers,
+  placeFolder,
+  placeServer,
+  placeServerByFolder,
+  toBlocks,
+  type Block,
+} from '../serverLayout';
+import type { ServerFolder, ServerSummary } from '../types';
+import { cls, initials, readLocal, writeLocal } from '../util';
 import { Logo } from './Logo';
 import { usePendingCount } from './Friends';
 
+type Where = 'before' | 'after' | 'into';
+type Drag = { kind: 'server'; id: string } | { kind: 'folder'; id: string };
+
+const OPEN_KEY = 'od:open-folders';
+export const FOLDER_DEFAULT_COLOR = '#5b8cff';
+
+function readOpen(): Set<string> {
+  try {
+    return new Set(JSON.parse(readLocal(OPEN_KEY) ?? '[]') as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
 export function ServerRail() {
   const servers = useApp((s) => s.servers);
+  const folders = useApp((s) => s.folders);
   const activeId = useApp((s) => s.activeServerId);
   const unread = useApp((s) => s.unread);
   const voiceServerId = useVoice((s) => (s.status === 'idle' ? null : s.serverId));
@@ -27,18 +53,170 @@ export function ServerRail() {
   const home = !activeId || activeId === DM_SERVER;
   // No início: pedidos de amizade + mensagens privadas não vistas.
   const homeCount = pending + (mentionsByServer.get(DM_SERVER) ?? 0);
-  // Arrastar para reordenar: a ordem é só sua.
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [over, setOver] = useState<{ id: string; where: 'before' | 'after' } | null>(null);
-  const whereFor = (e: DragEvent) => {
+
+  const byId = useMemo(() => new Map(servers.map((s) => [s.id, s])), [servers]);
+  const blocks = useMemo(() => toBlocks(servers.map((s) => s.id), folders), [servers, folders]);
+  const [open, setOpen] = useState<Set<string>>(readOpen);
+  function toggleFolder(id: string) {
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      writeLocal(OPEN_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  }
+
+  // Arrastar: reordenar, soltar um servidor em cima de outro cria uma pasta (S7).
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [over, setOver] = useState<{ key: string; where: Where } | null>(null);
+  const whereFor = (e: DragEvent, allowInto: boolean): Where => {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    return e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    const y = (e.clientY - rect.top) / rect.height;
+    if (allowInto && y > 0.25 && y < 0.75) return 'into';
+    return y < 0.5 ? 'before' : 'after';
   };
-  function drop(targetId: string, where: 'before' | 'after') {
-    if (!dragId || dragId === targetId) return;
-    const ids = servers.map((s) => s.id).filter((id) => id !== dragId);
-    ids.splice(ids.indexOf(targetId) + (where === 'after' ? 1 : 0), 0, dragId);
-    void reorderServers(ids);
+  function commit(next: Block[]) {
+    const layout = fromBlocks(next);
+    void saveServerLayout(layout.serverIds, layout.folders);
+  }
+  function endDrag() {
+    setDrag(null);
+    setOver(null);
+  }
+
+  /** Alvo de arrastar: um servidor (solto ou dentro de pasta) ou uma pasta. */
+  function dropProps(target: { serverId?: string; folderId?: string }, key: string) {
+    const isSelf = (d: Drag) => (d.kind === 'server' ? d.id === target.serverId : d.id === target.folderId);
+    const canInto = (d: Drag) => d.kind === 'server' && !isSelf(d);
+    return {
+      'data-drop': over?.key === key ? over.where : undefined,
+      onDragOver: (e: DragEvent) => {
+        if (!drag || isSelf(drag)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const where = whereFor(e, canInto(drag));
+        if (over?.key !== key || over.where !== where) setOver({ key, where });
+      },
+      onDragLeave: () => setOver((o) => (o?.key === key ? null : o)),
+      onDrop: (e: DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!drag || isSelf(drag)) return endDrag();
+        const where = whereFor(e, canInto(drag));
+        let next = blocks;
+        if (drag.kind === 'server') {
+          if (target.serverId) next = where === 'into' ? mergeServers(blocks, drag.id, target.serverId) : placeServer(blocks, drag.id, target.serverId, where);
+          else if (target.folderId) next = where === 'into' ? addToFolder(blocks, drag.id, target.folderId) : placeServerByFolder(blocks, drag.id, target.folderId, where);
+        } else {
+          next = placeFolder(blocks, drag.id, target, where === 'into' ? 'after' : where);
+        }
+        endDrag();
+        if (next !== blocks) commit(next);
+      },
+    };
+  }
+
+  function badges(ids: string[]): { mentions: number; unread: boolean; voice: boolean; active: boolean } {
+    return {
+      mentions: ids.reduce((n, id) => n + (mentionsByServer.get(id) ?? 0), 0),
+      unread: ids.some((id) => id !== activeId && unreadServers.has(id)),
+      voice: !!voiceServerId && ids.includes(voiceServerId),
+      active: !!activeId && ids.includes(activeId),
+    };
+  }
+
+  function serverButton(s: ServerSummary, inFolder: boolean) {
+    const active = s.id === activeId;
+    const hasUnread = !active && unreadServers.has(s.id);
+    const count = mentionsByServer.get(s.id) ?? 0;
+    return (
+      <button
+        key={s.id}
+        className={cls('rail-item', active && 'active', inFolder && 'in-folder')}
+        onClick={() => void selectServer(s.id)}
+        title={s.name}
+        aria-label={s.name}
+        draggable
+        onDragStart={(e) => {
+          e.stopPropagation();
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', s.name);
+          setDrag({ kind: 'server', id: s.id });
+        }}
+        onDragEnd={endDrag}
+        {...dropProps({ serverId: s.id }, `s:${s.id}`)}
+      >
+        <span className={cls('rail-pill', active ? 'active' : hasUnread && 'unread')} />
+        <span className={cls('rail-icon', s.iconUrl && 'has-image')}>
+          {s.iconUrl ? <img src={s.iconUrl} alt="" draggable={false} /> : initials(s.name)}
+        </span>
+        <MentionBadge count={count} label={`${count} menções`} />
+        {voiceServerId === s.id && (
+          <span className="rail-badge" title="Você está em uma chamada aqui">
+            <Volume2 size={11} />
+          </span>
+        )}
+      </button>
+    );
+  }
+
+  function folderView(folder: ServerFolder) {
+    const list = folder.serverIds.map((id) => byId.get(id)).filter((s): s is ServerSummary => !!s);
+    const isOpen = open.has(folder.id);
+    const b = badges(folder.serverIds);
+    const color = folder.color ?? FOLDER_DEFAULT_COLOR;
+    const name = folder.name || list.map((s) => s.name).join(', ');
+    const header = (
+      <button
+        className={cls('rail-item folder', isOpen && 'open', !isOpen && b.active && 'active')}
+        style={{ ['--folder-color' as string]: color }}
+        onClick={() => toggleFolder(folder.id)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openModal({ type: 'folder', folderId: folder.id });
+        }}
+        title={`${name} (clique direito para configurar)`}
+        aria-label={`Pasta ${name}`}
+        aria-expanded={isOpen}
+        draggable
+        onDragStart={(e) => {
+          e.stopPropagation();
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', name);
+          setDrag({ kind: 'folder', id: folder.id });
+        }}
+        onDragEnd={endDrag}
+        {...dropProps({ folderId: folder.id }, `f:${folder.id}`)}
+      >
+        {!isOpen && <span className={cls('rail-pill', b.active ? 'active' : b.unread && 'unread')} />}
+        {isOpen ? (
+          <span className="rail-icon folder-icon">
+            <Folder size={20} fill={color} color={color} />
+          </span>
+        ) : (
+          <span className="rail-icon folder-grid">
+            {list.slice(0, 4).map((s) => (
+              <span key={s.id} className="folder-mini">
+                {s.iconUrl ? <img src={s.iconUrl} alt="" draggable={false} /> : initials(s.name).slice(0, 1)}
+              </span>
+            ))}
+          </span>
+        )}
+        {!isOpen && <MentionBadge count={b.mentions} label={`${b.mentions} menções na pasta`} />}
+        {!isOpen && b.voice && (
+          <span className="rail-badge" title="Você está em uma chamada aqui">
+            <Volume2 size={11} />
+          </span>
+        )}
+      </button>
+    );
+    return (
+      <div key={folder.id} className={cls('rail-folder', isOpen && 'open')} style={{ ['--folder-color' as string]: color }}>
+        {header}
+        {isOpen && list.map((s) => serverButton(s, true))}
+      </div>
+    );
   }
 
   return (
@@ -53,67 +231,14 @@ export function ServerRail() {
         <span className="rail-logo">
           <Logo size={30} />
         </span>
-        {homeCount > 0 && (
-          <span className="rail-mentions" aria-label={`${homeCount} avisos no início`}>
-            {Math.min(homeCount, 99)}
-            {homeCount > 99 ? '+' : ''}
-          </span>
-        )}
+        {homeCount > 0 && <MentionBadge count={homeCount} label={`${homeCount} avisos no início`} />}
       </button>
       <div className="rail-sep" />
       <div className="rail-list">
-        {servers.map((s) => {
-          const active = s.id === activeId;
-          const hasUnread = !active && unreadServers.has(s.id);
-          return (
-            <button
-              key={s.id}
-              className={cls('rail-item', active && 'active')}
-              onClick={() => void selectServer(s.id)}
-              title={s.name}
-              aria-label={s.name}
-              draggable
-              data-drop={over?.id === s.id ? over.where : undefined}
-              onDragStart={(e) => {
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', s.name);
-                setDragId(s.id);
-              }}
-              onDragEnd={() => {
-                setDragId(null);
-                setOver(null);
-              }}
-              onDragOver={(e) => {
-                if (!dragId || dragId === s.id) return;
-                e.preventDefault();
-                const where = whereFor(e);
-                if (over?.id !== s.id || over.where !== where) setOver({ id: s.id, where });
-              }}
-              onDragLeave={() => setOver((o) => (o?.id === s.id ? null : o))}
-              onDrop={(e) => {
-                e.preventDefault();
-                drop(s.id, whereFor(e));
-                setDragId(null);
-                setOver(null);
-              }}
-            >
-              <span className={cls('rail-pill', active ? 'active' : hasUnread && 'unread')} />
-              <span className={cls('rail-icon', s.iconUrl && 'has-image')}>
-                {s.iconUrl ? <img src={s.iconUrl} alt="" draggable={false} /> : initials(s.name)}
-              </span>
-              {(mentionsByServer.get(s.id) ?? 0) > 0 && (
-                <span className="rail-mentions" aria-label={`${mentionsByServer.get(s.id)} menções`}>
-                  {Math.min(mentionsByServer.get(s.id)!, 99)}
-                  {mentionsByServer.get(s.id)! > 99 ? '+' : ''}
-                </span>
-              )}
-              {voiceServerId === s.id && (
-                <span className="rail-badge" title="Você está em uma chamada aqui">
-                  <Volume2 size={11} />
-                </span>
-              )}
-            </button>
-          );
+        {blocks.map((b) => {
+          if (b.kind === 'folder') return folderView(b.folder);
+          const s = byId.get(b.id);
+          return s ? serverButton(s, false) : null;
         })}
         <button
           className="rail-item add"
@@ -127,5 +252,15 @@ export function ServerRail() {
         </button>
       </div>
     </nav>
+  );
+}
+
+function MentionBadge({ count, label }: { count: number; label: string }): ReactNode {
+  if (count <= 0) return null;
+  return (
+    <span className="rail-mentions" aria-label={label}>
+      {Math.min(count, 99)}
+      {count > 99 ? '+' : ''}
+    </span>
   );
 }

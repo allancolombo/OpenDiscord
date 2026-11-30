@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { MobilePane } from './mobile';
 import type { SearchParams } from './actions';
-import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
+import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
 
 /**
  * As conversas privadas (D1) vivem num "servidor" local com este id: assim o chat,
@@ -26,6 +26,7 @@ export type ModalState =
   | { type: 'customStatus' }
   /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
   | { type: 'group'; channelId?: string; preselect?: string[] }
+  | { type: 'folder'; folderId: string }
   | {
       type: 'confirm';
       title: string;
@@ -61,6 +62,8 @@ export interface AppState {
   /** app sem uso há alguns minutos (ausente automático) */
   idle: boolean;
   servers: ServerSummary[];
+  /** S7: pastas da barra de servidores */
+  folders: ServerFolder[];
   details: Record<string, ServerDetails>;
   activeServerId: string | null;
   activeChannelByServer: Record<string, string>;
@@ -107,6 +110,7 @@ export const initialAppState = (): AppState => ({
   account: { email: null, emailVerified: false, emailEnabled: false },
   idle: false,
   servers: [],
+  folders: [],
   details: {},
   activeServerId: null,
   activeChannelByServer: {},

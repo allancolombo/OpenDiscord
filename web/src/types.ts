@@ -290,3 +290,11 @@ export interface Invite {
   temporary: boolean;
   isDefault: boolean;
 }
+
+/** S7: pasta na barra de servidores (de cada pessoa). */
+export interface ServerFolder {
+  id: string;
+  name: string;
+  color: string | null;
+  serverIds: string[];
+}

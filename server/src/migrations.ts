@@ -571,4 +571,20 @@ CREATE TABLE notification_prefs (
       ALTER TABLE servers ADD COLUMN afk_timeout INTEGER NOT NULL DEFAULT 300;
     `,
   },
+  {
+    version: 36,
+    name: 'pastas de servidores',
+    sql: `
+      -- S7: pastas na barra de servidores (de cada pessoa).
+      CREATE TABLE server_folders (
+        id         TEXT PRIMARY KEY,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name       TEXT NOT NULL DEFAULT '',
+        color      TEXT,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX server_folders_user_idx ON server_folders (user_id);
+      ALTER TABLE members ADD COLUMN folder_id TEXT REFERENCES server_folders(id) ON DELETE SET NULL;
+    `,
+  },
 ];

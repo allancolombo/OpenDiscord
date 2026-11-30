@@ -218,7 +218,7 @@ function AfkSettings({ details }: { details: ServerDetails }) {
   const { server } = details;
   const voiceChannels = details.channels.filter((c) => c.type === 'voice');
   return (
-    <div className="system-settings afk-settings">
+    <div className="afk-settings">
       <h3>Canal de ausentes</h3>
       <div className="account-row">
         <label className="field">
