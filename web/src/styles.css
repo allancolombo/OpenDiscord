@@ -5627,3 +5627,34 @@ img.emoji-footer-big.custom {
 .stream-quality-menu button.active {
   background: var(--accent-soft);
 }
+
+/* U7: foto de perfil em GIF: parada nas listas, anima no hover e nas fotos grandes */
+.avatar.gif .av-anim {
+  display: none;
+}
+.avatar.gif.animate .av-anim,
+.avatar.gif:hover .av-anim,
+.msg:hover .msg-avatar .avatar.gif .av-anim,
+.member:hover .avatar.gif .av-anim,
+.user-panel:hover .avatar.gif .av-anim,
+.friend-row:hover .avatar.gif .av-anim,
+.dm-item:hover .avatar.gif .av-anim {
+  display: block;
+}
+.avatar.gif.animate .av-still,
+.avatar.gif:hover .av-still,
+.msg:hover .msg-avatar .avatar.gif .av-still,
+.member:hover .avatar.gif .av-still,
+.user-panel:hover .avatar.gif .av-still,
+.friend-row:hover .avatar.gif .av-still,
+.dm-item:hover .avatar.gif .av-still {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatar.gif.animate:not(:hover) .av-anim {
+    display: none;
+  }
+  .avatar.gif.animate:not(:hover) .av-still {
+    display: block;
+  }
+}

@@ -179,7 +179,7 @@ export function ProfileModal() {
               <Trash size={16} /> Remover
             </button>
           )}
-          <p className="field-note">PNG, JPG, WEBP ou GIF. A imagem é recortada no centro (quadrada).</p>
+          <p className="field-note">PNG, JPG ou WEBP (recortada no centro) ou GIF animado de até 8 MB. O GIF anima no perfil e quando passam o mouse.</p>
         </div>
       </div>
 

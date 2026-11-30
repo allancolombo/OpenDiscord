@@ -52,6 +52,8 @@ export const JWT_SECRET_ENV = process.env.JWT_SECRET || null;
 
 /** Tamanho máximo de imagem enviada (foto de perfil, ícone de servidor). */
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+/** U7: foto de perfil em GIF vai como veio (sem recorte), então pode ser maior. */
+export const MAX_GIF_AVATAR_BYTES = 8 * 1024 * 1024;
 
 export interface IceServer {
   urls: string | string[];

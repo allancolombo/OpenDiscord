@@ -1200,6 +1200,12 @@ export async function updateProfile(displayName: string) {
 }
 
 export async function uploadAvatar(file: File) {
+  // U7: GIF vai como veio para continuar animado (o recorte redondo é feito na exibição).
+  if (file.type === 'image/gif') {
+    if (file.size > 8 * 1024 * 1024) throw new Error('GIF grande demais para foto de perfil (máximo de 8 MB).');
+    applyUserUpdate(await api<User>('/me/avatar', { method: 'PUT', file }));
+    return;
+  }
   const image = await squareImage(file, 256);
   applyUserUpdate(await api<User>('/me/avatar', { method: 'PUT', file: image }));
 }

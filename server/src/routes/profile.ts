@@ -1,9 +1,9 @@
 import express, { Router } from 'express';
 import { z } from 'zod';
-import { MAX_IMAGE_BYTES } from '../config.js';
+import { MAX_GIF_AVATAR_BYTES, MAX_IMAGE_BYTES } from '../config.js';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
-import { deleteMedia, storeImage } from '../media.js';
+import { deleteMedia, detectImage, storeImage } from '../media.js';
 import { broadcastUserUpdate } from '../membership.js';
 import { getUser, mediaUrl, toPublicUser, type UserRow } from '../repo.js';
 import * as rt from '../realtime.js';
@@ -12,6 +12,8 @@ export const profileRouter = Router();
 
 /** Corpo cru (bytes da imagem); o tipo real é conferido pelos primeiros bytes. */
 export const rawImage = express.raw({ type: () => true, limit: MAX_IMAGE_BYTES });
+/** U7: a foto de perfil aceita GIF animado de até 8 MB; os outros formatos seguem com 2 MB. */
+const rawAvatar = express.raw({ type: () => true, limit: MAX_GIF_AVATAR_BYTES });
 
 const profileSchema = z.object({
   displayName: z
@@ -160,8 +162,11 @@ profileRouter.get('/users/:id/profile', async (req, res) => {
   });
 });
 
-profileRouter.put('/me/avatar', rawImage, async (req, res) => {
+profileRouter.put('/me/avatar', rawAvatar, async (req, res) => {
   const me = currentUserId(req);
+  if (Buffer.isBuffer(req.body) && req.body.length > MAX_IMAGE_BYTES && detectImage(req.body) !== 'image/gif') {
+    throw new HttpError(413, 'Imagem grande demais (máximo de 2 MB; GIF até 8 MB).');
+  }
   const user = await tx(async (t) => {
     const old = await t.one<{ avatar_id: string | null }>('SELECT avatar_id FROM users WHERE id = $1 FOR UPDATE', me);
     const mediaId = await storeImage(t, req.body, me);
