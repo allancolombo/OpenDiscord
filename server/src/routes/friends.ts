@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import * as rt from '../realtime.js';
-import { pushRelationship, relationshipOf, relationshipOut, type RelationshipKind } from '../relationships.js';
+import { pushRelationship, relationshipOf, relationshipOut, type RelationshipKind, canSendFriendRequest } from '../relationships.js';
 import { toPublicUser, type UserRow } from '../repo.js';
 
 export const friendsRouter = Router();
@@ -60,6 +60,10 @@ friendsRouter.post('/me/relationships', async (req, res) => {
   if (mine === 'incoming') {
     await setPair(me, target.id, 'friend', 'friend');
   } else {
+    // D6: a outra pessoa escolhe de quem aceita pedidos.
+    if (!(await canSendFriendRequest(me, target.id))) {
+      throw new HttpError(403, 'Essa pessoa não está aceitando pedidos de amizade de você.');
+    }
     const count = await q.one<{ n: number }>(
       `SELECT COUNT(*)::int AS n FROM relationships WHERE user_id = $1 AND kind IN ('friend', 'outgoing')`,
       me,

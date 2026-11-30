@@ -450,4 +450,18 @@ CREATE TABLE notification_prefs (
       ALTER TABLE dm_participants ADD COLUMN joined_at BIGINT NOT NULL DEFAULT 0;
     `,
   },
+  {
+    version: 28,
+    name: 'privacidade de contato',
+    sql: `
+      -- D6: quem pode mandar mensagem direta e pedido de amizade.
+      ALTER TABLE users ADD COLUMN dm_policy TEXT NOT NULL DEFAULT 'servers' CHECK (dm_policy IN ('servers', 'friends'));
+      ALTER TABLE users ADD COLUMN dm_requests BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE users ADD COLUMN fr_everyone BOOLEAN NOT NULL DEFAULT TRUE;
+      ALTER TABLE users ADD COLUMN fr_fof BOOLEAN NOT NULL DEFAULT TRUE;
+      ALTER TABLE users ADD COLUMN fr_servers BOOLEAN NOT NULL DEFAULT TRUE;
+      -- Solicitação de mensagem: NULL = conversa normal, TRUE = esperando aceitar, FALSE = aceita.
+      ALTER TABLE dm_participants ADD COLUMN request BOOLEAN;
+    `,
+  },
 ];

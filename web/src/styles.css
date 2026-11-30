@@ -4918,3 +4918,57 @@ img.emoji-footer-big.custom {
 .system-icon.leave {
   color: var(--danger, #ed4245);
 }
+
+/* ---------- privacidade e solicitações (D6) ---------- */
+
+.privacy-group {
+  border: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.privacy-group legend {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+.radio-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.radio-row:hover {
+  background: var(--bg-hover);
+}
+.radio-row input {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+.request-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 16px 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg-2, #1b1e27);
+  border: 1px solid var(--accent);
+  font-size: 14px;
+}
+.request-banner > span {
+  flex: 1;
+  min-width: 220px;
+}
+.request-actions {
+  display: flex;
+  gap: 6px;
+}

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import * as rt from '../realtime.js';
-import { relationshipOf } from '../relationships.js';
+import { privacyOf, privacyOut, relationshipOf } from '../relationships.js';
 import { getMessage, getUser, insertSystemMessage, mediaUrl, toPublicUser, type UserRow } from '../repo.js';
 import { deleteMedia, storeImage } from '../media.js';
 import { rawImage } from './profile.js';
@@ -25,10 +25,11 @@ interface DmRow {
   dm_owner_id: string | null;
   last_message_id: string | null;
   last_message_at: string | null;
+  request: boolean | null;
 }
 
 const DM_SELECT = `
-  SELECT c.id AS channel_id, c.created_at AS created, c.dm_group, c.name AS group_name, c.icon_id, c.dm_owner_id,
+  SELECT c.id AS channel_id, c.created_at AS created, c.dm_group, c.name AS group_name, c.icon_id, c.dm_owner_id, me.request,
          (SELECT max(id) FROM messages x WHERE x.channel_id = c.id) AS last_message_id,
          (SELECT max(created_at) FROM messages x WHERE x.channel_id = c.id) AS last_message_at
     FROM dm_participants me
@@ -62,6 +63,8 @@ async function toDms(me: string, rows: DmRow[]) {
       lastMessageId: Number(r.last_message_id ?? 0),
       /** para ordenar a lista: a mensagem mais recente, ou quando a conversa foi aberta */
       lastActivityAt: Number(r.last_message_at ?? r.created),
+      /** D6: solicitação de mensagem esperando eu aceitar */
+      request: r.request === true,
       group: r.dm_group
         ? {
             name: r.group_name || null,
@@ -92,6 +95,9 @@ async function requireCanDm(me: string, other: string) {
   if (mine === 'blocked') throw new HttpError(403, 'Você bloqueou esta pessoa. Desbloqueie para conversar.');
   if (theirs === 'blocked') throw new HttpError(403, 'Não foi possível mandar mensagem para esta pessoa.');
   if (mine === 'friend') return;
+  if ((await privacyOf(other)).dm_policy === 'friends') {
+    throw new HttpError(403, 'Essa pessoa só recebe mensagens diretas de amigos.');
+  }
   const shared = await q.one(
     `SELECT 1 FROM members a JOIN members b ON b.server_id = a.server_id WHERE a.user_id = $1 AND b.user_id = $2 LIMIT 1`,
     me,
@@ -341,4 +347,85 @@ dmsRouter.put('/me/groups/:id/owner', async (req, res) => {
   await groupNotice(g.id, me, 'group_owner', { userId });
   await broadcastGroup(g.id);
   res.json(await dmOut(me, g.id));
+});
+
+// ---------------------------------------------------------------------------
+// Privacidade e solicitações de mensagem (D6)
+// ---------------------------------------------------------------------------
+
+/**
+ * Antes de gravar uma mensagem numa conversa a dois:
+ * - quem escreve aceita a própria solicitação, se tinha;
+ * - quem recebe e filtra desconhecidos ganha uma solicitação, se não é amigo de quem escreve
+ *   e ainda não escreveu nada na conversa.
+ * Devolve quem está com solicitação pendente (não recebe menção nem notificação).
+ */
+export async function applyMessageRequests(channelId: string, authorId: string): Promise<Set<string>> {
+  const accepted = await q.run(
+    'UPDATE dm_participants SET request = FALSE WHERE channel_id = $1 AND user_id = $2 AND request IS TRUE',
+    channelId,
+    authorId,
+  );
+  if (accepted) {
+    const dm = await dmOut(authorId, channelId);
+    if (dm) rt.emitToUser(authorId, 'dm:open', dm);
+  }
+  await q.run(
+    `UPDATE dm_participants p SET request = TRUE
+       FROM users u
+      WHERE p.channel_id = $1 AND p.user_id <> $2 AND p.request IS NULL AND u.id = p.user_id AND u.dm_requests
+        AND NOT EXISTS (SELECT 1 FROM relationships r WHERE r.user_id = p.user_id AND r.target_id = $2 AND r.kind = 'friend')
+        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.channel_id = $1 AND m.author_id = p.user_id)`,
+    channelId,
+    authorId,
+  );
+  const pending = await q.all<{ user_id: string }>(
+    'SELECT user_id FROM dm_participants WHERE channel_id = $1 AND request IS TRUE',
+    channelId,
+  );
+  return new Set(pending.map((r) => r.user_id));
+}
+
+/** Aceitar a solicitação: a conversa vai para a lista normal. */
+dmsRouter.post('/me/dms/:id/accept', async (req, res) => {
+  const me = currentUserId(req);
+  const id = param(req, 'id');
+  await q.run('UPDATE dm_participants SET request = FALSE, open = TRUE WHERE channel_id = $1 AND user_id = $2 AND request IS TRUE', id, me);
+  const dm = await dmOut(me, id);
+  if (!dm) throw new HttpError(404, 'Conversa não encontrada');
+  rt.emitToUser(me, 'dm:open', dm);
+  res.json(dm);
+});
+
+dmsRouter.get('/me/privacy', async (req, res) => {
+  res.json(privacyOut(await privacyOf(currentUserId(req))));
+});
+
+dmsRouter.patch('/me/privacy', async (req, res) => {
+  const me = currentUserId(req);
+  const body = parse(
+    z.object({
+      dmPolicy: z.enum(['servers', 'friends']).optional(),
+      dmRequests: z.boolean().optional(),
+      friendRequests: z
+        .object({ everyone: z.boolean(), friendsOfFriends: z.boolean(), serverMembers: z.boolean() })
+        .partial()
+        .optional(),
+    }),
+    req.body,
+  );
+  const old = await privacyOf(me);
+  const fr = body.friendRequests ?? {};
+  await q.run(
+    'UPDATE users SET dm_policy = $2, dm_requests = $3, fr_everyone = $4, fr_fof = $5, fr_servers = $6 WHERE id = $1',
+    me,
+    body.dmPolicy ?? old.dm_policy,
+    body.dmRequests ?? old.dm_requests,
+    fr.everyone ?? old.fr_everyone,
+    fr.friendsOfFriends ?? old.fr_fof,
+    fr.serverMembers ?? old.fr_servers,
+  );
+  const out = privacyOut(await privacyOf(me));
+  rt.emitToUser(me, 'privacy:update', out);
+  res.json(out);
 });

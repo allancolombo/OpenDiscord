@@ -43,3 +43,54 @@ export async function pushRelationship(userId: string, targetId: string) {
   if (out) rt.emitToUser(userId, 'relationship:update', out);
   else rt.emitToUser(userId, 'relationship:remove', { userId: targetId });
 }
+
+// ---------------------------------------------------------------------------
+// Privacidade de contato (D6)
+// ---------------------------------------------------------------------------
+
+export interface PrivacyRow {
+  dm_policy: 'servers' | 'friends';
+  dm_requests: boolean;
+  fr_everyone: boolean;
+  fr_fof: boolean;
+  fr_servers: boolean;
+}
+
+export async function privacyOf(userId: string): Promise<PrivacyRow> {
+  return (await q.one<PrivacyRow>(
+    'SELECT dm_policy, dm_requests, fr_everyone, fr_fof, fr_servers FROM users WHERE id = $1',
+    userId,
+  ))!;
+}
+
+export const privacyOut = (p: PrivacyRow) => ({
+  dmPolicy: p.dm_policy,
+  dmRequests: p.dm_requests,
+  friendRequests: { everyone: p.fr_everyone, friendsOfFriends: p.fr_fof, serverMembers: p.fr_servers },
+});
+
+export async function shareServer(a: string, b: string) {
+  return !!(await q.one(
+    'SELECT 1 FROM members x JOIN members y ON y.server_id = x.server_id WHERE x.user_id = $1 AND y.user_id = $2 LIMIT 1',
+    a,
+    b,
+  ));
+}
+
+export async function haveMutualFriend(a: string, b: string) {
+  return !!(await q.one(
+    `SELECT 1 FROM relationships x JOIN relationships y ON y.target_id = x.target_id
+      WHERE x.user_id = $1 AND x.kind = 'friend' AND y.user_id = $2 AND y.kind = 'friend' LIMIT 1`,
+    a,
+    b,
+  ));
+}
+
+/** `from` pode mandar pedido de amizade para `to`? */
+export async function canSendFriendRequest(from: string, to: string) {
+  const p = await privacyOf(to);
+  if (p.fr_everyone) return true;
+  if (p.fr_servers && (await shareServer(from, to))) return true;
+  if (p.fr_fof && (await haveMutualFriend(from, to))) return true;
+  return false;
+}

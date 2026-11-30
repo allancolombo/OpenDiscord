@@ -50,6 +50,9 @@ import {
   releaseUnread,
   messageLink,
   setPinned,
+  acceptMessageRequest,
+  blockUser,
+  closeDm,
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, type MentionItem, type Picks } from '../mentions';
@@ -186,6 +189,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
         <InboxButton />
       </header>
       {channel.type === 'dm' && (dmCallActive || inThisCall) && <VoiceView details={details} channel={channel} embedded />}
+      {channel.type === 'dm' && <MessageRequestBanner channelId={channel.id} />}
       <MentionContext.Provider value={details}>
         <MessageList details={details} channel={channel} />
       </MentionContext.Provider>
@@ -930,6 +934,47 @@ function CallNotice({ message, author }: { message: Message; author: { id?: stri
           Entrar
         </button>
       )}
+    </div>
+  );
+}
+
+/** D6: conversa de alguém que não é amigo, esperando aceitar. Responder também aceita. */
+function MessageRequestBanner({ channelId }: { channelId: string }) {
+  const dm = useApp((s) => s.dms.find((d) => d.id === channelId && d.request));
+  if (!dm) return null;
+  const name = dm.recipient.displayName;
+  const run = (fn: () => Promise<unknown>) => void fn().catch((err) => toast(errorMessage(err)));
+  return (
+    <div className="request-banner" role="region" aria-label="Solicitação de mensagem">
+      <span>
+        <strong>{name}</strong> não é seu amigo e quer conversar. Você não recebe avisos desta conversa até aceitar.
+      </span>
+      <div className="request-actions">
+        <button className="btn ghost sm" onClick={() => run(() => closeDm(channelId))}>
+          Ignorar
+        </button>
+        <button
+          className="btn ghost sm danger-text"
+          onClick={() =>
+            openModal({
+              type: 'confirm',
+              title: `Bloquear ${name}`,
+              message: 'A pessoa não consegue mais mandar mensagens nem pedidos para você.',
+              confirmLabel: 'Bloquear',
+              danger: true,
+              onConfirm: async () => {
+                await blockUser(dm.recipient.id);
+                await closeDm(channelId);
+              },
+            })
+          }
+        >
+          Bloquear
+        </button>
+        <button className="btn primary sm" onClick={() => run(() => acceptMessageRequest(channelId))}>
+          Aceitar
+        </button>
+      </div>
     </div>
   );
 }

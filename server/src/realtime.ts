@@ -214,6 +214,8 @@ async function canCallDm(channelId: string, userId: string): Promise<string | nu
   );
   if (rel.some((r) => r.kind === 'blocked')) return 'Não é possível ligar para esta pessoa.';
   if (rel.some((r) => r.kind === 'friend')) return null;
+  const policy = await q.one<{ dm_policy: string }>('SELECT dm_policy FROM users WHERE id = $1', other.user_id);
+  if (policy?.dm_policy === 'friends') return 'Essa pessoa só recebe chamadas de amigos.';
   const shared = await q.one(
     'SELECT 1 FROM members a JOIN members b ON b.server_id = a.server_id WHERE a.user_id = $1 AND b.user_id = $2 LIMIT 1',
     userId,

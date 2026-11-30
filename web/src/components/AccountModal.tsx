@@ -4,7 +4,8 @@
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { CircleAlert, CircleCheck, LoaderCircle, LogOut, Monitor, Smartphone } from 'lucide-react';
-import { changePassword, endOtherSessions, endSession, listSessions, resendVerification, setEmail, type SessionInfo } from '../actions';
+import { changePassword, endOtherSessions, endSession, listSessions, loadPrivacy, resendVerification, savePrivacy, setEmail, type SessionInfo } from '../actions';
+import type { Privacy } from '../types';
 import { toast, useApp } from '../state';
 import { cls, errorMessage, formatDateTime } from '../util';
 import { Modal } from './Modals';
@@ -16,8 +17,90 @@ export function AccountModal() {
     <Modal title="Conta e segurança" subtitle="E-mail, senha e aparelhos conectados à sua conta." wide>
       <EmailSection />
       <PasswordForm onChanged={() => setRev((r) => r + 1)} />
+      <PrivacySection />
       <Sessions rev={rev} />
     </Modal>
+  );
+}
+
+/** D6: quem pode mandar mensagem direta e pedido de amizade. */
+function PrivacySection() {
+  const [p, setP] = useState<Privacy | null>(null);
+  useEffect(() => {
+    loadPrivacy().then(setP, (err) => toast(errorMessage(err)));
+  }, []);
+  if (!p) return null;
+  // Mostra a mudança na hora; se o servidor recusar, volta ao que estava.
+  const save = (patch: Parameters<typeof savePrivacy>[0]) => {
+    const before = p;
+    setP({ ...p, ...patch, friendRequests: { ...p.friendRequests, ...patch.friendRequests } } as Privacy);
+    void savePrivacy(patch).then(setP, (err) => {
+      setP(before);
+      toast(errorMessage(err));
+    });
+  };
+  const fr = p.friendRequests;
+  return (
+    <section className="account-section privacy-section">
+      <h3>Privacidade</h3>
+      <fieldset className="privacy-group">
+        <legend>Quem pode mandar mensagem direta</legend>
+        <label className="radio-row">
+          <input type="radio" name="dm-policy" checked={p.dmPolicy === 'servers'} onChange={() => save({ dmPolicy: 'servers' })} />
+          <span>
+            Amigos e membros dos meus servidores
+          </span>
+        </label>
+        <label className="radio-row">
+          <input type="radio" name="dm-policy" checked={p.dmPolicy === 'friends'} onChange={() => save({ dmPolicy: 'friends' })} />
+          <span>Só amigos</span>
+        </label>
+        <label className={cls('switch-row', p.dmPolicy === 'friends' && 'disabled')}>
+          <input
+            type="checkbox"
+            checked={p.dmRequests}
+            disabled={p.dmPolicy === 'friends'}
+            onChange={(e) => save({ dmRequests: e.target.checked })}
+          />
+          <span>
+            <strong>Separar mensagens de quem não é amigo</strong>
+            <small>Elas vão para "Solicitações de mensagem", sem notificação, até você aceitar ou responder.</small>
+          </span>
+        </label>
+      </fieldset>
+      <fieldset className="privacy-group">
+        <legend>Quem pode mandar pedido de amizade</legend>
+        <label className="switch-row">
+          <input type="checkbox" checked={fr.everyone} onChange={(e) => save({ friendRequests: { everyone: e.target.checked } })} />
+          <span>
+            <strong>Qualquer pessoa</strong>
+            <small>Quem souber seu nome de usuário.</small>
+          </span>
+        </label>
+        <label className={cls('switch-row', fr.everyone && 'disabled')}>
+          <input
+            type="checkbox"
+            checked={fr.everyone || fr.friendsOfFriends}
+            disabled={fr.everyone}
+            onChange={(e) => save({ friendRequests: { friendsOfFriends: e.target.checked } })}
+          />
+          <span>
+            <strong>Amigos de amigos</strong>
+          </span>
+        </label>
+        <label className={cls('switch-row', fr.everyone && 'disabled')}>
+          <input
+            type="checkbox"
+            checked={fr.everyone || fr.serverMembers}
+            disabled={fr.everyone}
+            onChange={(e) => save({ friendRequests: { serverMembers: e.target.checked } })}
+          />
+          <span>
+            <strong>Membros dos meus servidores</strong>
+          </span>
+        </label>
+      </fieldset>
+    </section>
   );
 }
 

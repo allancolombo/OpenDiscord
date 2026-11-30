@@ -8,6 +8,7 @@ import type {
   AuditPage,
   ChosenStatus,
   CustomEmoji,
+  Privacy,
   Presence,
   DirectMessage,
   Relationship,
@@ -1785,4 +1786,20 @@ export async function setGroupIcon(channelId: string, file: File | null) {
 
 export async function transferGroup(channelId: string, userId: string) {
   upsertDm(await api<DirectMessage>(`/me/groups/${channelId}/owner`, { method: 'PUT', body: { userId } }));
+}
+
+// ---------------------------------------------------------------------------
+// Privacidade e solicitações de mensagem (D6)
+// ---------------------------------------------------------------------------
+
+export async function loadPrivacy(): Promise<Privacy> {
+  return api<Privacy>('/me/privacy');
+}
+
+export async function savePrivacy(patch: Partial<Omit<Privacy, 'friendRequests'>> & { friendRequests?: Partial<Privacy['friendRequests']> }) {
+  return api<Privacy>('/me/privacy', { method: 'PATCH', body: patch });
+}
+
+export async function acceptMessageRequest(channelId: string) {
+  upsertDm(await api<DirectMessage>(`/me/dms/${channelId}/accept`, { method: 'POST' }));
 }

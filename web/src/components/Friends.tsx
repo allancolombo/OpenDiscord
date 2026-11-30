@@ -23,7 +23,9 @@ export function usePendingCount() {
 
 export function HomeSidebar() {
   const pending = usePendingCount();
-  const dms = useApp((s) => s.dms);
+  const allDms = useApp((s) => s.dms);
+  const dms = useMemo(() => allDms.filter((d) => !d.request), [allDms]);
+  const requests = useMemo(() => allDms.filter((d) => d.request), [allDms]);
   const activeDm = useApp((s) => (s.activeServerId === DM_SERVER ? s.activeChannelByServer[DM_SERVER] : null));
   const unread = useApp((s) => s.unread);
   const mentions = useApp((s) => s.mentions);
@@ -40,6 +42,28 @@ export function HomeSidebar() {
             </span>
           )}
         </button>
+        {requests.length > 0 && (
+          <>
+            <h3 className="dm-heading">Solicitações — {requests.length}</h3>
+            {requests.map((d) => (
+              <div
+                key={d.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`Solicitação de ${dmTitle(d)}`}
+                className={cls('channel dm-item request', activeDm === d.id && 'active')}
+                onClick={() => openDm(d.id)}
+                onKeyDown={(e) => e.key === 'Enter' && openDm(d.id)}
+              >
+                <DmAvatar dm={d} size={28} />
+                <span className="dm-names">
+                  <span className="channel-name truncate">{dmTitle(d)}</span>
+                  <span className="dm-sub dim truncate">quer conversar</span>
+                </span>
+              </div>
+            ))}
+          </>
+        )}
         <h3 className="dm-heading">
           Mensagens diretas
           <button

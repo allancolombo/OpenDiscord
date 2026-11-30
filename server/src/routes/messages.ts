@@ -14,7 +14,7 @@ import { getChannelAccess, loadSnapshot } from '../channel-perms.js';
 import { resolveMentions } from '../mentions.js';
 import { has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
-import { reopenDm, requireCanDm } from './dms.js';
+import { reopenDm, requireCanDm, applyMessageRequests } from './dms.js';
 import { audit, memberTarget } from '../audit.js';
 import { getChannel, getMessage, isMessageChannel, getReactions, listMessages, listPinned, listReplyIds, type ChannelRow } from '../repo.js';
 import { refreshEmbeds } from '../linkPreview.js';
@@ -54,14 +54,15 @@ async function requireTextChannel(channelId: string, userId: string): Promise<{ 
  * Menções da mensagem. Na conversa privada (D1) toda mensagem conta como menção
  * para quem recebe: é o que acende o contador e a notificação.
  */
-async function mentionsFor(serverId: string | null, channelId: string, content: string, me: string) {
+async function mentionsFor(serverId: string | null, channelId: string, content: string, me: string, pending = new Set<string>()) {
   if (serverId === null) {
     const others = await q.all<{ user_id: string }>(
       'SELECT user_id FROM dm_participants WHERE channel_id = $1 AND user_id <> $2',
       channelId,
       me,
     );
-    return { users: others.map((o) => o.user_id), roles: [] as string[], everyone: false };
+    // D6: solicitação pendente não acende contador nem notificação.
+    return { users: others.map((o) => o.user_id).filter((id) => !pending.has(id)), roles: [] as string[], everyone: false };
   }
   return resolveMentions(content, (await loadSnapshot(serverId, [me]))!, channelId, me);
 }
@@ -133,7 +134,8 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     throw new HttpError(403, 'Você não tem permissão para anexar arquivos aqui.');
   }
   rateLimit(me);
-  const mentions = await mentionsFor(channel.server_id, channel.id, body.content, me);
+  const pending = channel.type === 'dm' && !channel.dm_group ? await applyMessageRequests(channel.id, me) : undefined;
+  const mentions = await mentionsFor(channel.server_id, channel.id, body.content, me, pending);
   const row = await tx(async (t) => {
     const inserted = await t.one<{ id: number }>(
       `INSERT INTO messages (channel_id, author_id, content, created_at, reply_to_id, reply_mention,

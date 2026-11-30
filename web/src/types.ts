@@ -214,6 +214,8 @@ export interface DirectMessage {
   recipient: DmUser;
   lastMessageId: number;
   lastActivityAt: number;
+  /** D6: solicitação de mensagem de alguém que não é amigo, esperando aceitar */
+  request?: boolean;
   /** grupo privado (D4); null na conversa a dois */
   group?: {
     name: string | null;
@@ -222,4 +224,11 @@ export interface DirectMessage {
     /** todos menos eu */
     recipients: DmUser[];
   } | null;
+}
+
+/** D6: quem pode falar comigo. */
+export interface Privacy {
+  dmPolicy: 'servers' | 'friends';
+  dmRequests: boolean;
+  friendRequests: { everyone: boolean; friendsOfFriends: boolean; serverMembers: boolean };
 }
