@@ -1,13 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-react';
-import { createChannel, createServer, inviteLink, joinServer, regenerateInvite, renameServer } from '../actions';
+import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite } from '../actions';
+import { can, Perm, useAccess } from '../permissions';
 import { closeModal, toast, useApp, type ModalState } from '../state';
 import type { ChannelType } from '../types';
 import { cls, errorMessage } from '../util';
-import { useShallow } from 'zustand/react/shallow';
-import { setNoiseMode, setStreamQuality } from '../voice/engine';
-import { NOISE_MODES, STREAM_PRESETS } from '../voice/settings';
-import { useVoice } from '../voice/store';
+import { MemberModal, ServerSettingsModal } from './ServerSettings';
+import { ProfileModal, VoiceSettingsModal } from './SettingsModals';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -26,89 +25,33 @@ export function ModalHost() {
       return <CreateChannelModal serverId={modal.serverId} initialType={modal.channelType} />;
     case 'invite':
       return <InviteModal serverId={modal.serverId} />;
-    case 'renameServer':
-      return <RenameServerModal serverId={modal.serverId} />;
     case 'confirm':
       return <ConfirmModal modal={modal} />;
     case 'voiceSettings':
       return <VoiceSettingsModal />;
+    case 'profile':
+      return <ProfileModal />;
+    case 'serverSettings':
+      return <ServerSettingsModal serverId={modal.serverId} initialTab={modal.tab} />;
+    case 'member':
+      return <MemberModal serverId={modal.serverId} userId={modal.userId} />;
   }
 }
 
-function VoiceSettingsModal() {
-  const { noise, activeNoise, quality, status, screen } = useVoice(
-    useShallow((s) => ({
-      noise: s.noise,
-      activeNoise: s.activeNoise,
-      quality: s.quality,
-      status: s.status,
-      screen: s.screen,
-    })),
-  );
-  const inCall = status !== 'idle';
-
-  return (
-    <Modal title="Voz e vídeo" subtitle="As mudanças valem na hora, inclusive no meio da chamada.">
-      <div className="field">
-        <span>Supressão de ruído do microfone</span>
-        <div className="choice-list">
-          {NOISE_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={cls('choice', noise === m.id && 'active')}
-              onClick={() => void setNoiseMode(m.id)}
-            >
-              <span>
-                <strong>{m.label}</strong>
-                <small>{m.detail}</small>
-              </span>
-              {noise === m.id && <Check size={18} className="choice-check" />}
-            </button>
-          ))}
-        </div>
-        {inCall && noise === 'ai' && activeNoise && activeNoise !== 'ai' && (
-          <div className="form-error">A IA não carregou neste navegador; o filtro padrão está em uso.</div>
-        )}
-      </div>
-
-      <div className="field">
-        <span>Qualidade da transmissão de tela</span>
-        <div className="choice-list">
-          {STREAM_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={cls('choice', quality === p.id && 'active')}
-              onClick={() => void setStreamQuality(p.id)}
-            >
-              <span>
-                <strong>{p.label}</strong>
-                <small>{p.detail}</small>
-              </span>
-              {quality === p.id && <Check size={18} className="choice-check" />}
-            </button>
-          ))}
-        </div>
-        <p className="field-note">
-          {screen ? 'Aplicado na transmissão em andamento. ' : ''}A mídia vai direto do seu PC para cada pessoa
-          assistindo: com muita gente ou upload fraco, escolha uma qualidade menor.
-        </p>
-      </div>
-
-      <div className="modal-actions">
-        <button className="btn primary" onClick={closeModal}>
-          Pronto
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
-function Modal({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+export function Modal({
+  title,
+  subtitle,
+  wide,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  wide?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeModal()}>
-      <div className="modal" role="dialog" aria-modal aria-label={title}>
+      <div className={cls('modal', wide && 'wide')} role="dialog" aria-modal aria-label={title}>
         <button className="icon-btn modal-close" onClick={closeModal} aria-label="Fechar">
           <X size={20} />
         </button>
@@ -120,7 +63,7 @@ function Modal({ title, subtitle, children }: { title: string; subtitle?: string
   );
 }
 
-function useSubmit(fn: () => Promise<unknown>) {
+export function useSubmit(fn: () => Promise<unknown>, opts: { close?: boolean } = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function submit(e?: FormEvent) {
@@ -129,13 +72,14 @@ function useSubmit(fn: () => Promise<unknown>) {
     setError(null);
     try {
       await fn();
-      closeModal();
+      if (opts.close !== false) closeModal();
+      else setBusy(false);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
     }
   }
-  return { busy, error, submit };
+  return { busy, error, submit, setError };
 }
 
 function CreateServerModal({ initialTab }: { initialTab: 'create' | 'join' }) {
@@ -199,22 +143,14 @@ function CreateChannelModal({ serverId, initialType }: { serverId: string; initi
         <div className="field">
           <span>Tipo de canal</span>
           <div className="choice-list">
-            <button
-              type="button"
-              className={cls('choice', type === 'text' && 'active')}
-              onClick={() => setType('text')}
-            >
+            <button type="button" className={cls('choice', type === 'text' && 'active')} onClick={() => setType('text')}>
               <Hash size={22} />
               <span>
                 <strong>Texto</strong>
                 <small>Mensagens, links e imagens</small>
               </span>
             </button>
-            <button
-              type="button"
-              className={cls('choice', type === 'voice' && 'active')}
-              onClick={() => setType('voice')}
-            >
+            <button type="button" className={cls('choice', type === 'voice' && 'active')} onClick={() => setType('voice')}>
               <Volume2 size={22} />
               <span>
                 <strong>Voz e transmissão</strong>
@@ -254,11 +190,18 @@ function CreateChannelModal({ serverId, initialType }: { serverId: string; initi
 
 function InviteModal({ serverId }: { serverId: string }) {
   const server = useApp((s) => s.servers.find((x) => x.id === serverId));
-  const me = useApp((s) => s.me);
+  const canRegenerate = can(useAccess(serverId), Perm.MANAGE_SERVER);
+  const [code, setCode] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    fetchInvite(serverId).then(setCode, (err) => setError(errorMessage(err)));
+  }, [serverId]);
+
   if (!server) return null;
-  const link = inviteLink(server.inviteCode);
+  const link = code ? inviteLink(code) : '';
 
   async function copy(value: string, which: 'code' | 'link') {
     try {
@@ -273,7 +216,7 @@ function InviteModal({ serverId }: { serverId: string }) {
   async function regenerate() {
     setBusy(true);
     try {
-      await regenerateInvite(serverId);
+      setCode(await regenerateInvite(serverId));
     } catch (err) {
       toast(errorMessage(err));
     } finally {
@@ -283,55 +226,40 @@ function InviteModal({ serverId }: { serverId: string }) {
 
   return (
     <Modal title={`Convidar para ${server.name}`} subtitle="Envie o link ou o código para quem você quer chamar.">
-      <div className="field">
-        <span>Link de convite</span>
-        <div className="copy-row">
-          <input readOnly value={link} onFocus={(e) => e.target.select()} />
-          <button className="btn primary" onClick={() => void copy(link, 'link')}>
-            {copied === 'link' ? <Check size={16} /> : <Copy size={16} />}
-            {copied === 'link' ? 'Copiado' : 'Copiar'}
-          </button>
+      {error && <div className="form-error">{error}</div>}
+      {!code && !error && (
+        <div className="center-row">
+          <LoaderCircle size={20} className="spin dim" />
         </div>
-      </div>
-      <div className="field">
-        <span>Código</span>
-        <div className="copy-row">
-          <input readOnly className="mono" value={server.inviteCode} onFocus={(e) => e.target.select()} />
-          <button className="btn ghost" onClick={() => void copy(server.inviteCode, 'code')}>
-            {copied === 'code' ? <Check size={16} /> : <Copy size={16} />}
-          </button>
-        </div>
-      </div>
-      {server.ownerId === me?.id && (
-        <button className="link-btn" onClick={() => void regenerate()} disabled={busy}>
-          <RefreshCw size={14} className={cls(busy && 'spin')} /> Gerar novo código (o antigo deixa de funcionar)
-        </button>
       )}
-    </Modal>
-  );
-}
-
-function RenameServerModal({ serverId }: { serverId: string }) {
-  const server = useApp((s) => s.servers.find((x) => x.id === serverId));
-  const [name, setName] = useState(server?.name ?? '');
-  const { busy, error, submit } = useSubmit(() => renameServer(serverId, name));
-  return (
-    <Modal title="Renomear servidor">
-      <form onSubmit={submit}>
-        <label className="field">
-          <span>Nome do servidor</span>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
-        </label>
-        {error && <div className="form-error">{error}</div>}
-        <div className="modal-actions">
-          <button type="button" className="btn ghost" onClick={closeModal}>
-            Cancelar
-          </button>
-          <button className="btn primary" disabled={busy}>
-            Salvar
-          </button>
-        </div>
-      </form>
+      {code && (
+        <>
+          <div className="field">
+            <span>Link de convite</span>
+            <div className="copy-row">
+              <input readOnly value={link} onFocus={(e) => e.target.select()} />
+              <button className="btn primary" onClick={() => void copy(link, 'link')}>
+                {copied === 'link' ? <Check size={16} /> : <Copy size={16} />}
+                {copied === 'link' ? 'Copiado' : 'Copiar'}
+              </button>
+            </div>
+          </div>
+          <div className="field">
+            <span>Código</span>
+            <div className="copy-row">
+              <input readOnly className="mono" value={code} onFocus={(e) => e.target.select()} />
+              <button className="btn ghost" onClick={() => void copy(code, 'code')}>
+                {copied === 'code' ? <Check size={16} /> : <Copy size={16} />}
+              </button>
+            </div>
+          </div>
+          {canRegenerate && (
+            <button className="link-btn" onClick={() => void regenerate()} disabled={busy}>
+              <RefreshCw size={14} className={cls(busy && 'spin')} /> Gerar novo código (o antigo deixa de funcionar)
+            </button>
+          )}
+        </>
+      )}
     </Modal>
   );
 }

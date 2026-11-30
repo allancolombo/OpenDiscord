@@ -1,0 +1,27 @@
+/**
+ * Permissões dos cargos, guardadas como bits num inteiro.
+ * O front (web/src/permissions.ts) espelha esta tabela: mantenha as duas iguais.
+ */
+export const Perm = {
+  ADMINISTRATOR: 1 << 0,
+  MANAGE_SERVER: 1 << 1,
+  MANAGE_ROLES: 1 << 2,
+  MANAGE_CHANNELS: 1 << 3,
+  KICK_MEMBERS: 1 << 4,
+  BAN_MEMBERS: 1 << 5,
+  CREATE_INVITE: 1 << 6,
+  SEND_MESSAGES: 1 << 7,
+  MANAGE_MESSAGES: 1 << 8,
+  CONNECT: 1 << 9,
+  SPEAK: 1 << 10,
+  /** câmera e transmissão de tela */
+  VIDEO: 1 << 11,
+  /** desconectar outras pessoas da chamada */
+  MOVE_MEMBERS: 1 << 12,
+} as const;
+
+export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
+
+/** O que o cargo @everyone de um servidor novo pode fazer. */
+export const DEFAULT_EVERYONE_PERMISSIONS =
+  Perm.CREATE_INVITE | Perm.SEND_MESSAGES | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;

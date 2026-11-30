@@ -1,12 +1,20 @@
 # OpenDiscord
 
-Chat em tempo real no estilo Discord: servidores, canais de texto, canais de voz, câmera e **transmissão de tela ao vivo**.
+Chat em tempo real no estilo Discord: servidores, canais de texto, canais de voz, câmera, **transmissão de tela ao vivo**, cargos com permissões, fotos de perfil e sons.
 
-- **Back:** Node 24 + TypeScript, Express 5, Socket.IO, SQLite (`node:sqlite`, sem dependência nativa)
+- **Back:** Node 24 + TypeScript, Express 5, Socket.IO, **PostgreSQL** (driver `pg`, migrações automáticas)
 - **Front:** React 19 + Vite, Zustand
 - **Voz, câmera e tela:** WebRTC P2P em malha (o servidor só faz a sinalização)
 
 ## Rodando
+
+Precisa de um PostgreSQL. O jeito mais simples é subir o do Docker Compose:
+
+```powershell
+docker compose up -d postgres
+```
+
+Depois:
 
 ```powershell
 npm install
@@ -22,8 +30,9 @@ npm run dev
 |--------|-------|
 | `5173` | Vite (front com hot reload). Repassa `/api` e `/socket.io` para a 3001 |
 | `3001` | Backend: API REST + Socket.IO |
+| `5432` | PostgreSQL (só em `127.0.0.1`) |
 
-Abra http://localhost:5173.
+Abra http://localhost:5173. As tabelas são criadas sozinhas na primeira execução.
 
 ### Produção (uma porta só)
 
@@ -37,28 +46,20 @@ npm start
 
 O backend entrega o front compilado (`web/dist`), a API e o WebSocket, tudo em **`3001`** (ou na variável `PORT`).
 
-### Docker
+### Docker (app + Postgres)
 
 ```powershell
 docker compose up -d --build
 ```
 
-Sobe o app em `http://localhost:3001` (escutando só em `127.0.0.1`). O banco e o segredo JWT ficam no volume `opendiscord-data`, então sobrevivem a `docker compose down` e a rebuilds (só `docker compose down -v` apaga).
+Sobe o Postgres e o app em `http://localhost:3001` (escutando só em `127.0.0.1`). Os dados ficam no volume `postgres-data`: sobrevivem a `docker compose down` e a rebuilds (só `docker compose down -v` apaga). O container do app não guarda nada localmente.
 
-Para subir o **tunnel do Cloudflare junto**, crie o tunnel no painel Zero Trust, coloque `TUNNEL_TOKEN=...` num arquivo `.env` na raiz do projeto, aponte o hostname público para `http://opendiscord:3001` e rode:
+Para trocar a senha do banco, crie um `.env` na raiz com `POSTGRES_PASSWORD=...` **antes** da primeira subida.
+
+Para subir o **tunnel do Cloudflare junto**, crie o tunnel no painel Zero Trust, coloque `TUNNEL_TOKEN=...` no `.env` da raiz, aponte o hostname público para `http://opendiscord:3001` e rode:
 
 ```powershell
 docker compose --profile tunnel up -d --build
-```
-
-Sem compose:
-
-```powershell
-docker build -t opendiscord .
-```
-
-```powershell
-docker run -d --name opendiscord -p 127.0.0.1:3001:3001 -v opendiscord-data:/app/server/data opendiscord
 ```
 
 ## Publicando com Cloudflare Tunnel
@@ -69,21 +70,10 @@ Use o modo produção (ou o Docker acima) e aponte o tunnel para `http://localho
 cloudflared tunnel --url http://localhost:3001
 ```
 
-Ou, num tunnel nomeado (`config.yml`):
-
-```yaml
-ingress:
-  - hostname: chat.seudominio.com
-    service: http://localhost:3001
-  - service: http_status:404
-```
-
-Pontos importantes:
-
-- **WebSocket** funciona pelo tunnel sem configuração extra (o Socket.IO usa `/socket.io`).
-- **HTTPS é obrigatório** para microfone, câmera e transmissão de tela (o navegador bloqueia em `http://` fora do `localhost`). O Cloudflare já entrega HTTPS.
-- **A mídia não passa pelo Cloudflare.** Áudio e vídeo vão direto entre os navegadores (P2P). O STUN padrão resolve a maioria das redes domésticas; atrás de NAT restritivo (rede corporativa, 4G/CGNAT) é preciso um servidor **TURN** (coturn, Cloudflare Realtime TURN, Twilio etc.), configurado em `ICE_SERVERS` no `server/.env`.
-- Não aponte o tunnel para a `5173`: o servidor de dev do Vite recusa hostnames desconhecidos e não é feito para ficar exposto.
+- **WebSocket** funciona pelo tunnel sem configuração extra.
+- **HTTPS é obrigatório** para microfone, câmera e transmissão de tela. O Cloudflare já entrega HTTPS.
+- **A mídia não passa pelo Cloudflare**: vai direto entre os navegadores (P2P). Atrás de NAT restritivo (rede corporativa, 4G/CGNAT) é preciso um **TURN**, configurado em `ICE_SERVERS`.
+- Não aponte o tunnel para a `5173` (servidor de dev do Vite).
 
 ## Configuração (`server/.env`)
 
@@ -91,36 +81,61 @@ Copie `server/.env.example` para `server/.env`:
 
 | Variável | Padrão | Uso |
 |----------|--------|-----|
+| `DATABASE_URL` | `postgres://opendiscord:opendiscord@localhost:5432/opendiscord` | Conexão com o PostgreSQL |
+| `DATABASE_POOL_MAX` | `10` | Conexões simultâneas com o banco |
 | `PORT` | `3001` | Porta do backend em produção |
-| `JWT_SECRET` | gerado em `server/data/jwt.secret` | Segredo dos tokens de login |
-| `DATA_DIR` | `server/data` | Onde fica o SQLite |
+| `JWT_SECRET` | gerado e guardado no banco | Segredo dos tokens de login |
 | `MAX_VOICE_PARTICIPANTS` | `8` | Limite de pessoas por canal de voz |
 | `ICE_SERVERS` | STUN do Google | JSON com STUN/TURN |
 
 ## Funcionalidades
 
-- Contas com usuário/senha (scrypt + JWT)
-- Servidores com convite por código ou link (`/?convite=CODIGO`)
-- Canais de texto: histórico com rolagem infinita, editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "fulano está digitando…", não lidas
-- Membros com presença online/offline
-- Canais de voz: microfone, ensurdecer, indicador de quem está falando, câmera, **transmitir tela** (com áudio da aba/sistema quando o navegador permite), destaque e tela cheia
-- Na barra lateral, quem está em cada canal de voz e quem está **AO VIVO** (clique para assistir)
+- Contas com usuário/senha (scrypt + JWT), **foto de perfil** e nome de exibição
+- Servidores com **ícone** e convite por código ou link (`/?convite=CODIGO`)
+- **Cargos com permissões** (estilo Discord): `@everyone`, cargos com cor, ordem e destaque na lista de membros; expulsar, banir/desbanir e desconectar da chamada
+- Canais de texto: histórico com rolagem infinita, editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
+- Canais de voz: microfone com **supressão de ruído por IA** (RNNoise), ensurdecer, indicador de fala, câmera e **transmissão de tela** com presets de qualidade
+- **Sons** de entrar/sair, mutar, ensurdecer, transmissão e mensagem nova (com volume e liga/desliga por tipo)
+
+### Permissões
+
+| Permissão | O que libera |
+|---|---|
+| Administrador | Tudo (a hierarquia de cargos continua valendo) |
+| Gerenciar servidor | Renomear, trocar ícone, gerar novo convite |
+| Gerenciar cargos | Criar/editar/atribuir cargos **abaixo** do próprio cargo mais alto |
+| Gerenciar canais | Criar, renomear e excluir canais |
+| Convidar pessoas | Ver o link de convite |
+| Expulsar / Banir / Desconectar membros | Moderação, só sobre quem está abaixo na hierarquia |
+| Enviar mensagens / Gerenciar mensagens | Escrever / apagar mensagens de outros |
+| Conectar / Falar / Vídeo e transmissão | Entrar na voz / usar microfone / câmera e tela |
+
+O dono do servidor tem tudo e não pode ser alvo de ninguém. Ninguém concede uma permissão que não tem. **Todas as regras são validadas no servidor**; no front elas só escondem botões.
+
+### Sobre o bloqueio do clique direito e do F12
+
+No build de produção o app desativa o menu do clique direito (fora de campos de texto) e os atalhos do DevTools (F12, Ctrl+Shift+I/J/C, Ctrl+U). Isso só **dificulta** o acesso casual: qualquer pessoa ainda abre o DevTools pelo menu do navegador. A segurança real está nas validações do servidor. Em `npm run dev` o bloqueio fica desligado.
 
 ## Arquitetura
 
 ```
 server/src
-  index.ts        Express + estáticos + Socket.IO
-  realtime.ts     presença, digitação, estado de voz e repasse da sinalização WebRTC
-  routes/         auth, servidores/canais, mensagens
-  db.ts, repo.ts  SQLite
+  index.ts          Express + estáticos + Socket.IO (roda as migrações ao iniciar)
+  db.ts             pool do Postgres, transações, migrações
+  migrations.ts     schema versionado
+  permissions.ts    cálculo de permissões e hierarquia
+  realtime.ts       presença, digitação, estado de voz, sinalização WebRTC
+  routes/           auth, perfil, servidores/canais, cargos/moderação, mensagens, mídia
 web/src
-  voice/engine.ts WebRTC (perfect negotiation, replaceTrack, detector de fala, reinício de ICE)
-  actions.ts      sessão, eventos do socket, chamadas à API
-  components/     interface
+  voice/engine.ts   WebRTC (perfect negotiation, presets, RNNoise, reinício de ICE)
+  permissions.ts    espelho das permissões (só para a interface)
+  sounds.ts         sons sintetizados com Web Audio
+  actions.ts        sessão, eventos do socket, chamadas à API
+  components/       interface
 ```
 
 ### Limites conhecidos
 
-- **Malha P2P:** cada pessoa envia sua mídia para cada outra. Funciona bem até ~6–8 pessoas por canal (menos se todos estiverem com câmera ou tela). Para mais gente, o caminho é um SFU (LiveKit, mediasoup) no lugar da malha.
+- **Malha P2P:** cada pessoa envia sua mídia para cada outra. Bom até ~6–8 pessoas por canal. Para mais gente, o caminho é um SFU (LiveKit, mediasoup).
+- Como a mídia é P2P, "Falar" e "Vídeo" são respeitados pelo app oficial e pelo servidor (estado da chamada), mas um cliente modificado ainda poderia enviar áudio direto aos outros. Um SFU resolveria isso também.
 - O estado de voz fica em memória: se o backend reiniciar, todos caem da chamada e entram de novo.

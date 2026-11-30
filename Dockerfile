@@ -27,15 +27,12 @@ RUN npm ci --omit=dev --workspace=server && npm cache clean --force
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
 
-# Banco SQLite e segredo JWT ficam aqui: monte um volume para não perder ao recriar o container.
-RUN mkdir -p server/data && chown -R node:node server/data
-VOLUME ["/app/server/data"]
-
+# Sem estado local: dados, fotos e o segredo JWT ficam no Postgres (DATABASE_URL).
 USER node
 WORKDIR /app/server
 EXPOSE 3001
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3001)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "dist/index.js"]

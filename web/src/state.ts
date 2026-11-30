@@ -1,11 +1,15 @@
 import { create } from 'zustand';
 import type { ChannelType, Message, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
 
+export type ServerSettingsTab = 'overview' | 'roles' | 'members' | 'bans';
+
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }
   | { type: 'createChannel'; serverId: string; channelType: ChannelType }
   | { type: 'invite'; serverId: string }
-  | { type: 'renameServer'; serverId: string }
+  | { type: 'serverSettings'; serverId: string; tab?: ServerSettingsTab }
+  | { type: 'member'; serverId: string; userId: string }
+  | { type: 'profile' }
   | { type: 'voiceSettings' }
   | {
       type: 'confirm';

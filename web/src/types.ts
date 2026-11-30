@@ -3,18 +3,20 @@ export interface User {
   username: string;
   displayName: string;
   avatarColor: string;
+  avatarUrl: string | null;
 }
 
 export interface Member extends User {
   online: boolean;
   joinedAt: number;
+  roleIds: string[];
 }
 
 export interface ServerSummary {
   id: string;
   name: string;
   ownerId: string;
-  inviteCode: string;
+  iconUrl: string | null;
   createdAt: number;
 }
 
@@ -26,6 +28,19 @@ export interface Channel {
   name: string;
   type: ChannelType;
   position: number;
+}
+
+export interface Role {
+  id: string;
+  serverId: string;
+  name: string;
+  color: string | null;
+  /** maior = mais alto; o @everyone fica em 0 */
+  position: number;
+  permissions: number;
+  /** mostrar separado na lista de membros */
+  hoist: boolean;
+  isDefault: boolean;
 }
 
 export interface Message {
@@ -55,7 +70,15 @@ export interface VoiceParticipant {
 export interface ServerDetails {
   server: ServerSummary;
   channels: Channel[];
+  /** em ordem decrescente de posição */
+  roles: Role[];
   members: Member[];
   /** channelId -> participantes */
   voice: Record<string, VoiceParticipant[]>;
+}
+
+export interface Ban {
+  user: User;
+  reason: string | null;
+  createdAt: number;
 }

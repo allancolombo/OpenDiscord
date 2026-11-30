@@ -3,15 +3,20 @@ import { api, ApiError, getToken, onUnauthorized, setToken } from './api';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { initialAppState, openModal, toast, updateDetails, useApp, type AppState } from './state';
 import type {
+  Ban,
   Channel,
   ChannelType,
   Member,
   Message,
+  Role,
   ServerDetails,
   ServerSummary,
   User,
   VoiceParticipant,
 } from './types';
+import { squareImage } from './image';
+import { can, myAccess, Perm } from './permissions';
+import { playSound } from './sounds';
 import { errorMessage, readLocal, writeLocal } from './util';
 import { attachVoiceSocket, joinVoice, leaveVoice } from './voice/engine';
 import { useVoice } from './voice/store';
@@ -140,7 +145,12 @@ function wireSocket(socket: Socket) {
     }
   });
 
-  socket.on('message:new', (m: Message) => applyMessage(m));
+  socket.on('message:new', (m: Message) => {
+    const s = useApp.getState();
+    const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+    if (m.author.id !== s.me?.id && (activeChannel !== m.channelId || document.hidden)) playSound('message');
+    applyMessage(m);
+  });
   socket.on('message:update', (m: Message) => applyMessageUpdate(m));
   socket.on('message:delete', ({ id, channelId }: { id: number; channelId: string }) =>
     applyMessageDelete(id, channelId),
@@ -186,10 +196,31 @@ function wireSocket(socket: Socket) {
       d.members.some((m) => m.id === member.id) ? d : { ...d, members: sortMembers([...d.members, member]) },
     ),
   );
-  socket.on('member:leave', ({ serverId, userId }: { serverId: string; userId: string }) => {
-    if (userId === useApp.getState().me?.id) removeServerLocal(serverId);
-    else updateDetails(serverId, (d) => ({ ...d, members: d.members.filter((m) => m.id !== userId) }));
-  });
+  socket.on(
+    'member:leave',
+    ({ serverId, userId, reason, serverName }: { serverId: string; userId: string; reason?: string; serverName?: string }) => {
+      if (userId === useApp.getState().me?.id) {
+        removeServerLocal(serverId);
+        if (reason === 'kick') toast(`Você foi expulso de "${serverName ?? 'um servidor'}".`);
+        if (reason === 'ban') toast(`Você foi banido de "${serverName ?? 'um servidor'}".`);
+      } else {
+        updateDetails(serverId, (d) => ({ ...d, members: d.members.filter((m) => m.id !== userId) }));
+      }
+    },
+  );
+
+  socket.on('member:update', ({ serverId, userId, roleIds }: { serverId: string; userId: string; roleIds: string[] }) =>
+    updateDetails(serverId, (d) => ({
+      ...d,
+      members: d.members.map((m) => (m.id === userId ? { ...m, roleIds } : m)),
+    })),
+  );
+
+  socket.on('roles:update', ({ serverId, roles }: { serverId: string; roles: Role[] }) =>
+    updateDetails(serverId, (d) => ({ ...d, roles })),
+  );
+
+  socket.on('user:update', (user: User) => applyUserUpdate(user));
 
   socket.on('server:added', (s: ServerSummary) => addServerLocal(s));
   socket.on('server:update', (s: ServerSummary) => applyServerUpdate(s));
@@ -276,6 +307,10 @@ export function selectChannel(serverId: string, channelId: string) {
 
 export async function openVoiceChannel(serverId: string, channelId: string) {
   selectChannel(serverId, channelId);
+  if (!can(myAccess(serverId), Perm.CONNECT)) {
+    toast('Você não tem permissão para entrar em canais de voz neste servidor.');
+    return;
+  }
   await joinVoice(serverId, channelId);
 }
 
@@ -362,8 +397,21 @@ export async function renameServer(serverId: string, name: string) {
   applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}`, { method: 'PATCH', body: { name } }));
 }
 
-export async function regenerateInvite(serverId: string) {
-  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/invite`, { method: 'POST' }));
+export async function fetchInvite(serverId: string): Promise<string> {
+  return (await api<{ code: string }>(`/servers/${serverId}/invite`)).code;
+}
+
+export async function regenerateInvite(serverId: string): Promise<string> {
+  return (await api<{ code: string }>(`/servers/${serverId}/invite`, { method: 'POST' })).code;
+}
+
+export async function uploadServerIcon(serverId: string, file: File) {
+  const image = await squareImage(file, 256);
+  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/icon`, { method: 'PUT', file: image }));
+}
+
+export async function removeServerIcon(serverId: string) {
+  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/icon`, { method: 'DELETE' }));
 }
 
 export async function createChannel(serverId: string, name: string, type: ChannelType) {
@@ -527,4 +575,90 @@ export function confirmDeleteMessage(m: Message) {
 
 export function emitTyping(channelId: string) {
   getSocket()?.emit('typing', { channelId });
+}
+
+// ---------------------------------------------------------------------------
+// Perfil
+// ---------------------------------------------------------------------------
+
+/** Nome/foto de alguém mudou: atualiza eu mesmo, os membros e os autores das mensagens. */
+function applyUserUpdate(user: User) {
+  useApp.setState((s) => {
+    const details = Object.fromEntries(
+      Object.entries(s.details).map(([id, d]) => [
+        id,
+        d.members.some((m) => m.id === user.id)
+          ? { ...d, members: d.members.map((m) => (m.id === user.id ? { ...m, ...user } : m)) }
+          : d,
+      ]),
+    );
+    return { me: s.me?.id === user.id ? { ...s.me, ...user } : s.me, details };
+  });
+}
+
+export async function updateProfile(displayName: string) {
+  applyUserUpdate(await api<User>('/me', { method: 'PATCH', body: { displayName } }));
+}
+
+export async function uploadAvatar(file: File) {
+  const image = await squareImage(file, 256);
+  applyUserUpdate(await api<User>('/me/avatar', { method: 'PUT', file: image }));
+}
+
+export async function removeAvatar() {
+  applyUserUpdate(await api<User>('/me/avatar', { method: 'DELETE' }));
+}
+
+// ---------------------------------------------------------------------------
+// Cargos e moderação
+// ---------------------------------------------------------------------------
+
+export type RolePatch = Partial<Pick<Role, 'name' | 'color' | 'permissions' | 'hoist'>>;
+
+export async function createRole(serverId: string, patch: RolePatch = {}): Promise<Role> {
+  return api<Role>(`/servers/${serverId}/roles`, { method: 'POST', body: patch });
+}
+
+export async function updateRole(roleId: string, patch: RolePatch): Promise<Role> {
+  return api<Role>(`/roles/${roleId}`, { method: 'PATCH', body: patch });
+}
+
+export async function deleteRole(roleId: string) {
+  await api(`/roles/${roleId}`, { method: 'DELETE' });
+}
+
+export async function moveRole(serverId: string, roleId: string, direction: 'up' | 'down') {
+  const { roles } = await api<{ roles: Role[] }>(`/roles/${roleId}/move`, { method: 'POST', body: { direction } });
+  updateDetails(serverId, (d) => ({ ...d, roles }));
+}
+
+export async function setMemberRoles(serverId: string, userId: string, roleIds: string[]) {
+  const res = await api<{ roleIds: string[] }>(`/servers/${serverId}/members/${userId}/roles`, {
+    method: 'PUT',
+    body: { roleIds },
+  });
+  updateDetails(serverId, (d) => ({
+    ...d,
+    members: d.members.map((m) => (m.id === userId ? { ...m, roleIds: res.roleIds } : m)),
+  }));
+}
+
+export async function kickMember(serverId: string, userId: string) {
+  await api(`/servers/${serverId}/members/${userId}`, { method: 'DELETE' });
+}
+
+export async function banMember(serverId: string, userId: string, reason?: string) {
+  await api(`/servers/${serverId}/bans`, { method: 'POST', body: { userId, reason: reason || undefined } });
+}
+
+export async function listBans(serverId: string): Promise<Ban[]> {
+  return api<Ban[]>(`/servers/${serverId}/bans`);
+}
+
+export async function unbanMember(serverId: string, userId: string) {
+  await api(`/servers/${serverId}/bans/${userId}`, { method: 'DELETE' });
+}
+
+export async function disconnectMember(serverId: string, userId: string) {
+  await api(`/servers/${serverId}/members/${userId}/disconnect`, { method: 'POST' });
 }

@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifyToken } from './auth.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
+import { getAccess, has, Perm } from './permissions.js';
 import { getChannel, getUser, serverIdsForUser } from './repo.js';
 
 /**
@@ -104,6 +105,41 @@ export function kickVoiceServer(serverId: string, reason: string) {
   for (const p of [...voice.values()]) if (p.serverId === serverId) leaveVoice(p.socketId, reason);
 }
 
+/**
+ * Depois de mudar cargos/permissões: tira da chamada quem perdeu "Conectar" e
+ * desliga microfone/vídeo de quem perdeu "Falar"/"Vídeo".
+ *
+ * A mídia é P2P, então o servidor não consegue cortar o áudio de um cliente
+ * modificado; aqui ele corrige o estado e manda o app oficial obedecer.
+ */
+export async function enforceVoicePermissions(serverId: string) {
+  let changed = false;
+  for (const p of [...voice.values()]) {
+    if (p.serverId !== serverId) continue;
+    const access = await getAccess(serverId, p.userId);
+    if (!voice.has(p.socketId)) continue;
+    if (!has(access, Perm.CONNECT)) {
+      leaveVoice(p.socketId, 'Você não tem mais permissão para ficar neste canal de voz.');
+      continue;
+    }
+    const revoke: { speak?: boolean; video?: boolean } = {};
+    if (!has(access, Perm.SPEAK) && !p.muted) {
+      p.muted = true;
+      revoke.speak = true;
+    }
+    if (!has(access, Perm.VIDEO) && (p.camera || p.screen)) {
+      p.camera = false;
+      p.screen = false;
+      revoke.video = true;
+    }
+    if (revoke.speak || revoke.video) {
+      io?.to(p.socketId).emit('voice:revoke', revoke);
+      changed = true;
+    }
+  }
+  if (changed) broadcastVoice(serverId);
+}
+
 // ---------------------------------------------------------------------------
 // Socket.IO
 // ---------------------------------------------------------------------------
@@ -111,26 +147,36 @@ export function kickVoiceServer(serverId: string, reason: string) {
 export function initRealtime(httpServer: HttpServer) {
   io = new Server(httpServer, { serveClient: false, maxHttpBufferSize: 512 * 1024 });
 
-  io.use((socket, next) => {
-    const token = field(socket.handshake.auth, 'token');
-    const userId = typeof token === 'string' ? verifyToken(token) : null;
-    if (!userId || !getUser(userId)) {
-      next(new Error('unauthorized'));
-      return;
+  io.use(async (socket, next) => {
+    try {
+      const token = field(socket.handshake.auth, 'token');
+      const userId = typeof token === 'string' ? verifyToken(token) : null;
+      if (!userId || !(await getUser(userId))) {
+        next(new Error('unauthorized'));
+        return;
+      }
+      socket.data.userId = userId;
+      next();
+    } catch (err) {
+      console.error('[socket] auth', err);
+      next(new Error('server_error'));
     }
-    socket.data.userId = userId;
-    next();
   });
 
-  io.on('connection', handleConnection);
+  io.on('connection', (socket) => {
+    handleConnection(socket).catch((err) => console.error('[socket] conexão', err));
+  });
 }
 
-function handleConnection(socket: Socket) {
-  const userId = socket.data.userId as string;
+/** Envolve handlers assíncronos para que um erro não derrube o processo. */
+function safe<A extends unknown[]>(fn: (...args: A) => Promise<void>) {
+  return (...args: A) => {
+    fn(...args).catch((err) => console.error('[socket]', err));
+  };
+}
 
-  void socket.join(userRoom(userId));
-  const serverIds = serverIdsForUser(userId);
-  for (const id of serverIds) void socket.join(serverRoom(id));
+async function handleConnection(socket: Socket) {
+  const userId = socket.data.userId as string;
 
   let sockets = socketsByUser.get(userId);
   const cameOnline = !sockets || sockets.size === 0;
@@ -139,73 +185,97 @@ function handleConnection(socket: Socket) {
     socketsByUser.set(userId, sockets);
   }
   sockets.add(socket.id);
-  if (cameOnline) for (const id of serverIds) emitToServer(id, 'presence', { userId, online: true });
 
   socket.on('typing', (payload: unknown) => {
     const channelId = str(field(payload, 'channelId'));
-    const channel = channelId ? getChannel(channelId) : undefined;
-    if (!channel || channel.type !== 'text' || !socket.rooms.has(serverRoom(channel.server_id))) return;
-    socket.to(serverRoom(channel.server_id)).except(userRoom(userId)).emit('typing', { channelId, userId });
+    if (!channelId) return;
+    void getChannel(channelId).then((channel) => {
+      if (!channel || channel.type !== 'text' || !socket.rooms.has(serverRoom(channel.server_id))) return;
+      socket.to(serverRoom(channel.server_id)).except(userRoom(userId)).emit('typing', { channelId, userId });
+    });
   });
 
-  socket.on('voice:join', (payload: unknown, ack: unknown) => {
-    const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
-    const channelId = str(field(payload, 'channelId'));
-    const channel = channelId ? getChannel(channelId) : undefined;
-    if (!channel || channel.type !== 'voice' || !socket.rooms.has(serverRoom(channel.server_id))) {
-      reply({ error: 'Canal de voz não encontrado.' });
-      return;
-    }
-
-    // Uma chamada por usuário: derruba a sessão de outra aba/dispositivo.
-    for (const p of [...voice.values()]) {
-      if (p.userId === userId && p.socketId !== socket.id) {
-        leaveVoice(p.socketId, 'Você entrou em uma chamada em outra aba ou dispositivo.');
+  socket.on(
+    'voice:join',
+    safe(async (payload: unknown, ack: unknown) => {
+      const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
+      const channelId = str(field(payload, 'channelId'));
+      const channel = channelId ? await getChannel(channelId) : undefined;
+      if (!channel || channel.type !== 'voice' || !socket.rooms.has(serverRoom(channel.server_id))) {
+        reply({ error: 'Canal de voz não encontrado.' });
+        return;
       }
-    }
-    leaveVoice(socket.id);
+      const access = await getAccess(channel.server_id, userId);
+      if (!has(access, Perm.CONNECT)) {
+        reply({ error: 'Você não tem permissão para entrar em canais de voz neste servidor.' });
+        return;
+      }
+      if (!socket.connected) return;
 
-    const others = [...voice.values()].filter((p) => p.channelId === channel.id);
-    if (others.length >= MAX_VOICE_PARTICIPANTS) {
-      reply({ error: `Este canal está cheio (máximo de ${MAX_VOICE_PARTICIPANTS} pessoas).` });
-      return;
-    }
+      // Uma chamada por usuário: derruba a sessão de outra aba/dispositivo.
+      for (const p of [...voice.values()]) {
+        if (p.userId === userId && p.socketId !== socket.id) {
+          leaveVoice(p.socketId, 'Você entrou em uma chamada em outra aba ou dispositivo.');
+        }
+      }
+      leaveVoice(socket.id);
 
-    voice.set(socket.id, {
-      socketId: socket.id,
-      userId,
-      serverId: channel.server_id,
-      channelId: channel.id,
-      muted: field(payload, 'muted') === true,
-      deafened: field(payload, 'deafened') === true,
-      camera: false,
-      screen: false,
-      userStreamId: str(field(payload, 'userStreamId')),
-      screenStreamId: str(field(payload, 'screenStreamId')),
-      joinedAt: Date.now(),
-    });
-    void socket.join(voiceRoom(channel.id));
+      const others = [...voice.values()].filter((p) => p.channelId === channel.id);
+      if (others.length >= MAX_VOICE_PARTICIPANTS) {
+        reply({ error: `Este canal está cheio (máximo de ${MAX_VOICE_PARTICIPANTS} pessoas).` });
+        return;
+      }
 
-    reply({
-      ok: true,
-      peers: others.map((p) => ({ socketId: p.socketId, userId: p.userId })),
-      iceServers: ICE_SERVERS,
-    });
-    socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
-    broadcastVoice(channel.server_id);
-  });
+      const canSpeak = has(access, Perm.SPEAK);
+      voice.set(socket.id, {
+        socketId: socket.id,
+        userId,
+        serverId: channel.server_id,
+        channelId: channel.id,
+        muted: !canSpeak || field(payload, 'muted') === true,
+        deafened: field(payload, 'deafened') === true,
+        camera: false,
+        screen: false,
+        userStreamId: str(field(payload, 'userStreamId')),
+        screenStreamId: str(field(payload, 'screenStreamId')),
+        joinedAt: Date.now(),
+      });
+      void socket.join(voiceRoom(channel.id));
+
+      reply({
+        ok: true,
+        peers: others.map((p) => ({ socketId: p.socketId, userId: p.userId })),
+        iceServers: ICE_SERVERS,
+        canSpeak,
+        canVideo: has(access, Perm.VIDEO),
+      });
+      socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
+      broadcastVoice(channel.server_id);
+    }),
+  );
 
   socket.on('voice:leave', () => leaveVoice(socket.id));
 
-  socket.on('voice:update', (payload: unknown) => {
-    const p = voice.get(socket.id);
-    if (!p) return;
-    for (const key of ['muted', 'deafened', 'camera', 'screen'] as const) {
-      const value = field(payload, key);
-      if (typeof value === 'boolean') p[key] = value;
-    }
-    broadcastVoice(p.serverId);
-  });
+  socket.on(
+    'voice:update',
+    safe(async (payload: unknown) => {
+      const p = voice.get(socket.id);
+      if (!p) return;
+      const wantsUnmute = field(payload, 'muted') === false;
+      const wantsVideo = field(payload, 'camera') === true || field(payload, 'screen') === true;
+      const access = wantsUnmute || wantsVideo ? await getAccess(p.serverId, userId) : null;
+      if (!voice.has(socket.id)) return;
+
+      for (const key of ['muted', 'deafened', 'camera', 'screen'] as const) {
+        const value = field(payload, key);
+        if (typeof value !== 'boolean') continue;
+        if (key === 'muted' && !value && !has(access, Perm.SPEAK)) continue;
+        if ((key === 'camera' || key === 'screen') && value && !has(access, Perm.VIDEO)) continue;
+        p[key] = value;
+      }
+      broadcastVoice(p.serverId);
+    }),
+  );
 
   // Repassa ofertas/respostas SDP e candidatos ICE entre dois sockets do mesmo canal.
   socket.on('voice:signal', (payload: unknown) => {
@@ -216,13 +286,25 @@ function handleConnection(socket: Socket) {
     io.to(target.socketId).emit('voice:signal', { from: socket.id, data: field(payload, 'data') });
   });
 
-  socket.on('disconnect', () => {
-    leaveVoice(socket.id);
-    const set = socketsByUser.get(userId);
-    set?.delete(socket.id);
-    if (set && set.size === 0) {
-      socketsByUser.delete(userId);
-      for (const id of serverIdsForUser(userId)) emitToServer(id, 'presence', { userId, online: false });
-    }
-  });
+  socket.on(
+    'disconnect',
+    safe(async () => {
+      leaveVoice(socket.id);
+      const set = socketsByUser.get(userId);
+      set?.delete(socket.id);
+      if (set && set.size === 0) {
+        socketsByUser.delete(userId);
+        for (const id of await serverIdsForUser(userId)) {
+          if (!isOnline(userId)) emitToServer(id, 'presence', { userId, online: false });
+        }
+      }
+    }),
+  );
+
+  // Entra nas salas depois de registrar os handlers (nenhum evento do cliente se perde).
+  void socket.join(userRoom(userId));
+  const serverIds = await serverIdsForUser(userId);
+  if (!socket.connected) return;
+  for (const id of serverIds) void socket.join(serverRoom(id));
+  if (cameOnline) for (const id of serverIds) emitToServer(id, 'presence', { userId, online: true });
 }

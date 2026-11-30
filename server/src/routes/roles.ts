@@ -1,0 +1,254 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { newId, q, tx } from '../db.js';
+import { currentUserId, HttpError, param, parse } from '../http.js';
+import { removeMember } from '../membership.js';
+import { ALL_PERMISSIONS } from '../perm-flags.js';
+import {
+  getAccess,
+  outranks,
+  Perm,
+  requireGrantable,
+  requireMember,
+  requirePerm,
+  requireRoleBelow,
+} from '../permissions.js';
+import * as rt from '../realtime.js';
+import { getRole, listRoleRows, listRoles, memberRoleIds, toPublicUser, toRole, type RoleRow, type UserRow } from '../repo.js';
+
+export const rolesRouter = Router();
+
+const roleSchema = z.object({
+  name: z
+    .string('Nome inválido')
+    .trim()
+    .min(1, 'Informe o nome do cargo')
+    .max(32, 'O nome do cargo pode ter no máximo 32 caracteres')
+    .optional(),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida')
+    .nullable()
+    .optional(),
+  permissions: z.number().int().min(0).max(ALL_PERMISSIONS, 'Permissões inválidas').optional(),
+  hoist: z.boolean().optional(),
+});
+
+async function broadcastRoles(serverId: string) {
+  rt.emitToServer(serverId, 'roles:update', { serverId, roles: await listRoles(serverId) });
+  await rt.enforceVoicePermissions(serverId);
+}
+
+async function requireRole(roleId: string): Promise<RoleRow> {
+  const role = await getRole(roleId);
+  if (!role) throw new HttpError(404, 'Cargo não encontrado');
+  return role;
+}
+
+// --- Cargos -----------------------------------------------------------------
+
+rolesRouter.post('/servers/:id/roles', async (req, res) => {
+  const serverId = param(req, 'id');
+  const actor = await requirePerm(serverId, currentUserId(req), Perm.MANAGE_ROLES, 'gerenciar cargos');
+  const body = parse(roleSchema, req.body);
+  const permissions = body.permissions ?? 0;
+  requireGrantable(actor, permissions, 0);
+
+  const count = await q.one<{ n: number }>('SELECT COUNT(*)::int AS n FROM roles WHERE server_id = $1', serverId);
+  if ((count?.n ?? 0) >= 100) throw new HttpError(400, 'Limite de 100 cargos por servidor');
+
+  // Cargo novo entra logo acima do @everyone (o mais baixo da lista).
+  const id = newId();
+  await tx(async (t) => {
+    await t.run('UPDATE roles SET position = position + 1 WHERE server_id = $1 AND NOT is_default', serverId);
+    await t.run(
+      `INSERT INTO roles (id, server_id, name, color, position, permissions, hoist, is_default, created_at)
+       VALUES ($1, $2, $3, $4, 1, $5, $6, FALSE, $7)`,
+      id,
+      serverId,
+      body.name ?? 'novo cargo',
+      body.color ?? null,
+      permissions,
+      body.hoist ?? false,
+      Date.now(),
+    );
+  });
+  await broadcastRoles(serverId);
+  res.status(201).json(toRole((await getRole(id))!));
+});
+
+rolesRouter.patch('/roles/:id', async (req, res) => {
+  const role = await requireRole(param(req, 'id'));
+  const actor = await requirePerm(role.server_id, currentUserId(req), Perm.MANAGE_ROLES, 'gerenciar cargos');
+  requireRoleBelow(actor, role);
+  const body = parse(roleSchema, req.body);
+  if (role.is_default && body.name !== undefined && body.name !== role.name) {
+    throw new HttpError(400, 'O cargo @everyone não pode ser renomeado.');
+  }
+  if (body.permissions !== undefined) requireGrantable(actor, body.permissions, role.permissions);
+
+  await q.run(
+    'UPDATE roles SET name = $2, color = $3, permissions = $4, hoist = $5 WHERE id = $1',
+    role.id,
+    role.is_default ? role.name : (body.name ?? role.name),
+    body.color === undefined ? role.color : body.color,
+    body.permissions ?? role.permissions,
+    body.hoist ?? role.hoist,
+  );
+  await broadcastRoles(role.server_id);
+  res.json(toRole((await getRole(role.id))!));
+});
+
+rolesRouter.delete('/roles/:id', async (req, res) => {
+  const role = await requireRole(param(req, 'id'));
+  const actor = await requirePerm(role.server_id, currentUserId(req), Perm.MANAGE_ROLES, 'gerenciar cargos');
+  if (role.is_default) throw new HttpError(400, 'O cargo @everyone não pode ser excluído.');
+  requireRoleBelow(actor, role);
+  await tx(async (t) => {
+    await t.run('DELETE FROM roles WHERE id = $1', role.id);
+    // Fecha o buraco na ordem.
+    await t.run(
+      'UPDATE roles SET position = position - 1 WHERE server_id = $1 AND position > $2',
+      role.server_id,
+      role.position,
+    );
+  });
+  await broadcastRoles(role.server_id);
+  res.status(204).end();
+});
+
+rolesRouter.post('/roles/:id/move', async (req, res) => {
+  const role = await requireRole(param(req, 'id'));
+  const actor = await requirePerm(role.server_id, currentUserId(req), Perm.MANAGE_ROLES, 'gerenciar cargos');
+  const { direction } = parse(z.object({ direction: z.enum(['up', 'down']) }), req.body);
+  if (role.is_default) throw new HttpError(400, 'O @everyone fica sempre por último.');
+  requireRoleBelow(actor, role);
+
+  const roles = await listRoleRows(role.server_id); // posição decrescente
+  const index = roles.findIndex((r) => r.id === role.id);
+  const neighbor = direction === 'up' ? roles[index - 1] : roles[index + 1];
+  if (!neighbor || neighbor.is_default) throw new HttpError(400, 'Este cargo não pode ir mais para lá.');
+  requireRoleBelow(actor, neighbor);
+
+  await tx(async (t) => {
+    await t.run('UPDATE roles SET position = $2 WHERE id = $1', role.id, neighbor.position);
+    await t.run('UPDATE roles SET position = $2 WHERE id = $1', neighbor.id, role.position);
+  });
+  await broadcastRoles(role.server_id);
+  res.json({ roles: await listRoles(role.server_id) });
+});
+
+// --- Cargos de um membro ----------------------------------------------------
+
+rolesRouter.put('/servers/:id/members/:userId/roles', async (req, res) => {
+  const serverId = param(req, 'id');
+  const targetId = param(req, 'userId');
+  const actor = await requirePerm(serverId, currentUserId(req), Perm.MANAGE_ROLES, 'gerenciar cargos');
+  if (!(await getAccess(serverId, targetId))) throw new HttpError(404, 'Membro não encontrado');
+  const { roleIds } = parse(z.object({ roleIds: z.array(z.string()).max(100) }), req.body);
+
+  const roles = new Map((await listRoleRows(serverId)).filter((r) => !r.is_default).map((r) => [r.id, r]));
+  const desired = new Set(roleIds.filter((id) => roles.has(id)));
+  const current = new Set(await memberRoleIds(serverId, targetId));
+  const added = [...desired].filter((id) => !current.has(id));
+  const removed = [...current].filter((id) => !desired.has(id));
+  for (const id of [...added, ...removed]) {
+    const role = roles.get(id);
+    if (role) requireRoleBelow(actor, role);
+  }
+
+  await tx(async (t) => {
+    for (const id of removed) {
+      await t.run('DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2 AND role_id = $3', serverId, targetId, id);
+    }
+    for (const id of added) {
+      await t.run(
+        'INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        serverId,
+        targetId,
+        id,
+      );
+    }
+  });
+  const finalIds = await memberRoleIds(serverId, targetId);
+  rt.emitToServer(serverId, 'member:update', { serverId, userId: targetId, roleIds: finalIds });
+  await rt.enforceVoicePermissions(serverId);
+  res.json({ roleIds: finalIds });
+});
+
+// --- Moderação --------------------------------------------------------------
+
+rolesRouter.delete('/servers/:id/members/:userId', async (req, res) => {
+  const serverId = param(req, 'id');
+  const targetId = param(req, 'userId');
+  const me = currentUserId(req);
+  const actor = await requirePerm(serverId, me, Perm.KICK_MEMBERS, 'expulsar membros');
+  if (targetId === me) throw new HttpError(400, 'Para sair, use "Sair do servidor".');
+  const target = await getAccess(serverId, targetId);
+  if (!target) throw new HttpError(404, 'Membro não encontrado');
+  if (!outranks(actor, target)) throw new HttpError(403, 'Você só pode expulsar quem está abaixo de você na hierarquia.');
+  await removeMember(serverId, targetId, 'kick');
+  res.status(204).end();
+});
+
+rolesRouter.post('/servers/:id/bans', async (req, res) => {
+  const serverId = param(req, 'id');
+  const me = currentUserId(req);
+  const actor = await requirePerm(serverId, me, Perm.BAN_MEMBERS, 'banir membros');
+  const { userId: targetId, reason } = parse(
+    z.object({
+      userId: z.string().min(1),
+      reason: z.string().trim().max(200, 'Motivo longo demais (máx. 200)').optional(),
+    }),
+    req.body,
+  );
+  if (targetId === me) throw new HttpError(400, 'Você não pode banir a si mesmo.');
+  const target = await getAccess(serverId, targetId);
+  if (!target) throw new HttpError(404, 'Membro não encontrado');
+  if (!outranks(actor, target)) throw new HttpError(403, 'Você só pode banir quem está abaixo de você na hierarquia.');
+
+  await q.run(
+    `INSERT INTO bans (server_id, user_id, reason, banned_by, created_at) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (server_id, user_id) DO UPDATE SET reason = EXCLUDED.reason, banned_by = EXCLUDED.banned_by`,
+    serverId,
+    targetId,
+    reason || null,
+    me,
+    Date.now(),
+  );
+  await removeMember(serverId, targetId, 'ban');
+  res.status(204).end();
+});
+
+rolesRouter.get('/servers/:id/bans', async (req, res) => {
+  const serverId = param(req, 'id');
+  await requirePerm(serverId, currentUserId(req), Perm.BAN_MEMBERS, 'ver os banimentos');
+  const rows = await q.all<UserRow & { reason: string | null; banned_at: number }>(
+    `SELECT u.*, b.reason, b.created_at AS banned_at
+       FROM bans b JOIN users u ON u.id = b.user_id
+      WHERE b.server_id = $1 ORDER BY b.created_at DESC`,
+    serverId,
+  );
+  res.json(rows.map((r) => ({ user: toPublicUser(r), reason: r.reason, createdAt: r.banned_at })));
+});
+
+rolesRouter.delete('/servers/:id/bans/:userId', async (req, res) => {
+  const serverId = param(req, 'id');
+  await requirePerm(serverId, currentUserId(req), Perm.BAN_MEMBERS, 'remover banimentos');
+  await q.run('DELETE FROM bans WHERE server_id = $1 AND user_id = $2', serverId, param(req, 'userId'));
+  res.status(204).end();
+});
+
+rolesRouter.post('/servers/:id/members/:userId/disconnect', async (req, res) => {
+  const serverId = param(req, 'id');
+  const targetId = param(req, 'userId');
+  const me = currentUserId(req);
+  const actor = targetId === me ? await requireMember(serverId, me) : await requirePerm(serverId, me, Perm.MOVE_MEMBERS, 'desconectar membros da chamada');
+  const target = await getAccess(serverId, targetId);
+  if (!target) throw new HttpError(404, 'Membro não encontrado');
+  if (targetId !== me && !outranks(actor, target)) {
+    throw new HttpError(403, 'Você só pode desconectar quem está abaixo de você na hierarquia.');
+  }
+  rt.kickVoiceUser(serverId, targetId, 'Você foi desconectado da chamada por um moderador.');
+  res.status(204).end();
+});

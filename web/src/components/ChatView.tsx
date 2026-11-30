@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Hash, LoaderCircle, Pencil, Trash, Users } from 'lucide-react';
 import { confirmDeleteMessage, editMessage, emitTyping, loadMessages, sendMessage } from '../actions';
-import { toast, useApp } from '../state';
+import { can, Perm, roleColor, useAccess } from '../permissions';
+import { openModal, toast, useApp } from '../state';
 import type { Channel, Member, Message, ServerDetails } from '../types';
 import { cls, dayKey, errorMessage, formatDateTime, formatLongDate, formatTime } from '../util';
 import { Avatar } from './Avatar';
@@ -37,7 +38,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const data = useApp((s) => s.messages[channel.id]);
   const me = useApp((s) => s.me)!;
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
-  const isOwner = details.server.ownerId === me.id;
+  const canModerate = can(useAccess(details.server.id), Perm.MANAGE_MESSAGES);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -103,8 +104,9 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
               message={m}
               grouped={grouped}
               member={members.get(m.author.id)}
+              nameColor={roleColor(details, members.get(m.author.id))}
               canEdit={m.author.id === me.id}
-              canDelete={m.author.id === me.id || isOwner}
+              canDelete={m.author.id === me.id || canModerate}
             />
           </Fragment>
         );
@@ -117,17 +119,22 @@ function MessageRow({
   message,
   grouped,
   member,
+  nameColor,
   canEdit,
   canDelete,
 }: {
   message: Message;
   grouped: boolean;
   member?: Member;
+  nameColor?: string;
   canEdit: boolean;
   canDelete: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const author = member ?? message.author;
+  const openProfile = member
+    ? () => openModal({ type: 'member', serverId: message.serverId, userId: member.id })
+    : undefined;
 
   return (
     <div className={cls('msg', grouped && 'grouped', editing && 'editing')}>
@@ -135,15 +142,17 @@ function MessageRow({
         {grouped ? (
           <span className="msg-hover-time">{formatTime(message.createdAt)}</span>
         ) : (
-          <Avatar user={author} size={40} />
+          <button className="msg-avatar" onClick={openProfile} disabled={!openProfile} aria-label={`Perfil de ${author.displayName}`}>
+            <Avatar user={author} size={40} />
+          </button>
         )}
       </div>
       <div className="msg-body">
         {!grouped && (
           <div className="msg-head">
-            <span className="msg-author" style={{ color: author.avatarColor }}>
+            <button className="msg-author" style={{ color: nameColor }} onClick={openProfile} disabled={!openProfile}>
               {author.displayName}
-            </span>
+            </button>
             <span className="msg-time">{formatDateTime(message.createdAt)}</span>
           </div>
         )}
@@ -310,6 +319,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   const [text, setText] = useState(() => drafts.get(channel.id) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTypingSent = useRef(0);
+  const canSend = can(useAccess(details.server.id), Perm.SEND_MESSAGES);
 
   useEffect(() => {
     setText(drafts.get(channel.id) ?? '');
@@ -354,13 +364,16 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
 
   return (
     <div className="composer-wrap">
-      <div className="composer">
+      <div className={cls('composer', !canSend && 'locked')}>
         <textarea
           ref={ref}
           rows={1}
-          value={text}
+          value={canSend ? text : ''}
           maxLength={2000}
-          placeholder={`Conversar em #${channel.name}`}
+          disabled={!canSend}
+          placeholder={
+            canSend ? `Conversar em #${channel.name}` : 'Você não tem permissão para enviar mensagens neste servidor.'
+          }
           onChange={(e) => update(e.target.value)}
           onKeyDown={onKeyDown}
         />

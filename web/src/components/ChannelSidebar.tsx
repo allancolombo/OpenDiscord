@@ -8,11 +8,11 @@ import {
   LogOut,
   Mic,
   MicOff,
-  Pencil,
   PhoneOff,
   Plus,
   ScreenShare,
   ScreenShareOff,
+  Settings,
   Settings2,
   Signal,
   Trash,
@@ -26,11 +26,11 @@ import {
   confirmDeleteChannel,
   confirmDeleteServer,
   confirmLeaveServer,
-  logout,
   openVoiceChannel,
   selectChannel,
   watchStream,
 } from '../actions';
+import { can, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
@@ -55,11 +55,16 @@ export function ChannelSidebar({ details, activeChannelId }: { details?: ServerD
 }
 
 function ServerChannels({ details, activeChannelId }: { details: ServerDetails; activeChannelId?: string }) {
-  const me = useApp((s) => s.me)!;
   const unread = useApp((s) => s.unread);
   const [menuOpen, setMenuOpen] = useState(false);
   const { server } = details;
-  const isOwner = server.ownerId === me.id;
+  const access = useAccess(server.id);
+  const canChannels = can(access, Perm.MANAGE_CHANNELS);
+  const canSettings =
+    can(access, Perm.MANAGE_SERVER) ||
+    can(access, Perm.MANAGE_ROLES) ||
+    can(access, Perm.KICK_MEMBERS) ||
+    can(access, Perm.BAN_MEMBERS);
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
   const text = details.channels.filter((c) => c.type === 'text');
   const voice = details.channels.filter((c) => c.type === 'voice');
@@ -80,33 +85,33 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         <>
           <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
           <div className="menu" role="menu">
-            <button className="menu-item accent" onClick={menu(() => openModal({ type: 'invite', serverId: server.id }))}>
-              Convidar pessoas <UserPlus size={16} />
-            </button>
-            {isOwner && (
-              <>
-                <button
-                  className="menu-item"
-                  onClick={menu(() => openModal({ type: 'createChannel', serverId: server.id, channelType: 'text' }))}
-                >
-                  Criar canal <Plus size={16} />
-                </button>
-                <button className="menu-item" onClick={menu(() => openModal({ type: 'renameServer', serverId: server.id }))}>
-                  Renomear servidor <Pencil size={16} />
-                </button>
-                <div className="menu-sep" />
-                <button className="menu-item danger" onClick={menu(() => confirmDeleteServer(server))}>
-                  Excluir servidor <Trash size={16} />
-                </button>
-              </>
+            {can(access, Perm.CREATE_INVITE) && (
+              <button className="menu-item accent" onClick={menu(() => openModal({ type: 'invite', serverId: server.id }))}>
+                Convidar pessoas <UserPlus size={16} />
+              </button>
             )}
-            {!isOwner && (
-              <>
-                <div className="menu-sep" />
-                <button className="menu-item danger" onClick={menu(() => confirmLeaveServer(server))}>
-                  Sair do servidor <LogOut size={16} />
-                </button>
-              </>
+            {canSettings && (
+              <button className="menu-item" onClick={menu(() => openModal({ type: 'serverSettings', serverId: server.id }))}>
+                Configurações do servidor <Settings size={16} />
+              </button>
+            )}
+            {canChannels && (
+              <button
+                className="menu-item"
+                onClick={menu(() => openModal({ type: 'createChannel', serverId: server.id, channelType: 'text' }))}
+              >
+                Criar canal <Plus size={16} />
+              </button>
+            )}
+            <div className="menu-sep" />
+            {access.isOwner ? (
+              <button className="menu-item danger" onClick={menu(() => confirmDeleteServer(server))}>
+                Excluir servidor <Trash size={16} />
+              </button>
+            ) : (
+              <button className="menu-item danger" onClick={menu(() => confirmLeaveServer(server))}>
+                Sair do servidor <LogOut size={16} />
+              </button>
             )}
           </div>
         </>
@@ -115,7 +120,7 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
       <div className="channel-scroll">
         <ChannelGroup
           title="Canais de texto"
-          onAdd={isOwner ? () => openModal({ type: 'createChannel', serverId: server.id, channelType: 'text' }) : undefined}
+          onAdd={canChannels ? () => openModal({ type: 'createChannel', serverId: server.id, channelType: 'text' }) : undefined}
         >
           {text.map((c) => (
             <TextChannelItem
@@ -123,14 +128,14 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
               channel={c}
               active={c.id === activeChannelId}
               unread={!!unread[c.id]}
-              canManage={isOwner}
+              canManage={canChannels}
             />
           ))}
         </ChannelGroup>
 
         <ChannelGroup
           title="Canais de voz"
-          onAdd={isOwner ? () => openModal({ type: 'createChannel', serverId: server.id, channelType: 'voice' }) : undefined}
+          onAdd={canChannels ? () => openModal({ type: 'createChannel', serverId: server.id, channelType: 'voice' }) : undefined}
         >
           {voice.map((c) => (
             <VoiceChannelItem
@@ -139,7 +144,7 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
               active={c.id === activeChannelId}
               participants={details.voice[c.id] ?? []}
               members={members}
-              canManage={isOwner}
+              canManage={canChannels}
             />
           ))}
         </ChannelGroup>
@@ -286,6 +291,7 @@ function VoicePanel() {
     })),
   );
   const details = useApp((s) => (v.serverId ? s.details[v.serverId] : undefined));
+  const access = useAccess(v.serverId);
   if (v.status === 'idle' || !v.serverId || !v.channelId) return null;
 
   const channel = details?.channels.find((c) => c.id === v.channelId);
@@ -299,6 +305,7 @@ function VoicePanel() {
           ? 'Conectando aos participantes…'
           : 'Voz conectada';
   const ok = v.status === 'connected' && label === 'Voz conectada';
+  const videoAllowed = can(access, Perm.VIDEO);
 
   return (
     <div className="voice-panel">
@@ -319,14 +326,16 @@ function VoicePanel() {
         <button
           className={cls('pill-btn', v.camera && 'on')}
           onClick={() => void toggleCamera()}
-          disabled={v.status !== 'connected'}
+          disabled={v.status !== 'connected' || !videoAllowed}
+          title={videoAllowed ? undefined : 'Seu cargo não permite vídeo neste servidor'}
         >
           {v.camera ? <Video size={16} /> : <VideoOff size={16} />} Câmera
         </button>
         <button
           className={cls('pill-btn', v.screen && 'live')}
           onClick={() => void toggleScreen()}
-          disabled={v.status !== 'connected'}
+          disabled={v.status !== 'connected' || !videoAllowed}
+          title={videoAllowed ? undefined : 'Seu cargo não permite transmitir neste servidor'}
         >
           {v.screen ? <ScreenShareOff size={16} /> : <ScreenShare size={16} />} {v.screen ? 'Parar' : 'Transmitir'}
         </button>
@@ -345,11 +354,18 @@ function UserPanel() {
 
   return (
     <div className="user-panel">
-      <Avatar user={me} size={34} status={connected ? 'online' : 'offline'} speaking={speaking} />
-      <div className="user-names">
-        <div className="truncate strong">{me.displayName}</div>
-        <div className="truncate dim small">{connected ? `@${me.username}` : 'Reconectando…'}</div>
-      </div>
+      <button
+        className="user-identity"
+        onClick={() => openModal({ type: 'profile' })}
+        title="Meu perfil: foto e nome"
+        aria-label="Abrir meu perfil"
+      >
+        <Avatar user={me} size={34} status={connected ? 'online' : 'offline'} speaking={speaking} />
+        <span className="user-names">
+          <span className="truncate strong">{me.displayName}</span>
+          <span className="truncate dim small">{connected ? `@${me.username}` : 'Reconectando…'}</span>
+        </span>
+      </button>
       <button
         className={cls('icon-btn', micOff && 'danger')}
         onClick={() => void toggleMute()}
@@ -368,27 +384,11 @@ function UserPanel() {
       </button>
       <button
         className="icon-btn"
-        title="Voz e vídeo"
-        aria-label="Configurações de voz e vídeo"
+        title="Voz, vídeo e sons"
+        aria-label="Configurações de voz, vídeo e sons"
         onClick={() => openModal({ type: 'voiceSettings' })}
       >
         <Settings2 size={18} />
-      </button>
-      <button
-        className="icon-btn"
-        title="Sair da conta"
-        aria-label="Sair da conta"
-        onClick={() =>
-          openModal({
-            type: 'confirm',
-            title: 'Sair da conta',
-            message: 'Você será desconectado deste navegador.',
-            confirmLabel: 'Sair',
-            onConfirm: logout,
-          })
-        }
-      >
-        <LogOut size={18} />
       </button>
     </div>
   );

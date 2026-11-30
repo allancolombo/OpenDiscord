@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,22 +13,19 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 // (o script de dev fixa 3001, que é para onde o proxy do Vite aponta).
 const portArg = process.argv.find((a) => a.startsWith('--port='))?.slice('--port='.length);
 export const PORT = Number(portArg ?? process.env.PORT ?? 3001);
-export const DATA_DIR = path.resolve(SERVER_ROOT, process.env.DATA_DIR ?? 'data');
 export const WEB_DIST = path.resolve(SERVER_ROOT, process.env.WEB_DIST ?? '../web/dist');
 export const MAX_VOICE_PARTICIPANTS = Number(process.env.MAX_VOICE_PARTICIPANTS ?? 8);
 
-mkdirSync(DATA_DIR, { recursive: true });
+/** Padrão bate com o serviço "postgres" do docker-compose.yml. */
+export const DATABASE_URL =
+  process.env.DATABASE_URL ?? 'postgres://opendiscord:opendiscord@localhost:5432/opendiscord';
+export const DATABASE_POOL_MAX = Number(process.env.DATABASE_POOL_MAX ?? 10);
 
-function loadJwtSecret(): string {
-  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
-  const file = path.join(DATA_DIR, 'jwt.secret');
-  if (existsSync(file)) return readFileSync(file, 'utf8').trim();
-  const secret = randomBytes(48).toString('hex');
-  writeFileSync(file, secret, { mode: 0o600 });
-  return secret;
-}
+/** Se vazio, um segredo é gerado na primeira execução e guardado no próprio banco. */
+export const JWT_SECRET_ENV = process.env.JWT_SECRET || null;
 
-export const JWT_SECRET = loadJwtSecret();
+/** Tamanho máximo de imagem enviada (foto de perfil, ícone de servidor). */
+export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
 export interface IceServer {
   urls: string | string[];

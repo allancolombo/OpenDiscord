@@ -16,6 +16,7 @@ import {
   VideoOff,
   Volume2,
 } from 'lucide-react';
+import { can, Perm, useAccess } from '../permissions';
 import { openModal } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
@@ -69,6 +70,7 @@ export function VoiceView({ details, channel }: { details: ServerDetails; channe
     })),
   );
   const joined = v.status !== 'idle' && v.channelId === channel.id;
+  const canConnect = can(useAccess(channel.serverId), Perm.CONNECT);
 
   const header = (
     <header className="main-header">
@@ -105,9 +107,14 @@ export function VoiceView({ details, channel }: { details: ServerDetails; channe
                 ))}
               </div>
             )}
-            <button className="btn primary lg" onClick={() => void joinVoice(channel.serverId, channel.id)}>
+            <button
+              className="btn primary lg"
+              onClick={() => void joinVoice(channel.serverId, channel.id)}
+              disabled={!canConnect}
+            >
               Entrar na chamada
             </button>
+            {!canConnect && <p className="dim small">Seu cargo não permite entrar em canais de voz neste servidor.</p>}
           </div>
         </div>
       </section>
@@ -273,9 +280,17 @@ function SelfStreamInfo() {
 
 function CallControls() {
   const v = useVoice(
-    useShallow((s) => ({ status: s.status, muted: s.muted, deafened: s.deafened, camera: s.camera, screen: s.screen })),
+    useShallow((s) => ({
+      status: s.status,
+      serverId: s.serverId,
+      muted: s.muted,
+      deafened: s.deafened,
+      camera: s.camera,
+      screen: s.screen,
+    })),
   );
-  const ready = v.status === 'connected';
+  const videoAllowed = can(useAccess(v.serverId), Perm.VIDEO);
+  const ready = v.status === 'connected' && videoAllowed;
   const micOff = v.muted || v.deafened;
   return (
     <div className="call-controls">

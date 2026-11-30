@@ -23,9 +23,16 @@ export function currentUserId(req: Request): string {
   return req.userId;
 }
 
+/** Parâmetro de rota sempre como string (Express 5 tipa como string | string[]). */
+export const param = (req: Request, name: string): string => String(req.params[name] ?? '');
+
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof HttpError) {
     res.status(err.status).json({ error: err.message });
+    return;
+  }
+  if (err?.type === 'entity.too.large') {
+    res.status(413).json({ error: 'Arquivo grande demais (máximo de 2 MB).' });
     return;
   }
   const status = typeof err?.status === 'number' ? err.status : 500;

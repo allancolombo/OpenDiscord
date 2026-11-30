@@ -31,7 +31,9 @@ export function ServerRail() {
               aria-label={s.name}
             >
               <span className={cls('rail-pill', active ? 'active' : hasUnread && 'unread')} />
-              <span className="rail-icon">{initials(s.name)}</span>
+              <span className={cls('rail-icon', s.iconUrl && 'has-image')}>
+                {s.iconUrl ? <img src={s.iconUrl} alt="" draggable={false} /> : initials(s.name)}
+              </span>
               {voiceServerId === s.id && (
                 <span className="rail-badge" title="Você está em uma chamada aqui">
                   <Volume2 size={11} />

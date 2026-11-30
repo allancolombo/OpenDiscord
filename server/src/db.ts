@@ -1,91 +1,100 @@
-import { DatabaseSync, type StatementSync } from 'node:sqlite';
-import path from 'node:path';
-import { DATA_DIR } from './config.js';
+import { randomBytes } from 'node:crypto';
+import pg from 'pg';
+import { DATABASE_POOL_MAX, DATABASE_URL } from './config.js';
+import { MIGRATIONS } from './migrations.js';
 
-export const db = new DatabaseSync(path.join(DATA_DIR, 'opendiscord.db'));
+// BIGINT (int8) vem como string por padrão. Aqui são timestamps em ms e ids de
+// mensagem, que cabem com folga num number do JavaScript.
+pg.types.setTypeParser(pg.types.builtins.INT8, (value) => Number(value));
 
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-db.exec(`
-CREATE TABLE IF NOT EXISTS users (
-  id            TEXT PRIMARY KEY,
-  username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  display_name  TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
-  avatar_color  TEXT NOT NULL,
-  created_at    INTEGER NOT NULL
-);
+export const pool = new pg.Pool({ connectionString: DATABASE_URL, max: DATABASE_POOL_MAX });
 
-CREATE TABLE IF NOT EXISTS servers (
-  id          TEXT PRIMARY KEY,
-  name        TEXT NOT NULL,
-  owner_id    TEXT NOT NULL REFERENCES users(id),
-  invite_code TEXT NOT NULL UNIQUE,
-  created_at  INTEGER NOT NULL
-);
+pool.on('error', (err) => {
+  console.error('[db] erro numa conexão ociosa do pool', err);
+});
 
-CREATE TABLE IF NOT EXISTS members (
-  server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
-  user_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  joined_at INTEGER NOT NULL,
-  PRIMARY KEY (server_id, user_id)
-);
-CREATE INDEX IF NOT EXISTS idx_members_user ON members(user_id);
+export type Param = string | number | boolean | null | Buffer | string[];
 
-CREATE TABLE IF NOT EXISTS channels (
-  id         TEXT PRIMARY KEY,
-  server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
-  name       TEXT NOT NULL,
-  type       TEXT NOT NULL CHECK (type IN ('text', 'voice')),
-  position   INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_channels_server ON channels(server_id);
-
-CREATE TABLE IF NOT EXISTS messages (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-  author_id  TEXT NOT NULL REFERENCES users(id),
-  content    TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  edited_at  INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, id);
-`);
-
-type Param = string | number | bigint | null;
-
-const statements = new Map<string, StatementSync>();
-function statement(sql: string): StatementSync {
-  let stmt = statements.get(sql);
-  if (!stmt) {
-    stmt = db.prepare(sql);
-    statements.set(sql, stmt);
-  }
-  return stmt;
+interface Executor {
+  query(sql: string, params?: unknown[]): Promise<pg.QueryResult>;
 }
 
-/** Atalhos com cache de prepared statements. */
-export const q = {
-  get<T>(sql: string, ...params: Param[]): T | undefined {
-    return statement(sql).get(...params) as unknown as T | undefined;
-  },
-  all<T>(sql: string, ...params: Param[]): T[] {
-    return statement(sql).all(...params) as unknown as T[];
-  },
-  run(sql: string, ...params: Param[]) {
-    return statement(sql).run(...params);
-  },
-};
+function helpers(exec: Executor) {
+  return {
+    async one<T>(sql: string, ...params: Param[]): Promise<T | undefined> {
+      return (await exec.query(sql, params)).rows[0] as T | undefined;
+    },
+    async all<T>(sql: string, ...params: Param[]): Promise<T[]> {
+      return (await exec.query(sql, params)).rows as T[];
+    },
+    /** Retorna quantas linhas foram afetadas. */
+    async run(sql: string, ...params: Param[]): Promise<number> {
+      return (await exec.query(sql, params)).rowCount ?? 0;
+    },
+  };
+}
 
-export function tx<T>(fn: () => T): T {
-  db.exec('BEGIN');
+export type Queries = ReturnType<typeof helpers>;
+
+/** Consultas avulsas (cada uma pega uma conexão do pool). */
+export const q: Queries = helpers(pool);
+
+/** Executa várias consultas numa transação; desfaz tudo se algo falhar. */
+export async function tx<T>(fn: (t: Queries) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
   try {
-    const result = fn();
-    db.exec('COMMIT');
+    await client.query('BEGIN');
+    const result = await fn(helpers(client));
+    await client.query('COMMIT');
     return result;
   } catch (err) {
-    db.exec('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
     throw err;
+  } finally {
+    client.release();
   }
 }
+
+/** Aplica as migrações pendentes. O advisory lock evita corrida entre duas instâncias. */
+export async function migrate() {
+  const client = await pool.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock(727001)');
+    await client.query(
+      'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at BIGINT NOT NULL)',
+    );
+    const done = new Set(
+      (await client.query<{ version: number }>('SELECT version FROM schema_migrations')).rows.map((r) => r.version),
+    );
+    for (const m of MIGRATIONS) {
+      if (done.has(m.version)) continue;
+      await client.query('BEGIN');
+      try {
+        await client.query(m.sql);
+        await client.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)', [
+          m.version,
+          m.name,
+          Date.now(),
+        ]);
+        await client.query('COMMIT');
+        console.log(`[db] migração ${m.version} aplicada: ${m.name}`);
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      }
+    }
+  } finally {
+    await client.query('SELECT pg_advisory_unlock(727001)').catch(() => {});
+    client.release();
+  }
+}
+
+/** Lê um valor de app_settings ou grava o padrão gerado na primeira vez. */
+export async function getOrCreateSetting(key: string, create: () => string): Promise<string> {
+  const existing = await q.one<{ value: string }>('SELECT value FROM app_settings WHERE key = $1', key);
+  if (existing) return existing.value;
+  await q.run('INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', key, create());
+  return (await q.one<{ value: string }>('SELECT value FROM app_settings WHERE key = $1', key))!.value;
+}
+
+export const newId = () => randomBytes(16).toString('hex');

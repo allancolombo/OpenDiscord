@@ -1,20 +1,41 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: opendiscord
+      POSTGRES_USER: opendiscord
+      # Troque em produção (e na DATABASE_URL abaixo), de preferência via arquivo .env.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opendiscord}
+    ports:
+      # Exposto só na máquina local, para rodar o app em modo dev (npm run dev) contra ele.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opendiscord -d opendiscord"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   opendiscord:
     build: .
     image: opendiscord:latest
     restart: unless-stopped
     init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       # Só na máquina local: o acesso de fora vem pelo Cloudflare (HTTPS).
       # Troque por "3001:3001" se quiser abrir na rede local.
       - "127.0.0.1:3001:3001"
     environment:
       PORT: 3001
+      DATABASE_URL: postgres://opendiscord:${POSTGRES_PASSWORD:-opendiscord}@postgres:5432/opendiscord
       MAX_VOICE_PARTICIPANTS: 8
-      # JWT_SECRET: um-segredo-longo   # se omitido, é gerado e salvo no volume
+      # JWT_SECRET: um-segredo-longo   # se omitido, é gerado e guardado no banco
       # ICE_SERVERS: '[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:turn.seudominio.com:3478","username":"u","credential":"s"}]'
-    volumes:
-      - opendiscord-data:/app/server/data
 
   # Opcional: tunnel do Cloudflare dentro do compose.
   # 1. Crie um tunnel no painel Zero Trust e copie o token.
@@ -32,4 +53,4 @@ services:
       - opendiscord
 
 volumes:
-  opendiscord-data:
+  postgres-data:

@@ -1,37 +1,64 @@
 import { Crown } from 'lucide-react';
+import { roleColor } from '../permissions';
+import { openModal } from '../state';
 import type { Member, ServerDetails } from '../types';
 import { cls } from '../util';
 import { Avatar } from './Avatar';
 
+/**
+ * Online agrupados pelo cargo "em destaque" mais alto de cada um (como no Discord);
+ * quem não tem cargo em destaque fica em "Online". Offline sempre num grupo só.
+ */
 export function MemberList({ details }: { details: ServerDetails }) {
-  const online = details.members.filter((m) => m.online);
-  const offline = details.members.filter((m) => !m.online);
+  const hoisted = details.roles.filter((r) => r.hoist && !r.isDefault); // já vem do mais alto ao mais baixo
+  const groups = new Map<string, Member[]>();
+  const rest: Member[] = [];
+  const offline: Member[] = [];
+
+  for (const m of details.members) {
+    if (!m.online) {
+      offline.push(m);
+      continue;
+    }
+    const top = hoisted.find((r) => m.roleIds.includes(r.id));
+    if (top) groups.set(top.id, [...(groups.get(top.id) ?? []), m]);
+    else rest.push(m);
+  }
+
   return (
     <aside className="members" aria-label="Membros">
-      <MemberGroup title={`Online — ${online.length}`} members={online} ownerId={details.server.ownerId} />
-      {offline.length > 0 && (
-        <MemberGroup title={`Offline — ${offline.length}`} members={offline} ownerId={details.server.ownerId} />
-      )}
+      {hoisted.map((role) => {
+        const list = groups.get(role.id);
+        return list ? (
+          <MemberGroup key={role.id} title={`${role.name} — ${list.length}`} members={list} details={details} />
+        ) : null;
+      })}
+      {rest.length > 0 && <MemberGroup title={`Online — ${rest.length}`} members={rest} details={details} />}
+      {offline.length > 0 && <MemberGroup title={`Offline — ${offline.length}`} members={offline} details={details} />}
     </aside>
   );
 }
 
-function MemberGroup({ title, members, ownerId }: { title: string; members: Member[]; ownerId: string }) {
+function MemberGroup({ title, members, details }: { title: string; members: Member[]; details: ServerDetails }) {
   return (
     <section className="member-group">
-      <h3>{title}</h3>
+      <h3 className="truncate">{title}</h3>
       {members.map((m) => (
-        <div key={m.id} className={cls('member', !m.online && 'offline')}>
+        <button
+          key={m.id}
+          className={cls('member', !m.online && 'offline')}
+          onClick={() => openModal({ type: 'member', serverId: details.server.id, userId: m.id })}
+        >
           <Avatar user={m} size={32} status={m.online ? 'online' : 'offline'} />
-          <span className="member-name truncate" style={{ color: m.online ? m.avatarColor : undefined }}>
+          <span className="member-name truncate" style={{ color: roleColor(details, m) }}>
             {m.displayName}
           </span>
-          {m.id === ownerId && (
+          {m.id === details.server.ownerId && (
             <span className="member-owner" title="Dono do servidor">
               <Crown size={14} />
             </span>
           )}
-        </div>
+        </button>
       ))}
     </section>
   );

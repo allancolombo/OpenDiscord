@@ -15,6 +15,8 @@
  * sob aperto, o navegador sacrifica resolução (fluido) ou FPS (texto nítido).
  */
 import type { Socket } from 'socket.io-client';
+import { can, myAccess, Perm } from '../permissions';
+import { playSound } from '../sounds';
 import { findParticipant, toast } from '../state';
 import { getSocket } from '../socket';
 import { createMic, type MicPipeline } from './mic';
@@ -74,6 +76,8 @@ let iceServers: RTCIceServer[] = [];
 let audioCtx: AudioContext | null = null;
 let micPipe: MicPipeline | null = null;
 let speakTimer: number | null = null;
+/** O cargo permite falar neste servidor? (o servidor confirma no voice:join) */
+let speakAllowed = true;
 
 const state = () => useVoice.getState();
 
@@ -97,6 +101,7 @@ export async function joinVoice(serverId: string, channelId: string) {
   }
 
   useVoice.setState({ ...idleVoice, status: 'connecting', serverId, channelId, selfId: socket.id ?? null });
+  speakAllowed = can(myAccess(serverId), Perm.SPEAK);
   // 48 kHz é o que o RNNoise espera e o que o WebRTC usa: evita reamostragem.
   audioCtx = new AudioContext({ sampleRate: 48_000, latencyHint: 'interactive' });
   void audioCtx.resume();
@@ -118,7 +123,13 @@ export async function joinVoice(serverId: string, channelId: string) {
     if (socket.id) ensureMeter(socket.id, pipe.track);
   }
 
-  let res: { ok?: boolean; error?: string; peers?: { socketId: string }[]; iceServers?: RTCIceServer[] };
+  let res: {
+    ok?: boolean;
+    error?: string;
+    peers?: { socketId: string }[];
+    iceServers?: RTCIceServer[];
+    canSpeak?: boolean;
+  };
   try {
     res = await socket.timeout(10_000).emitWithAck('voice:join', {
       channelId,
@@ -139,18 +150,23 @@ export async function joinVoice(serverId: string, channelId: string) {
   }
 
   iceServers = res.iceServers ?? [];
+  if (typeof res.canSpeak === 'boolean') speakAllowed = res.canSpeak;
+  applyMicEnabled();
   useVoice.setState({ status: 'connected', selfId: socket.id ?? null });
   for (const p of res.peers ?? []) createPeer(p.socketId);
   const queued = pending;
   pending = [];
   queued.forEach((fn) => fn());
   speakTimer = window.setInterval(tickSpeaking, 100);
+  playSound('join');
+  if (!speakAllowed) toast('Seu cargo não permite falar neste servidor: você entrou silenciado.');
 }
 
 export function leaveVoice() {
   if (state().status === 'idle') return;
   getSocket()?.emit('voice:leave');
   cleanup();
+  playSound('leave');
 }
 
 function cleanup() {
@@ -221,11 +237,11 @@ export async function setNoiseMode(mode: NoiseMode) {
   replaceMic(pipe);
 }
 
-const effectiveMuted = () => state().muted || state().deafened || !tracks.mic;
+const effectiveMuted = () => state().muted || state().deafened || !tracks.mic || !speakAllowed;
 
 function applyMicEnabled() {
   const { muted, deafened } = state();
-  if (tracks.mic) tracks.mic.enabled = !muted && !deafened;
+  if (tracks.mic) tracks.mic.enabled = !muted && !deafened && speakAllowed;
 }
 
 function sendUpdate() {
@@ -235,10 +251,17 @@ function sendUpdate() {
 }
 
 export async function toggleMute() {
-  const { muted, deafened, status } = state();
+  const { muted, deafened, status, serverId } = state();
   // Desmutar enquanto ensurdecido também tira o ensurdecer.
   const nextMuted = deafened ? false : !muted;
 
+  if (!nextMuted && status !== 'idle') {
+    speakAllowed = can(myAccess(serverId), Perm.SPEAK);
+    if (!speakAllowed) {
+      toast('Seu cargo não permite falar neste servidor.');
+      return;
+    }
+  }
   if (!nextMuted && status === 'connected' && !tracks.mic && audioCtx) {
     const pipe = await openMic(audioCtx);
     if (!pipe) return;
@@ -248,12 +271,21 @@ export async function toggleMute() {
   useVoice.setState({ muted: nextMuted, deafened: false });
   applyMicEnabled();
   sendUpdate();
+  playSound(nextMuted ? 'mute' : 'unmute');
 }
 
 export function toggleDeafen() {
-  useVoice.setState({ deafened: !state().deafened });
+  const deafened = !state().deafened;
+  useVoice.setState({ deafened });
   applyMicEnabled();
   sendUpdate();
+  playSound(deafened ? 'deafen' : 'undeafen');
+}
+
+function requireVideoPermission(): boolean {
+  if (can(myAccess(state().serverId), Perm.VIDEO)) return true;
+  toast('Seu cargo não permite usar câmera nem transmitir a tela neste servidor.');
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -266,6 +298,7 @@ export async function toggleCamera() {
     stopCamera();
     return;
   }
+  if (!requireVideoPermission()) return;
   try {
     const media = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 30, max: 30 } },
@@ -314,6 +347,7 @@ export async function toggleScreen() {
     stopScreen();
     return;
   }
+  if (!requireVideoPermission()) return;
   if (!navigator.mediaDevices.getDisplayMedia) {
     toast('Este navegador não suporta transmissão de tela.');
     return;
@@ -347,12 +381,14 @@ export async function toggleScreen() {
     applyEncodingToAll('screenVideo', screenEncoding(preset));
     useVoice.setState({ screen: true, localScreen: new MediaStream([video]) });
     sendUpdate();
+    playSound('streamStart');
   } catch (err) {
     if ((err as DOMException)?.name !== 'NotAllowedError') toast('Não foi possível iniciar a transmissão.');
   }
 }
 
 function stopScreen() {
+  const wasStreaming = state().screen;
   setSlot('screenVideo', null);
   setSlot('screenAudio', null);
   const { focus, selfId } = state();
@@ -362,6 +398,7 @@ function stopScreen() {
     focus: focus === `${selfId}:screen` ? null : focus,
   });
   sendUpdate();
+  if (wasStreaming) playSound('streamStop');
 }
 
 /** Muda a qualidade; se estiver transmitindo, aplica na hora (sem reiniciar a transmissão). */
@@ -705,10 +742,30 @@ function whenConnected(fn: () => void) {
 
 export function attachVoiceSocket(socket: Socket) {
   socket.on('voice:peer-joined', ({ socketId }: { socketId: string }) => {
-    whenConnected(() => createPeer(socketId));
+    whenConnected(() => {
+      createPeer(socketId);
+      playSound('peerJoin');
+    });
   });
   socket.on('voice:peer-left', ({ socketId }: { socketId: string }) => {
+    if (!peers.has(socketId)) return;
     closePeer(socketId);
+    playSound('peerLeave');
+  });
+  // Um moderador mudou os cargos no meio da chamada.
+  socket.on('voice:revoke', ({ speak, video }: { speak?: boolean; video?: boolean }) => {
+    if (state().status === 'idle') return;
+    if (speak) {
+      speakAllowed = false;
+      useVoice.setState({ muted: true });
+      applyMicEnabled();
+      toast('Sua permissão de falar foi removida: microfone silenciado.');
+    }
+    if (video) {
+      if (state().camera) stopCamera();
+      if (state().screen) stopScreen();
+      toast('Sua permissão de vídeo foi removida: câmera e transmissão encerradas.');
+    }
   });
   socket.on('voice:signal', ({ from, data }: { from: string; data: SignalData }) => {
     if (!from || !data) return;
@@ -717,11 +774,13 @@ export function attachVoiceSocket(socket: Socket) {
   socket.on('voice:kicked', ({ reason }: { reason: string }) => {
     if (state().status === 'idle') return;
     cleanup();
+    playSound('disconnect');
     toast(reason);
   });
   socket.on('disconnect', () => {
     if (state().status === 'idle') return;
     cleanup();
+    playSound('disconnect');
     toast('A conexão caiu e você saiu da chamada.');
   });
 }

@@ -1,0 +1,655 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Ban as BanIcon, Crown, ImagePlus, LoaderCircle, Lock, PhoneOff, Plus, Search, Trash, UserMinus } from 'lucide-react';
+import {
+  banMember,
+  createRole,
+  deleteRole,
+  disconnectMember,
+  kickMember,
+  listBans,
+  moveRole,
+  removeServerIcon,
+  renameServer,
+  setMemberRoles,
+  unbanMember,
+  updateRole,
+  uploadServerIcon,
+} from '../actions';
+import { pickImageFile } from '../image';
+import {
+  accessOf,
+  can,
+  canManageRole,
+  memberRoles,
+  outranks,
+  Perm,
+  PERMISSION_GROUPS,
+  roleColor,
+  useAccess,
+  type Access,
+} from '../permissions';
+import { closeModal, toast, useApp, type ServerSettingsTab } from '../state';
+import type { Ban, Member, Role, ServerDetails } from '../types';
+import { cls, errorMessage, formatDateTime, initials } from '../util';
+import { Avatar } from './Avatar';
+import { Modal } from './Modals';
+
+const ROLE_COLORS = [
+  '#f0545c', '#ff8a4c', '#f5b83d', '#3ecf8e', '#22b8cf', '#5b8cff',
+  '#7c5cff', '#c084fc', '#f2709c', '#94a3b8', '#e2e8f0', '#a3e635',
+];
+
+/** Pode editar este cargo? (o @everyone também, desde que esteja acima dele) */
+const canEditRole = (access: Access, role: Role) => access.isOwner || role.position < access.top;
+
+async function run(fn: () => Promise<unknown>) {
+  try {
+    await fn();
+  } catch (err) {
+    toast(errorMessage(err));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Configurações do servidor
+// ---------------------------------------------------------------------------
+
+export function ServerSettingsModal({ serverId, initialTab }: { serverId: string; initialTab?: ServerSettingsTab }) {
+  const details = useApp((s) => s.details[serverId]);
+  const access = useAccess(serverId);
+  const tabs: { id: ServerSettingsTab; label: string }[] = [];
+  if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'overview', label: 'Visão geral' });
+  if (can(access, Perm.MANAGE_ROLES)) tabs.push({ id: 'roles', label: 'Cargos' });
+  if (can(access, Perm.MANAGE_ROLES) || can(access, Perm.KICK_MEMBERS) || can(access, Perm.BAN_MEMBERS)) {
+    tabs.push({ id: 'members', label: 'Membros' });
+  }
+  if (can(access, Perm.BAN_MEMBERS)) tabs.push({ id: 'bans', label: 'Banimentos' });
+  const [tab, setTab] = useState<ServerSettingsTab | undefined>(
+    tabs.some((t) => t.id === initialTab) ? initialTab : tabs[0]?.id,
+  );
+
+  if (!details) return null;
+  return (
+    <Modal title="Configurações do servidor" subtitle={details.server.name} wide>
+      {tabs.length === 0 ? (
+        <p className="modal-text">Você não tem permissão para mudar nada neste servidor.</p>
+      ) : (
+        <div className="settings-layout">
+          <nav className="settings-nav">
+            {tabs.map((t) => (
+              <button key={t.id} className={cls('settings-tab', tab === t.id && 'active')} onClick={() => setTab(t.id)}>
+                {t.label}
+              </button>
+            ))}
+          </nav>
+          <div className="settings-body">
+            {tab === 'overview' && <OverviewTab details={details} />}
+            {tab === 'roles' && <RolesTab details={details} access={access} />}
+            {tab === 'members' && <MembersTab details={details} access={access} />}
+            {tab === 'bans' && <BansTab serverId={serverId} />}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function OverviewTab({ details }: { details: ServerDetails }) {
+  const { server } = details;
+  const [name, setName] = useState(server.name);
+  const [busy, setBusy] = useState(false);
+  const [iconBusy, setIconBusy] = useState(false);
+
+  async function changeIcon() {
+    const file = await pickImageFile();
+    if (!file) return;
+    setIconBusy(true);
+    await run(() => uploadServerIcon(server.id, file));
+    setIconBusy(false);
+  }
+
+  return (
+    <div className="settings-section">
+      <div className="profile-photo">
+        <div className="profile-photo-preview">
+          <span className="server-icon-lg">
+            {server.iconUrl ? <img src={server.iconUrl} alt="" /> : initials(server.name)}
+          </span>
+          {iconBusy && (
+            <span className="profile-photo-busy">
+              <LoaderCircle size={22} className="spin" />
+            </span>
+          )}
+        </div>
+        <div className="profile-photo-actions">
+          <button className="btn primary" onClick={() => void changeIcon()} disabled={iconBusy}>
+            <ImagePlus size={16} /> {server.iconUrl ? 'Trocar ícone' : 'Enviar ícone'}
+          </button>
+          {server.iconUrl && (
+            <button
+              className="btn ghost"
+              disabled={iconBusy}
+              onClick={async () => {
+                setIconBusy(true);
+                await run(() => removeServerIcon(server.id));
+                setIconBusy(false);
+              }}
+            >
+              <Trash size={16} /> Remover
+            </button>
+          )}
+          <p className="field-note">Recomendado: imagem quadrada. Ela é reduzida para 256×256.</p>
+        </div>
+      </div>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          await run(() => renameServer(server.id, name));
+          setBusy(false);
+        }}
+      >
+        <label className="field">
+          <span>Nome do servidor</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
+        </label>
+        <div className="modal-actions">
+          <button className="btn primary" disabled={busy || !name.trim() || name.trim() === server.name}>
+            Salvar nome
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// --- Cargos -------------------------------------------------------------------
+
+function RolesTab({ details, access }: { details: ServerDetails; access: Access }) {
+  const roles = details.roles;
+  const [selectedId, setSelectedId] = useState<string | undefined>(roles.find((r) => !r.isDefault)?.id ?? roles[0]?.id);
+  const selected = roles.find((r) => r.id === selectedId) ?? roles[0];
+  const [creating, setCreating] = useState(false);
+  const counts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of details.members) for (const id of m.roleIds) map.set(id, (map.get(id) ?? 0) + 1);
+    return map;
+  }, [details.members]);
+
+  async function add() {
+    setCreating(true);
+    try {
+      const role = await createRole(details.server.id, { name: 'novo cargo' });
+      setSelectedId(role.id);
+    } catch (err) {
+      toast(errorMessage(err));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return (
+    <div className="roles-layout">
+      <div className="roles-list">
+        <button className="btn ghost block" onClick={() => void add()} disabled={creating}>
+          <Plus size={16} /> Criar cargo
+        </button>
+        <p className="field-note">Cargos mais acima mandam nos de baixo.</p>
+        {roles.map((role, i) => {
+          const manageable = canManageRole(access, role);
+          return (
+            <div key={role.id} className={cls('role-item', role.id === selected?.id && 'active')}>
+              <button className="role-item-main" onClick={() => setSelectedId(role.id)}>
+                <span className="role-dot" style={{ background: role.color ?? 'var(--text-3)' }} />
+                <span className="truncate">{role.name}</span>
+                {!role.isDefault && <span className="role-count">{counts.get(role.id) ?? 0}</span>}
+                {!canEditRole(access, role) && <Lock size={13} className="dim" />}
+              </button>
+              {manageable && (
+                <span className="role-move">
+                  <button
+                    className="icon-btn xs"
+                    title="Subir"
+                    aria-label={`Subir ${role.name}`}
+                    disabled={i === 0 || !canManageRole(access, roles[i - 1]!)}
+                    onClick={() => void run(() => moveRole(details.server.id, role.id, 'up'))}
+                  >
+                    <ArrowUp size={13} />
+                  </button>
+                  <button
+                    className="icon-btn xs"
+                    title="Descer"
+                    aria-label={`Descer ${role.name}`}
+                    disabled={!roles[i + 1] || roles[i + 1]!.isDefault}
+                    onClick={() => void run(() => moveRole(details.server.id, role.id, 'down'))}
+                  >
+                    <ArrowDown size={13} />
+                  </button>
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {selected && <RoleEditor key={selected.id} role={selected} access={access} />}
+    </div>
+  );
+}
+
+function RoleEditor({ role, access }: { role: Role; access: Access }) {
+  const editable = canEditRole(access, role);
+  const [name, setName] = useState(role.name);
+  const [color, setColor] = useState<string | null>(role.color);
+  const [hoist, setHoist] = useState(role.hoist);
+  const [perms, setPerms] = useState(role.permissions);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const dirty = name !== role.name || color !== role.color || hoist !== role.hoist || perms !== role.permissions;
+
+  async function save() {
+    setBusy(true);
+    await run(() =>
+      updateRole(role.id, {
+        name: role.isDefault ? undefined : name.trim(),
+        color,
+        hoist,
+        permissions: perms,
+      }),
+    );
+    setBusy(false);
+  }
+
+  return (
+    <div className="role-editor">
+      {!editable && (
+        <div className="notice">
+          <Lock size={14} /> Este cargo está no mesmo nível ou acima do seu: você só pode ver.
+        </div>
+      )}
+      {role.isDefault && (
+        <div className="notice">
+          @everyone vale para todos os membros. O que você liberar aqui, todo mundo pode fazer.
+        </div>
+      )}
+      {!role.isDefault && (
+        <>
+          <label className="field">
+            <span>Nome do cargo</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={32} disabled={!editable} />
+          </label>
+          <div className="field">
+            <span>Cor</span>
+            <div className="swatches">
+              <button
+                className={cls('swatch none', color === null && 'active')}
+                onClick={() => setColor(null)}
+                disabled={!editable}
+                title="Sem cor"
+                aria-label="Sem cor"
+              />
+              {ROLE_COLORS.map((c) => (
+                <button
+                  key={c}
+                  className={cls('swatch', color === c && 'active')}
+                  style={{ background: c }}
+                  onClick={() => setColor(c)}
+                  disabled={!editable}
+                  aria-label={`Cor ${c}`}
+                />
+              ))}
+              <input
+                type="color"
+                className="swatch-picker"
+                value={color ?? '#7c5cff'}
+                onChange={(e) => setColor(e.target.value)}
+                disabled={!editable}
+                title="Outra cor"
+              />
+            </div>
+          </div>
+          <label className="switch-row">
+            <input type="checkbox" checked={hoist} onChange={(e) => setHoist(e.target.checked)} disabled={!editable} />
+            <span>
+              <strong>Mostrar separado na lista de membros</strong>
+              <small>Quem tem este cargo aparece num grupo próprio.</small>
+            </span>
+          </label>
+        </>
+      )}
+
+      {PERMISSION_GROUPS.map((group) => (
+        <div key={group.title} className="perm-group">
+          <h4>{group.title}</h4>
+          {group.items.map((item) => {
+            const on = (perms & item.flag) === item.flag;
+            // Ninguém concede o que não tem (tirar sempre pode).
+            const grantable = access.isOwner || (access.perms & item.flag) === item.flag || on;
+            return (
+              <label key={item.flag} className={cls('switch-row', (!editable || !grantable) && 'locked')}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!editable || !grantable}
+                  onChange={(e) => setPerms((p) => (e.target.checked ? p | item.flag : p & ~item.flag))}
+                />
+                <span>
+                  <strong>{item.label}</strong>
+                  <small>{item.detail}</small>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      ))}
+
+      {editable && (
+        <div className="modal-actions sticky-actions">
+          {!role.isDefault &&
+            (confirmDelete ? (
+              <button
+                className="btn danger"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  await run(() => deleteRole(role.id));
+                  setBusy(false);
+                }}
+              >
+                Confirmar exclusão
+              </button>
+            ) : (
+              <button className="btn ghost" onClick={() => setConfirmDelete(true)}>
+                <Trash size={16} /> Excluir cargo
+              </button>
+            ))}
+          <div className="spacer" />
+          {dirty && (
+            <button
+              className="btn ghost"
+              onClick={() => {
+                setName(role.name);
+                setColor(role.color);
+                setHoist(role.hoist);
+                setPerms(role.permissions);
+              }}
+            >
+              Desfazer
+            </button>
+          )}
+          <button className="btn primary" disabled={!dirty || busy || (!role.isDefault && !name.trim())} onClick={() => void save()}>
+            {busy && <LoaderCircle size={16} className="spin" />}
+            Salvar
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- Membros ------------------------------------------------------------------
+
+function MembersTab({ details, access }: { details: ServerDetails; access: Access }) {
+  const [query, setQuery] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const q = query.trim().toLowerCase();
+  const list = details.members.filter(
+    (m) => !q || m.displayName.toLowerCase().includes(q) || m.username.toLowerCase().includes(q),
+  );
+
+  return (
+    <div className="settings-section">
+      <div className="input-icon search">
+        <Search size={16} />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar membro" />
+      </div>
+      <div className="member-rows">
+        {list.map((m) => (
+          <div key={m.id} className={cls('member-row', openId === m.id && 'open')}>
+            <button className="member-row-head" onClick={() => setOpenId(openId === m.id ? null : m.id)}>
+              <Avatar user={m} size={32} status={m.online ? 'online' : 'offline'} />
+              <span className="member-row-names">
+                <span className="truncate strong" style={{ color: roleColor(details, m) }}>
+                  {m.displayName}
+                  {m.id === details.server.ownerId && <Crown size={13} className="owner-crown" />}
+                </span>
+                <span className="truncate dim small">@{m.username}</span>
+              </span>
+              <span className="role-chips">
+                {memberRoles(details, m)
+                  .slice(0, 3)
+                  .map((r) => (
+                    <RoleChip key={r.id} role={r} />
+                  ))}
+              </span>
+            </button>
+            {openId === m.id && <MemberManager details={details} member={m} access={access} />}
+          </div>
+        ))}
+        {list.length === 0 && <p className="dim small">Ninguém encontrado.</p>}
+      </div>
+    </div>
+  );
+}
+
+function RoleChip({ role }: { role: Role }) {
+  return (
+    <span className="role-chip">
+      <span className="role-dot" style={{ background: role.color ?? 'var(--text-3)' }} />
+      {role.name}
+    </span>
+  );
+}
+
+/** Cargos e ações de moderação sobre uma pessoa (usado na aba Membros e no cartão do membro). */
+function MemberManager({
+  details,
+  member,
+  access,
+  quiet,
+}: {
+  details: ServerDetails;
+  member: Member;
+  access: Access;
+  /** não mostra nada quando não há o que gerenciar */
+  quiet?: boolean;
+}) {
+  const meId = useApp((s) => s.me?.id);
+  const target = accessOf(details, member.id);
+  const isSelf = member.id === meId;
+  const above = outranks(access, target);
+  const roles = details.roles.filter((r) => !r.isDefault);
+  const inVoice = Object.values(details.voice).some((list) => list.some((p) => p.userId === member.id));
+  const [pending, setPending] = useState<'kick' | 'ban' | null>(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const serverId = details.server.id;
+
+  const canRoles = can(access, Perm.MANAGE_ROLES);
+  const canKick = !isSelf && can(access, Perm.KICK_MEMBERS) && above;
+  const canBan = !isSelf && can(access, Perm.BAN_MEMBERS) && above;
+  const canDisconnect = inVoice && (isSelf || (can(access, Perm.MOVE_MEMBERS) && above));
+
+  async function toggleRole(role: Role, on: boolean) {
+    const next = on ? [...member.roleIds, role.id] : member.roleIds.filter((id) => id !== role.id);
+    await run(() => setMemberRoles(serverId, member.id, next));
+  }
+
+  async function confirm() {
+    setBusy(true);
+    try {
+      if (pending === 'kick') await kickMember(serverId, member.id);
+      if (pending === 'ban') await banMember(serverId, member.id, reason.trim());
+      toast(pending === 'kick' ? `${member.displayName} foi expulso.` : `${member.displayName} foi banido.`);
+      closeModal();
+    } catch (err) {
+      toast(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  if (!canRoles && !canKick && !canBan && !canDisconnect) {
+    return quiet ? null : <p className="dim small member-manager">Você não pode gerenciar esta pessoa.</p>;
+  }
+
+  return (
+    <div className="member-manager">
+      {canRoles && (
+        <div className="field">
+          <span>Cargos</span>
+          {roles.length === 0 && <p className="dim small">Nenhum cargo criado ainda (aba Cargos).</p>}
+          <div className="role-toggles">
+            {roles.map((role) => {
+              const has = member.roleIds.includes(role.id);
+              const manageable = canManageRole(access, role);
+              return (
+                <label key={role.id} className={cls('role-toggle', has && 'on', !manageable && 'locked')} title={manageable ? undefined : 'Cargo no mesmo nível ou acima do seu'}>
+                  <input type="checkbox" checked={has} disabled={!manageable} onChange={(e) => void toggleRole(role, e.target.checked)} />
+                  <span className="role-dot" style={{ background: role.color ?? 'var(--text-3)' }} />
+                  {role.name}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {pending ? (
+        <div className="danger-zone">
+          <p>
+            {pending === 'kick'
+              ? `Expulsar ${member.displayName}? A pessoa pode voltar com um convite.`
+              : `Banir ${member.displayName}? A pessoa sai e não consegue voltar.`}
+          </p>
+          {pending === 'ban' && (
+            <input
+              className="reason-input"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Motivo (opcional, só a moderação vê)"
+              maxLength={200}
+            />
+          )}
+          <div className="modal-actions">
+            <button className="btn ghost" onClick={() => setPending(null)} disabled={busy}>
+              Cancelar
+            </button>
+            <button className="btn danger" onClick={() => void confirm()} disabled={busy}>
+              {busy && <LoaderCircle size={16} className="spin" />}
+              {pending === 'kick' ? 'Expulsar' : 'Banir'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        (canKick || canBan || canDisconnect) && (
+          <div className="member-actions">
+            {canDisconnect && (
+              <button className="btn ghost" onClick={() => void run(() => disconnectMember(serverId, member.id))}>
+                <PhoneOff size={16} /> Desconectar da chamada
+              </button>
+            )}
+            {canKick && (
+              <button className="btn ghost danger-text" onClick={() => setPending('kick')}>
+                <UserMinus size={16} /> Expulsar
+              </button>
+            )}
+            {canBan && (
+              <button className="btn ghost danger-text" onClick={() => setPending('ban')}>
+                <BanIcon size={16} /> Banir
+              </button>
+            )}
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+// --- Banimentos ---------------------------------------------------------------
+
+function BansTab({ serverId }: { serverId: string }) {
+  const [bans, setBans] = useState<Ban[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    listBans(serverId).then(setBans, (err) => setError(errorMessage(err)));
+  }, [serverId]);
+
+  if (error) return <div className="form-error">{error}</div>;
+  if (!bans) return <LoaderCircle size={20} className="spin dim" />;
+  if (bans.length === 0) return <p className="dim">Ninguém foi banido deste servidor.</p>;
+
+  return (
+    <div className="member-rows">
+      {bans.map((b) => (
+        <div key={b.user.id} className="member-row">
+          <div className="member-row-head static">
+            <Avatar user={b.user} size={32} />
+            <span className="member-row-names">
+              <span className="truncate strong">{b.user.displayName}</span>
+              <span className="truncate dim small">
+                {formatDateTime(b.createdAt)}
+                {b.reason ? ` · ${b.reason}` : ''}
+              </span>
+            </span>
+            <button
+              className="btn ghost"
+              onClick={() =>
+                void run(async () => {
+                  await unbanMember(serverId, b.user.id);
+                  setBans((list) => list?.filter((x) => x.user.id !== b.user.id) ?? null);
+                })
+              }
+            >
+              Remover banimento
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cartão do membro
+// ---------------------------------------------------------------------------
+
+export function MemberModal({ serverId, userId }: { serverId: string; userId: string }) {
+  const details = useApp((s) => s.details[serverId]);
+  const access = useAccess(serverId);
+  const member = details?.members.find((m) => m.id === userId);
+
+  if (!details) return null;
+  if (!member) {
+    return (
+      <Modal title="Membro">
+        <p className="modal-text">Esta pessoa não está mais no servidor.</p>
+      </Modal>
+    );
+  }
+  const roles = memberRoles(details, member);
+  const isOwner = member.id === details.server.ownerId;
+
+  return (
+    <Modal title={member.displayName}>
+      <div className="member-card">
+        <Avatar user={member} size={80} status={member.online ? 'online' : 'offline'} />
+        <div className="member-card-info">
+          <div className="member-card-name" style={{ color: roleColor(details, member) }}>
+            {member.displayName} {isOwner && <Crown size={16} className="owner-crown" />}
+          </div>
+          <div className="dim">@{member.username}</div>
+          <div className="dim small">
+            {isOwner ? 'Dono do servidor · ' : ''}Membro desde {formatDateTime(member.joinedAt)}
+          </div>
+        </div>
+      </div>
+      <div className="field">
+        <span>Cargos</span>
+        <div className="role-chips wrap">
+          {roles.length ? roles.map((r) => <RoleChip key={r.id} role={r} />) : <span className="dim small">Sem cargos</span>}
+        </div>
+      </div>
+      <MemberManager details={details} member={member} access={access} quiet />
+    </Modal>
+  );
+}

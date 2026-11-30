@@ -32,33 +32,35 @@ const loginSchema = z.object({
 authRouter.post('/register', async (req, res) => {
   const body = parse(registerSchema, req.body);
   const passwordHash = await hashPassword(body.password);
-
-  if (q.get('SELECT 1 AS ok FROM users WHERE username = ?', body.username)) {
-    throw new HttpError(409, 'Esse nome de usuário já está em uso');
-  }
   const id = randomUUID();
   const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]!;
-  q.run(
-    'INSERT INTO users (id, username, display_name, password_hash, avatar_color, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    id,
-    body.username,
-    body.displayName || body.username,
-    passwordHash,
-    color,
-    Date.now(),
-  );
-  res.status(201).json({ token: signToken(id), user: toPublicUser(getUser(id)!) });
+  try {
+    await q.run(
+      `INSERT INTO users (id, username, display_name, password_hash, avatar_color, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      id,
+      body.username,
+      body.displayName || body.username,
+      passwordHash,
+      color,
+      Date.now(),
+    );
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Esse nome de usuário já está em uso');
+    throw err;
+  }
+  res.status(201).json({ token: signToken(id), user: toPublicUser((await getUser(id))!) });
 });
 
 authRouter.post('/login', async (req, res) => {
   const body = parse(loginSchema, req.body);
-  const user = q.get<UserRow>('SELECT * FROM users WHERE username = ?', body.username);
+  const user = await q.one<UserRow>('SELECT * FROM users WHERE lower(username) = lower($1)', body.username);
   if (!user || !(await verifyPassword(body.password, user.password_hash))) {
     throw new HttpError(401, 'Usuário ou senha incorretos');
   }
   res.json({ token: signToken(user.id), user: toPublicUser(user) });
 });
 
-authRouter.get('/me', requireAuth, (req, res) => {
-  res.json(toPublicUser(getUser(currentUserId(req))!));
+authRouter.get('/me', requireAuth, async (req, res) => {
+  res.json(toPublicUser((await getUser(currentUserId(req)))!));
 });

@@ -8,6 +8,7 @@ export interface UserRow {
   display_name: string;
   password_hash: string;
   avatar_color: string;
+  avatar_id: string | null;
   created_at: number;
 }
 
@@ -16,6 +17,7 @@ export interface ServerRow {
   name: string;
   owner_id: string;
   invite_code: string;
+  icon_id: string | null;
   created_at: number;
 }
 
@@ -25,6 +27,18 @@ export interface ChannelRow {
   name: string;
   type: ChannelType;
   position: number;
+  created_at: number;
+}
+
+export interface RoleRow {
+  id: string;
+  server_id: string;
+  name: string;
+  color: string | null;
+  position: number;
+  permissions: number;
+  hoist: boolean;
+  is_default: boolean;
   created_at: number;
 }
 
@@ -39,6 +53,7 @@ interface MessageRow {
   username: string;
   display_name: string;
   avatar_color: string;
+  avatar_id: string | null;
 }
 
 export interface PublicUser {
@@ -46,20 +61,27 @@ export interface PublicUser {
   username: string;
   displayName: string;
   avatarColor: string;
+  avatarUrl: string | null;
 }
 
-export const toPublicUser = (u: Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color'>): PublicUser => ({
+/** As imagens são servidas por /api/media/:id (id aleatório, cache longo). */
+export const mediaUrl = (id: string | null) => (id ? `/api/media/${id}` : null);
+
+export const toPublicUser = (
+  u: Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'>,
+): PublicUser => ({
   id: u.id,
   username: u.username,
   displayName: u.display_name,
   avatarColor: u.avatar_color,
+  avatarUrl: mediaUrl(u.avatar_id),
 });
 
 export const toServer = (s: ServerRow) => ({
   id: s.id,
   name: s.name,
   ownerId: s.owner_id,
-  inviteCode: s.invite_code,
+  iconUrl: mediaUrl(s.icon_id),
   createdAt: s.created_at,
 });
 
@@ -71,6 +93,17 @@ export const toChannel = (c: ChannelRow) => ({
   position: c.position,
 });
 
+export const toRole = (r: RoleRow) => ({
+  id: r.id,
+  serverId: r.server_id,
+  name: r.name,
+  color: r.color,
+  position: r.position,
+  permissions: r.permissions,
+  hoist: r.hoist,
+  isDefault: r.is_default,
+});
+
 const toMessage = (m: MessageRow) => ({
   id: m.id,
   channelId: m.channel_id,
@@ -78,43 +111,85 @@ const toMessage = (m: MessageRow) => ({
   content: m.content,
   createdAt: m.created_at,
   editedAt: m.edited_at,
-  author: {
+  author: toPublicUser({
     id: m.author_id,
     username: m.username,
-    displayName: m.display_name,
-    avatarColor: m.avatar_color,
-  },
+    display_name: m.display_name,
+    avatar_color: m.avatar_color,
+    avatar_id: m.avatar_id,
+  }),
 });
 
-export const getUser = (id: string) => q.get<UserRow>('SELECT * FROM users WHERE id = ?', id);
-export const getServer = (id: string) => q.get<ServerRow>('SELECT * FROM servers WHERE id = ?', id);
-export const getChannel = (id: string) => q.get<ChannelRow>('SELECT * FROM channels WHERE id = ?', id);
+export const getUser = (id: string) => q.one<UserRow>('SELECT * FROM users WHERE id = $1', id);
+export const getServer = (id: string) => q.one<ServerRow>('SELECT * FROM servers WHERE id = $1', id);
+export const getChannel = (id: string) => q.one<ChannelRow>('SELECT * FROM channels WHERE id = $1', id);
+export const getRole = (id: string) => q.one<RoleRow>('SELECT * FROM roles WHERE id = $1', id);
 
-export const isMember = (serverId: string, userId: string) =>
-  !!q.get('SELECT 1 AS ok FROM members WHERE server_id = ? AND user_id = ?', serverId, userId);
+export async function isMember(serverId: string, userId: string): Promise<boolean> {
+  return !!(await q.one('SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2', serverId, userId));
+}
 
-export const serverIdsForUser = (userId: string) =>
-  q.all<{ server_id: string }>('SELECT server_id FROM members WHERE user_id = ?', userId).map((r) => r.server_id);
+export async function serverIdsForUser(userId: string): Promise<string[]> {
+  const rows = await q.all<{ server_id: string }>('SELECT server_id FROM members WHERE user_id = $1', userId);
+  return rows.map((r) => r.server_id);
+}
+
+export const listRoleRows = (serverId: string) =>
+  q.all<RoleRow>('SELECT * FROM roles WHERE server_id = $1 ORDER BY position DESC', serverId);
+
+export async function listRoles(serverId: string) {
+  return (await listRoleRows(serverId)).map(toRole);
+}
+
+export async function memberRoleIds(serverId: string, userId: string): Promise<string[]> {
+  const rows = await q.all<{ role_id: string }>(
+    'SELECT role_id FROM member_roles WHERE server_id = $1 AND user_id = $2',
+    serverId,
+    userId,
+  );
+  return rows.map((r) => r.role_id);
+}
+
+export async function listMembers(serverId: string, isOnline: (userId: string) => boolean) {
+  const rows = await q.all<
+    Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'> & {
+      joined_at: number;
+      role_ids: string[];
+    }
+  >(
+    `SELECT u.id, u.username, u.display_name, u.avatar_color, u.avatar_id, m.joined_at,
+            COALESCE(array_agg(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}') AS role_ids
+       FROM members m
+       JOIN users u ON u.id = m.user_id
+       LEFT JOIN member_roles mr ON mr.server_id = m.server_id AND mr.user_id = m.user_id
+      WHERE m.server_id = $1
+      GROUP BY u.id, m.joined_at
+      ORDER BY lower(u.display_name)`,
+    serverId,
+  );
+  return rows.map((r) => ({ ...toPublicUser(r), joinedAt: r.joined_at, roleIds: r.role_ids, online: isOnline(r.id) }));
+}
 
 const MESSAGE_SELECT = `
   SELECT m.id, m.channel_id, c.server_id, m.author_id, m.content, m.created_at, m.edited_at,
-         u.username, u.display_name, u.avatar_color
+         u.username, u.display_name, u.avatar_color, u.avatar_id
     FROM messages m
     JOIN users u ON u.id = m.author_id
     JOIN channels c ON c.id = m.channel_id`;
 
-export function getMessage(id: number) {
-  const row = q.get<MessageRow>(`${MESSAGE_SELECT} WHERE m.id = ?`, id);
+export async function getMessage(id: number) {
+  if (!Number.isSafeInteger(id) || id <= 0) return undefined;
+  const row = await q.one<MessageRow>(`${MESSAGE_SELECT} WHERE m.id = $1`, id);
   return row ? toMessage(row) : undefined;
 }
 
 /** Mensagens em ordem decrescente de id (mais novas primeiro). */
-export function listMessages(channelId: string, before: number | null, limit: number) {
+export async function listMessages(channelId: string, before: number | null, limit: number) {
   const rows =
     before === null
-      ? q.all<MessageRow>(`${MESSAGE_SELECT} WHERE m.channel_id = ? ORDER BY m.id DESC LIMIT ?`, channelId, limit)
-      : q.all<MessageRow>(
-          `${MESSAGE_SELECT} WHERE m.channel_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT ?`,
+      ? await q.all<MessageRow>(`${MESSAGE_SELECT} WHERE m.channel_id = $1 ORDER BY m.id DESC LIMIT $2`, channelId, limit)
+      : await q.all<MessageRow>(
+          `${MESSAGE_SELECT} WHERE m.channel_id = $1 AND m.id < $2 ORDER BY m.id DESC LIMIT $3`,
           channelId,
           before,
           limit,
