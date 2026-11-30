@@ -9,7 +9,8 @@ import {
 } from '../attachments.js';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
-import { getAccess, has, Perm, type Access } from '../permissions.js';
+import { getChannelAccess } from '../channel-perms.js';
+import { has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
 import { getChannel, getMessage, getReactions, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
 
@@ -38,10 +39,10 @@ const sendSchema = z
 
 async function requireTextChannel(channelId: string, userId: string): Promise<{ channel: ChannelRow; access: Access }> {
   const channel = await getChannel(channelId);
-  const access = channel ? await getAccess(channel.server_id, userId) : null;
-  if (!channel || !access) throw new HttpError(404, 'Canal não encontrado');
+  const access = channel ? await getChannelAccess(channel.server_id, channel.id, userId) : null;
+  if (!channel || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
   if (channel.type !== 'text') throw new HttpError(400, 'Este canal não aceita mensagens');
-  return { channel, access };
+  return { channel, access: access! };
 }
 
 // Limite simples em memória: 8 mensagens a cada 5 segundos por usuário.
@@ -100,19 +101,21 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     return inserted;
   });
   const message = (await getMessage(row!.id))!;
-  rt.emitToServer(channel.server_id, 'message:new', message);
+  await rt.emitToChannel(channel.server_id, channel.id, 'message:new', message);
   res.status(201).json(message);
 });
 
 messagesRouter.patch('/messages/:id', async (req, res) => {
   const me = currentUserId(req);
   const message = await getMessage(Number(param(req, 'id')));
-  if (!message || !(await getAccess(message.serverId, me))) throw new HttpError(404, 'Mensagem não encontrada');
+  if (!message || !has(await getChannelAccess(message.serverId, message.channelId, me), Perm.VIEW_CHANNEL)) {
+    throw new HttpError(404, 'Mensagem não encontrada');
+  }
   if (message.author.id !== me) throw new HttpError(403, 'Você só pode editar suas próprias mensagens');
   const { content } = parse(contentSchema, req.body);
   await q.run('UPDATE messages SET content = $2, edited_at = $3 WHERE id = $1', message.id, content, Date.now());
   const updated = (await getMessage(message.id))!;
-  rt.emitToServer(message.serverId, 'message:update', updated);
+  await rt.emitToChannel(message.serverId, message.channelId, 'message:update', updated);
   await emitReplyUpdates(message.serverId, message.id);
   res.json(updated);
 });
@@ -120,14 +123,14 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
 messagesRouter.delete('/messages/:id', async (req, res) => {
   const me = currentUserId(req);
   const message = await getMessage(Number(param(req, 'id')));
-  const access = message ? await getAccess(message.serverId, me) : null;
-  if (!message || !access) throw new HttpError(404, 'Mensagem não encontrada');
+  const access = message ? await getChannelAccess(message.serverId, message.channelId, me) : null;
+  if (!message || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Mensagem não encontrada');
   if (message.author.id !== me && !has(access, Perm.MANAGE_MESSAGES)) {
     throw new HttpError(403, 'Você não tem permissão para apagar mensagens de outras pessoas.');
   }
   await q.run('DELETE FROM messages WHERE id = $1', message.id);
   await removeFiles(message.attachments.map((a) => a.id));
-  rt.emitToServer(message.serverId, 'message:delete', { id: message.id, channelId: message.channelId });
+  await rt.emitToChannel(message.serverId, message.channelId, 'message:delete', { id: message.id, channelId: message.channelId });
   await emitReplyUpdates(message.serverId, message.id);
   res.status(204).end();
 });
@@ -136,7 +139,7 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
 async function emitReplyUpdates(serverId: string, originalId: number) {
   for (const id of await listReplyIds(originalId)) {
     const reply = await getMessage(id);
-    if (reply) rt.emitToServer(serverId, 'message:update', reply);
+    if (reply) await rt.emitToChannel(serverId, reply.channelId, 'message:update', reply);
   }
 }
 
@@ -175,14 +178,14 @@ function reactionRateLimit(userId: string) {
 
 async function reactionTarget(messageId: string, userId: string) {
   const message = await getMessage(Number(messageId));
-  const access = message ? await getAccess(message.serverId, userId) : null;
-  if (!message || !access) throw new HttpError(404, 'Mensagem não encontrada');
+  const access = message ? await getChannelAccess(message.serverId, message.channelId, userId) : null;
+  if (!message || !access || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Mensagem não encontrada');
   return { message, access };
 }
 
 async function emitReactions(serverId: string, channelId: string, id: number) {
   const reactions = await getReactions(id);
-  rt.emitToServer(serverId, 'message:reactions', { id, channelId, reactions });
+  await rt.emitToChannel(serverId, channelId, 'message:reactions', { id, channelId, reactions });
   return reactions;
 }
 

@@ -1,4 +1,5 @@
 import { toAttachment } from './attachments.js';
+import type { Overwrite } from './channel-perms.js';
 import { q } from './db.js';
 
 export type ChannelType = 'text' | 'voice' | 'category';
@@ -109,7 +110,7 @@ export const toServer = (s: ServerRow) => ({
   createdAt: s.created_at,
 });
 
-export const toChannel = (c: ChannelRow) => ({
+export const toChannel = (c: ChannelRow, overwrites: Overwrite[] = []) => ({
   id: c.id,
   serverId: c.server_id,
   name: c.name,
@@ -117,7 +118,26 @@ export const toChannel = (c: ChannelRow) => ({
   position: c.position,
   topic: c.topic,
   parentId: c.parent_id,
+  overwrites,
 });
+
+/** Canais do servidor com as exceções de permissão; com `visible`, só os que a pessoa vê. */
+export async function listChannels(serverId: string, visible?: Set<string>) {
+  const [rows, ows] = await Promise.all([
+    q.all<ChannelRow>('SELECT * FROM channels WHERE server_id = $1 ORDER BY position, created_at', serverId),
+    q.all<{ channel_id: string; target_type: 'role' | 'member'; target_id: string; allow: number; deny: number }>(
+      'SELECT o.* FROM channel_overwrites o JOIN channels c ON c.id = o.channel_id WHERE c.server_id = $1',
+      serverId,
+    ),
+  ]);
+  const byChannel = new Map<string, Overwrite[]>();
+  for (const o of ows) {
+    const list = byChannel.get(o.channel_id) ?? [];
+    list.push({ type: o.target_type, id: o.target_id, allow: o.allow, deny: o.deny });
+    byChannel.set(o.channel_id, list);
+  }
+  return rows.filter((c) => !visible || visible.has(c.id)).map((c) => toChannel(c, byChannel.get(c.id) ?? []));
+}
 
 export const toRole = (r: RoleRow) => ({
   id: r.id,

@@ -6,6 +6,7 @@ import {
   Hash,
   HeadphoneOff,
   Headphones,
+  Lock,
   LogOut,
   Mic,
   MicOff,
@@ -33,7 +34,7 @@ import {
   selectChannel,
   watchStream,
 } from '../actions';
-import { can, Perm, useAccess } from '../permissions';
+import { accessOf, can, isPrivateChannel, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls, readLocal, writeLocal } from '../util';
@@ -77,6 +78,9 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
   );
 
   const dnd = useChannelDnd(details, canChannels);
+  const meId = useApp((s) => s.me?.id);
+  // "Gerenciar canais" pode ser dado ou tirado canal a canal.
+  const canManage = (c: Channel) => can(accessOf(details, meId, c.id), Perm.MANAGE_CHANNELS);
 
   const renderChannel = (c: Channel) =>
     c.type === 'text' ? (
@@ -85,7 +89,8 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         channel={c}
         active={c.id === activeChannelId}
         unread={!!unread[c.id]}
-        canManage={canChannels}
+        canManage={canManage(c)}
+        isPrivate={isPrivateChannel(details, c)}
         dnd={dnd.bind(c)}
       />
     ) : (
@@ -95,7 +100,8 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         active={c.id === activeChannelId}
         participants={details.voice[c.id] ?? []}
         members={members}
-        canManage={canChannels}
+        canManage={canManage(c)}
+        isPrivate={isPrivateChannel(details, c)}
         dnd={dnd.bind(c)}
       />
     );
@@ -171,7 +177,7 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
               category={cat}
               collapsed={isCollapsed}
               onToggle={() => toggleCollapsed(cat.id)}
-              canManage={canChannels}
+              canManage={canManage(cat)}
               dnd={dnd.bind(cat)}
             >
               {visible.map(renderChannel)}
@@ -377,12 +383,14 @@ function TextChannelItem({
   active,
   unread,
   canManage,
+  isPrivate,
   dnd,
 }: {
   channel: Channel;
   active: boolean;
   unread: boolean;
   canManage: boolean;
+  isPrivate: boolean;
   dnd: DndProps;
 }) {
   return (
@@ -394,7 +402,10 @@ function TextChannelItem({
       tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && selectChannel(channel.serverId, channel.id)}
     >
-      <Hash size={18} className="channel-icon" />
+      <span className="channel-icon-wrap" title={isPrivate ? 'Canal privado' : undefined}>
+        <Hash size={18} className="channel-icon" />
+        {isPrivate && <Lock size={9} className="channel-lock" aria-label="Canal privado" />}
+      </span>
       <span className="channel-name">{channel.name}</span>
       {canManage && (
         <button
@@ -432,6 +443,7 @@ function VoiceChannelItem({
   participants,
   members,
   canManage,
+  isPrivate,
   dnd,
 }: {
   channel: Channel;
@@ -439,6 +451,7 @@ function VoiceChannelItem({
   participants: VoiceParticipant[];
   members: Map<string, Member>;
   canManage: boolean;
+  isPrivate: boolean;
   dnd: DndProps;
 }) {
   const { connectedHere, speaking } = useVoice(
@@ -457,7 +470,10 @@ function VoiceChannelItem({
         onKeyDown={(e) => e.key === 'Enter' && open()}
         title={connectedHere ? 'Você está neste canal' : 'Entrar no canal de voz'}
       >
-        <Volume2 size={18} className="channel-icon" />
+        <span className="channel-icon-wrap" title={isPrivate ? 'Canal privado' : undefined}>
+          <Volume2 size={18} className="channel-icon" />
+          {isPrivate && <Lock size={9} className="channel-lock" aria-label="Canal privado" />}
+        </span>
         <span className="channel-name">{channel.name}</span>
         {participants.length > 0 && <span className="channel-count">{participants.length}</span>}
         {canManage && (
@@ -526,7 +542,7 @@ function VoicePanel() {
     })),
   );
   const details = useApp((s) => (v.serverId ? s.details[v.serverId] : undefined));
-  const access = useAccess(v.serverId);
+  const access = useAccess(v.serverId, v.channelId);
   if (v.status === 'idle' || !v.serverId || !v.channelId) return null;
 
   const channel = details?.channels.find((c) => c.id === v.channelId);

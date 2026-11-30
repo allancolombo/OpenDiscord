@@ -37,6 +37,15 @@ export interface Channel {
   topic: string | null;
   /** categoria onde o canal está (null = sem categoria) */
   parentId: string | null;
+  /** exceções de permissão deste canal */
+  overwrites: Overwrite[];
+}
+
+export interface Overwrite {
+  type: 'role' | 'member';
+  id: string;
+  allow: number;
+  deny: number;
 }
 
 export interface Role {

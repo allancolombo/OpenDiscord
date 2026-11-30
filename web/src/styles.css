@@ -2961,3 +2961,133 @@ button.member {
 .channel[draggable='true'] {
   -webkit-user-drag: element;
 }
+
+/* S2 · canais privados */
+.channel-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.channel-lock {
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  padding: 1px;
+  border-radius: 3px;
+  background: var(--bg-side);
+  color: var(--text-2);
+  box-sizing: content-box;
+}
+.channel-perms-body {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 16px;
+  margin-top: 12px;
+  min-height: 0;
+}
+.perm-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.perm-targets h4,
+.perm-flags-head strong {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+}
+.perm-target {
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.perm-target:hover {
+  background: var(--bg-hover);
+}
+.perm-target.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+select.perm-add {
+  margin-top: 8px;
+  height: 34px;
+  border-radius: 6px;
+  border: 0;
+  background: var(--bg-rail);
+  color: var(--text-2);
+  padding: 0 8px;
+}
+.perm-flags {
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.perm-flags-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+}
+.perm-flag {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.perm-flag > span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.perm-flag small {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.perm-flag.locked {
+  opacity: 0.55;
+}
+.tri {
+  display: flex;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.tri-btn {
+  width: 30px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+.tri-btn:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+.tri-btn + .tri-btn {
+  border-left: 1px solid var(--border);
+}
+.tri-btn.deny.on {
+  background: var(--red);
+  color: #fff;
+}
+.tri-btn.inherit.on {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.tri-btn.allow.on {
+  background: var(--green);
+  color: #0b0d12;
+}
+@media (max-width: 640px) {
+  .channel-perms-body {
+    grid-template-columns: 1fr;
+  }
+}

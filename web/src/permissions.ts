@@ -4,7 +4,7 @@
  */
 import { useMemo } from 'react';
 import { useApp } from './state';
-import type { Member, Role, ServerDetails } from './types';
+import type { Channel, Member, Overwrite, Role, ServerDetails } from './types';
 
 export const Perm = {
   ADMINISTRATOR: 1 << 0,
@@ -26,9 +26,22 @@ export const Perm = {
   MANAGE_NICKNAMES: 1 << 16,
   MUTE_MEMBERS: 1 << 17,
   DEAFEN_MEMBERS: 1 << 18,
+  VIEW_CHANNEL: 1 << 19,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
+
+/** Permissões que podem ser liberadas ou negadas canal a canal (espelho do servidor). */
+export const CHANNEL_PERMISSIONS =
+  Perm.VIEW_CHANNEL |
+  Perm.MANAGE_CHANNELS |
+  Perm.SEND_MESSAGES |
+  Perm.MANAGE_MESSAGES |
+  Perm.ADD_REACTIONS |
+  Perm.ATTACH_FILES |
+  Perm.CONNECT |
+  Perm.SPEAK |
+  Perm.VIDEO;
 
 export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: string; detail: string }[] }[] = [
   {
@@ -45,7 +58,8 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
         label: 'Gerenciar cargos',
         detail: 'Criar, editar e atribuir cargos abaixo do próprio cargo mais alto.',
       },
-      { flag: Perm.MANAGE_CHANNELS, label: 'Gerenciar canais', detail: 'Criar, renomear e excluir canais.' },
+      { flag: Perm.VIEW_CHANNEL, label: 'Ver canais', detail: 'Ver os canais e ler as mensagens. Dá para tirar canal a canal.' },
+      { flag: Perm.MANAGE_CHANNELS, label: 'Gerenciar canais', detail: 'Criar, renomear, reordenar e excluir canais.' },
       { flag: Perm.CREATE_INVITE, label: 'Convidar pessoas', detail: 'Ver e compartilhar o link de convite.' },
       { flag: Perm.CHANGE_NICKNAME, label: 'Mudar o próprio apelido', detail: 'Usar um nome diferente neste servidor.' },
     ],
@@ -114,7 +128,11 @@ export interface Access {
 const NO_ACCESS: Access = { perms: 0, top: -1, isOwner: false };
 const OWNER_ACCESS: Access = { perms: ALL_PERMISSIONS, top: Number.MAX_SAFE_INTEGER, isOwner: true };
 
-export function accessOf(details: ServerDetails | undefined, userId: string | undefined): Access {
+/**
+ * Permissões de alguém no servidor ou, com channelId, num canal: aplica as exceções
+ * da categoria e depois as do canal (@everyone, cargos, pessoa). Mesmo cálculo do servidor.
+ */
+export function accessOf(details: ServerDetails | undefined, userId: string | undefined, channelId?: string | null): Access {
   if (!details || !userId) return NO_ACCESS;
   if (details.server.ownerId === userId) return OWNER_ACCESS;
   const member = details.members.find((m) => m.id === userId);
@@ -127,8 +145,47 @@ export function accessOf(details: ServerDetails | undefined, userId: string | un
       top = Math.max(top, role.position);
     }
   }
-  if (perms & Perm.ADMINISTRATOR) perms = ALL_PERMISSIONS;
+  if (perms & Perm.ADMINISTRATOR) return { perms: ALL_PERMISSIONS, top, isOwner: false };
+  if (channelId) {
+    const channel = details.channels.find((c) => c.id === channelId);
+    const parent = channel?.parentId ? details.channels.find((c) => c.id === channel.parentId) : undefined;
+    perms = applyOverwrites(perms, [parent?.overwrites ?? [], channel?.overwrites ?? []], details, member.roleIds, userId);
+    if (!(perms & Perm.VIEW_CHANNEL)) perms &= ~CHANNEL_PERMISSIONS;
+  }
   return { perms, top, isOwner: false };
+}
+
+function applyOverwrites(perms: number, layers: Overwrite[][], details: ServerDetails, roleIds: string[], userId: string) {
+  const everyoneId = details.roles.find((r) => r.isDefault)?.id;
+  for (const list of layers) {
+    const ev = list.find((o) => o.type === 'role' && o.id === everyoneId);
+    if (ev) perms = (perms & ~ev.deny) | ev.allow;
+    let deny = 0;
+    let allow = 0;
+    for (const o of list) {
+      if (o.type === 'role' && o.id !== everyoneId && roleIds.includes(o.id)) {
+        deny |= o.deny;
+        allow |= o.allow;
+      }
+    }
+    perms = (perms & ~deny) | allow;
+    const me = list.find((o) => o.type === 'member' && o.id === userId);
+    if (me) perms = (perms & ~me.deny) | me.allow;
+  }
+  return perms;
+}
+
+/** O @everyone não vê o canal (por exceção nele ou na categoria). */
+export function isPrivateChannel(details: ServerDetails, channel: Channel): boolean {
+  const everyoneId = details.roles.find((r) => r.isDefault)?.id;
+  const parent = channel.parentId ? details.channels.find((c) => c.id === channel.parentId) : undefined;
+  let view = true;
+  for (const list of [parent?.overwrites ?? [], channel.overwrites ?? []]) {
+    const ev = list.find((o) => o.type === 'role' && o.id === everyoneId);
+    if (ev?.deny && ev.deny & Perm.VIEW_CHANNEL) view = false;
+    if (ev?.allow && ev.allow & Perm.VIEW_CHANNEL) view = true;
+  }
+  return !view;
 }
 
 export const can = (access: Access, perm: number) => (access.perms & perm) === perm;
@@ -143,16 +200,16 @@ export function outranks(actor: Access, target: Access): boolean {
 export const canManageRole = (actor: Access, role: Role) => !role.isDefault && (actor.isOwner || role.position < actor.top);
 
 /** Permissões do usuário logado num servidor (para usar em componentes). */
-export function useAccess(serverId: string | null | undefined): Access {
+export function useAccess(serverId: string | null | undefined, channelId?: string | null): Access {
   const details = useApp((s) => (serverId ? s.details[serverId] : undefined));
   const meId = useApp((s) => s.me?.id);
-  return useMemo(() => accessOf(details, meId), [details, meId]);
+  return useMemo(() => accessOf(details, meId, channelId), [details, meId, channelId]);
 }
 
 /** Mesmo cálculo fora do React (ações, motor de voz). */
-export function myAccess(serverId: string | null | undefined): Access {
+export function myAccess(serverId: string | null | undefined, channelId?: string | null): Access {
   const s = useApp.getState();
-  return accessOf(serverId ? s.details[serverId] : undefined, s.me?.id);
+  return accessOf(serverId ? s.details[serverId] : undefined, s.me?.id, channelId);
 }
 
 /** Cargos do membro (sem o @everyone), do mais alto para o mais baixo. */

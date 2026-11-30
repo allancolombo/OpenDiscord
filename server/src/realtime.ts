@@ -2,9 +2,10 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifyToken } from './auth.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
-import { getAccess, has, Perm } from './permissions.js';
+import { has, Perm } from './permissions.js';
+import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelIds, type PermSnapshot } from './channel-perms.js';
 import { q } from './db.js';
-import { getChannel, getUser, serverIdsForUser } from './repo.js';
+import { getChannel, getUser, listChannels, serverIdsForUser } from './repo.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -72,17 +73,70 @@ export function closeServerRoom(serverId: string) {
   io?.in(serverRoom(serverId)).socketsLeave(serverRoom(serverId));
 }
 
-export function voiceStates(serverId: string): Record<string, VoiceParticipant[]> {
+/** Quem está em cada canal de voz; com `visible`, só os canais que a pessoa vê. */
+export function voiceStates(serverId: string, visible?: Set<string>): Record<string, VoiceParticipant[]> {
   const out: Record<string, VoiceParticipant[]> = {};
   for (const p of voice.values()) {
-    if (p.serverId === serverId) (out[p.channelId] ??= []).push(p);
+    if (p.serverId === serverId && (!visible || visible.has(p.channelId))) (out[p.channelId] ??= []).push(p);
   }
   for (const list of Object.values(out)) list.sort((a, b) => a.joinedAt - b.joinedAt);
   return out;
 }
 
+/** Pessoas com o app aberto neste servidor agora. */
+function onlineUserIds(serverId: string): string[] {
+  const ids = new Set<string>();
+  for (const socketId of io?.sockets.adapter.rooms.get(serverRoom(serverId)) ?? []) {
+    const userId = io?.sockets.sockets.get(socketId)?.data.userId as string | undefined;
+    if (userId) ids.add(userId);
+  }
+  return [...ids];
+}
+
+async function onlineSnapshot(serverId: string): Promise<{ snap: PermSnapshot; users: string[] } | null> {
+  const users = onlineUserIds(serverId);
+  if (!users.length) return null;
+  const snap = await loadSnapshot(serverId, users);
+  return snap ? { snap, users } : null;
+}
+
+/** Cada pessoa só recebe a situação dos canais de voz que ela vê. */
 function broadcastVoice(serverId: string) {
-  emitToServer(serverId, 'voice:states', { serverId, channels: voiceStates(serverId) });
+  void onlineSnapshot(serverId)
+    .then((res) => {
+      if (!res) return;
+      for (const userId of res.users) {
+        const visible = visibleChannelIds(res.snap, userId);
+        // Lido depois do await: sempre manda o estado mais recente.
+        emitToUser(userId, 'voice:states', { serverId, channels: voiceStates(serverId, visible) });
+      }
+    })
+    .catch((err) => console.error('[voz] estados', err));
+}
+
+/** Evento de um canal (mensagens, digitando…) só para quem vê o canal. */
+export async function emitToChannel(serverId: string, channelId: string, event: string, payload: unknown, exceptUser?: string) {
+  const res = await onlineSnapshot(serverId);
+  if (!res) return;
+  for (const userId of res.users) {
+    if (userId !== exceptUser && canView(res.snap, userId, channelId)) emitToUser(userId, event, payload);
+  }
+}
+
+/**
+ * Manda para cada pessoa online a lista de canais que ela vê. Usado depois de
+ * qualquer mudança em canais, cargos ou exceções: canais podem aparecer e sumir.
+ */
+export async function syncChannels(serverId: string, onlyUsers?: string[]) {
+  const res = await onlineSnapshot(serverId);
+  if (!res) return;
+  const all = await listChannels(serverId);
+  for (const userId of res.users) {
+    if (onlyUsers && !onlyUsers.includes(userId)) continue;
+    const visible = visibleChannelIds(res.snap, userId);
+    emitToUser(userId, 'channels:sync', { serverId, channels: all.filter((c) => visible.has(c.id)) });
+    emitToUser(userId, 'voice:states', { serverId, channels: voiceStates(serverId, visible) });
+  }
 }
 
 function leaveVoice(socketId: string, reason?: string) {
@@ -119,9 +173,10 @@ export function kickVoiceServer(serverId: string, reason: string) {
  */
 export async function enforceVoicePermissions(serverId: string) {
   let changed = false;
-  for (const p of [...voice.values()]) {
-    if (p.serverId !== serverId) continue;
-    const access = await getAccess(serverId, p.userId);
+  const inCall = [...voice.values()].filter((p) => p.serverId === serverId);
+  const snap = inCall.length ? await loadSnapshot(serverId, [...new Set(inCall.map((p) => p.userId))]) : null;
+  for (const p of inCall) {
+    const access = snap ? channelAccess(snap, p.userId, p.channelId) : null;
     if (!voice.has(p.socketId)) continue;
     if (!has(access, Perm.CONNECT)) {
       leaveVoice(p.socketId, 'Você não tem mais permissão para ficar neste canal de voz.');
@@ -143,6 +198,8 @@ export async function enforceVoicePermissions(serverId: string) {
     }
   }
   if (changed) broadcastVoice(serverId);
+  // Cargos e exceções também mudam quais canais cada pessoa vê.
+  await syncChannels(serverId);
 }
 
 /** Quem está numa chamada deste servidor (um usuário só fica em uma chamada por vez). */
@@ -219,10 +276,12 @@ async function handleConnection(socket: Socket) {
   socket.on('typing', (payload: unknown) => {
     const channelId = str(field(payload, 'channelId'));
     if (!channelId) return;
-    void getChannel(channelId).then((channel) => {
-      if (!channel || channel.type !== 'text' || !socket.rooms.has(serverRoom(channel.server_id))) return;
-      socket.to(serverRoom(channel.server_id)).except(userRoom(userId)).emit('typing', { channelId, userId });
-    });
+    void getChannel(channelId)
+      .then(async (channel) => {
+        if (!channel || channel.type !== 'text' || !socket.rooms.has(serverRoom(channel.server_id))) return;
+        await emitToChannel(channel.server_id, channel.id, 'typing', { channelId, userId }, userId);
+      })
+      .catch((err) => console.error('[socket] digitando', err));
   });
 
   socket.on(
@@ -235,9 +294,13 @@ async function handleConnection(socket: Socket) {
         reply({ error: 'Canal de voz não encontrado.' });
         return;
       }
-      const access = await getAccess(channel.server_id, userId);
+      const access = await getChannelAccess(channel.server_id, channel.id, userId);
+      if (!has(access, Perm.VIEW_CHANNEL)) {
+        reply({ error: 'Canal de voz não encontrado.' });
+        return;
+      }
       if (!has(access, Perm.CONNECT)) {
-        reply({ error: 'Você não tem permissão para entrar em canais de voz neste servidor.' });
+        reply({ error: 'Você não tem permissão para entrar neste canal de voz.' });
         return;
       }
       if (!socket.connected) return;
@@ -305,7 +368,7 @@ async function handleConnection(socket: Socket) {
       if (!p) return;
       const wantsUnmute = field(payload, 'muted') === false;
       const wantsVideo = field(payload, 'camera') === true || field(payload, 'screen') === true;
-      const access = wantsUnmute || wantsVideo ? await getAccess(p.serverId, userId) : null;
+      const access = wantsUnmute || wantsVideo ? await getChannelAccess(p.serverId, p.channelId, userId) : null;
       if (!voice.has(socket.id)) return;
 
       for (const key of ['muted', 'deafened', 'camera', 'screen'] as const) {

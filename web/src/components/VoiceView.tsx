@@ -72,7 +72,7 @@ export function VoiceView({ details, channel }: { details: ServerDetails; channe
     })),
   );
   const joined = v.status !== 'idle' && v.channelId === channel.id;
-  const canConnect = can(useAccess(channel.serverId), Perm.CONNECT);
+  const canConnect = can(useAccess(channel.serverId, channel.id), Perm.CONNECT);
 
   const header = (
     <header className="main-header">
@@ -288,13 +288,14 @@ function CallControls() {
     useShallow((s) => ({
       status: s.status,
       serverId: s.serverId,
+      channelId: s.channelId,
       muted: s.muted || s.serverMuted,
       deafened: s.deafened || s.serverDeafened,
       camera: s.camera,
       screen: s.screen,
     })),
   );
-  const videoAllowed = can(useAccess(v.serverId), Perm.VIDEO);
+  const videoAllowed = can(useAccess(v.serverId, v.channelId), Perm.VIDEO);
   const ready = v.status === 'connected' && videoAllowed;
   const micOff = v.muted || v.deafened;
   return (

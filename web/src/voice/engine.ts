@@ -103,7 +103,7 @@ export async function joinVoice(serverId: string, channelId: string) {
   }
 
   useVoice.setState({ ...idleVoice, status: 'connecting', serverId, channelId, selfId: socket.id ?? null });
-  speakAllowed = can(myAccess(serverId), Perm.SPEAK);
+  speakAllowed = can(myAccess(serverId, channelId), Perm.SPEAK);
   // 48 kHz é o que o RNNoise espera e o que o WebRTC usa: evita reamostragem.
   audioCtx = new AudioContext({ sampleRate: 48_000, latencyHint: 'interactive' });
   void audioCtx.resume();
@@ -275,9 +275,9 @@ export async function toggleMute() {
   }
 
   if (!nextMuted && status !== 'idle') {
-    speakAllowed = can(myAccess(serverId), Perm.SPEAK);
+    speakAllowed = can(myAccess(serverId, state().channelId), Perm.SPEAK);
     if (!speakAllowed) {
-      toast('Seu cargo não permite falar neste servidor.');
+      toast('Você não tem permissão para falar neste canal.');
       return;
     }
   }
@@ -306,8 +306,8 @@ export function toggleDeafen() {
 }
 
 function requireVideoPermission(): boolean {
-  if (can(myAccess(state().serverId), Perm.VIDEO)) return true;
-  toast('Seu cargo não permite usar câmera nem transmitir a tela neste servidor.');
+  if (can(myAccess(state().serverId, state().channelId), Perm.VIDEO)) return true;
+  toast('Você não tem permissão para usar câmera nem transmitir a tela neste canal.');
   return false;
 }
 

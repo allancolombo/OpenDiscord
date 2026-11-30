@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-react';
 import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite, updateChannel } from '../actions';
+import { ChannelPermissions } from './ChannelPermissions';
 import { RichText } from './ChatView';
 import { can, Perm, useAccess } from '../permissions';
 import { closeModal, openModal, toast, useApp, type ModalState } from '../state';
@@ -54,6 +55,9 @@ function useChannel(serverId: string, channelId: string) {
 
 function EditChannelModal({ serverId, channelId }: { serverId: string; channelId: string }) {
   const channel = useChannel(serverId, channelId);
+  const details = useApp((s) => s.details[serverId]);
+  const canPerms = can(useAccess(serverId), Perm.MANAGE_ROLES) && can(useAccess(serverId, channelId), Perm.MANAGE_CHANNELS);
+  const [tab, setTab] = useState<'general' | 'perms'>('general');
   const [name, setName] = useState(channel?.name ?? '');
   const [topic, setTopic] = useState(channel?.topic ?? '');
   const [parentId, setParentId] = useState<string | null>(channel?.parentId ?? null);
@@ -71,8 +75,19 @@ function EditChannelModal({ serverId, channelId }: { serverId: string; channelId
   const isText = channel.type === 'text';
   const isCategory = channel.type === 'category';
 
+  const title = isCategory ? 'Editar categoria' : 'Editar canal';
+  if (tab === 'perms' && details) {
+    return (
+      <Modal title={title} subtitle={isText ? `#${channel.name}` : channel.name} wide>
+        <EditChannelTabs tab={tab} setTab={setTab} />
+        <ChannelPermissions details={details} channel={channel} />
+      </Modal>
+    );
+  }
+
   return (
-    <Modal title={isCategory ? 'Editar categoria' : 'Editar canal'}>
+    <Modal title={title} subtitle={isText ? `#${channel.name}` : channel.name}>
+      {canPerms && <EditChannelTabs tab={tab} setTab={setTab} />}
       <form onSubmit={submit}>
         <label className="field">
           <span>{isCategory ? 'Nome da categoria' : 'Nome do canal'}</span>
@@ -115,9 +130,36 @@ function EditChannelModal({ serverId, channelId }: { serverId: string; channelId
   );
 }
 
+function EditChannelTabs({ tab, setTab }: { tab: 'general' | 'perms'; setTab: (t: 'general' | 'perms') => void }) {
+  return (
+    <div className="tabs">
+      <button type="button" className={cls('tab', tab === 'general' && 'active')} onClick={() => setTab('general')}>
+        Geral
+      </button>
+      <button type="button" className={cls('tab', tab === 'perms' && 'active')} onClick={() => setTab('perms')}>
+        Permissões
+      </button>
+    </div>
+  );
+}
+
+function PrivateSwitch({ value, onChange, category }: { value: boolean; onChange: (v: boolean) => void; category?: boolean }) {
+  return (
+    <label className="switch-row">
+      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <strong>{category ? 'Categoria privada' : 'Canal privado'}</strong>
+        <small>
+          Só você, o dono e administradores veem no começo. Depois, libere cargos ou pessoas em Editar &gt; Permissões.
+        </small>
+      </span>
+    </label>
+  );
+}
+
 function ChannelTopicModal({ serverId, channelId }: { serverId: string; channelId: string }) {
   const channel = useChannel(serverId, channelId);
-  const canEdit = can(useAccess(serverId), Perm.MANAGE_CHANNELS);
+  const canEdit = can(useAccess(serverId, channelId), Perm.MANAGE_CHANNELS);
   if (!channel) return null;
   return (
     <Modal title={`#${channel.name}`}>
@@ -253,7 +295,8 @@ function CategorySelect({ serverId, value, onChange }: { serverId: string; value
 
 function CreateCategoryModal({ serverId }: { serverId: string }) {
   const [name, setName] = useState('');
-  const { busy, error, submit } = useSubmit(() => createChannel(serverId, name, 'category'));
+  const [isPrivate, setPrivate] = useState(false);
+  const { busy, error, submit } = useSubmit(() => createChannel(serverId, name, 'category', null, isPrivate));
   return (
     <Modal title="Criar categoria">
       <form onSubmit={submit}>
@@ -261,6 +304,7 @@ function CreateCategoryModal({ serverId }: { serverId: string }) {
           <span>Nome da categoria</span>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nova categoria" maxLength={40} required />
         </label>
+        <PrivateSwitch value={isPrivate} onChange={setPrivate} category />
         {error && <div className="form-error">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={closeModal}>
@@ -288,7 +332,8 @@ function CreateChannelModal({
   const [type, setType] = useState<ChannelType>(initialType);
   const [name, setName] = useState('');
   const [parentId, setParentId] = useState<string | null>(initialParent);
-  const { busy, error, submit } = useSubmit(() => createChannel(serverId, name, type, parentId));
+  const [isPrivate, setPrivate] = useState(false);
+  const { busy, error, submit } = useSubmit(() => createChannel(serverId, name, type, parentId, isPrivate));
 
   return (
     <Modal title="Criar canal">
@@ -327,6 +372,7 @@ function CreateChannelModal({
           </div>
         </label>
         <CategorySelect serverId={serverId} value={parentId} onChange={setParentId} />
+        <PrivateSwitch value={isPrivate} onChange={setPrivate} />
         {error && <div className="form-error">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={closeModal}>

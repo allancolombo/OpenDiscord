@@ -28,10 +28,24 @@ export const Perm = {
   MUTE_MEMBERS: 1 << 17,
   /** ensurdecer outra pessoa em todas as chamadas do servidor */
   DEAFEN_MEMBERS: 1 << 18,
+  /** ver o canal (e as mensagens dele); sem isso o canal some da lista */
+  VIEW_CHANNEL: 1 << 19,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
 
 /** O que o cargo @everyone de um servidor novo pode fazer. */
 export const DEFAULT_EVERYONE_PERMISSIONS =
-  Perm.CREATE_INVITE | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.ATTACH_FILES | Perm.CHANGE_NICKNAME | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;
+  Perm.VIEW_CHANNEL | Perm.CREATE_INVITE | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.ATTACH_FILES | Perm.CHANGE_NICKNAME | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;
+
+/** Permissões que podem ser liberadas ou negadas canal a canal. */
+export const CHANNEL_PERMISSIONS =
+  Perm.VIEW_CHANNEL |
+  Perm.MANAGE_CHANNELS |
+  Perm.SEND_MESSAGES |
+  Perm.MANAGE_MESSAGES |
+  Perm.ADD_REACTIONS |
+  Perm.ATTACH_FILES |
+  Perm.CONNECT |
+  Perm.SPEAK |
+  Perm.VIDEO;

@@ -47,7 +47,7 @@ import {
 
 export function ChatView({ details, channel }: { details: ServerDetails; channel: Channel }) {
   const showMembers = useApp((s) => s.showMembers);
-  const access = useAccess(details.server.id);
+  const access = useAccess(details.server.id, channel.id);
   const canAttach = can(access, Perm.SEND_MESSAGES) && can(access, Perm.ATTACH_FILES);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -131,7 +131,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const data = useApp((s) => s.messages[channel.id]);
   const me = useApp((s) => s.me)!;
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
-  const access = useAccess(details.server.id);
+  const access = useAccess(details.server.id, channel.id);
   const canModerate = can(access, Perm.MANAGE_MESSAGES);
   const canSend = can(access, Perm.SEND_MESSAGES);
   const canReact = can(access, Perm.ADD_REACTIONS);
@@ -701,10 +701,10 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   const [text, setText] = useState(() => drafts.get(channel.id) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTypingSent = useRef(0);
-  const canSend = can(useAccess(details.server.id), Perm.SEND_MESSAGES);
+  const canSend = can(useAccess(details.server.id, channel.id), Perm.SEND_MESSAGES);
   const replying = useApp((s) => s.replying[channel.id]);
   const me = useApp((s) => s.me);
-  const access = useAccess(details.server.id);
+  const access = useAccess(details.server.id, channel.id);
   const canAttach = canSend && can(access, Perm.ATTACH_FILES);
   const files = useApp((s) => s.pendingFiles[channel.id]);
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
@@ -941,7 +941,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           maxLength={2000}
           disabled={!canSend}
           placeholder={
-            canSend ? `Conversar em #${channel.name}` : 'Você não tem permissão para enviar mensagens neste servidor.'
+            canSend ? `Conversar em #${channel.name}` : 'Você não tem permissão para enviar mensagens neste canal.'
           }
           onChange={(e) => {
             const r = expandShortcode(e.target);

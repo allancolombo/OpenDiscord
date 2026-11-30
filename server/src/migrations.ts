@@ -202,4 +202,20 @@ UPDATE channels c
     name: 'ordem dos servidores por pessoa',
     sql: `ALTER TABLE members ADD COLUMN sort_position INTEGER;`,
   },
+  {
+    version: 10,
+    name: 'permissões por canal',
+    sql: `
+CREATE TABLE channel_overwrites (
+  channel_id  TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  target_type TEXT NOT NULL CHECK (target_type IN ('role', 'member')),
+  target_id   TEXT NOT NULL,
+  allow       INTEGER NOT NULL DEFAULT 0,
+  deny        INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (channel_id, target_type, target_id)
+);
+-- Ver canais (1 << 19) passa a valer para todos em todos os servidores.
+UPDATE roles SET permissions = permissions | 524288 WHERE is_default;
+`,
+  },
 ];

@@ -120,7 +120,8 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 | Administrador | Tudo (a hierarquia de cargos continua valendo) |
 | Gerenciar servidor | Renomear, trocar ícone, gerar novo convite |
 | Gerenciar cargos | Criar/editar/atribuir cargos **abaixo** do próprio cargo mais alto |
-| Gerenciar canais | Criar, renomear e excluir canais |
+| Ver canais | Ver os canais e ler as mensagens (dá para tirar canal a canal) |
+| Gerenciar canais | Criar, renomear, reordenar e excluir canais |
 | Convidar pessoas | Ver o link de convite |
 | Mudar o próprio apelido / Gerenciar apelidos | Usar um nome só neste servidor / mudar o de quem está abaixo |
 | Expulsar / Banir membros | Moderação, só sobre quem está abaixo na hierarquia |
@@ -129,6 +130,8 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 | Anexar arquivos | Enviar imagens, vídeos e outros arquivos |
 | Adicionar reações | Colocar um emoji novo numa mensagem (somar-se a uma reação existente é livre) |
 | Conectar / Falar / Vídeo e transmissão | Entrar na voz / usar microfone / câmera e tela |
+
+Cada canal ou categoria pode ter **exceções** para o `@everyone`, um cargo ou uma pessoa (liberar, negar ou padrão), em Editar canal > Permissões. É assim que se fazem canais privados e canais só de leitura.
 
 O dono do servidor tem tudo e não pode ser alvo de ninguém. Ninguém concede uma permissão que não tem. **Todas as regras são validadas no servidor**; no front elas só escondem botões.
 

@@ -195,6 +195,9 @@ function wireSocket(socket: Socket) {
   socket.on('channels:order', ({ serverId, channels }: { serverId: string; channels: Channel[] }) =>
     updateDetails(serverId, (d) => ({ ...d, channels: sortChannels(channels) })),
   );
+  socket.on('channels:sync', ({ serverId, channels }: { serverId: string; channels: Channel[] }) =>
+    applyChannelsSync(serverId, channels),
+  );
   socket.on('servers:order', ({ serverIds }: { serverIds: string[] }) => applyServerOrder(serverIds));
   socket.on('channel:update', (c: Channel) =>
     updateDetails(c.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === c.id ? c : x)) })),
@@ -323,8 +326,8 @@ export function selectChannel(serverId: string, channelId: string) {
 
 export async function openVoiceChannel(serverId: string, channelId: string) {
   selectChannel(serverId, channelId);
-  if (!can(myAccess(serverId), Perm.CONNECT)) {
-    toast('Você não tem permissão para entrar em canais de voz neste servidor.');
+  if (!can(myAccess(serverId, channelId), Perm.CONNECT)) {
+    toast('Você não tem permissão para entrar neste canal de voz.');
     return;
   }
   await joinVoice(serverId, channelId);
@@ -390,6 +393,32 @@ export async function reorderChannels(serverId: string, items: { id: string; pos
     updateDetails(serverId, (d) => ({ ...d, channels: before }));
     toast(errorMessage(err));
   }
+}
+
+/** Lista de canais que a pessoa vê agora (muda com cargos e exceções de permissão). */
+function applyChannelsSync(serverId: string, channels: Channel[]) {
+  const before = useApp.getState().details[serverId]?.channels ?? [];
+  const keep = new Set(channels.map((c) => c.id));
+  updateDetails(serverId, (d) => ({ ...d, channels: sortChannels(channels) }));
+  for (const c of before) if (!keep.has(c.id)) applyChannelDelete(c.id, serverId);
+}
+
+export async function setChannelOverwrite(
+  channel: Channel,
+  target: { type: 'role' | 'member'; id: string },
+  allow: number,
+  deny: number,
+) {
+  const updated = await api<Channel>(`/channels/${channel.id}/permissions/${target.type}/${target.id}`, {
+    method: 'PUT',
+    body: { allow, deny },
+  });
+  updateDetails(channel.serverId, (d) => ({ ...d, channels: d.channels.map((c) => (c.id === updated.id ? updated : c)) }));
+}
+
+export async function removeChannelOverwrite(channel: Channel, target: { type: 'role' | 'member'; id: string }) {
+  const updated = await api<Channel>(`/channels/${channel.id}/permissions/${target.type}/${target.id}`, { method: 'DELETE' });
+  updateDetails(channel.serverId, (d) => ({ ...d, channels: d.channels.map((c) => (c.id === updated.id ? updated : c)) }));
 }
 
 function applyServerOrder(serverIds: string[]) {
@@ -478,8 +507,17 @@ export async function removeServerIcon(serverId: string) {
   applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/icon`, { method: 'DELETE' }));
 }
 
-export async function createChannel(serverId: string, name: string, type: ChannelType, parentId: string | null = null) {
-  const channel = await api<Channel>(`/servers/${serverId}/channels`, { method: 'POST', body: { name, type, parentId } });
+export async function createChannel(
+  serverId: string,
+  name: string,
+  type: ChannelType,
+  parentId: string | null = null,
+  isPrivate = false,
+) {
+  const channel = await api<Channel>(`/servers/${serverId}/channels`, {
+    method: 'POST',
+    body: { name, type, parentId, private: isPrivate || undefined },
+  });
   applyChannelCreate(channel);
   if (type === 'text') selectChannel(serverId, channel.id);
 }

@@ -5,13 +5,15 @@ import { newId, q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { deleteMedia, storeImage } from '../media.js';
 import { removeMember } from '../membership.js';
-import { DEFAULT_EVERYONE_PERMISSIONS } from '../perm-flags.js';
-import { Perm, requireMember, requirePerm } from '../permissions.js';
+import { CHANNEL_PERMISSIONS, DEFAULT_EVERYONE_PERMISSIONS } from '../perm-flags.js';
+import { getChannelAccess, loadSnapshot, visibleChannelIds } from '../channel-perms.js';
+import { has, Perm, requireMember, requirePerm } from '../permissions.js';
 import * as rt from '../realtime.js';
 import {
   getChannel,
   getServer,
   getUser,
+  listChannels,
   listMembers,
   listRoles,
   toChannel,
@@ -45,6 +47,8 @@ const channelSchema = z.object({
     .max(40, 'O nome do canal pode ter no máximo 40 caracteres'),
   type: z.enum(['text', 'voice', 'category'], 'Tipo de canal inválido'),
   parentId: z.string().max(64).nullable().optional(),
+  /** só o @everyone deixa de ver; quem criou continua vendo */
+  private: z.boolean().optional(),
 });
 
 /** A categoria precisa ser deste servidor e ser uma categoria (não existe categoria dentro de categoria). */
@@ -69,11 +73,18 @@ function normalizeChannelName(name: string, type: ChannelType): string {
   return slug || 'canal';
 }
 
+/** "Gerenciar canais" vale canal a canal: uma exceção pode dar ou tirar só daquele canal. */
 async function requireChannelManager(channelId: string, userId: string): Promise<ChannelRow> {
   const channel = await getChannel(channelId);
-  if (!channel) throw new HttpError(404, 'Canal não encontrado');
-  await requirePerm(channel.server_id, userId, Perm.MANAGE_CHANNELS, 'gerenciar canais');
+  const access = channel ? await getChannelAccess(channel.server_id, channel.id, userId) : null;
+  if (!channel || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
+  if (!has(access, Perm.MANAGE_CHANNELS)) throw new HttpError(403, 'Você não tem permissão para gerenciar este canal.');
   return channel;
+}
+
+async function channelOut(channelId: string) {
+  const channel = (await getChannel(channelId))!;
+  return (await listChannels(channel.server_id, new Set([channelId])))[0];
 }
 
 // --- Servidores -------------------------------------------------------------
@@ -177,19 +188,22 @@ serversRouter.post('/servers/join', async (req, res) => {
 
 serversRouter.get('/servers/:id', async (req, res) => {
   const serverId = param(req, 'id');
-  await requireMember(serverId, currentUserId(req));
+  const me = currentUserId(req);
+  await requireMember(serverId, me);
   const server = (await getServer(serverId))!;
+  const snap = (await loadSnapshot(serverId, [me]))!;
+  const visible = visibleChannelIds(snap, me);
   const [channels, roles, members] = await Promise.all([
-    q.all<ChannelRow>('SELECT * FROM channels WHERE server_id = $1 ORDER BY position, created_at', serverId),
+    listChannels(serverId, visible),
     listRoles(serverId),
     listMembers(serverId, rt.isOnline),
   ]);
   res.json({
     server: toServer(server),
-    channels: channels.map(toChannel),
+    channels,
     roles,
     members,
-    voice: rt.voiceStates(serverId),
+    voice: rt.voiceStates(serverId, visible),
   });
 });
 
@@ -332,15 +346,15 @@ serversRouter.put('/servers/:id/channels/order', async (req, res) => {
       await t.run('UPDATE channels SET position = $2, parent_id = $3 WHERE id = $1', item.id, item.position, parentId);
     }
   });
-  const updated = await q.all<ChannelRow>('SELECT * FROM channels WHERE server_id = $1 ORDER BY position, created_at', serverId);
-  const channels = updated.map(toChannel);
-  rt.emitToServer(serverId, 'channels:order', { serverId, channels });
-  res.json(channels);
+  await rt.syncChannels(serverId);
+  const snap = (await loadSnapshot(serverId, [currentUserId(req)]))!;
+  res.json(await listChannels(serverId, visibleChannelIds(snap, currentUserId(req))));
 });
 
 serversRouter.post('/servers/:id/channels', async (req, res) => {
   const serverId = param(req, 'id');
-  await requirePerm(serverId, currentUserId(req), Perm.MANAGE_CHANNELS, 'gerenciar canais');
+  const me = currentUserId(req);
+  const actor = await requirePerm(serverId, me, Perm.MANAGE_CHANNELS, 'gerenciar canais');
   const body = parse(channelSchema, req.body);
   const stats = await q.one<{ n: number; p: number | null }>(
     'SELECT COUNT(*)::int AS n, MAX(position) AS p FROM channels WHERE server_id = $1',
@@ -360,8 +374,26 @@ serversRouter.post('/servers/:id/channels', async (req, res) => {
     parentId,
     Date.now(),
   );
-  const channel = toChannel((await getChannel(id))!);
-  rt.emitToServer(serverId, 'channel:create', channel);
+  if (body.private) {
+    // Canal privado: o @everyone não vê; quem criou continua vendo.
+    const everyone = await q.one<{ id: string }>('SELECT id FROM roles WHERE server_id = $1 AND is_default', serverId);
+    await q.run(
+      `INSERT INTO channel_overwrites (channel_id, target_type, target_id, allow, deny) VALUES ($1, 'role', $2, 0, $3)`,
+      id,
+      everyone!.id,
+      Perm.VIEW_CHANNEL,
+    );
+    if (!actor.isOwner && !has(actor, Perm.ADMINISTRATOR)) {
+      await q.run(
+        `INSERT INTO channel_overwrites (channel_id, target_type, target_id, allow, deny) VALUES ($1, 'member', $2, $3, 0)`,
+        id,
+        me,
+        Perm.VIEW_CHANNEL,
+      );
+    }
+  }
+  const channel = await channelOut(id);
+  await rt.syncChannels(serverId);
   res.status(201).json(channel);
 });
 
@@ -386,8 +418,9 @@ serversRouter.patch('/channels/:id', async (req, res) => {
     if (channel.type !== 'text') throw new HttpError(400, 'Só canais de texto têm tópico.');
     await q.run('UPDATE channels SET topic = $2 WHERE id = $1', channel.id, body.topic || null);
   }
-  const updated = toChannel((await getChannel(channel.id))!);
-  rt.emitToServer(channel.server_id, 'channel:update', updated);
+  const updated = await channelOut(channel.id);
+  // Mudar de categoria pode mudar quem vê o canal.
+  await rt.syncChannels(channel.server_id);
   res.json(updated);
 });
 
@@ -397,5 +430,99 @@ serversRouter.delete('/channels/:id', async (req, res) => {
   // Excluir uma categoria não exclui os canais: eles ficam sem categoria (ON DELETE SET NULL).
   await q.run('DELETE FROM channels WHERE id = $1', channel.id);
   rt.emitToServer(channel.server_id, 'channel:delete', { id: channel.id, serverId: channel.server_id });
+  await rt.syncChannels(channel.server_id);
   res.status(204).end();
+});
+
+// --- Exceções de permissão por canal ---------------------------------------
+
+const overwriteTarget = z.enum(['role', 'member']);
+
+/**
+ * Editar exceções pede "Gerenciar canais" no canal e "Gerenciar cargos" no servidor.
+ * Ninguém libera ou nega o que não tem; cargo só abaixo do próprio cargo mais alto.
+ */
+async function requireOverwriteEditor(req: Parameters<Parameters<typeof serversRouter.put>[1]>[0]) {
+  const me = currentUserId(req);
+  const channel = await requireChannelManager(param(req, 'id'), me);
+  const actor = await requirePerm(channel.server_id, me, Perm.MANAGE_ROLES, 'gerenciar permissões');
+  const targetType = parse(overwriteTarget, param(req, 'type'));
+  const targetId = param(req, 'targetId');
+  if (targetType === 'role') {
+    const role = await q.one<{ position: number; is_default: boolean }>(
+      'SELECT position, is_default FROM roles WHERE id = $1 AND server_id = $2',
+      targetId,
+      channel.server_id,
+    );
+    if (!role) throw new HttpError(404, 'Cargo não encontrado');
+    if (!role.is_default && !actor.isOwner && role.position >= actor.top) {
+      throw new HttpError(403, 'Você só pode mexer em cargos abaixo do seu cargo mais alto.');
+    }
+  } else if (!(await q.one('SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2', channel.server_id, targetId))) {
+    throw new HttpError(404, 'Membro não encontrado');
+  }
+  const inChannel = (await getChannelAccess(channel.server_id, channel.id, me))!;
+  return { channel, actor: inChannel, targetType, targetId };
+}
+
+serversRouter.put('/channels/:id/permissions/:type/:targetId', async (req, res) => {
+  const { channel, actor, targetType, targetId } = await requireOverwriteEditor(req);
+  const mask = z
+    .number()
+    .int()
+    .min(0)
+    .refine((n) => (n & ~CHANNEL_PERMISSIONS) === 0, 'Permissão que não vale por canal');
+  const body = parse(z.object({ allow: mask, deny: mask }), req.body);
+  if (body.allow & body.deny) throw new HttpError(400, 'Uma permissão não pode estar liberada e negada ao mesmo tempo.');
+  const previous = await q.one<{ allow: number; deny: number }>(
+    'SELECT allow, deny FROM channel_overwrites WHERE channel_id = $1 AND target_type = $2 AND target_id = $3',
+    channel.id,
+    targetType,
+    targetId,
+  );
+  const changed = (body.allow ^ (previous?.allow ?? 0)) | (body.deny ^ (previous?.deny ?? 0));
+  if (!actor.isOwner && changed & ~actor.perms) {
+    throw new HttpError(403, 'Você não pode liberar nem negar permissões que você mesmo não tem neste canal.');
+  }
+  if (body.allow === 0 && body.deny === 0) {
+    await q.run(
+      'DELETE FROM channel_overwrites WHERE channel_id = $1 AND target_type = $2 AND target_id = $3',
+      channel.id,
+      targetType,
+      targetId,
+    );
+  } else {
+    await q.run(
+      `INSERT INTO channel_overwrites (channel_id, target_type, target_id, allow, deny) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (channel_id, target_type, target_id) DO UPDATE SET allow = EXCLUDED.allow, deny = EXCLUDED.deny`,
+      channel.id,
+      targetType,
+      targetId,
+      body.allow,
+      body.deny,
+    );
+  }
+  await rt.enforceVoicePermissions(channel.server_id);
+  res.json(await channelOut(channel.id));
+});
+
+serversRouter.delete('/channels/:id/permissions/:type/:targetId', async (req, res) => {
+  const { channel, actor, targetType, targetId } = await requireOverwriteEditor(req);
+  const previous = await q.one<{ allow: number; deny: number }>(
+    'SELECT allow, deny FROM channel_overwrites WHERE channel_id = $1 AND target_type = $2 AND target_id = $3',
+    channel.id,
+    targetType,
+    targetId,
+  );
+  if (previous && !actor.isOwner && (previous.allow | previous.deny) & ~actor.perms) {
+    throw new HttpError(403, 'Você não pode remover exceções com permissões que você mesmo não tem neste canal.');
+  }
+  await q.run(
+    'DELETE FROM channel_overwrites WHERE channel_id = $1 AND target_type = $2 AND target_id = $3',
+    channel.id,
+    targetType,
+    targetId,
+  );
+  await rt.enforceVoicePermissions(channel.server_id);
+  res.json(await channelOut(channel.id));
 });

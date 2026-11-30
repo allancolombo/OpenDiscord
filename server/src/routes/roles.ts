@@ -14,6 +14,7 @@ import {
   requirePerm,
   requireRoleBelow,
 } from '../permissions.js';
+import { getChannelAccess } from '../channel-perms.js';
 import * as rt from '../realtime.js';
 import { MAX_VOICE_PARTICIPANTS } from '../config.js';
 import { getChannel, getRole, listRoleRows, listRoles, memberRoleIds, toPublicUser, toRole, type RoleRow, type UserRow } from '../repo.js';
@@ -108,6 +109,7 @@ rolesRouter.delete('/roles/:id', async (req, res) => {
   requireRoleBelow(actor, role);
   await tx(async (t) => {
     await t.run('DELETE FROM roles WHERE id = $1', role.id);
+    await t.run(`DELETE FROM channel_overwrites WHERE target_type = 'role' AND target_id = $1`, role.id);
     // Fecha o buraco na ordem.
     await t.run(
       'UPDATE roles SET position = position - 1 WHERE server_id = $1 AND position > $2',
@@ -333,7 +335,10 @@ rolesRouter.patch('/servers/:id/members/:userId/voice', async (req, res) => {
       throw new HttpError(404, 'Canal de voz não encontrado.');
     }
     if (channel.id !== participant.channelId) {
-      if (!has(target, Perm.CONNECT)) throw new HttpError(403, 'Esta pessoa não tem permissão para entrar em canais de voz.');
+      const there = await getChannelAccess(serverId, channel.id, targetId);
+      if (!has(there, Perm.VIEW_CHANNEL) || !has(there, Perm.CONNECT)) {
+        throw new HttpError(403, 'Esta pessoa não tem permissão para entrar nesse canal de voz.');
+      }
       if (rt.voiceCount(channel.id) >= MAX_VOICE_PARTICIPANTS) {
         throw new HttpError(409, `Este canal está cheio (máximo de ${MAX_VOICE_PARTICIPANTS} pessoas).`);
       }
