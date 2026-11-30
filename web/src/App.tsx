@@ -14,6 +14,7 @@ import { Logo } from './components/Logo';
 
 export function App() {
   const booting = useApp((s) => s.booting);
+  const bootError = useApp((s) => s.bootError);
   const me = useApp((s) => s.me);
 
   useEffect(() => {
@@ -27,6 +28,7 @@ export function App() {
           <Logo size={56} />
         </span>
         <LoaderCircle size={22} className="spin dim" />
+        {bootError && <p className="dim small">{bootError}</p>}
       </div>
     );
   }

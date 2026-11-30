@@ -6,6 +6,7 @@ export type ModalState =
   | { type: 'createChannel'; serverId: string; channelType: ChannelType }
   | { type: 'invite'; serverId: string }
   | { type: 'renameServer'; serverId: string }
+  | { type: 'voiceSettings' }
   | {
       type: 'confirm';
       title: string;
@@ -24,6 +25,7 @@ export interface ChannelMessages {
 
 export interface AppState {
   booting: boolean;
+  bootError: string | null;
   connected: boolean;
   me: User | null;
   servers: ServerSummary[];
@@ -42,6 +44,7 @@ export interface AppState {
 
 export const initialAppState = (): AppState => ({
   booting: false,
+  bootError: null,
   connected: false,
   me: null,
   servers: [],

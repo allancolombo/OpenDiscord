@@ -4,6 +4,10 @@ import { createChannel, createServer, inviteLink, joinServer, regenerateInvite, 
 import { closeModal, toast, useApp, type ModalState } from '../state';
 import type { ChannelType } from '../types';
 import { cls, errorMessage } from '../util';
+import { useShallow } from 'zustand/react/shallow';
+import { setNoiseMode, setStreamQuality } from '../voice/engine';
+import { NOISE_MODES, STREAM_PRESETS } from '../voice/settings';
+import { useVoice } from '../voice/store';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -26,7 +30,79 @@ export function ModalHost() {
       return <RenameServerModal serverId={modal.serverId} />;
     case 'confirm':
       return <ConfirmModal modal={modal} />;
+    case 'voiceSettings':
+      return <VoiceSettingsModal />;
   }
+}
+
+function VoiceSettingsModal() {
+  const { noise, activeNoise, quality, status, screen } = useVoice(
+    useShallow((s) => ({
+      noise: s.noise,
+      activeNoise: s.activeNoise,
+      quality: s.quality,
+      status: s.status,
+      screen: s.screen,
+    })),
+  );
+  const inCall = status !== 'idle';
+
+  return (
+    <Modal title="Voz e vídeo" subtitle="As mudanças valem na hora, inclusive no meio da chamada.">
+      <div className="field">
+        <span>Supressão de ruído do microfone</span>
+        <div className="choice-list">
+          {NOISE_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={cls('choice', noise === m.id && 'active')}
+              onClick={() => void setNoiseMode(m.id)}
+            >
+              <span>
+                <strong>{m.label}</strong>
+                <small>{m.detail}</small>
+              </span>
+              {noise === m.id && <Check size={18} className="choice-check" />}
+            </button>
+          ))}
+        </div>
+        {inCall && noise === 'ai' && activeNoise && activeNoise !== 'ai' && (
+          <div className="form-error">A IA não carregou neste navegador; o filtro padrão está em uso.</div>
+        )}
+      </div>
+
+      <div className="field">
+        <span>Qualidade da transmissão de tela</span>
+        <div className="choice-list">
+          {STREAM_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={cls('choice', quality === p.id && 'active')}
+              onClick={() => void setStreamQuality(p.id)}
+            >
+              <span>
+                <strong>{p.label}</strong>
+                <small>{p.detail}</small>
+              </span>
+              {quality === p.id && <Check size={18} className="choice-check" />}
+            </button>
+          ))}
+        </div>
+        <p className="field-note">
+          {screen ? 'Aplicado na transmissão em andamento. ' : ''}A mídia vai direto do seu PC para cada pessoa
+          assistindo: com muita gente ou upload fraco, escolha uma qualidade menor.
+        </p>
+      </div>
+
+      <div className="modal-actions">
+        <button className="btn primary" onClick={closeModal}>
+          Pronto
+        </button>
+      </div>
+    </Modal>
+  );
 }
 
 function Modal({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {

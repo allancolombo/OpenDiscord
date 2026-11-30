@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { loadNoiseMode, loadQuality, type NoiseMode, type StreamQuality } from './settings';
 
 export interface RemoteView {
   streams: MediaStream[];
@@ -25,6 +26,11 @@ export interface VoiceState {
   focus: string | null;
   /** incrementa quando faixas mudam dentro de um MediaStream (o objeto continua o mesmo) */
   version: number;
+  /** preferências (salvas no navegador) */
+  noise: NoiseMode;
+  quality: StreamQuality;
+  /** modo de ruído realmente ativo no microfone agora (a IA pode cair para o padrão) */
+  activeNoise: NoiseMode | null;
 }
 
 export const idleVoice = {
@@ -40,6 +46,7 @@ export const idleVoice = {
   speaking: {},
   connStates: {},
   focus: null,
+  activeNoise: null,
 };
 
 export const useVoice = create<VoiceState>(() => ({
@@ -47,4 +54,6 @@ export const useVoice = create<VoiceState>(() => ({
   muted: false,
   deafened: false,
   version: 0,
+  noise: loadNoiseMode(),
+  quality: loadQuality(),
 }));

@@ -1,5 +1,5 @@
 import type { Socket } from 'socket.io-client';
-import { api, getToken, onUnauthorized, setToken } from './api';
+import { api, ApiError, getToken, onUnauthorized, setToken } from './api';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { initialAppState, openModal, toast, updateDetails, useApp, type AppState } from './state';
 import type {
@@ -28,21 +28,34 @@ onUnauthorized(() => {
 // Sessão
 // ---------------------------------------------------------------------------
 
+let bootstrapped = false;
+
 export async function bootstrap() {
+  // O StrictMode do React roda efeitos duas vezes em dev: sem isso abriríamos dois sockets.
+  if (bootstrapped) return;
+  bootstrapped = true;
   const token = getToken();
   if (!token) {
     useApp.setState({ booting: false });
     return;
   }
-  try {
-    const me = await api<User>('/auth/me');
-    await startSession(me, token);
-  } catch {
-    setToken(null);
-    useApp.setState({ me: null });
-  } finally {
-    useApp.setState({ booting: false });
+  // Só um 401 invalida a sessão. Servidor fora do ar/reiniciando: tenta de novo sem deslogar.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const me = await api<User>('/auth/me');
+      await startSession(me, token);
+      break;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setToken(null);
+        useApp.setState({ me: null });
+        break;
+      }
+      useApp.setState({ bootError: 'Não foi possível falar com o servidor. Tentando de novo…' });
+      await new Promise((r) => setTimeout(r, Math.min(1500 * attempt, 10_000)));
+    }
   }
+  useApp.setState({ booting: false, bootError: null });
 }
 
 export async function login(username: string, password: string) {

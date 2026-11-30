@@ -1,4 +1,4 @@
-import { useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   HeadphoneOff,
@@ -11,13 +11,24 @@ import {
   PhoneOff,
   ScreenShare,
   ScreenShareOff,
+  Settings2,
   Video,
   VideoOff,
   Volume2,
 } from 'lucide-react';
+import { openModal } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
-import { joinVoice, leaveVoice, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
+import {
+  inboundVideoStats,
+  joinVoice,
+  leaveVoice,
+  toggleCamera,
+  toggleDeafen,
+  toggleMute,
+  toggleScreen,
+} from '../voice/engine';
+import { presetById } from '../voice/settings';
 import { useVoice, type RemoteView } from '../voice/store';
 import { Avatar } from './Avatar';
 import { VideoView } from './Media';
@@ -203,6 +214,11 @@ function Tile({
       {kind === 'screen' && (
         <div className="tile-badges">
           <span className="badge-live">AO VIVO</span>
+          {isSelf ? (
+            <SelfStreamInfo />
+          ) : (
+            showVideo && videoTrack && <StreamStats socketId={p.socketId} track={videoTrack} />
+          )}
         </div>
       )}
 
@@ -218,6 +234,40 @@ function Tile({
         {document.fullscreenElement === ref.current && ref.current ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
       </button>
     </div>
+  );
+}
+
+/** O que está chegando de verdade: ajuda a saber se a lentidão é rede/CPU de quem transmite. */
+function StreamStats({ socketId, track }: { socketId: string; track: MediaStreamTrack }) {
+  const [stats, setStats] = useState<{ width: number; height: number; fps: number; codec: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      const s = await inboundVideoStats(socketId, track);
+      if (alive) setStats(s);
+    };
+    void poll();
+    const t = window.setInterval(poll, 1000);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [socketId, track]);
+  if (!stats || !stats.height) return null;
+  return (
+    <span className={cls('stream-stats', stats.fps > 0 && stats.fps < 12 && 'low')}>
+      {stats.height}p · {stats.fps} fps{stats.codec ? ` · ${stats.codec}` : ''}
+    </span>
+  );
+}
+
+function SelfStreamInfo() {
+  const quality = useVoice((s) => s.quality);
+  const preset = presetById(quality);
+  return (
+    <span className="stream-stats">
+      {preset.label} · {preset.height}p{preset.fps}
+    </span>
   );
 }
 
@@ -261,6 +311,14 @@ function CallControls() {
       >
         {v.screen ? <ScreenShareOff size={20} /> : <ScreenShare size={20} />}
         <span>{v.screen ? 'Parar transmissão' : 'Transmitir tela'}</span>
+      </button>
+      <button
+        className="call-btn"
+        onClick={() => openModal({ type: 'voiceSettings' })}
+        title="Voz e vídeo: supressão de ruído e qualidade da transmissão"
+        aria-label="Configurações de voz e vídeo"
+      >
+        <Settings2 size={22} />
       </button>
       <button className="call-btn danger" onClick={leaveVoice} title="Sair da chamada" aria-label="Sair da chamada">
         <PhoneOff size={22} />

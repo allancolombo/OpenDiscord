@@ -8,10 +8,25 @@
  *
  * Renegociação usa o padrão "perfect negotiation" do W3C, então qualquer lado
  * pode ligar câmera/tela a qualquer momento sem colisão de ofertas.
+ *
+ * Desempenho da transmissão: a captura é limitada ao preset escolhido
+ * (resolução/FPS), cada envio tem teto de bitrate, o vídeo de tela prefere
+ * H.264 (normalmente com aceleração por hardware) e o "contentHint" decide se,
+ * sob aperto, o navegador sacrifica resolução (fluido) ou FPS (texto nítido).
  */
 import type { Socket } from 'socket.io-client';
 import { findParticipant, toast } from '../state';
 import { getSocket } from '../socket';
+import { createMic, type MicPipeline } from './mic';
+import {
+  CAMERA_ENCODING,
+  presetById,
+  saveNoiseMode,
+  saveQuality,
+  type NoiseMode,
+  type StreamPreset,
+  type StreamQuality,
+} from './settings';
 import { idleVoice, useVoice } from './store';
 
 type Slot = 'mic' | 'cam' | 'screenVideo' | 'screenAudio';
@@ -57,13 +72,8 @@ let userContainer: MediaStream | null = null;
 let screenContainer: MediaStream | null = null;
 let iceServers: RTCIceServer[] = [];
 let audioCtx: AudioContext | null = null;
+let micPipe: MicPipeline | null = null;
 let speakTimer: number | null = null;
-
-const MIC_CONSTRAINTS: MediaTrackConstraints = {
-  echoCancellation: true,
-  noiseSuppression: true,
-  autoGainControl: true,
-};
 
 const state = () => useVoice.getState();
 
@@ -87,27 +97,26 @@ export async function joinVoice(serverId: string, channelId: string) {
   }
 
   useVoice.setState({ ...idleVoice, status: 'connecting', serverId, channelId, selfId: socket.id ?? null });
-  audioCtx = new AudioContext();
+  // 48 kHz é o que o RNNoise espera e o que o WebRTC usa: evita reamostragem.
+  audioCtx = new AudioContext({ sampleRate: 48_000, latencyHint: 'interactive' });
   void audioCtx.resume();
   userContainer = new MediaStream();
   screenContainer = new MediaStream();
 
-  try {
-    const mic = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
-    tracks.mic = mic.getAudioTracks()[0];
-  } catch {
-    toast('Não foi possível acessar o microfone. Você entrou sem áudio.');
-  }
+  const ctx = audioCtx;
+  const pipe = await openMic(ctx);
 
   // O usuário pode ter saído/trocado de canal enquanto o navegador pedia permissão.
-  if (state().channelId !== channelId || state().status !== 'connecting') {
-    tracks.mic?.stop();
-    delete tracks.mic;
+  if (state().channelId !== channelId || state().status !== 'connecting' || audioCtx !== ctx) {
+    pipe?.dispose();
     return;
   }
-
-  applyMicEnabled();
-  if (tracks.mic && socket.id) ensureMeter(socket.id, tracks.mic);
+  if (pipe) {
+    micPipe = pipe;
+    tracks.mic = pipe.track;
+    applyMicEnabled();
+    if (socket.id) ensureMeter(socket.id, pipe.track);
+  }
 
   let res: { ok?: boolean; error?: string; peers?: { socketId: string }[]; iceServers?: RTCIceServer[] };
   try {
@@ -154,6 +163,8 @@ function cleanup() {
     tracks[slot]?.stop();
     delete tracks[slot];
   }
+  micPipe?.dispose();
+  micPipe = null;
   for (const m of meters.values()) m.source.disconnect();
   meters.clear();
   pending = [];
@@ -167,8 +178,48 @@ function cleanup() {
 }
 
 // ---------------------------------------------------------------------------
-// Controles locais
+// Microfone e supressão de ruído
 // ---------------------------------------------------------------------------
+
+async function openMic(ctx: AudioContext): Promise<MicPipeline | null> {
+  const wanted = state().noise;
+  try {
+    const pipe = await createMic(ctx, wanted);
+    if (wanted === 'ai' && pipe.mode !== 'ai') {
+      toast('A supressão de ruído por IA não funcionou neste navegador; usando o filtro padrão.');
+    }
+    useVoice.setState({ activeNoise: pipe.mode });
+    return pipe;
+  } catch {
+    toast('Não foi possível acessar o microfone. Você entrou sem áudio.');
+    return null;
+  }
+}
+
+/** Troca o microfone em uso (ex.: mudou o modo de ruído) sem renegociar. */
+function replaceMic(pipe: MicPipeline) {
+  const old = micPipe;
+  micPipe = pipe;
+  setSlot('mic', pipe.track);
+  old?.dispose();
+  applyMicEnabled();
+  const selfId = state().selfId;
+  if (selfId) ensureMeter(selfId, pipe.track);
+}
+
+export async function setNoiseMode(mode: NoiseMode) {
+  saveNoiseMode(mode);
+  useVoice.setState({ noise: mode });
+  if (state().status === 'idle' || !audioCtx || !micPipe) return;
+  const ctx = audioCtx;
+  const pipe = await openMic(ctx);
+  if (!pipe) return;
+  if (audioCtx !== ctx || state().status === 'idle') {
+    pipe.dispose();
+    return;
+  }
+  replaceMic(pipe);
+}
 
 const effectiveMuted = () => state().muted || state().deafened || !tracks.mic;
 
@@ -188,17 +239,10 @@ export async function toggleMute() {
   // Desmutar enquanto ensurdecido também tira o ensurdecer.
   const nextMuted = deafened ? false : !muted;
 
-  if (!nextMuted && status === 'connected' && !tracks.mic) {
-    try {
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
-      const track = mic.getAudioTracks()[0]!;
-      setSlot('mic', track);
-      const selfId = state().selfId;
-      if (selfId) ensureMeter(selfId, track);
-    } catch {
-      toast('Microfone indisponível.');
-      return;
-    }
+  if (!nextMuted && status === 'connected' && !tracks.mic && audioCtx) {
+    const pipe = await openMic(audioCtx);
+    if (!pipe) return;
+    replaceMic(pipe);
   }
 
   useVoice.setState({ muted: nextMuted, deafened: false });
@@ -212,6 +256,10 @@ export function toggleDeafen() {
   sendUpdate();
 }
 
+// ---------------------------------------------------------------------------
+// Câmera
+// ---------------------------------------------------------------------------
+
 export async function toggleCamera() {
   if (state().status !== 'connected') return;
   if (state().camera) {
@@ -220,13 +268,14 @@ export async function toggleCamera() {
   }
   try {
     const media = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+      video: { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 30, max: 30 } },
     });
     const track = media.getVideoTracks()[0]!;
     if (state().status !== 'connected') {
       track.stop();
       return;
     }
+    track.contentHint = 'motion';
     track.addEventListener('ended', () => {
       if (tracks.cam === track) stopCamera();
     });
@@ -244,6 +293,21 @@ function stopCamera() {
   sendUpdate();
 }
 
+// ---------------------------------------------------------------------------
+// Transmissão de tela
+// ---------------------------------------------------------------------------
+
+const screenEncoding = (p: StreamPreset): RTCRtpEncodingParameters => ({
+  maxBitrate: p.maxBitrate,
+  maxFramerate: p.fps,
+});
+
+const screenConstraints = (p: StreamPreset): MediaTrackConstraints => ({
+  width: { max: p.width },
+  height: { max: p.height },
+  frameRate: { ideal: p.fps, max: p.fps },
+});
+
 export async function toggleScreen() {
   if (state().status !== 'connected') return;
   if (state().screen) {
@@ -254,23 +318,33 @@ export async function toggleScreen() {
     toast('Este navegador não suporta transmissão de tela.');
     return;
   }
+  const preset = presetById(state().quality);
   try {
-    const media = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: 30, max: 60 } },
-      audio: true,
-    });
+    // Opções extras do Chrome: não oferecer a própria aba (evita o "espelho infinito")
+    // e permitir áudio do sistema/aba. Navegadores que não conhecem ignoram.
+    const options = {
+      video: screenConstraints(preset),
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      selfBrowserSurface: 'exclude',
+      surfaceSwitching: 'include',
+      systemAudio: 'include',
+    } as DisplayMediaStreamOptions;
+    const media = await navigator.mediaDevices.getDisplayMedia(options);
     const video = media.getVideoTracks()[0]!;
     const audio = media.getAudioTracks()[0] ?? null;
     if (state().status !== 'connected') {
       media.getTracks().forEach((t) => t.stop());
       return;
     }
+    video.contentHint = preset.hint;
     // O usuário pode encerrar pelo botão "Parar de compartilhar" do navegador.
     video.addEventListener('ended', () => {
       if (tracks.screenVideo === video) stopScreen();
     });
     setSlot('screenVideo', video);
     setSlot('screenAudio', audio);
+    // Envios já existentes (de uma transmissão anterior) recebem o preset atual.
+    applyEncodingToAll('screenVideo', screenEncoding(preset));
     useVoice.setState({ screen: true, localScreen: new MediaStream([video]) });
     sendUpdate();
   } catch (err) {
@@ -290,8 +364,85 @@ function stopScreen() {
   sendUpdate();
 }
 
+/** Muda a qualidade; se estiver transmitindo, aplica na hora (sem reiniciar a transmissão). */
+export async function setStreamQuality(quality: StreamQuality) {
+  saveQuality(quality);
+  useVoice.setState({ quality });
+  const video = tracks.screenVideo;
+  if (!video) return;
+  const preset = presetById(quality);
+  video.contentHint = preset.hint;
+  try {
+    await video.applyConstraints(screenConstraints(preset));
+  } catch (err) {
+    console.warn('[voz] applyConstraints', err);
+  }
+  applyEncodingToAll('screenVideo', screenEncoding(preset));
+}
+
+// ---------------------------------------------------------------------------
+// Envio de faixas
+// ---------------------------------------------------------------------------
+
+const containerFor = (slot: Slot) => (slot === 'mic' || slot === 'cam' ? userContainer : screenContainer);
+
+function encodingFor(slot: Slot): RTCRtpEncodingParameters | null {
+  if (slot === 'cam') return CAMERA_ENCODING;
+  if (slot === 'screenVideo') return screenEncoding(presetById(state().quality));
+  return null;
+}
+
+/** Coloca H.264 (e depois VP8) na frente: costuma ter codificação por hardware e menos latência. */
+function preferFastCodecs(transceiver: RTCRtpTransceiver) {
+  if (typeof transceiver.setCodecPreferences !== 'function') return;
+  const caps = RTCRtpReceiver.getCapabilities?.('video');
+  if (!caps) return;
+  const order = ['video/H264', 'video/VP8'];
+  const rank = (mime: string) => {
+    const i = order.indexOf(mime);
+    return i === -1 ? order.length : i;
+  };
+  try {
+    transceiver.setCodecPreferences([...caps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType)));
+  } catch (err) {
+    console.warn('[voz] setCodecPreferences', err);
+  }
+}
+
+function addSender(peer: Peer, slot: Slot, track: MediaStreamTrack, container: MediaStream): RTCRtpSender {
+  const encoding = encodingFor(slot);
+  if (!encoding) return peer.pc.addTrack(track, container);
+  // Vídeo usa addTransceiver para já nascer com teto de bitrate/FPS.
+  const transceiver = peer.pc.addTransceiver(track, {
+    direction: 'sendonly',
+    streams: [container],
+    sendEncodings: [encoding],
+  });
+  if (slot === 'screenVideo') preferFastCodecs(transceiver);
+  return transceiver.sender;
+}
+
+async function applyEncoding(sender: RTCRtpSender, encoding: RTCRtpEncodingParameters) {
+  try {
+    const params = sender.getParameters();
+    // Antes da primeira negociação a lista pode vir vazia; aí vale o sendEncodings inicial.
+    if (!params.encodings?.length) return;
+    params.encodings[0] = { ...params.encodings[0], ...encoding };
+    await sender.setParameters(params);
+  } catch (err) {
+    console.warn('[voz] setParameters', err);
+  }
+}
+
+function applyEncodingToAll(slot: Slot, encoding: RTCRtpEncodingParameters) {
+  for (const peer of peers.values()) {
+    const sender = peer.senders[slot];
+    if (sender) void applyEncoding(sender, encoding);
+  }
+}
+
 /**
- * Troca a faixa de um "slot" em todas as conexões. A primeira vez usa addTrack
+ * Troca a faixa de um "slot" em todas as conexões. A primeira vez cria o envio
  * (gera renegociação); depois usa replaceTrack, que não precisa renegociar.
  */
 function setSlot(slot: Slot, track: MediaStreamTrack | null) {
@@ -304,11 +455,9 @@ function setSlot(slot: Slot, track: MediaStreamTrack | null) {
   for (const peer of peers.values()) {
     const sender = peer.senders[slot];
     if (sender) void sender.replaceTrack(track).catch((e) => console.warn('[voz] replaceTrack', e));
-    else if (track && container) peer.senders[slot] = peer.pc.addTrack(track, container);
+    else if (track && container) peer.senders[slot] = addSender(peer, slot, track, container);
   }
 }
-
-const containerFor = (slot: Slot) => (slot === 'mic' || slot === 'cam' ? userContainer : screenContainer);
 
 // ---------------------------------------------------------------------------
 // Conexões P2P
@@ -379,7 +528,7 @@ function createPeer(remoteId: string): Peer {
   for (const slot of SLOTS) {
     const track = tracks[slot];
     const container = containerFor(slot);
-    if (track && container) peer.senders[slot] = pc.addTrack(track, container);
+    if (track && container) peer.senders[slot] = addSender(peer, slot, track, container);
   }
   useVoice.setState((s) => ({ connStates: { ...s.connStates, [remoteId]: pc.connectionState } }));
   armIceWatchdog(peer, 10_000);
@@ -472,6 +621,36 @@ function handleSignal(from: string, data: SignalData) {
       console.warn('[voz] sinalização', err);
     }
   });
+}
+
+/** Resolução e FPS que estão chegando de verdade de uma faixa de vídeo remota. */
+export async function inboundVideoStats(
+  socketId: string,
+  track: MediaStreamTrack,
+): Promise<{ width: number; height: number; fps: number; codec: string } | null> {
+  const peer = peers.get(socketId);
+  if (!peer) return null;
+  try {
+    const report = await peer.pc.getStats(track);
+    let inbound: Record<string, unknown> | undefined;
+    report.forEach((s: Record<string, unknown>) => {
+      if (s.type === 'inbound-rtp' && s.kind === 'video') inbound = s;
+    });
+    if (!inbound) return null;
+    let codec = '';
+    if (typeof inbound.codecId === 'string') {
+      const c = report.get(inbound.codecId) as { mimeType?: string } | undefined;
+      codec = c?.mimeType?.replace('video/', '') ?? '';
+    }
+    return {
+      width: Number(inbound.frameWidth ?? 0),
+      height: Number(inbound.frameHeight ?? 0),
+      fps: Math.round(Number(inbound.framesPerSecond ?? 0)),
+      codec,
+    };
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------

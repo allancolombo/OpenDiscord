@@ -13,6 +13,7 @@ import {
   Plus,
   ScreenShare,
   ScreenShareOff,
+  Settings2,
   Signal,
   Trash,
   UserPlus,
@@ -364,6 +365,14 @@ function UserPanel() {
         aria-label={deafened ? 'Ativar áudio' : 'Desativar áudio'}
       >
         {deafened ? <HeadphoneOff size={18} /> : <Headphones size={18} />}
+      </button>
+      <button
+        className="icon-btn"
+        title="Voz e vídeo"
+        aria-label="Configurações de voz e vídeo"
+        onClick={() => openModal({ type: 'voiceSettings' })}
+      >
+        <Settings2 size={18} />
       </button>
       <button
         className="icon-btn"
