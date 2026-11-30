@@ -166,4 +166,12 @@ UPDATE roles SET permissions = permissions | 32768 WHERE is_default;
     name: 'tópico do canal',
     sql: `ALTER TABLE channels ADD COLUMN topic TEXT;`,
   },
+  {
+    version: 7,
+    name: 'silenciar e ensurdecer no servidor',
+    sql: `
+ALTER TABLE members ADD COLUMN voice_muted BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE members ADD COLUMN voice_deafened BOOLEAN NOT NULL DEFAULT FALSE;
+`,
+  },
 ];

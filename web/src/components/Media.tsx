@@ -105,7 +105,7 @@ function AudioSink({
 /** Toca o áudio de todos os participantes remotos, em qualquer tela do app. */
 export function VoiceAudioLayer() {
   const remotes = useVoice((s) => s.remotes);
-  const deafened = useVoice((s) => s.deafened);
+  const deafened = useVoice((s) => s.deafened || s.serverDeafened);
   const sinkId = useVoice((s) => s.outputDevice);
   const userAudio = useUserAudio();
   useVoice((s) => s.version);

@@ -15,7 +15,8 @@ import {
   requireRoleBelow,
 } from '../permissions.js';
 import * as rt from '../realtime.js';
-import { getRole, listRoleRows, listRoles, memberRoleIds, toPublicUser, toRole, type RoleRow, type UserRow } from '../repo.js';
+import { MAX_VOICE_PARTICIPANTS } from '../config.js';
+import { getChannel, getRole, listRoleRows, listRoles, memberRoleIds, toPublicUser, toRole, type RoleRow, type UserRow } from '../repo.js';
 
 export const rolesRouter = Router();
 
@@ -287,4 +288,83 @@ rolesRouter.post('/servers/:id/members/:userId/disconnect', async (req, res) => 
   }
   rt.kickVoiceUser(serverId, targetId, 'Você foi desconectado da chamada por um moderador.');
   res.status(204).end();
+});
+
+/**
+ * Moderação de voz: silenciar/ensurdecer no servidor e mover entre canais de voz.
+ * Silenciar e ensurdecer ficam guardados no membro e valem em todas as chamadas do
+ * servidor até um moderador desfazer.
+ */
+rolesRouter.patch('/servers/:id/members/:userId/voice', async (req, res) => {
+  const serverId = param(req, 'id');
+  const targetId = param(req, 'userId');
+  const me = currentUserId(req);
+  const body = parse(
+    z
+      .object({
+        mute: z.boolean().optional(),
+        deaf: z.boolean().optional(),
+        channelId: z.string().max(64).optional(),
+      })
+      .refine((b) => b.mute !== undefined || b.deaf !== undefined || b.channelId !== undefined, 'Nada para alterar'),
+    req.body,
+  );
+  const actor = await requireMember(serverId, me);
+  const target = await getAccess(serverId, targetId);
+  if (!target) throw new HttpError(404, 'Membro não encontrado');
+  if (body.mute !== undefined && !has(actor, Perm.MUTE_MEMBERS)) {
+    throw new HttpError(403, 'Você não tem permissão para silenciar membros.');
+  }
+  if (body.deaf !== undefined && !has(actor, Perm.DEAFEN_MEMBERS)) {
+    throw new HttpError(403, 'Você não tem permissão para ensurdecer membros.');
+  }
+  if (body.channelId !== undefined && targetId !== me && !has(actor, Perm.MOVE_MEMBERS)) {
+    throw new HttpError(403, 'Você não tem permissão para mover membros.');
+  }
+  if (targetId !== me && !outranks(actor, target)) {
+    throw new HttpError(403, 'Você só pode moderar quem está abaixo de você na hierarquia.');
+  }
+
+  const participant = rt.voiceParticipant(serverId, targetId);
+  if (body.channelId !== undefined) {
+    if (!participant) throw new HttpError(409, 'Esta pessoa não está numa chamada deste servidor.');
+    const channel = await getChannel(body.channelId);
+    if (!channel || channel.server_id !== serverId || channel.type !== 'voice') {
+      throw new HttpError(404, 'Canal de voz não encontrado.');
+    }
+    if (channel.id !== participant.channelId) {
+      if (!has(target, Perm.CONNECT)) throw new HttpError(403, 'Esta pessoa não tem permissão para entrar em canais de voz.');
+      if (rt.voiceCount(channel.id) >= MAX_VOICE_PARTICIPANTS) {
+        throw new HttpError(409, `Este canal está cheio (máximo de ${MAX_VOICE_PARTICIPANTS} pessoas).`);
+      }
+    }
+  }
+
+  let state = { serverMuted: false, serverDeafened: false };
+  if (body.mute !== undefined || body.deaf !== undefined) {
+    const row = await q.one<{ voice_muted: boolean; voice_deafened: boolean }>(
+      `UPDATE members
+          SET voice_muted = COALESCE($3, voice_muted), voice_deafened = COALESCE($4, voice_deafened)
+        WHERE server_id = $1 AND user_id = $2
+        RETURNING voice_muted, voice_deafened`,
+      serverId,
+      targetId,
+      body.mute ?? null,
+      body.deaf ?? null,
+    );
+    if (!row) throw new HttpError(404, 'Membro não encontrado');
+    state = { serverMuted: row.voice_muted, serverDeafened: row.voice_deafened };
+    rt.applyVoiceModeration(serverId, targetId, state);
+  } else {
+    const row = await q.one<{ voice_muted: boolean; voice_deafened: boolean }>(
+      'SELECT voice_muted, voice_deafened FROM members WHERE server_id = $1 AND user_id = $2',
+      serverId,
+      targetId,
+    );
+    state = { serverMuted: !!row?.voice_muted, serverDeafened: !!row?.voice_deafened };
+  }
+  if (body.channelId !== undefined && participant && body.channelId !== participant.channelId) {
+    rt.moveVoiceUser(participant, body.channelId);
+  }
+  res.json(state);
 });

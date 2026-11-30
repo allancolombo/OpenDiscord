@@ -109,7 +109,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 - Servidores com **ícone** e convite por código ou link (`/?convite=CODIGO`)
 - **Cargos com permissões** (estilo Discord): `@everyone`, cargos com cor, ordem e destaque na lista de membros; expulsar, banir/desbanir e desconectar da chamada
 - Canais de texto: histórico com rolagem infinita, responder, reações, seletor de emoji, anexos (arrastar, colar ou escolher), editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
-- Canais de voz: escolha de microfone, saída de áudio e câmera, teste de microfone, **supressão de ruído por IA** (RNNoise), ensurdecer, indicador de fala, câmera e **transmissão de tela** com presets de qualidade
+- Canais de voz: escolha de microfone, saída de áudio e câmera, teste de microfone, **supressão de ruído por IA** (RNNoise), volume por pessoa e silenciar para mim, ensurdecer, moderação (silenciar, ensurdecer e mover pessoas), indicador de fala, câmera e **transmissão de tela** com presets de qualidade
 - **Sons** de entrar/sair, mutar, ensurdecer, transmissão e mensagem nova (com volume e liga/desliga por tipo)
 
 ### Permissões
@@ -122,7 +122,8 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 | Gerenciar canais | Criar, renomear e excluir canais |
 | Convidar pessoas | Ver o link de convite |
 | Mudar o próprio apelido / Gerenciar apelidos | Usar um nome só neste servidor / mudar o de quem está abaixo |
-| Expulsar / Banir / Desconectar membros | Moderação, só sobre quem está abaixo na hierarquia |
+| Expulsar / Banir membros | Moderação, só sobre quem está abaixo na hierarquia |
+| Mover membros / Silenciar membros / Ensurdecer membros | Mover entre canais de voz ou desconectar / desligar o microfone / impedir de ouvir e falar, em todas as chamadas do servidor (só sobre quem está abaixo) |
 | Enviar mensagens / Gerenciar mensagens | Escrever / apagar mensagens de outros e limpar reações |
 | Anexar arquivos | Enviar imagens, vídeos e outros arquivos |
 | Adicionar reações | Colocar um emoji novo numa mensagem (somar-se a uma reação existente é livre) |

@@ -829,6 +829,17 @@ export async function unbanMember(serverId: string, userId: string) {
   await api(`/servers/${serverId}/bans/${userId}`, { method: 'DELETE' });
 }
 
+export async function moderateVoice(
+  serverId: string,
+  userId: string,
+  body: { mute?: boolean; deaf?: boolean; channelId?: string },
+) {
+  return api<{ serverMuted: boolean; serverDeafened: boolean }>(`/servers/${serverId}/members/${userId}/voice`, {
+    method: 'PATCH',
+    body,
+  });
+}
+
 export async function disconnectMember(serverId: string, userId: string) {
   await api(`/servers/${serverId}/members/${userId}/disconnect`, { method: 'POST' });
 }

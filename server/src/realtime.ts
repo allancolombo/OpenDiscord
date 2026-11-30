@@ -3,6 +3,7 @@ import { Server, type Socket } from 'socket.io';
 import { verifyToken } from './auth.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
 import { getAccess, has, Perm } from './permissions.js';
+import { q } from './db.js';
 import { getChannel, getUser, serverIdsForUser } from './repo.js';
 
 /**
@@ -18,6 +19,10 @@ export interface VoiceParticipant {
   deafened: boolean;
   camera: boolean;
   screen: boolean;
+  /** silenciado por um moderador (vale em todas as chamadas do servidor) */
+  serverMuted: boolean;
+  /** ensurdecido por um moderador */
+  serverDeafened: boolean;
   /** id do MediaStream de microfone+câmera, para o outro lado saber qual stream é qual */
   userStreamId: string | null;
   /** id do MediaStream da transmissão de tela */
@@ -140,6 +145,31 @@ export async function enforceVoicePermissions(serverId: string) {
   if (changed) broadcastVoice(serverId);
 }
 
+/** Quem está numa chamada deste servidor (um usuário só fica em uma chamada por vez). */
+export function voiceParticipant(serverId: string, userId: string): VoiceParticipant | undefined {
+  for (const p of voice.values()) if (p.serverId === serverId && p.userId === userId) return p;
+  return undefined;
+}
+
+/** Aplica o silenciar/ensurdecer de moderação na chamada em andamento. */
+export function applyVoiceModeration(serverId: string, userId: string, state: { serverMuted: boolean; serverDeafened: boolean }) {
+  const p = voiceParticipant(serverId, userId);
+  if (!p) return;
+  p.serverMuted = state.serverMuted;
+  p.serverDeafened = state.serverDeafened;
+  if (p.serverMuted || p.serverDeafened) p.muted = true;
+  if (p.serverDeafened) p.deafened = true;
+  io?.to(p.socketId).emit('voice:moderation', state);
+  broadcastVoice(serverId);
+}
+
+/** Pede ao app da pessoa para trocar de canal de voz (ela entra no novo canal sozinha). */
+export function moveVoiceUser(p: VoiceParticipant, channelId: string) {
+  io?.to(p.socketId).emit('voice:move', { serverId: p.serverId, channelId });
+}
+
+export const voiceCount = (channelId: string) => [...voice.values()].filter((p) => p.channelId === channelId).length;
+
 // ---------------------------------------------------------------------------
 // Socket.IO
 // ---------------------------------------------------------------------------
@@ -227,13 +257,23 @@ async function handleConnection(socket: Socket) {
       }
 
       const canSpeak = has(access, Perm.SPEAK);
+      const mod = await q.one<{ voice_muted: boolean; voice_deafened: boolean }>(
+        'SELECT voice_muted, voice_deafened FROM members WHERE server_id = $1 AND user_id = $2',
+        channel.server_id,
+        userId,
+      );
+      const serverMuted = mod?.voice_muted === true;
+      const serverDeafened = mod?.voice_deafened === true;
+      if (!socket.connected) return;
       voice.set(socket.id, {
         socketId: socket.id,
         userId,
         serverId: channel.server_id,
         channelId: channel.id,
-        muted: !canSpeak || field(payload, 'muted') === true,
-        deafened: field(payload, 'deafened') === true,
+        muted: !canSpeak || serverMuted || serverDeafened || field(payload, 'muted') === true,
+        deafened: serverDeafened || field(payload, 'deafened') === true,
+        serverMuted,
+        serverDeafened,
         camera: false,
         screen: false,
         userStreamId: str(field(payload, 'userStreamId')),
@@ -248,6 +288,8 @@ async function handleConnection(socket: Socket) {
         iceServers: ICE_SERVERS,
         canSpeak,
         canVideo: has(access, Perm.VIDEO),
+        serverMuted,
+        serverDeafened,
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
       broadcastVoice(channel.server_id);
@@ -269,7 +311,8 @@ async function handleConnection(socket: Socket) {
       for (const key of ['muted', 'deafened', 'camera', 'screen'] as const) {
         const value = field(payload, key);
         if (typeof value !== 'boolean') continue;
-        if (key === 'muted' && !value && !has(access, Perm.SPEAK)) continue;
+        if (key === 'muted' && !value && (!has(access, Perm.SPEAK) || p.serverMuted || p.serverDeafened)) continue;
+        if (key === 'deafened' && !value && p.serverDeafened) continue;
         if ((key === 'camera' || key === 'screen') && value && !has(access, Perm.VIDEO)) continue;
         p[key] = value;
       }

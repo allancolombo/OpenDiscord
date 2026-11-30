@@ -35,6 +35,9 @@ export interface VoiceState {
   inputDevice: string;
   outputDevice: string;
   cameraDevice: string;
+  /** silenciado/ensurdecido por um moderador do servidor */
+  serverMuted: boolean;
+  serverDeafened: boolean;
 }
 
 export const idleVoice = {
@@ -51,6 +54,8 @@ export const idleVoice = {
   connStates: {},
   focus: null,
   activeNoise: null,
+  serverMuted: false,
+  serverDeafened: false,
 };
 
 export const useVoice = create<VoiceState>(() => ({

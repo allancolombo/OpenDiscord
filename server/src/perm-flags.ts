@@ -16,7 +16,7 @@ export const Perm = {
   SPEAK: 1 << 10,
   /** câmera e transmissão de tela */
   VIDEO: 1 << 11,
-  /** desconectar outras pessoas da chamada */
+  /** desconectar e mover outras pessoas entre canais de voz */
   MOVE_MEMBERS: 1 << 12,
   /** colocar um emoji novo numa mensagem (somar-se a um existente não precisa) */
   ADD_REACTIONS: 1 << 13,
@@ -24,6 +24,10 @@ export const Perm = {
   CHANGE_NICKNAME: 1 << 15,
   /** mudar o apelido de quem está abaixo na hierarquia */
   MANAGE_NICKNAMES: 1 << 16,
+  /** silenciar o microfone de outra pessoa em todas as chamadas do servidor */
+  MUTE_MEMBERS: 1 << 17,
+  /** ensurdecer outra pessoa em todas as chamadas do servidor */
+  DEAFEN_MEMBERS: 1 << 18,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);

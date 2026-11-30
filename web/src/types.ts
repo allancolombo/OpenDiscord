@@ -94,6 +94,8 @@ export interface VoiceParticipant {
   deafened: boolean;
   camera: boolean;
   screen: boolean;
+  serverMuted: boolean;
+  serverDeafened: boolean;
   userStreamId: string | null;
   screenStreamId: string | null;
   joinedAt: number;

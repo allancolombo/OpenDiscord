@@ -24,6 +24,8 @@ export const Perm = {
   ATTACH_FILES: 1 << 14,
   CHANGE_NICKNAME: 1 << 15,
   MANAGE_NICKNAMES: 1 << 16,
+  MUTE_MEMBERS: 1 << 17,
+  DEAFEN_MEMBERS: 1 << 18,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
@@ -53,7 +55,21 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
     items: [
       { flag: Perm.KICK_MEMBERS, label: 'Expulsar membros', detail: 'Remover do servidor (pode voltar com convite).' },
       { flag: Perm.BAN_MEMBERS, label: 'Banir membros', detail: 'Remover e impedir que volte.' },
-      { flag: Perm.MOVE_MEMBERS, label: 'Desconectar membros', detail: 'Tirar outras pessoas de uma chamada.' },
+      {
+        flag: Perm.MOVE_MEMBERS,
+        label: 'Mover membros',
+        detail: 'Mover outras pessoas entre canais de voz ou tirá-las da chamada.',
+      },
+      {
+        flag: Perm.MUTE_MEMBERS,
+        label: 'Silenciar membros',
+        detail: 'Desligar o microfone de quem está abaixo na hierarquia, em todas as chamadas do servidor.',
+      },
+      {
+        flag: Perm.DEAFEN_MEMBERS,
+        label: 'Ensurdecer membros',
+        detail: 'Impedir quem está abaixo na hierarquia de ouvir e falar nas chamadas do servidor.',
+      },
       {
         flag: Perm.MANAGE_NICKNAMES,
         label: 'Gerenciar apelidos',

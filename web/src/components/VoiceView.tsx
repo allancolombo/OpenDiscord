@@ -32,6 +32,7 @@ import {
 import { presetById } from '../voice/settings';
 import { useVoice, type RemoteView } from '../voice/store';
 import { Avatar } from './Avatar';
+import { VoiceStateIcon } from './ChannelSidebar';
 import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 
@@ -231,7 +232,7 @@ function Tile({
       )}
 
       <div className="tile-name">
-        {kind === 'user' && (p.deafened ? <HeadphoneOff size={14} /> : p.muted && <MicOff size={14} />)}
+        {kind === 'user' && <VoiceStateIcon p={p} />}
         <span className="truncate">
           {kind === 'screen' ? `Tela de ${name}` : name}
           {isSelf && kind === 'user' ? ' (você)' : ''}
@@ -287,8 +288,8 @@ function CallControls() {
     useShallow((s) => ({
       status: s.status,
       serverId: s.serverId,
-      muted: s.muted,
-      deafened: s.deafened,
+      muted: s.muted || s.serverMuted,
+      deafened: s.deafened || s.serverDeafened,
       camera: s.camera,
       screen: s.screen,
     })),

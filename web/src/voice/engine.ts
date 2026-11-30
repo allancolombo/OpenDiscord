@@ -17,7 +17,7 @@
 import type { Socket } from 'socket.io-client';
 import { can, myAccess, Perm } from '../permissions';
 import { playSound } from '../sounds';
-import { findParticipant, toast } from '../state';
+import { findParticipant, toast, useApp } from '../state';
 import { getSocket } from '../socket';
 import { createMic, setMicFallbackHandler, type MicPipeline } from './mic';
 import {
@@ -131,6 +131,8 @@ export async function joinVoice(serverId: string, channelId: string) {
     peers?: { socketId: string }[];
     iceServers?: RTCIceServer[];
     canSpeak?: boolean;
+    serverMuted?: boolean;
+    serverDeafened?: boolean;
   };
   try {
     res = await socket.timeout(10_000).emitWithAck('voice:join', {
@@ -154,14 +156,22 @@ export async function joinVoice(serverId: string, channelId: string) {
   iceServers = res.iceServers ?? [];
   if (typeof res.canSpeak === 'boolean') speakAllowed = res.canSpeak;
   applyMicEnabled();
-  useVoice.setState({ status: 'connected', selfId: socket.id ?? null });
+  useVoice.setState({
+    status: 'connected',
+    selfId: socket.id ?? null,
+    serverMuted: res.serverMuted === true,
+    serverDeafened: res.serverDeafened === true,
+  });
+  applyMicEnabled();
   for (const p of res.peers ?? []) createPeer(p.socketId);
   const queued = pending;
   pending = [];
   queued.forEach((fn) => fn());
   speakTimer = window.setInterval(tickSpeaking, 100);
   playSound('join');
-  if (!speakAllowed) toast('Seu cargo não permite falar neste servidor: você entrou silenciado.');
+  if (res.serverDeafened) toast('Um moderador ensurdeceu você neste servidor.');
+  else if (res.serverMuted) toast('Um moderador silenciou você neste servidor.');
+  else if (!speakAllowed) toast('Seu cargo não permite falar neste servidor: você entrou silenciado.');
 }
 
 export function leaveVoice() {
@@ -240,23 +250,29 @@ async function reopenMic() {
   replaceMic(pipe);
 }
 
-const effectiveMuted = () => state().muted || state().deafened || !tracks.mic || !speakAllowed;
+/** Microfone bloqueado por fora: cargo sem "Falar" ou moderação do servidor. */
+const micBlocked = () => !speakAllowed || state().serverMuted || state().serverDeafened;
+const effectiveMuted = () => state().muted || state().deafened || !tracks.mic || micBlocked();
 
 function applyMicEnabled() {
-  const { muted, deafened } = state();
-  if (tracks.mic) tracks.mic.enabled = !muted && !deafened && speakAllowed;
+  const { muted, deafened, serverDeafened } = state();
+  if (tracks.mic) tracks.mic.enabled = !muted && !deafened && !serverDeafened && !micBlocked();
 }
 
 function sendUpdate() {
   if (state().status !== 'connected') return;
-  const { deafened, camera, screen } = state();
-  getSocket()?.emit('voice:update', { muted: effectiveMuted(), deafened, camera, screen });
+  const { deafened, serverDeafened, camera, screen } = state();
+  getSocket()?.emit('voice:update', { muted: effectiveMuted(), deafened: deafened || serverDeafened, camera, screen });
 }
 
 export async function toggleMute() {
   const { muted, deafened, status, serverId } = state();
   // Desmutar enquanto ensurdecido também tira o ensurdecer.
   const nextMuted = deafened ? false : !muted;
+  if (!nextMuted && status !== 'idle' && (state().serverMuted || state().serverDeafened)) {
+    toast(state().serverDeafened ? 'Um moderador ensurdeceu você neste servidor.' : 'Um moderador silenciou você neste servidor.');
+    return;
+  }
 
   if (!nextMuted && status !== 'idle') {
     speakAllowed = can(myAccess(serverId), Perm.SPEAK);
@@ -278,6 +294,10 @@ export async function toggleMute() {
 }
 
 export function toggleDeafen() {
+  if (state().serverDeafened && state().status !== 'idle') {
+    toast('Um moderador ensurdeceu você neste servidor.');
+    return;
+  }
   const deafened = !state().deafened;
   useVoice.setState({ deafened });
   applyMicEnabled();
@@ -807,6 +827,39 @@ export function attachVoiceSocket(socket: Socket) {
       if (state().screen) stopScreen();
       toast('Sua permissão de vídeo foi removida: câmera e transmissão encerradas.');
     }
+  });
+  socket.on('voice:moderation', ({ serverMuted, serverDeafened }: { serverMuted: boolean; serverDeafened: boolean }) => {
+    if (state().status === 'idle') return;
+    const before = state();
+    useVoice.setState({ serverMuted, serverDeafened });
+    applyMicEnabled();
+    if (serverDeafened && !before.serverDeafened) {
+      playSound('deafen');
+      toast('Um moderador ensurdeceu você neste servidor.');
+    } else if (!serverDeafened && before.serverDeafened) {
+      playSound('undeafen');
+      toast('Um moderador tirou seu ensurdecimento.');
+    } else if (serverMuted && !before.serverMuted) {
+      playSound('mute');
+      toast('Um moderador silenciou você neste servidor.');
+    } else if (!serverMuted && before.serverMuted) {
+      playSound('unmute');
+      toast('Um moderador tirou seu silenciamento.');
+    }
+  });
+  socket.on('voice:move', ({ serverId, channelId }: { serverId: string; channelId: string }) => {
+    const from = state().channelId;
+    if (state().status === 'idle' || state().serverId !== serverId || !from || from === channelId) return;
+    // Quem estava olhando o canal antigo passa a ver o novo.
+    useApp.setState((s) =>
+      s.activeChannelByServer[serverId] === from
+        ? { activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId } }
+        : s,
+    );
+    void joinVoice(serverId, channelId).then(() => {
+      const name = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId)?.name;
+      if (state().channelId === channelId) toast(`Um moderador moveu você para ${name ?? 'outro canal'}.`);
+    });
   });
   socket.on('voice:signal', ({ from, data }: { from: string; data: SignalData }) => {
     if (!from || !data) return;

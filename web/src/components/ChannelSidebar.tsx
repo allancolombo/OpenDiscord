@@ -295,7 +295,7 @@ function VoiceChannelItem({
                 <span className="voice-user-icons">
                   {p.screen && <span className="badge-live sm">AO VIVO</span>}
                   {p.camera && <Video size={14} />}
-                  {p.deafened ? <HeadphoneOff size={14} /> : p.muted && <MicOff size={14} />}
+                  <VoiceStateIcon p={p} />
                 </span>
               </li>
             );
@@ -375,7 +375,10 @@ function UserPanel() {
   const me = useApp((s) => s.me)!;
   const connected = useApp((s) => s.connected);
   const { muted, deafened, speaking } = useVoice(
-    useShallow((s) => ({ muted: s.muted, deafened: s.deafened, speaking: !!(s.selfId && s.speaking[s.selfId]) })),
+    useShallow((s) => ({
+      muted: s.muted || s.serverMuted,
+      deafened: s.deafened || s.serverDeafened,
+      speaking: !!(s.selfId && s.speaking[s.selfId]) })),
   );
   const micOff = muted || deafened;
 
@@ -419,4 +422,13 @@ function UserPanel() {
       </button>
     </div>
   );
+}
+
+/** Ensurdecido/silenciado; em vermelho quando foi um moderador. */
+export function VoiceStateIcon({ p, size = 14 }: { p: VoiceParticipant; size?: number }) {
+  if (p.serverDeafened) return <HeadphoneOff size={size} className="mod-state" aria-label="Ensurdecido por um moderador" />;
+  if (p.deafened) return <HeadphoneOff size={size} aria-label="Ensurdecido" />;
+  if (p.serverMuted) return <MicOff size={size} className="mod-state" aria-label="Silenciado por um moderador" />;
+  if (p.muted) return <MicOff size={size} aria-label="Silenciado" />;
+  return null;
 }

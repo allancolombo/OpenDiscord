@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Ban as BanIcon, Crown, ImagePlus, LoaderCircle, Lock, PhoneOff, Plus, Search, Trash, UserMinus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban as BanIcon, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MicOff, PhoneOff, Plus, Search, Trash, UserMinus } from 'lucide-react';
 import {
   banMember,
   createRole,
@@ -15,6 +15,7 @@ import {
   unbanMember,
   updateRole,
   uploadServerIcon,
+  moderateVoice,
 } from '../actions';
 import { pickImageFile } from '../image';
 import {
@@ -464,7 +465,10 @@ function MemberManager({
   const isSelf = member.id === meId;
   const above = outranks(access, target);
   const roles = details.roles.filter((r) => !r.isDefault);
-  const inVoice = Object.values(details.voice).some((list) => list.some((p) => p.userId === member.id));
+  const voiceState = Object.values(details.voice)
+    .flat()
+    .find((p) => p.userId === member.id);
+  const inVoice = !!voiceState;
   const [pending, setPending] = useState<'kick' | 'ban' | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -475,6 +479,10 @@ function MemberManager({
   const canBan = !isSelf && can(access, Perm.BAN_MEMBERS) && above;
   const canDisconnect = inVoice && (isSelf || (can(access, Perm.MOVE_MEMBERS) && above));
   const canNick = isSelf ? can(access, Perm.CHANGE_NICKNAME) : can(access, Perm.MANAGE_NICKNAMES) && above;
+  const canMute = inVoice && can(access, Perm.MUTE_MEMBERS) && (isSelf || above);
+  const canDeafen = inVoice && can(access, Perm.DEAFEN_MEMBERS) && (isSelf || above);
+  const canMove = inVoice && (isSelf || (can(access, Perm.MOVE_MEMBERS) && above));
+  const otherVoice = details.channels.filter((c) => c.type === 'voice' && c.id !== voiceState?.channelId);
 
   async function toggleRole(role: Role, on: boolean) {
     const next = on ? [...member.roleIds, role.id] : member.roleIds.filter((id) => id !== role.id);
@@ -494,7 +502,7 @@ function MemberManager({
     }
   }
 
-  if (!canRoles && !canKick && !canBan && !canDisconnect && !canNick) {
+  if (!canRoles && !canKick && !canBan && !canDisconnect && !canNick && !canMute && !canDeafen) {
     return quiet ? null : <p className="dim small member-manager">Você não pode gerenciar esta pessoa.</p>;
   }
 
@@ -517,6 +525,50 @@ function MemberManager({
                 </label>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {voiceState && (canMute || canDeafen || (canMove && otherVoice.length > 0)) && (
+        <div className="field">
+          <span>Moderação de voz</span>
+          <div className="voice-mod">
+            {canMute && (
+              <button
+                className={cls('btn', voiceState.serverMuted ? 'danger' : 'ghost')}
+                aria-pressed={voiceState.serverMuted}
+                onClick={() => void run(() => moderateVoice(serverId, member.id, { mute: !voiceState.serverMuted }))}
+              >
+                <MicOff size={16} /> {voiceState.serverMuted ? 'Silenciado no servidor' : 'Silenciar no servidor'}
+              </button>
+            )}
+            {canDeafen && (
+              <button
+                className={cls('btn', voiceState.serverDeafened ? 'danger' : 'ghost')}
+                aria-pressed={voiceState.serverDeafened}
+                onClick={() => void run(() => moderateVoice(serverId, member.id, { deaf: !voiceState.serverDeafened }))}
+              >
+                <HeadphoneOff size={16} /> {voiceState.serverDeafened ? 'Ensurdecido no servidor' : 'Ensurdecer no servidor'}
+              </button>
+            )}
+            {canMove && otherVoice.length > 0 && (
+              <select
+                className="voice-move"
+                value=""
+                aria-label="Mover para outro canal de voz"
+                onChange={(e) => {
+                  const channelId = e.target.value;
+                  if (channelId) void run(() => moderateVoice(serverId, member.id, { channelId }));
+                }}
+              >
+                <option value="">Mover para…</option>
+                {otherVoice.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
       )}
