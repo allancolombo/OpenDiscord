@@ -9,6 +9,7 @@ export type AuditAction =
   | 'server.update'
   | 'server.icon'
   | 'server.invite'
+  | 'server.owner'
   | 'channel.create'
   | 'channel.update'
   | 'channel.delete'

@@ -11,6 +11,7 @@ import {
   removeServerIcon,
   renameServer,
   updateSystemSettings,
+  transferServer,
   loadProfile,
   uploadEmoji,
   renameEmoji,
@@ -696,6 +697,7 @@ function MemberManager({
       )}
 
       {canTimeout && <TimeoutField serverId={serverId} member={member} />}
+      {access.isOwner && !isSelf && <TransferOwnership serverId={serverId} member={member} />}
 
       {pending ? (
         <div className="danger-zone">
@@ -1024,6 +1026,61 @@ function ProfileDetails({ userId, joinedAt, isOwner }: { userId: string; joinedA
         </div>
       )}
     </div>
+  );
+}
+
+/** S8: passar o servidor para este membro, confirmando com a senha. */
+function TransferOwnership({ serverId, member }: { serverId: string; member: Member }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!open) {
+    return (
+      <button className="btn ghost transfer-btn" onClick={() => setOpen(true)}>
+        <Crown size={16} /> Transferir propriedade
+      </button>
+    );
+  }
+  return (
+    <form
+      className="field transfer-box"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setBusy(true);
+        void transferServer(serverId, member.id, password).then(
+          () => {
+            toast(`${member.displayName} agora é dono do servidor.`);
+            closeModal();
+          },
+          (err) => {
+            toast(errorMessage(err));
+            setBusy(false);
+          },
+        );
+      }}
+    >
+      <span>Transferir propriedade para {member.displayName}</span>
+      <p className="dim small">
+        {member.displayName} passa a ter todos os poderes, inclusive excluir o servidor. Você continua como membro, com os seus cargos, e não
+        consegue desfazer isso sozinho.
+      </p>
+      <label className="switch-row">
+        <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+        <span>
+          <strong>Entendo que vou deixar de ser o dono</strong>
+        </span>
+      </label>
+      <input type="password" placeholder="Sua senha" aria-label="Sua senha" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+      <div className="modal-actions">
+        <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
+          Cancelar
+        </button>
+        <button className="btn danger" disabled={!sure || !password || busy}>
+          Transferir
+        </button>
+      </div>
+    </form>
   );
 }
 

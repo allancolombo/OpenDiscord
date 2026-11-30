@@ -173,6 +173,8 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
     case 'server.invite':
       return { text: 'gerou um novo link de convite (o antigo parou de funcionar)', lines };
 
+    case 'server.owner':
+      return { text: <>passou o servidor para {b(target.name ?? 'alguém')}</>, lines };
     case 'emoji.create':
       return { text: <>enviou o emoji {b(`:${target.name ?? 'emoji'}:`)}</>, lines };
     case 'emoji.update': {

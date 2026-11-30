@@ -25,6 +25,7 @@ import {
   type ServerRow, toMember, insertSystemMessage, getMessage } from '../repo.js';
 import { markServerRead } from './reads.js';
 import { rawImage } from './profile.js';
+import { verifyPassword } from '../auth.js';
 import { listEmojis } from './emojis.js';
 
 export const serversRouter = Router();
@@ -291,6 +292,29 @@ serversRouter.delete('/servers/:id/icon', async (req, res) => {
     await deleteMedia(t, old?.icon_id ?? null);
   });
   await audit(serverId, currentUserId(req), 'server.icon', { type: 'server', id: serverId }, [{ key: 'icon', new: false }]);
+  const updated = toServer((await getServer(serverId))!);
+  rt.emitToServer(serverId, 'server:update', updated);
+  res.json(updated);
+});
+
+/** S8: o dono passa o servidor para outro membro (confirmando a própria senha). */
+serversRouter.put('/servers/:id/owner', async (req, res) => {
+  const serverId = param(req, 'id');
+  const me = currentUserId(req);
+  const { userId, password } = parse(z.object({ userId: z.string().min(1).max(64), password: z.string().min(1).max(200) }), req.body);
+  const server = await getServer(serverId);
+  if (!server) throw new HttpError(404, 'Servidor não encontrado');
+  if (server.owner_id !== me) throw new HttpError(403, 'Só o dono pode passar o servidor adiante.');
+  if (userId === me) throw new HttpError(400, 'Você já é o dono.');
+  const row = await q.one<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', me);
+  if (!row || !(await verifyPassword(password, row.password_hash))) throw new HttpError(403, 'Senha incorreta.');
+  const member = await q.one('SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2', serverId, userId);
+  if (!member) throw new HttpError(400, 'Essa pessoa não está no servidor.');
+  await q.run('UPDATE servers SET owner_id = $2 WHERE id = $1', serverId, userId);
+  const target = await getUser(userId);
+  await audit(serverId, me, 'server.owner', { type: 'member', id: userId, name: target?.display_name ?? null }, [
+    { key: 'owner', old: me, new: userId },
+  ]);
   const updated = toServer((await getServer(serverId))!);
   rt.emitToServer(serverId, 'server:update', updated);
   res.json(updated);

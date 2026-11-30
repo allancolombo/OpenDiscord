@@ -1874,3 +1874,8 @@ export function liveStatus(u: { customStatus?: CustomStatus | null } | null | un
   if (!cs) return null;
   return cs.expiresAt !== null && cs.expiresAt <= Date.now() ? null : cs;
 }
+
+/** S8: passar o servidor para outro membro. */
+export async function transferServer(serverId: string, userId: string, password: string) {
+  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/owner`, { method: 'PUT', body: { userId, password } }));
+}
