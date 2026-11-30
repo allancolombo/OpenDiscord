@@ -81,12 +81,25 @@ Copie `server/.env.example` para `server/.env`:
 
 | Variável | Padrão | Uso |
 |----------|--------|-----|
-| `DATABASE_URL` | `postgres://opendiscord:opendiscord@localhost:5432/opendiscord` | Conexão com o PostgreSQL |
+| `DATABASE_URL` | `postgres://opendiscord:opendiscord@localhost:5432/opendiscord` | Conexão com o PostgreSQL (também aceita `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`) |
 | `DATABASE_POOL_MAX` | `10` | Conexões simultâneas com o banco |
 | `PORT` | `3001` | Porta do backend em produção |
 | `JWT_SECRET` | gerado e guardado no banco | Segredo dos tokens de login |
 | `MAX_VOICE_PARTICIPANTS` | `8` | Limite de pessoas por canal de voz |
 | `ICE_SERVERS` | STUN do Google | JSON com STUN/TURN |
+
+### "sem resposta do Postgres em …@localhost:5432" no container
+
+O container não recebeu a `DATABASE_URL` e caiu no padrão de desenvolvimento. **Dentro de um container, `localhost` é o próprio container**, não o banco. Defina `DATABASE_URL` com o host certo:
+
+| Onde está o Postgres | DATABASE_URL |
+|---|---|
+| No `docker-compose.yml` deste projeto | já vem configurada: suba com `docker compose up -d --build` (não só `docker build`/`docker run`) |
+| Serviço Postgres de uma plataforma (Coolify, EasyPanel, Dokploy, Portainer…) | a "connection URL interna" que a plataforma mostra, ex.: `postgres://usuario:senha@nome-do-servico:5432/banco` |
+| Instalado no próprio servidor (fora do Docker) | `postgres://usuario:senha@host.docker.internal:5432/banco` e, no Linux, rode o container com `--add-host=host.docker.internal:host-gateway` (o Postgres precisa escutar nessa interface) |
+| Em outro servidor | `postgres://usuario:senha@IP_OU_HOST:5432/banco` |
+
+Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde está tentando conectar; senha ou banco errados encerram o app com a explicação.
 
 ## Funcionalidades
 

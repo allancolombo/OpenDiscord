@@ -16,10 +16,32 @@ export const PORT = Number(portArg ?? process.env.PORT ?? 3001);
 export const WEB_DIST = path.resolve(SERVER_ROOT, process.env.WEB_DIST ?? '../web/dist');
 export const MAX_VOICE_PARTICIPANTS = Number(process.env.MAX_VOICE_PARTICIPANTS ?? 8);
 
-/** Padrão bate com o serviço "postgres" do docker-compose.yml. */
-export const DATABASE_URL =
-  process.env.DATABASE_URL ?? 'postgres://opendiscord:opendiscord@localhost:5432/opendiscord';
+/**
+ * Conexão com o Postgres, nesta ordem:
+ * 1. DATABASE_URL (postgres://usuario:senha@host:5432/banco)
+ * 2. variáveis padrão do Postgres (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE)
+ * 3. padrão de desenvolvimento: o serviço "postgres" do docker-compose exposto em localhost
+ */
+const DEV_DATABASE_URL = 'postgres://opendiscord:opendiscord@localhost:5432/opendiscord';
+const usesPgEnv = !process.env.DATABASE_URL && !!process.env.PGHOST;
+export const DATABASE_URL: string | null = process.env.DATABASE_URL || (usesPgEnv ? null : DEV_DATABASE_URL);
+/** true = nada foi configurado e estamos no padrão de desenvolvimento (localhost). */
+export const DATABASE_IS_DEV_DEFAULT = !process.env.DATABASE_URL && !usesPgEnv;
 export const DATABASE_POOL_MAX = Number(process.env.DATABASE_POOL_MAX ?? 10);
+
+/** Onde estamos tentando conectar, sem expor a senha (para logs). */
+export function describeDatabase(): string {
+  if (!DATABASE_URL) {
+    const env = process.env;
+    return `${env.PGUSER ?? '?'}@${env.PGHOST}:${env.PGPORT ?? 5432}/${env.PGDATABASE ?? env.PGUSER ?? '?'} (variáveis PG*)`;
+  }
+  try {
+    const url = new URL(DATABASE_URL);
+    return `${decodeURIComponent(url.username) || '?'}@${url.hostname}:${url.port || 5432}${url.pathname}`;
+  } catch {
+    return 'DATABASE_URL inválida (não é uma URL postgres://...)';
+  }
+}
 
 /** Se vazio, um segredo é gerado na primeira execução e guardado no próprio banco. */
 export const JWT_SECRET_ENV = process.env.JWT_SECRET || null;

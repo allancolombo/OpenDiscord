@@ -1,13 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { DATABASE_POOL_MAX, DATABASE_URL } from './config.js';
+import { DATABASE_IS_DEV_DEFAULT, DATABASE_POOL_MAX, DATABASE_URL, describeDatabase } from './config.js';
 import { MIGRATIONS } from './migrations.js';
 
 // BIGINT (int8) vem como string por padrão. Aqui são timestamps em ms e ids de
 // mensagem, que cabem com folga num number do JavaScript.
 pg.types.setTypeParser(pg.types.builtins.INT8, (value) => Number(value));
 
-export const pool = new pg.Pool({ connectionString: DATABASE_URL, max: DATABASE_POOL_MAX });
+// Sem connectionString o driver usa PGHOST, PGUSER, PGPASSWORD, PGDATABASE, PGPORT.
+export const pool = new pg.Pool(
+  DATABASE_URL
+    ? { connectionString: DATABASE_URL, max: DATABASE_POOL_MAX, connectionTimeoutMillis: 10_000 }
+    : { max: DATABASE_POOL_MAX, connectionTimeoutMillis: 10_000 },
+);
 
 pool.on('error', (err) => {
   console.error('[db] erro numa conexão ociosa do pool', err);
@@ -52,6 +57,54 @@ export async function tx<T>(fn: (t: Queries) => Promise<T>): Promise<T> {
     throw err;
   } finally {
     client.release();
+  }
+}
+
+/** Erros que não se resolvem esperando: configuração errada. */
+const FATAL_CODES: Record<string, string> = {
+  '28P01': 'usuário ou senha do Postgres incorretos',
+  '28000': 'o Postgres recusou este usuário (pg_hba.conf / permissões)',
+  '3D000': 'o banco de dados informado não existe',
+  ERR_INVALID_URL: 'DATABASE_URL não é uma URL válida',
+};
+
+/**
+ * Espera o Postgres ficar disponível antes de subir o app (ele pode estar
+ * iniciando junto). Em vez de cair em loop com stack trace, explica o problema.
+ */
+export async function waitForDatabase() {
+  const target = describeDatabase();
+  console.log(`[db] conectando ao Postgres em ${target}…`);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await pool.query('SELECT 1');
+      console.log(`[db] conectado${attempt > 1 ? ` (após ${attempt} tentativas)` : ''}.`);
+      return;
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? '';
+      const reason = FATAL_CODES[code];
+      if (reason) {
+        console.error(`[db] ERRO: ${reason} (${code}). Destino: ${target}. Corrija a DATABASE_URL e reinicie.`);
+        process.exit(1);
+      }
+      const delay = Math.min(2000 * attempt, 15_000);
+      console.error(
+        `[db] sem resposta do Postgres em ${target} (${code || (err as Error).message}). ` +
+          `Tentativa ${attempt}; nova tentativa em ${delay / 1000}s.`,
+      );
+      if (attempt === 1 && (code === 'ENOTFOUND' || code === 'EAI_AGAIN')) {
+        console.error('[db] o nome do host não foi encontrado: confira o host na DATABASE_URL e se o Postgres está no ar.');
+      }
+      if (attempt === 1 && DATABASE_IS_DEV_DEFAULT) {
+        console.error(
+          '[db] DATABASE_URL não foi definida, então estou usando o padrão de desenvolvimento (localhost:5432).\n' +
+            "[db] Dentro de um container, 'localhost' é o próprio container, não o banco. Defina DATABASE_URL, por exemplo:\n" +
+            '[db]   docker-compose do projeto:  postgres://opendiscord:SENHA@postgres:5432/opendiscord\n' +
+            '[db]   Postgres em outro servidor:  postgres://usuario:senha@IP_OU_HOST:5432/banco',
+        );
+      }
+      await new Promise((r) => setTimeout(r, delay));
+    }
   }
 }
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import { initJwtSecret, requireAuth } from './auth.js';
 import { PORT, WEB_DIST } from './config.js';
-import { migrate, pool } from './db.js';
+import { migrate, pool, waitForDatabase } from './db.js';
 import { errorHandler } from './http.js';
 import { initRealtime } from './realtime.js';
 import { authRouter } from './routes/auth.js';
@@ -14,6 +14,7 @@ import { profileRouter } from './routes/profile.js';
 import { rolesRouter } from './routes/roles.js';
 import { serversRouter } from './routes/servers.js';
 
+await waitForDatabase();
 await migrate();
 await initJwtSecret();
 
