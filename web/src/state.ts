@@ -1,0 +1,86 @@
+import { create } from 'zustand';
+import type { ChannelType, Message, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
+
+export type ModalState =
+  | { type: 'createServer'; tab?: 'create' | 'join' }
+  | { type: 'createChannel'; serverId: string; channelType: ChannelType }
+  | { type: 'invite'; serverId: string }
+  | { type: 'renameServer'; serverId: string }
+  | {
+      type: 'confirm';
+      title: string;
+      message: string;
+      confirmLabel: string;
+      danger?: boolean;
+      onConfirm: () => Promise<unknown> | unknown;
+    };
+
+export interface ChannelMessages {
+  items: Message[];
+  hasMore: boolean;
+  loading: boolean;
+  loaded: boolean;
+}
+
+export interface AppState {
+  booting: boolean;
+  connected: boolean;
+  me: User | null;
+  servers: ServerSummary[];
+  details: Record<string, ServerDetails>;
+  activeServerId: string | null;
+  activeChannelByServer: Record<string, string>;
+  messages: Record<string, ChannelMessages>;
+  /** channelId -> userId -> expira em (ms) */
+  typing: Record<string, Record<string, number>>;
+  /** channelId -> serverId, para canais com mensagens não lidas */
+  unread: Record<string, string>;
+  showMembers: boolean;
+  modal: ModalState | null;
+  toast: string | null;
+}
+
+export const initialAppState = (): AppState => ({
+  booting: false,
+  connected: false,
+  me: null,
+  servers: [],
+  details: {},
+  activeServerId: null,
+  activeChannelByServer: {},
+  messages: {},
+  typing: {},
+  unread: {},
+  showMembers: true,
+  modal: null,
+  toast: null,
+});
+
+export const useApp = create<AppState>(() => ({ ...initialAppState(), booting: true }));
+
+let toastTimer: number | undefined;
+export function toast(message: string) {
+  useApp.setState({ toast: message });
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => useApp.setState({ toast: null }), 5000);
+}
+
+export const openModal = (modal: ModalState) => useApp.setState({ modal });
+export const closeModal = () => useApp.setState({ modal: null });
+
+export function updateDetails(serverId: string, fn: (d: ServerDetails) => ServerDetails) {
+  useApp.setState((s) => {
+    const d = s.details[serverId];
+    return d ? { details: { ...s.details, [serverId]: fn(d) } } : s;
+  });
+}
+
+export function findParticipant(socketId: string): VoiceParticipant | undefined {
+  for (const d of Object.values(useApp.getState().details)) {
+    for (const list of Object.values(d.voice)) {
+      const p = list.find((x) => x.socketId === socketId);
+      if (p) return p;
+    }
+  }
+  return undefined;
+}

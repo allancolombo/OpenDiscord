@@ -1,0 +1,270 @@
+import { useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import {
+  HeadphoneOff,
+  Headphones,
+  LoaderCircle,
+  Maximize2,
+  Mic,
+  MicOff,
+  Minimize2,
+  PhoneOff,
+  ScreenShare,
+  ScreenShareOff,
+  Video,
+  VideoOff,
+  Volume2,
+} from 'lucide-react';
+import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
+import { cls } from '../util';
+import { joinVoice, leaveVoice, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
+import { useVoice, type RemoteView } from '../voice/store';
+import { Avatar } from './Avatar';
+import { VideoView } from './Media';
+
+interface TileData {
+  id: string;
+  kind: 'user' | 'screen';
+  participant: VoiceParticipant;
+  member?: Member;
+  isSelf: boolean;
+  stream: MediaStream | null;
+}
+
+function pickRemoteStreams(remote: RemoteView | undefined, p: VoiceParticipant) {
+  if (!remote) return { user: null, screen: null };
+  const screen = remote.streams.find((s) => s.id === p.screenStreamId) ?? null;
+  const user =
+    remote.streams.find((s) => s.id === p.userStreamId) ??
+    remote.streams.find((s) => s.id !== p.screenStreamId) ??
+    null;
+  return { user, screen };
+}
+
+export function VoiceView({ details, channel }: { details: ServerDetails; channel: Channel }) {
+  const participants = details.voice[channel.id] ?? [];
+  const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
+  const v = useVoice(
+    useShallow((s) => ({
+      status: s.status,
+      channelId: s.channelId,
+      selfId: s.selfId,
+      localCam: s.localCam,
+      localScreen: s.localScreen,
+      remotes: s.remotes,
+      speaking: s.speaking,
+      focus: s.focus,
+      version: s.version,
+    })),
+  );
+  const joined = v.status !== 'idle' && v.channelId === channel.id;
+
+  const header = (
+    <header className="main-header">
+      <Volume2 size={22} className="dim" />
+      <h1 className="truncate">{channel.name}</h1>
+      <span className="dim small">
+        {participants.length} {participants.length === 1 ? 'pessoa' : 'pessoas'}
+      </span>
+    </header>
+  );
+
+  if (!joined) {
+    return (
+      <section className="voice-view">
+        {header}
+        <div className="voice-lobby">
+          <div className="voice-lobby-card">
+            <div className="lobby-icon">
+              <Volume2 size={34} />
+            </div>
+            <h2>{channel.name}</h2>
+            <p className="dim">
+              {participants.length === 0
+                ? 'Ninguém está aqui ainda. Entre e chame o pessoal!'
+                : `${participants.length} ${participants.length === 1 ? 'pessoa está' : 'pessoas estão'} na chamada`}
+            </p>
+            {participants.length > 0 && (
+              <div className="lobby-avatars">
+                {participants.map((p) => (
+                  <div key={p.socketId} className="lobby-avatar" title={members.get(p.userId)?.displayName}>
+                    <Avatar user={members.get(p.userId)} size={52} />
+                    {p.screen && <span className="badge-live sm">AO VIVO</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+            <button className="btn primary lg" onClick={() => void joinVoice(channel.serverId, channel.id)}>
+              Entrar na chamada
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const tiles: TileData[] = [];
+  for (const p of participants) {
+    const isSelf = p.socketId === v.selfId;
+    const streams = isSelf ? { user: v.localCam, screen: v.localScreen } : pickRemoteStreams(v.remotes[p.socketId], p);
+    const member = members.get(p.userId);
+    if (p.screen) tiles.push({ id: `${p.socketId}:screen`, kind: 'screen', participant: p, member, isSelf, stream: streams.screen });
+    tiles.push({ id: `${p.socketId}:user`, kind: 'user', participant: p, member, isSelf, stream: streams.user });
+  }
+  // Transmissões primeiro, depois as pessoas.
+  tiles.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'screen' ? -1 : 1));
+
+  const focused = tiles.find((t) => t.id === v.focus);
+  const toggleFocus = (id: string) => useVoice.setState({ focus: v.focus === id ? null : id });
+  const cols = Math.max(1, Math.ceil(Math.sqrt(tiles.length)));
+  const rows = Math.max(1, Math.ceil(tiles.length / cols));
+
+  return (
+    <section className="voice-view in-call">
+      {header}
+      <div className="stage-wrap">
+        {v.status === 'connecting' && (
+          <div className="stage-overlay">
+            <LoaderCircle size={22} className="spin" /> Conectando à chamada…
+          </div>
+        )}
+        {focused ? (
+          <>
+            <div className="stage-focus">
+              <Tile tile={focused} speaking={!!v.speaking[focused.participant.socketId]} focused onClick={() => toggleFocus(focused.id)} />
+            </div>
+            {tiles.length > 1 && (
+              <div className="stage-strip">
+                {tiles
+                  .filter((t) => t.id !== focused.id)
+                  .map((t) => (
+                    <Tile key={t.id} tile={t} speaking={!!v.speaking[t.participant.socketId]} onClick={() => toggleFocus(t.id)} />
+                  ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="stage" style={{ '--cols': cols, '--rows': rows } as CSSProperties}>
+            {tiles.map((t) => (
+              <Tile key={t.id} tile={t} speaking={!!v.speaking[t.participant.socketId]} onClick={() => toggleFocus(t.id)} />
+            ))}
+          </div>
+        )}
+      </div>
+      <CallControls />
+    </section>
+  );
+}
+
+function Tile({
+  tile,
+  speaking,
+  focused,
+  onClick,
+}: {
+  tile: TileData;
+  speaking: boolean;
+  focused?: boolean;
+  onClick: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { participant: p, kind, stream, isSelf, member } = tile;
+  const videoTrack = stream?.getVideoTracks()[0];
+  const wantsVideo = kind === 'screen' ? p.screen : p.camera;
+  const showVideo = wantsVideo && !!videoTrack && videoTrack.readyState === 'live';
+  const name = member?.displayName ?? 'Usuário';
+
+  function fullscreen(e: MouseEvent) {
+    e.stopPropagation();
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void ref.current?.requestFullscreen?.();
+  }
+
+  return (
+    <div
+      ref={ref}
+      className={cls('tile', kind, speaking && kind === 'user' && 'speaking', focused && 'focused')}
+      onClick={onClick}
+      title={focused ? 'Clique para sair do destaque' : 'Clique para destacar'}
+    >
+      {showVideo ? (
+        <VideoView stream={stream!} mirror={isSelf && kind === 'user'} fit={kind === 'screen' ? 'contain' : 'cover'} />
+      ) : kind === 'screen' ? (
+        <div className="tile-placeholder">
+          <LoaderCircle size={22} className="spin" />
+          <span>Carregando transmissão…</span>
+        </div>
+      ) : (
+        <div className="tile-avatar" style={{ '--tile-color': member?.avatarColor ?? '#4b5263' } as CSSProperties}>
+          <Avatar user={member} size={focused ? 112 : 76} speaking={speaking} />
+        </div>
+      )}
+
+      {kind === 'screen' && (
+        <div className="tile-badges">
+          <span className="badge-live">AO VIVO</span>
+        </div>
+      )}
+
+      <div className="tile-name">
+        {kind === 'user' && (p.deafened ? <HeadphoneOff size={14} /> : p.muted && <MicOff size={14} />)}
+        <span className="truncate">
+          {kind === 'screen' ? `Tela de ${name}` : name}
+          {isSelf && kind === 'user' ? ' (você)' : ''}
+        </span>
+      </div>
+
+      <button className="tile-fs" onClick={fullscreen} title="Tela cheia" aria-label="Tela cheia">
+        {document.fullscreenElement === ref.current && ref.current ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+      </button>
+    </div>
+  );
+}
+
+function CallControls() {
+  const v = useVoice(
+    useShallow((s) => ({ status: s.status, muted: s.muted, deafened: s.deafened, camera: s.camera, screen: s.screen })),
+  );
+  const ready = v.status === 'connected';
+  const micOff = v.muted || v.deafened;
+  return (
+    <div className="call-controls">
+      <button
+        className={cls('call-btn', micOff && 'off')}
+        onClick={() => void toggleMute()}
+        title={micOff ? 'Ativar microfone' : 'Silenciar'}
+        aria-label={micOff ? 'Ativar microfone' : 'Silenciar'}
+      >
+        {micOff ? <MicOff size={22} /> : <Mic size={22} />}
+      </button>
+      <button
+        className={cls('call-btn', v.deafened && 'off')}
+        onClick={toggleDeafen}
+        title={v.deafened ? 'Ativar áudio' : 'Ensurdecer'}
+        aria-label={v.deafened ? 'Ativar áudio' : 'Ensurdecer'}
+      >
+        {v.deafened ? <HeadphoneOff size={22} /> : <Headphones size={22} />}
+      </button>
+      <button
+        className={cls('call-btn', v.camera && 'on')}
+        onClick={() => void toggleCamera()}
+        disabled={!ready}
+        title={v.camera ? 'Desligar câmera' : 'Ligar câmera'}
+        aria-label={v.camera ? 'Desligar câmera' : 'Ligar câmera'}
+      >
+        {v.camera ? <Video size={22} /> : <VideoOff size={22} />}
+      </button>
+      <button
+        className={cls('call-btn wide', v.screen ? 'live' : 'accent')}
+        onClick={() => void toggleScreen()}
+        disabled={!ready}
+      >
+        {v.screen ? <ScreenShareOff size={20} /> : <ScreenShare size={20} />}
+        <span>{v.screen ? 'Parar transmissão' : 'Transmitir tela'}</span>
+      </button>
+      <button className="call-btn danger" onClick={leaveVoice} title="Sair da chamada" aria-label="Sair da chamada">
+        <PhoneOff size={22} />
+      </button>
+    </div>
+  );
+}

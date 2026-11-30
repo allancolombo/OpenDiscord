@@ -1,0 +1,517 @@
+import type { Socket } from 'socket.io-client';
+import { api, getToken, onUnauthorized, setToken } from './api';
+import { connectSocket, disconnectSocket, getSocket } from './socket';
+import { initialAppState, openModal, toast, updateDetails, useApp, type AppState } from './state';
+import type {
+  Channel,
+  ChannelType,
+  Member,
+  Message,
+  ServerDetails,
+  ServerSummary,
+  User,
+  VoiceParticipant,
+} from './types';
+import { errorMessage, readLocal, writeLocal } from './util';
+import { attachVoiceSocket, joinVoice, leaveVoice } from './voice/engine';
+import { useVoice } from './voice/store';
+
+const LAST_SERVER_KEY = 'opendiscord.lastServer';
+const INVITE_PARAM = 'convite';
+
+onUnauthorized(() => {
+  toast('Sua sessão expirou. Entre novamente.');
+  logout();
+});
+
+// ---------------------------------------------------------------------------
+// Sessão
+// ---------------------------------------------------------------------------
+
+export async function bootstrap() {
+  const token = getToken();
+  if (!token) {
+    useApp.setState({ booting: false });
+    return;
+  }
+  try {
+    const me = await api<User>('/auth/me');
+    await startSession(me, token);
+  } catch {
+    setToken(null);
+    useApp.setState({ me: null });
+  } finally {
+    useApp.setState({ booting: false });
+  }
+}
+
+export async function login(username: string, password: string) {
+  const res = await api<{ token: string; user: User }>('/auth/login', {
+    method: 'POST',
+    body: { username, password },
+  });
+  setToken(res.token);
+  await startSession(res.user, res.token);
+}
+
+export async function register(username: string, password: string, displayName: string) {
+  const res = await api<{ token: string; user: User }>('/auth/register', {
+    method: 'POST',
+    body: { username, password, displayName: displayName || undefined },
+  });
+  setToken(res.token);
+  await startSession(res.user, res.token);
+}
+
+export function logout() {
+  leaveVoice();
+  disconnectSocket();
+  setToken(null);
+  useApp.setState(initialAppState());
+}
+
+async function startSession(me: User, token: string) {
+  useApp.setState({ me });
+  const socket = connectSocket(token);
+  wireSocket(socket);
+  attachVoiceSocket(socket);
+
+  const servers = await api<ServerSummary[]>('/servers');
+  useApp.setState({ servers });
+
+  const invite = consumeInviteParam();
+  if (invite) {
+    try {
+      await joinServer(invite);
+      return;
+    } catch (err) {
+      toast(errorMessage(err));
+    }
+  }
+  const last = readLocal(LAST_SERVER_KEY);
+  const target = servers.find((s) => s.id === last) ?? servers[0];
+  if (target) await selectServer(target.id);
+}
+
+function consumeInviteParam(): string | null {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get(INVITE_PARAM);
+  if (!code) return null;
+  url.searchParams.delete(INVITE_PARAM);
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  return code;
+}
+
+export const inviteLink = (code: string) => `${window.location.origin}/?${INVITE_PARAM}=${code}`;
+
+// ---------------------------------------------------------------------------
+// Eventos em tempo real
+// ---------------------------------------------------------------------------
+
+function wireSocket(socket: Socket) {
+  let firstConnect = true;
+
+  socket.on('connect', () => {
+    useApp.setState({ connected: true });
+    if (firstConnect) {
+      firstConnect = false;
+      return;
+    }
+    void resync();
+  });
+  socket.on('disconnect', () => useApp.setState({ connected: false }));
+  socket.on('connect_error', (err) => {
+    if (err.message === 'unauthorized') {
+      toast('Sua sessão expirou. Entre novamente.');
+      logout();
+    }
+  });
+
+  socket.on('message:new', (m: Message) => applyMessage(m));
+  socket.on('message:update', (m: Message) => applyMessageUpdate(m));
+  socket.on('message:delete', ({ id, channelId }: { id: number; channelId: string }) =>
+    applyMessageDelete(id, channelId),
+  );
+
+  socket.on('typing', ({ channelId, userId }: { channelId: string; userId: string }) => {
+    useApp.setState((s) => ({
+      typing: { ...s.typing, [channelId]: { ...s.typing[channelId], [userId]: Date.now() + 4000 } },
+    }));
+  });
+
+  socket.on('presence', ({ userId, online }: { userId: string; online: boolean }) => {
+    useApp.setState((s) => {
+      let changed = false;
+      const details = { ...s.details };
+      for (const [id, d] of Object.entries(details)) {
+        if (d.members.some((m) => m.id === userId && m.online !== online)) {
+          details[id] = { ...d, members: d.members.map((m) => (m.id === userId ? { ...m, online } : m)) };
+          changed = true;
+        }
+      }
+      return changed ? { details } : s;
+    });
+  });
+
+  socket.on(
+    'voice:states',
+    ({ serverId, channels }: { serverId: string; channels: Record<string, VoiceParticipant[]> }) => {
+      updateDetails(serverId, (d) => ({ ...d, voice: channels }));
+    },
+  );
+
+  socket.on('channel:create', (c: Channel) => applyChannelCreate(c));
+  socket.on('channel:update', (c: Channel) =>
+    updateDetails(c.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === c.id ? c : x)) })),
+  );
+  socket.on('channel:delete', ({ id, serverId }: { id: string; serverId: string }) =>
+    applyChannelDelete(id, serverId),
+  );
+
+  socket.on('member:join', ({ serverId, member }: { serverId: string; member: Member }) =>
+    updateDetails(serverId, (d) =>
+      d.members.some((m) => m.id === member.id) ? d : { ...d, members: sortMembers([...d.members, member]) },
+    ),
+  );
+  socket.on('member:leave', ({ serverId, userId }: { serverId: string; userId: string }) => {
+    if (userId === useApp.getState().me?.id) removeServerLocal(serverId);
+    else updateDetails(serverId, (d) => ({ ...d, members: d.members.filter((m) => m.id !== userId) }));
+  });
+
+  socket.on('server:added', (s: ServerSummary) => addServerLocal(s));
+  socket.on('server:update', (s: ServerSummary) => applyServerUpdate(s));
+  socket.on('server:delete', ({ id }: { id: string }) => {
+    const name = useApp.getState().servers.find((s) => s.id === id)?.name;
+    removeServerLocal(id);
+    if (name && useApp.getState().me) toast(`O servidor "${name}" foi excluído.`);
+  });
+}
+
+/** Depois de uma reconexão, recarrega o que pode ter mudado enquanto estávamos fora. */
+async function resync() {
+  try {
+    const servers = await api<ServerSummary[]>('/servers');
+    const ids = new Set(servers.map((s) => s.id));
+    const s = useApp.getState();
+    const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+    useApp.setState({
+      servers,
+      details: Object.fromEntries(Object.entries(s.details).filter(([id]) => ids.has(id))),
+      // Mantém só o canal aberto (sem piscar a tela); os outros recarregam ao abrir.
+      messages: activeChannel && s.messages[activeChannel]
+        ? { [activeChannel]: { ...s.messages[activeChannel]!, loaded: false } }
+        : {},
+    });
+    await Promise.all(Object.keys(useApp.getState().details).map((id) => loadDetails(id)));
+    const { activeServerId } = useApp.getState();
+    if (activeServerId && ids.has(activeServerId)) await selectServer(activeServerId);
+    else if (servers[0]) await selectServer(servers[0].id);
+    else useApp.setState({ activeServerId: null });
+  } catch (err) {
+    console.warn('[resync]', err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Servidores e canais
+// ---------------------------------------------------------------------------
+
+const sortChannels = (list: Channel[]) => [...list].sort((a, b) => a.position - b.position);
+const sortMembers = (list: Member[]) =>
+  [...list].sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR', { sensitivity: 'base' }));
+
+export async function loadDetails(serverId: string): Promise<ServerDetails | undefined> {
+  try {
+    const d = await api<ServerDetails>(`/servers/${serverId}`);
+    useApp.setState((s) => ({ details: { ...s.details, [serverId]: d } }));
+    return d;
+  } catch (err) {
+    toast(errorMessage(err));
+    return undefined;
+  }
+}
+
+export async function selectServer(serverId: string) {
+  useApp.setState({ activeServerId: serverId });
+  writeLocal(LAST_SERVER_KEY, serverId);
+  const d = useApp.getState().details[serverId] ?? (await loadDetails(serverId));
+  if (!d || useApp.getState().activeServerId !== serverId) return;
+
+  const current = useApp.getState().activeChannelByServer[serverId];
+  const channel = d.channels.find((c) => c.id === current);
+  if (channel) {
+    if (channel.type === 'text') void ensureMessages(channel.id);
+    return;
+  }
+  const firstText = d.channels.find((c) => c.type === 'text');
+  if (firstText) selectChannel(serverId, firstText.id);
+}
+
+export function selectChannel(serverId: string, channelId: string) {
+  useApp.setState((s) => {
+    const unread = { ...s.unread };
+    delete unread[channelId];
+    return {
+      activeServerId: serverId,
+      activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId },
+      unread,
+    };
+  });
+  const channel = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId);
+  if (channel?.type === 'text') void ensureMessages(channelId);
+}
+
+export async function openVoiceChannel(serverId: string, channelId: string) {
+  selectChannel(serverId, channelId);
+  await joinVoice(serverId, channelId);
+}
+
+export function watchStream(serverId: string, channelId: string, socketId: string) {
+  useVoice.setState({ focus: `${socketId}:screen` });
+  void openVoiceChannel(serverId, channelId);
+}
+
+function addServerLocal(server: ServerSummary) {
+  useApp.setState((s) => (s.servers.some((x) => x.id === server.id) ? s : { servers: [...s.servers, server] }));
+}
+
+function applyServerUpdate(server: ServerSummary) {
+  useApp.setState((s) => ({
+    servers: s.servers.map((x) => (x.id === server.id ? server : x)),
+    details: s.details[server.id] ? { ...s.details, [server.id]: { ...s.details[server.id]!, server } } : s.details,
+  }));
+}
+
+function removeServerLocal(serverId: string) {
+  if (useVoice.getState().serverId === serverId) leaveVoice();
+  const wasActive = useApp.getState().activeServerId === serverId;
+  useApp.setState((s) => {
+    const details = { ...s.details };
+    delete details[serverId];
+    const activeChannelByServer = { ...s.activeChannelByServer };
+    delete activeChannelByServer[serverId];
+    const unread = Object.fromEntries(Object.entries(s.unread).filter(([, sid]) => sid !== serverId));
+    return {
+      servers: s.servers.filter((x) => x.id !== serverId),
+      details,
+      activeChannelByServer,
+      unread,
+      activeServerId: s.activeServerId === serverId ? null : s.activeServerId,
+    };
+  });
+  if (wasActive) {
+    const next = useApp.getState().servers[0];
+    if (next) void selectServer(next.id);
+  }
+}
+
+function applyChannelCreate(channel: Channel) {
+  updateDetails(channel.serverId, (d) =>
+    d.channels.some((c) => c.id === channel.id) ? d : { ...d, channels: sortChannels([...d.channels, channel]) },
+  );
+}
+
+function applyChannelDelete(channelId: string, serverId: string) {
+  updateDetails(serverId, (d) => ({ ...d, channels: d.channels.filter((c) => c.id !== channelId) }));
+  useApp.setState((s) => {
+    const messages = { ...s.messages };
+    delete messages[channelId];
+    const unread = { ...s.unread };
+    delete unread[channelId];
+    return { messages, unread };
+  });
+  const s = useApp.getState();
+  if (s.activeChannelByServer[serverId] === channelId) {
+    const fallback = s.details[serverId]?.channels.find((c) => c.type === 'text');
+    useApp.setState((st) => {
+      const map = { ...st.activeChannelByServer };
+      if (fallback) map[serverId] = fallback.id;
+      else delete map[serverId];
+      return { activeChannelByServer: map };
+    });
+    if (fallback && s.activeServerId === serverId) void ensureMessages(fallback.id);
+  }
+}
+
+export async function createServer(name: string) {
+  const server = await api<ServerSummary>('/servers', { method: 'POST', body: { name } });
+  addServerLocal(server);
+  await selectServer(server.id);
+}
+
+export async function joinServer(inviteCode: string) {
+  const server = await api<ServerSummary>('/servers/join', { method: 'POST', body: { inviteCode } });
+  addServerLocal(server);
+  await selectServer(server.id);
+}
+
+export async function renameServer(serverId: string, name: string) {
+  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}`, { method: 'PATCH', body: { name } }));
+}
+
+export async function regenerateInvite(serverId: string) {
+  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/invite`, { method: 'POST' }));
+}
+
+export async function createChannel(serverId: string, name: string, type: ChannelType) {
+  const channel = await api<Channel>(`/servers/${serverId}/channels`, { method: 'POST', body: { name, type } });
+  applyChannelCreate(channel);
+  if (type === 'text') selectChannel(serverId, channel.id);
+}
+
+export function confirmDeleteChannel(channel: Channel) {
+  const label = channel.type === 'text' ? `#${channel.name}` : channel.name;
+  openModal({
+    type: 'confirm',
+    title: 'Excluir canal',
+    message: `Tem certeza que deseja excluir ${label}? ${
+      channel.type === 'text' ? 'Todas as mensagens serão apagadas.' : 'Quem estiver na chamada será desconectado.'
+    } Isso não pode ser desfeito.`,
+    confirmLabel: 'Excluir canal',
+    danger: true,
+    onConfirm: async () => {
+      await api(`/channels/${channel.id}`, { method: 'DELETE' });
+      applyChannelDelete(channel.id, channel.serverId);
+    },
+  });
+}
+
+export function confirmDeleteServer(server: ServerSummary) {
+  openModal({
+    type: 'confirm',
+    title: `Excluir "${server.name}"`,
+    message: 'O servidor, todos os canais e todas as mensagens serão apagados para todos os membros. Isso não pode ser desfeito.',
+    confirmLabel: 'Excluir servidor',
+    danger: true,
+    onConfirm: async () => {
+      await api(`/servers/${server.id}`, { method: 'DELETE' });
+      removeServerLocal(server.id);
+    },
+  });
+}
+
+export function confirmLeaveServer(server: ServerSummary) {
+  openModal({
+    type: 'confirm',
+    title: `Sair de "${server.name}"`,
+    message: 'Você só poderá voltar com um novo convite.',
+    confirmLabel: 'Sair do servidor',
+    danger: true,
+    onConfirm: async () => {
+      await api(`/servers/${server.id}/leave`, { method: 'POST' });
+      removeServerLocal(server.id);
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Mensagens
+// ---------------------------------------------------------------------------
+
+function mergeMessages(base: Message[], incoming: Message[]): Message[] {
+  const byId = new Map(base.map((m) => [m.id, m]));
+  for (const m of incoming) byId.set(m.id, m);
+  return [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
+function setChannelMessages(state: AppState, channelId: string, patch: Partial<AppState['messages'][string]>) {
+  const cur = state.messages[channelId] ?? { items: [], hasMore: false, loading: false, loaded: false };
+  return { messages: { ...state.messages, [channelId]: { ...cur, ...patch } } };
+}
+
+async function ensureMessages(channelId: string) {
+  const cur = useApp.getState().messages[channelId];
+  if (cur?.loaded || cur?.loading) return;
+  await loadMessages(channelId, false);
+}
+
+export async function loadMessages(channelId: string, older: boolean) {
+  const cur = useApp.getState().messages[channelId];
+  if (cur?.loading) return;
+  const oldest = cur?.items[0];
+  if (older && (!cur?.hasMore || !oldest)) return;
+
+  useApp.setState((s) => setChannelMessages(s, channelId, { loading: true }));
+  try {
+    const query = older ? `?limit=50&before=${oldest!.id}` : '?limit=50';
+    const res = await api<{ messages: Message[]; hasMore: boolean }>(`/channels/${channelId}/messages${query}`);
+    useApp.setState((s) => {
+      const existing = s.messages[channelId]?.items ?? [];
+      let items: Message[];
+      if (older) {
+        items = mergeMessages(existing, res.messages);
+      } else {
+        // Recarga: a resposta é a verdade; só preserva o que chegou pelo socket depois dela.
+        const newest = res.messages.at(-1)?.id ?? 0;
+        items = mergeMessages(res.messages, existing.filter((m) => m.id > newest));
+      }
+      const hasMore = older || !s.messages[channelId]?.loaded ? res.hasMore : s.messages[channelId]!.hasMore;
+      return setChannelMessages(s, channelId, { items, hasMore, loading: false, loaded: true });
+    });
+  } catch (err) {
+    useApp.setState((s) => setChannelMessages(s, channelId, { loading: false }));
+    toast(errorMessage(err));
+  }
+}
+
+function applyMessage(m: Message) {
+  useApp.setState((s) => {
+    const next: Partial<AppState> = {};
+    const cur = s.messages[m.channelId];
+    if (cur) next.messages = { ...s.messages, [m.channelId]: { ...cur, items: mergeMessages(cur.items, [m]) } };
+
+    const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+    if (m.author.id !== s.me?.id && activeChannel !== m.channelId) {
+      next.unread = { ...s.unread, [m.channelId]: m.serverId };
+    }
+    const typers = s.typing[m.channelId];
+    if (typers?.[m.author.id]) {
+      const t = { ...typers };
+      delete t[m.author.id];
+      next.typing = { ...s.typing, [m.channelId]: t };
+    }
+    return next;
+  });
+}
+
+function applyMessageUpdate(m: Message) {
+  useApp.setState((s) => {
+    const cur = s.messages[m.channelId];
+    if (!cur) return s;
+    return setChannelMessages(s, m.channelId, { items: cur.items.map((x) => (x.id === m.id ? m : x)) });
+  });
+}
+
+function applyMessageDelete(id: number, channelId: string) {
+  useApp.setState((s) => {
+    const cur = s.messages[channelId];
+    if (!cur) return s;
+    return setChannelMessages(s, channelId, { items: cur.items.filter((x) => x.id !== id) });
+  });
+}
+
+export async function sendMessage(channelId: string, content: string) {
+  applyMessage(await api<Message>(`/channels/${channelId}/messages`, { method: 'POST', body: { content } }));
+}
+
+export async function editMessage(id: number, content: string) {
+  applyMessageUpdate(await api<Message>(`/messages/${id}`, { method: 'PATCH', body: { content } }));
+}
+
+export function confirmDeleteMessage(m: Message) {
+  openModal({
+    type: 'confirm',
+    title: 'Apagar mensagem',
+    message: 'Tem certeza que deseja apagar esta mensagem? Isso não pode ser desfeito.',
+    confirmLabel: 'Apagar',
+    danger: true,
+    onConfirm: async () => {
+      await api(`/messages/${m.id}`, { method: 'DELETE' });
+      applyMessageDelete(m.id, m.channelId);
+    },
+  });
+}
+
+export function emitTyping(channelId: string) {
+  getSocket()?.emit('typing', { channelId });
+}
