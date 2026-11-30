@@ -703,7 +703,7 @@ export async function createChannel(
 
 export async function updateChannel(
   channelId: string,
-  patch: { name?: string; topic?: string | null; parentId?: string | null; slowmode?: number },
+  patch: { name?: string; topic?: string | null; parentId?: string | null; slowmode?: number; userLimit?: number; bitrate?: number },
 ) {
   const channel = await api<Channel>(`/channels/${channelId}`, { method: 'PATCH', body: patch });
   updateDetails(channel.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === channel.id ? channel : x)) }));
@@ -1724,7 +1724,10 @@ export async function markServerRead(serverId: string) {
 }
 
 /** Avisos do sistema (M12): canal e o que avisar. */
-export async function updateSystemSettings(serverId: string, patch: { systemChannelId?: string | null; systemJoin?: boolean }) {
+export async function updateSystemSettings(
+  serverId: string,
+  patch: { systemChannelId?: string | null; systemJoin?: boolean; afkChannelId?: string | null; afkTimeout?: number },
+) {
   applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}`, { method: 'PATCH', body: patch }));
 }
 

@@ -52,6 +52,9 @@ export interface ServerSummary {
   systemChannelId?: string | null;
   /** avisar quando alguém entra */
   systemJoin?: boolean;
+  /** S6: canal de ausentes e segundos sem falar até ir para ele */
+  afkChannelId?: string | null;
+  afkTimeout?: number;
 }
 
 export type ChannelType = 'text' | 'voice' | 'category' | 'dm';
@@ -66,6 +69,9 @@ export interface Channel {
   topic: string | null;
   /** MD4: segundos entre mensagens de cada pessoa (0 = desligado) */
   slowmode?: number;
+  /** S6 (só canais de voz): limite de pessoas (0 = sem limite próprio) e qualidade do áudio em bits/s */
+  userLimit?: number;
+  bitrate?: number;
   /** categoria onde o canal está (null = sem categoria) */
   parentId: string | null;
   /** exceções de permissão deste canal */

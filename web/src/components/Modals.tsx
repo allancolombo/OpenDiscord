@@ -63,6 +63,16 @@ export function ModalHost() {
   }
 }
 
+/** S6: qualidades de áudio aceitas pelo servidor (bits/s). */
+const VOICE_BITRATES: [number, string][] = [
+  [8000, '8 kbps (economia máxima)'],
+  [16000, '16 kbps'],
+  [32000, '32 kbps'],
+  [64000, '64 kbps (padrão)'],
+  [96000, '96 kbps'],
+  [128000, '128 kbps (máxima)'],
+];
+
 function useChannel(serverId: string, channelId: string) {
   return useApp((s) => s.details[serverId]?.channels.find((c) => c.id === channelId));
 }
@@ -76,6 +86,8 @@ function EditChannelModal({ serverId, channelId }: { serverId: string; channelId
   const [topic, setTopic] = useState(channel?.topic ?? '');
   const [parentId, setParentId] = useState<string | null>(channel?.parentId ?? null);
   const [slowmode, setSlowmode] = useState(channel?.slowmode ?? 0);
+  const [userLimit, setUserLimit] = useState(channel?.userLimit ?? 0);
+  const [bitrate, setBitrate] = useState(channel?.bitrate ?? 64000);
   const { busy, error, submit } = useSubmit(() =>
     updateChannel(
       channelId,
@@ -83,7 +95,9 @@ function EditChannelModal({ serverId, channelId }: { serverId: string; channelId
         ? { name }
         : channel?.type === 'text'
           ? { name, topic: topic.trim() || null, parentId, slowmode }
-          : { name, parentId },
+          : channel?.type === 'voice'
+            ? { name, parentId, userLimit, bitrate }
+            : { name, parentId },
     ),
   );
   if (!channel) return null;
@@ -129,6 +143,36 @@ function EditChannelModal({ serverId, channelId }: { serverId: string; channelId
             />
             <small className="dim field-hint">{topic.length}/1024</small>
           </label>
+        )}
+        {channel.type === 'voice' && (
+          <div className="account-row">
+            <label className="field">
+              <span>Limite de pessoas</span>
+              <select className="select" value={userLimit} onChange={(e) => setUserLimit(Number(e.target.value))}>
+                <option value={0}>Sem limite</option>
+                {Array.from({ length: 24 }, (_, i) => i + 2).map((n) => (
+                  <option key={n} value={n}>
+                    {n} pessoas
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Qualidade do áudio</span>
+              <select className="select" value={bitrate} onChange={(e) => setBitrate(Number(e.target.value))}>
+                {VOICE_BITRATES.map(([b, label]) => (
+                  <option key={b} value={b}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+        {channel.type === 'voice' && (
+          <small className="dim field-hint">
+            Quem pode mover membros entra mesmo com o canal cheio. Mais qualidade usa mais internet de todos na chamada.
+          </small>
         )}
         {isText && (
           <label className="field">

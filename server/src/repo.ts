@@ -39,6 +39,9 @@ export interface ServerRow {
   created_at: number;
   system_channel_id: string | null;
   system_join: boolean;
+  /** S6: canal de ausentes e minutos sem falar até ir para ele */
+  afk_channel_id?: string | null;
+  afk_timeout?: number;
 }
 
 export interface ChannelRow {
@@ -52,6 +55,9 @@ export interface ChannelRow {
   parent_id: string | null;
   /** MD4: segundos entre mensagens de cada pessoa (0 = desligado) */
   slowmode?: number;
+  /** S6: limite de pessoas (0 = só o geral) e qualidade do áudio */
+  user_limit?: number;
+  bitrate?: number;
   created_at: number;
   /** grupo privado (D4) */
   dm_group?: boolean;
@@ -162,6 +168,8 @@ export const toServer = (s: ServerRow) => ({
   createdAt: s.created_at,
   systemChannelId: s.system_channel_id,
   systemJoin: s.system_join,
+  afkChannelId: s.afk_channel_id ?? null,
+  afkTimeout: s.afk_timeout ?? 300,
 });
 
 export const toChannel = (c: ChannelRow, overwrites: Overwrite[] = []) => ({
@@ -173,6 +181,7 @@ export const toChannel = (c: ChannelRow, overwrites: Overwrite[] = []) => ({
   topic: c.topic,
   parentId: c.parent_id,
   slowmode: c.slowmode ?? 0,
+  ...(c.type === 'voice' ? { userLimit: c.user_limit ?? 0, bitrate: c.bitrate ?? 64000 } : {}),
   overwrites,
 });
 

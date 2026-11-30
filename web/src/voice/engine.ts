@@ -82,6 +82,8 @@ let iceServers: RTCIceServer[] = [];
 let audioCtx: AudioContext | null = null;
 let micPipe: MicPipeline | null = null;
 let speakTimer: number | null = null;
+/** S6: última vez que esta pessoa falou (ou entrou na chamada), para o canal de ausentes. */
+let lastVoiceActivity = Date.now();
 /** O cargo permite falar neste servidor? (o servidor confirma no voice:join) */
 let speakAllowed = true;
 
@@ -128,6 +130,7 @@ export async function joinVoice(serverId: string, channelId: string) {
     applyMicEnabled();
     if (socket.id) ensureMeter(socket.id, pipe.track);
   }
+  lastVoiceActivity = Date.now();
 
   let res: {
     ok?: boolean;
@@ -577,6 +580,50 @@ async function applyEncoding(sender: RTCRtpSender, encoding: RTCRtpEncodingParam
   }
 }
 
+/** S6: teto de bitrate do microfone conforme a qualidade escolhida no canal. */
+function micEncoding(): RTCRtpEncodingParameters | null {
+  const s = state();
+  if (!s.serverId || !s.channelId) return null;
+  const bitrate = useApp.getState().details[s.serverId]?.channels.find((c) => c.id === s.channelId)?.bitrate;
+  return bitrate ? { maxBitrate: bitrate } : null;
+}
+
+// Mudou a qualidade do canal durante a chamada: aplica sem renegociar.
+let appliedBitrate: number | undefined;
+useApp.subscribe(() => {
+  const enc = micEncoding();
+  const b = enc?.maxBitrate;
+  if (b === appliedBitrate) return;
+  appliedBitrate = b;
+  if (enc) applyEncodingToAll('mic', enc);
+});
+
+/** S6: ficou tempo demais sem falar: vai sozinho para o canal de ausentes do servidor. */
+function checkAfk() {
+  const s = state();
+  if (s.status !== 'connected' || !s.serverId || !s.channelId) return;
+  const server = useApp.getState().servers.find((x) => x.id === s.serverId);
+  const afk = server?.afkChannelId;
+  if (!afk || afk === s.channelId) return;
+  const timeout = (server.afkTimeout ?? 300) * 1000;
+  if (Date.now() - lastVoiceActivity < timeout) return;
+  lastVoiceActivity = Date.now();
+  const serverId = s.serverId;
+  const from = s.channelId;
+  useApp.setState((a) =>
+    a.activeChannelByServer[serverId] === from ? { activeChannelByServer: { ...a.activeChannelByServer, [serverId]: afk } } : a,
+  );
+  void joinVoice(serverId, afk).then(() => {
+    const minutes = Math.round(timeout / 60000);
+    toast(`Você foi para o canal de ausentes por ficar ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'} sem falar.`);
+  });
+}
+
+if (import.meta.env.DEV) {
+  // Só para os testes: finge que a pessoa está calada há muito tempo.
+  (window as unknown as { __odVoice?: object }).__odVoice = { expireAfk: () => (lastVoiceActivity = 0) };
+}
+
 function applyEncodingToAll(slot: Slot, encoding: RTCRtpEncodingParameters) {
   for (const peer of peers.values()) {
     const sender = peer.senders[slot];
@@ -663,7 +710,12 @@ function createPeer(remoteId: string): Peer {
     if (peers.get(remoteId) !== peer) return;
     useVoice.setState((s) => ({ connStates: { ...s.connStates, [remoteId]: pc.connectionState } }));
     const st = pc.connectionState;
-    if (st === 'connected') window.clearTimeout(peer.iceTimer);
+    if (st === 'connected') {
+      window.clearTimeout(peer.iceTimer);
+      // S6: qualidade do áudio definida no canal.
+      const enc = micEncoding();
+      if (enc && peer.senders.mic) void applyEncoding(peer.senders.mic, enc);
+    }
     else if (st === 'failed') restartIce(peer);
     else if (st === 'disconnected') armIceWatchdog(peer, 5_000);
   };
@@ -830,6 +882,9 @@ function tickSpeaking() {
     if (rms > 0.03 && m.track.enabled) m.lastLoud = now;
     if (now - m.lastLoud < 300) loud[m.owner] = true;
   }
+  const selfId = getSocket()?.id;
+  if (selfId && loud[selfId]) lastVoiceActivity = Date.now();
+  checkAfk();
   const prev = state().speaking;
   const changed =
     Object.keys(prev).length !== Object.keys(loud).length || Object.keys(loud).some((k) => !prev[k]);

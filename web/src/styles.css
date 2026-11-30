@@ -5378,3 +5378,11 @@ img.emoji-footer-big.custom {
 .automod-rule {
   flex-wrap: wrap;
 }
+
+/* S6: limite de pessoas no canal de voz */
+.channel-count.limit {
+  font-variant-numeric: tabular-nums;
+}
+.channel-count.limit.full {
+  color: var(--danger, #ed4245);
+}

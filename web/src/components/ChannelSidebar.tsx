@@ -509,7 +509,13 @@ function VoiceChannelItem({
           {isPrivate && <Lock size={9} className="channel-lock" aria-label="Canal privado" />}
         </span>
         <span className="channel-name">{channel.name}</span>
-        {participants.length > 0 && <span className="channel-count">{participants.length}</span>}
+        {channel.userLimit ? (
+          <span className={cls('channel-count', 'limit', participants.length >= channel.userLimit && 'full')} title={`Limite de ${channel.userLimit} pessoas`}>
+            {String(participants.length).padStart(2, '0')}/{String(channel.userLimit).padStart(2, '0')}
+          </span>
+        ) : (
+          participants.length > 0 && <span className="channel-count">{participants.length}</span>
+        )}
         {canManage && (
           <button
             className="channel-action"

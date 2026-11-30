@@ -559,4 +559,16 @@ CREATE TABLE notification_prefs (
       ALTER TABLE members ADD COLUMN temporary BOOLEAN NOT NULL DEFAULT FALSE;
     `,
   },
+  {
+    version: 35,
+    name: 'ajustes do canal de voz',
+    sql: `
+      -- S6: limite de pessoas (0 = só o limite geral) e qualidade do áudio (bits/s) por canal de voz.
+      ALTER TABLE channels ADD COLUMN user_limit INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE channels ADD COLUMN bitrate INTEGER NOT NULL DEFAULT 64000;
+      -- Canal de ausentes: quem fica sem falar por afk_timeout segundos vai para ele.
+      ALTER TABLE servers ADD COLUMN afk_channel_id TEXT REFERENCES channels(id) ON DELETE SET NULL;
+      ALTER TABLE servers ADD COLUMN afk_timeout INTEGER NOT NULL DEFAULT 300;
+    `,
+  },
 ];

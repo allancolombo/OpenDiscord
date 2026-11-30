@@ -199,6 +199,60 @@ function OverviewTab({ details }: { details: ServerDetails }) {
         </div>
       </form>
       <SystemMessagesSettings details={details} />
+      <AfkSettings details={details} />
+    </div>
+  );
+}
+
+/** S6: tempos aceitos para ir ao canal de ausentes (segundos). */
+const AFK_TIMEOUTS: [number, string][] = [
+  [60, '1 minuto'],
+  [300, '5 minutos'],
+  [900, '15 minutos'],
+  [1800, '30 minutos'],
+  [3600, '1 hora'],
+];
+
+/** S6: canal para onde vai quem fica sem falar numa chamada. */
+function AfkSettings({ details }: { details: ServerDetails }) {
+  const { server } = details;
+  const voiceChannels = details.channels.filter((c) => c.type === 'voice');
+  return (
+    <div className="system-settings afk-settings">
+      <h3>Canal de ausentes</h3>
+      <div className="account-row">
+        <label className="field">
+          <span>Canal de ausentes</span>
+          <select
+            className="select"
+            value={server.afkChannelId ?? ''}
+            onChange={(e) => void run(() => updateSystemSettings(server.id, { afkChannelId: e.target.value || null }))}
+          >
+            <option value="">Nenhum</option>
+            {voiceChannels.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={cls('field', !server.afkChannelId && 'disabled')}>
+          <span>Mover depois de</span>
+          <select
+            className="select"
+            value={server.afkTimeout ?? 300}
+            disabled={!server.afkChannelId}
+            onChange={(e) => void run(() => updateSystemSettings(server.id, { afkTimeout: Number(e.target.value) }))}
+          >
+            {AFK_TIMEOUTS.map(([s, label]) => (
+              <option key={s} value={s}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="field-note">Quem fica esse tempo sem falar numa chamada vai para o canal de ausentes. Lá ninguém fala.</p>
     </div>
   );
 }

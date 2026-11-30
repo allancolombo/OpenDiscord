@@ -239,10 +239,25 @@ serversRouter.patch('/servers/:id', async (req, res) => {
       name: serverName.optional(),
       systemChannelId: z.string().max(64).nullable().optional(),
       systemJoin: z.boolean().optional(),
+      afkChannelId: z.string().max(64).nullable().optional(),
+      afkTimeout: z
+        .number()
+        .int()
+        .refine((n) => AFK_TIMEOUTS.includes(n), 'Tempo de ausência inválido.')
+        .optional(),
     }),
     req.body,
   );
   const old = (await getServer(serverId))!;
+  if (body.afkChannelId) {
+    const ch = await getChannel(body.afkChannelId);
+    if (!ch || ch.server_id !== serverId || ch.type !== 'voice') throw new HttpError(400, 'Escolha um canal de voz deste servidor.');
+  }
+  const afkChannelId = body.afkChannelId === undefined ? (old.afk_channel_id ?? null) : body.afkChannelId;
+  const afkTimeout = body.afkTimeout ?? old.afk_timeout ?? 300;
+  if (afkChannelId !== (old.afk_channel_id ?? null) || afkTimeout !== (old.afk_timeout ?? 300)) {
+    await q.run('UPDATE servers SET afk_channel_id = $2, afk_timeout = $3 WHERE id = $1', serverId, afkChannelId, afkTimeout);
+  }
   const name = body.name ?? old.name;
   if (body.systemChannelId) {
     const ch = await getChannel(body.systemChannelId);
@@ -261,6 +276,8 @@ serversRouter.patch('/servers/:id', async (req, res) => {
     ...(old.name !== name ? [{ key: 'name', old: old.name, new: name }] : []),
     ...(old.system_channel_id !== systemChannelId ? [{ key: 'system_channel', old: old.system_channel_id, new: systemChannelId }] : []),
     ...(old.system_join !== systemJoin ? [{ key: 'system_join', old: old.system_join, new: systemJoin }] : []),
+    ...((old.afk_channel_id ?? null) !== afkChannelId ? [{ key: 'afk_channel', old: old.afk_channel_id ?? null, new: afkChannelId }] : []),
+    ...((old.afk_timeout ?? 300) !== afkTimeout ? [{ key: 'afk_timeout', old: old.afk_timeout ?? 300, new: afkTimeout }] : []),
   ];
   if (changes.length) {
     await audit(serverId, currentUserId(req), 'server.update', { type: 'server', id: serverId, name }, changes);
@@ -481,6 +498,10 @@ serversRouter.post('/servers/:id/channels', async (req, res) => {
 });
 
 /** MD4: intervalos aceitos no modo lento, em segundos (0 = desligado; 5 s a 6 h). */
+/** S6: qualidades de áudio aceitas (bits/s) e tempos para ir ao canal de ausentes (s). */
+export const BITRATES = [8000, 16000, 32000, 64000, 96000, 128000];
+export const AFK_TIMEOUTS = [60, 300, 900, 1800, 3600];
+
 export const SLOWMODE_STEPS = [0, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600];
 
 serversRouter.patch('/channels/:id', async (req, res) => {
@@ -490,6 +511,12 @@ serversRouter.patch('/channels/:id', async (req, res) => {
       name: channelSchema.shape.name.optional(),
       topic: z.string().trim().max(1024, 'O tópico pode ter no máximo 1024 caracteres').nullable().optional(),
       parentId: z.string().max(64).nullable().optional(),
+      userLimit: z.number().int().min(0).max(99).optional(),
+      bitrate: z
+        .number()
+        .int()
+        .refine((n) => BITRATES.includes(n), 'Qualidade de áudio inválida.')
+        .optional(),
       slowmode: z
         .number()
         .int()
@@ -498,6 +525,15 @@ serversRouter.patch('/channels/:id', async (req, res) => {
     }),
     req.body,
   );
+  if (body.userLimit !== undefined || body.bitrate !== undefined) {
+    if (channel.type !== 'voice') throw new HttpError(400, 'Só canais de voz têm limite de pessoas e qualidade de áudio.');
+    await q.run(
+      'UPDATE channels SET user_limit = $2, bitrate = $3 WHERE id = $1',
+      channel.id,
+      body.userLimit ?? channel.user_limit ?? 0,
+      body.bitrate ?? channel.bitrate ?? 64000,
+    );
+  }
   if (body.slowmode !== undefined) {
     if (channel.type !== 'text') throw new HttpError(400, 'Só canais de texto têm modo lento.');
     await q.run('UPDATE channels SET slowmode = $2 WHERE id = $1', channel.id, body.slowmode);
@@ -517,8 +553,8 @@ serversRouter.patch('/channels/:id', async (req, res) => {
   // Mudar de categoria pode mudar quem vê o canal.
   await rt.syncChannels(channel.server_id);
   const changes = diff(
-    { name: channel.name, topic: channel.topic, parentId: channel.parent_id, slowmode: channel.slowmode ?? 0 },
-    { name: updated.name, topic: updated.topic, parentId: updated.parentId, slowmode: updated.slowmode },
+    { name: channel.name, topic: channel.topic, parentId: channel.parent_id, slowmode: channel.slowmode ?? 0, userLimit: channel.type === 'voice' ? (channel.user_limit ?? 0) : undefined, bitrate: channel.type === 'voice' ? (channel.bitrate ?? 64000) : undefined },
+    { name: updated.name, topic: updated.topic, parentId: updated.parentId, slowmode: updated.slowmode, userLimit: updated.userLimit, bitrate: updated.bitrate },
   );
   for (const c of changes) {
     if (c.key !== 'parentId') continue;

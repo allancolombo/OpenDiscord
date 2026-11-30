@@ -168,6 +168,11 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
           lines.push(<>Canal dos avisos: {name(c.old)} → {name(c.new)}</>);
         }
         if (c.key === 'system_join') lines.push(<>Avisar quando alguém entrar: {c.new ? 'ligado' : 'desligado'}</>);
+        if (c.key === 'afk_channel') {
+          const name = (id: unknown) => (id ? (details.channels.find((x) => x.id === id)?.name ?? 'canal excluído') : 'nenhum');
+          lines.push(<>Canal de ausentes: {name(c.old)} → {name(c.new)}</>);
+        }
+        if (c.key === 'afk_timeout') lines.push(<>Tempo até ausente: {Number(c.old) / 60} min → {Number(c.new) / 60} min</>);
       }
       const renamed = e.changes.some((c) => c.key === 'name');
       return { text: renamed && e.changes.length === 1 ? 'renomeou o servidor' : 'mudou as configurações do servidor', lines };
@@ -233,6 +238,8 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
       for (const c of e.changes) {
         if (c.key === 'name') lines.push(<>Nome: {show(c.old)} → {show(c.new)}</>);
         if (c.key === 'topic') lines.push(<>Tópico: {show(c.old)} → {show(c.new)}</>);
+        if (c.key === 'userLimit') lines.push(<>Limite de pessoas: {Number(c.old) || 'sem limite'} → {Number(c.new) || 'sem limite'}</>);
+        if (c.key === 'bitrate') lines.push(<>Qualidade do áudio: {Number(c.old) / 1000} kbps → {Number(c.new) / 1000} kbps</>);
         if (c.key === 'slowmode') lines.push(<>Modo lento: {slowmodeLabel(Number(c.old ?? 0))} → {slowmodeLabel(Number(c.new ?? 0))}</>);
         if (c.key === 'parent') lines.push(<>Categoria: {c.old ? String(c.old) : 'nenhuma'} → {c.new ? String(c.new) : 'nenhuma'}</>);
       }

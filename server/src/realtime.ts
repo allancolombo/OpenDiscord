@@ -29,6 +29,8 @@ export interface VoiceParticipant {
   /** id do MediaStream da transmissão de tela */
   screenStreamId: string | null;
   joinedAt: number;
+  /** S6: está no canal de ausentes (ninguém fala lá) */
+  afk?: boolean;
 }
 
 let io: Server | undefined;
@@ -507,8 +509,18 @@ async function handleConnection(socket: Socket) {
         reply({ error: `Este canal está cheio (máximo de ${MAX_VOICE_PARTICIPANTS} pessoas).` });
         return;
       }
+      // S6: limite do próprio canal (quem pode mover membros entra mesmo cheio).
+      const limit = channel.user_limit ?? 0;
+      if (limit > 0 && others.length >= limit && !has(access, Perm.MOVE_MEMBERS)) {
+        reply({ error: `Este canal está cheio (limite de ${limit} ${limit === 1 ? 'pessoa' : 'pessoas'}).` });
+        return;
+      }
+      // S6: no canal de ausentes ninguém fala.
+      const afk = isDm
+        ? null
+        : await q.one<{ afk_channel_id: string | null }>('SELECT afk_channel_id FROM servers WHERE id = $1', channel.server_id);
 
-      const canSpeak = has(access, Perm.SPEAK);
+      const canSpeak = has(access, Perm.SPEAK) && afk?.afk_channel_id !== channel.id;
       const mod = isDm
         ? null
         : await q.one<{ voice_muted: boolean; voice_deafened: boolean }>(
@@ -533,6 +545,7 @@ async function handleConnection(socket: Socket) {
         userStreamId: str(field(payload, 'userStreamId')),
         screenStreamId: str(field(payload, 'screenStreamId')),
         joinedAt: Date.now(),
+        afk: !!afk && afk.afk_channel_id === channel.id,
       });
       void socket.join(voiceRoom(channel.id));
 
@@ -592,7 +605,7 @@ async function handleConnection(socket: Socket) {
       for (const key of ['muted', 'deafened', 'camera', 'screen'] as const) {
         const value = field(payload, key);
         if (typeof value !== 'boolean') continue;
-        if (key === 'muted' && !value && (!has(access, Perm.SPEAK) || p.serverMuted || p.serverDeafened)) continue;
+        if (key === 'muted' && !value && (!has(access, Perm.SPEAK) || p.serverMuted || p.serverDeafened || p.afk)) continue;
         if (key === 'deafened' && !value && p.serverDeafened) continue;
         if ((key === 'camera' || key === 'screen') && value && !has(access, Perm.VIDEO)) continue;
         p[key] = value;
