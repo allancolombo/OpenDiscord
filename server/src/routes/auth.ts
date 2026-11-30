@@ -8,6 +8,7 @@ import { emailConfigured, sendMail } from '../mail.js';
 import { q } from '../db.js';
 import { currentUserId, HttpError, parse } from '../http.js';
 import { getUser, toPublicUser, type UserRow } from '../repo.js';
+import { broadcastUserUpdate } from '../membership.js';
 
 export const authRouter = Router();
 
@@ -162,6 +163,48 @@ authRouter.delete('/sessions', requireAuth, async (req, res) => {
 authRouter.post('/logout', requireAuth, async (req, res) => {
   if (req.sessionId) await endSession(currentUserId(req), req.sessionId);
   res.status(204).end();
+});
+
+/** A3: quantas trocas de nome de usuário cabem em USERNAME_WINDOW. */
+export const USERNAME_LIMIT = 2;
+export const USERNAME_WINDOW = 60 * 60 * 1000;
+
+/** A3: trocar o nome de usuário (@) confirmando a senha; o nome antigo fica livre na hora. */
+authRouter.post('/username', requireAuth, async (req, res) => {
+  const me = currentUserId(req);
+  const body = parse(
+    z.object({
+      username: registerSchema.shape.username,
+      password: z.string('Informe a senha').min(1, 'Informe a senha'),
+    }),
+    req.body,
+  );
+  const user = (await getUser(me))!;
+  if (!(await verifyPassword(body.password, user.password_hash))) throw new HttpError(400, 'A senha não confere.');
+  if (body.username === user.username) throw new HttpError(400, 'Esse já é o seu nome de usuário.');
+  const since = Date.now() - USERNAME_WINDOW;
+  const recent = await q.all<{ changed_at: string }>(
+    'SELECT changed_at FROM username_changes WHERE user_id = $1 AND changed_at > $2 ORDER BY changed_at',
+    me,
+    since,
+  );
+  // Só mudar maiúsculas/minúsculas não conta para o limite.
+  const caseOnly = body.username.toLowerCase() === user.username.toLowerCase();
+  if (!caseOnly && recent.length >= USERNAME_LIMIT) {
+    const retryAt = Number(recent[0]!.changed_at) + USERNAME_WINDOW;
+    const minutes = Math.max(1, Math.ceil((retryAt - Date.now()) / 60000));
+    throw new HttpError(429, `Você trocou o nome de usuário muitas vezes. Tente de novo em ${minutes} min.`);
+  }
+  try {
+    await q.run('UPDATE users SET username = $2 WHERE id = $1', me, body.username);
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Esse nome de usuário já está em uso');
+    throw err;
+  }
+  if (!caseOnly) await q.run('INSERT INTO username_changes (user_id, old_name, changed_at) VALUES ($1, $2, $3)', me, user.username, Date.now());
+  const updated = (await getUser(me))!;
+  await broadcastUserUpdate(updated);
+  res.json(toPublicUser(updated));
 });
 
 /** Trocar a senha informando a atual; as outras sessões são encerradas. */

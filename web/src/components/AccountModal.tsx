@@ -1,10 +1,10 @@
 /**
- * Conta e segurança: e-mail da conta (A1), trocar a senha e ver/encerrar as sessões
+ * Conta e segurança: nome de usuário (A3), e-mail da conta (A1), trocar a senha e ver/encerrar as sessões
  * abertas em outros aparelhos e navegadores (A2).
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { CircleAlert, CircleCheck, LoaderCircle, LogOut, Monitor, Smartphone } from 'lucide-react';
-import { changePassword, endOtherSessions, endSession, listSessions, loadPrivacy, resendVerification, savePrivacy, setEmail, type SessionInfo } from '../actions';
+import { changePassword, changeUsername, endOtherSessions, endSession, listSessions, loadPrivacy, resendVerification, savePrivacy, setEmail, type SessionInfo } from '../actions';
 import type { Privacy } from '../types';
 import { toast, useApp } from '../state';
 import { cls, errorMessage, formatDateTime } from '../util';
@@ -14,7 +14,8 @@ export function AccountModal() {
   // Trocar a senha encerra as outras sessões: a lista recarrega.
   const [rev, setRev] = useState(0);
   return (
-    <Modal title="Conta e segurança" subtitle="E-mail, senha e aparelhos conectados à sua conta." wide>
+    <Modal title="Conta e segurança" subtitle="Nome de usuário, e-mail, senha e aparelhos conectados à sua conta." wide>
+      <UsernameSection />
       <EmailSection />
       <PasswordForm onChanged={() => setRev((r) => r + 1)} />
       <PrivacySection />
@@ -100,6 +101,89 @@ function PrivacySection() {
           </span>
         </label>
       </fieldset>
+    </section>
+  );
+}
+
+/** A3: trocar o nome de usuário (@). Poucas trocas por hora; o nome antigo fica livre. */
+function UsernameSection() {
+  const me = useApp((s) => s.me);
+  const [editing, setEditing] = useState(false);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await changeUsername(username.trim(), password);
+      setEditing(false);
+      setPassword('');
+      toast(`Seu nome de usuário agora é @${username.trim()}.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="account-section username-section">
+      <h3>Nome de usuário</h3>
+      <p className="dim small">É o nome único usado para entrar e para receber pedidos de amizade. Dá para trocar até 2 vezes por hora.</p>
+      {!editing ? (
+        <div className="email-current">
+          <span className="email-address">@{me?.username}</span>
+          <div className="spacer" />
+          <button
+            className="btn sm"
+            onClick={() => {
+              setUsername(me?.username ?? '');
+              setError(null);
+              setEditing(true);
+            }}
+          >
+            Trocar nome de usuário
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={(e) => void submit(e)}>
+          <div className="account-row">
+            <label className="field">
+              <span>Novo nome de usuário</span>
+              <input
+                autoFocus
+                autoComplete="username"
+                minLength={3}
+                maxLength={32}
+                pattern="[A-Za-z0-9_.]+"
+                title="Use apenas letras, números, _ ou ."
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+              />
+            </label>
+            <label className="field">
+              <span>Sua senha</span>
+              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            </label>
+          </div>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-actions">
+            <div className="spacer" />
+            <button type="button" className="btn ghost" onClick={() => setEditing(false)}>
+              Cancelar
+            </button>
+            <button className="btn primary" disabled={busy || username.trim().length < 3 || !password || username.trim() === me?.username}>
+              {busy && <LoaderCircle size={16} className="spin" />}
+              Salvar
+            </button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

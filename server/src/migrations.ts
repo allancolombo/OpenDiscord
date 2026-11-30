@@ -485,4 +485,17 @@ CREATE TABLE notification_prefs (
       ALTER TABLE users ADD COLUMN cs_expires BIGINT;
     `,
   },
+  {
+    version: 31,
+    name: 'trocas de nome de usuário',
+    sql: `
+      -- A3: histórico das trocas, para limitar quantas cabem num período.
+      CREATE TABLE username_changes (
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        old_name   TEXT NOT NULL,
+        changed_at BIGINT NOT NULL
+      );
+      CREATE INDEX username_changes_user_idx ON username_changes (user_id, changed_at);
+    `,
+  },
 ];

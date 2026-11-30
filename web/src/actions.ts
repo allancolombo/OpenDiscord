@@ -1457,6 +1457,11 @@ export async function endOtherSessions() {
   return api<{ ended: number }>('/auth/sessions', { method: 'DELETE' });
 }
 
+/** A3: troca o nome de usuário (@), confirmando a senha. */
+export async function changeUsername(username: string, password: string) {
+  applyUserUpdate(await api<User>('/auth/username', { method: 'POST', body: { username, password } }));
+}
+
 /** Troca a senha; devolve quantas outras sessões foram encerradas. */
 export async function changePassword(current: string, next: string): Promise<number> {
   const res = await api<{ endedSessions: number; token?: string }>('/auth/password', { method: 'POST', body: { current, next } });
