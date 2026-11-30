@@ -695,7 +695,7 @@ export async function createChannel(
 
 export async function updateChannel(
   channelId: string,
-  patch: { name?: string; topic?: string | null; parentId?: string | null },
+  patch: { name?: string; topic?: string | null; parentId?: string | null; slowmode?: number },
 ) {
   const channel = await api<Channel>(`/channels/${channelId}`, { method: 'PATCH', body: patch });
   updateDetails(channel.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === channel.id ? channel : x)) }));

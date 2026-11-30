@@ -9,6 +9,7 @@ import { can, Perm, useAccess } from '../permissions';
 import { closeModal, openModal, toast, useApp, type ModalState } from '../state';
 import type { ChannelType } from '../types';
 import { cls, errorMessage } from '../util';
+import { SLOWMODE_STEPS, slowmodeLabel } from '../slowmode';
 import { MemberModal, ServerSettingsModal } from './ServerSettings';
 import { ProfileModal, VoiceSettingsModal } from './SettingsModals';
 import { AccountModal } from './AccountModal';
@@ -73,13 +74,14 @@ function EditChannelModal({ serverId, channelId }: { serverId: string; channelId
   const [name, setName] = useState(channel?.name ?? '');
   const [topic, setTopic] = useState(channel?.topic ?? '');
   const [parentId, setParentId] = useState<string | null>(channel?.parentId ?? null);
+  const [slowmode, setSlowmode] = useState(channel?.slowmode ?? 0);
   const { busy, error, submit } = useSubmit(() =>
     updateChannel(
       channelId,
       channel?.type === 'category'
         ? { name }
         : channel?.type === 'text'
-          ? { name, topic: topic.trim() || null, parentId }
+          ? { name, topic: topic.trim() || null, parentId, slowmode }
           : { name, parentId },
     ),
   );
@@ -125,6 +127,21 @@ function EditChannelModal({ serverId, channelId }: { serverId: string; channelId
               rows={4}
             />
             <small className="dim field-hint">{topic.length}/1024</small>
+          </label>
+        )}
+        {isText && (
+          <label className="field">
+            <span>Modo lento</span>
+            <select className="select" value={slowmode} onChange={(e) => setSlowmode(Number(e.target.value))}>
+              {SLOWMODE_STEPS.map((s) => (
+                <option key={s} value={s}>
+                  {slowmodeLabel(s)}
+                </option>
+              ))}
+            </select>
+            <small className="dim field-hint">
+              Cada pessoa espera esse tempo entre uma mensagem e outra. Quem gerencia mensagens ou o canal não espera.
+            </small>
           </label>
         )}
         {error && <div className="form-error">{error}</div>}

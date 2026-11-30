@@ -479,6 +479,9 @@ serversRouter.post('/servers/:id/channels', async (req, res) => {
   res.status(201).json(channel);
 });
 
+/** MD4: intervalos aceitos no modo lento, em segundos (0 = desligado; 5 s a 6 h). */
+export const SLOWMODE_STEPS = [0, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600];
+
 serversRouter.patch('/channels/:id', async (req, res) => {
   const channel = await requireChannelManager(param(req, 'id'), currentUserId(req));
   const body = parse(
@@ -486,9 +489,18 @@ serversRouter.patch('/channels/:id', async (req, res) => {
       name: channelSchema.shape.name.optional(),
       topic: z.string().trim().max(1024, 'O tópico pode ter no máximo 1024 caracteres').nullable().optional(),
       parentId: z.string().max(64).nullable().optional(),
+      slowmode: z
+        .number()
+        .int()
+        .refine((n) => SLOWMODE_STEPS.includes(n), 'Intervalo de modo lento inválido.')
+        .optional(),
     }),
     req.body,
   );
+  if (body.slowmode !== undefined) {
+    if (channel.type !== 'text') throw new HttpError(400, 'Só canais de texto têm modo lento.');
+    await q.run('UPDATE channels SET slowmode = $2 WHERE id = $1', channel.id, body.slowmode);
+  }
   if (body.parentId !== undefined) {
     const parentId = await resolveParent(channel.server_id, channel.type, body.parentId);
     await q.run('UPDATE channels SET parent_id = $2 WHERE id = $1', channel.id, parentId);
@@ -504,8 +516,8 @@ serversRouter.patch('/channels/:id', async (req, res) => {
   // Mudar de categoria pode mudar quem vê o canal.
   await rt.syncChannels(channel.server_id);
   const changes = diff(
-    { name: channel.name, topic: channel.topic, parentId: channel.parent_id },
-    { name: updated.name, topic: updated.topic, parentId: updated.parentId },
+    { name: channel.name, topic: channel.topic, parentId: channel.parent_id, slowmode: channel.slowmode ?? 0 },
+    { name: updated.name, topic: updated.topic, parentId: updated.parentId, slowmode: updated.slowmode },
   );
   for (const c of changes) {
     if (c.key !== 'parentId') continue;

@@ -19,9 +19,12 @@ export function setToken(token: string | null) {
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** Corpo da resposta de erro (ex.: `retryAfter` do modo lento). */
+  readonly data?: unknown;
+  constructor(status: number, message: string, data?: unknown) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -53,7 +56,7 @@ export function uploadFile<T>(path: string, file: File, onProgress: (loaded: num
       if (xhr.status >= 200 && xhr.status < 300) resolve(data as T);
       else {
         if (xhr.status === 401 && token) unauthorizedHandler?.();
-        reject(new ApiError(xhr.status, (data as { error?: string } | null)?.error ?? `Erro ${xhr.status}`));
+        reject(new ApiError(xhr.status, (data as { error?: string } | null)?.error ?? `Erro ${xhr.status}`, data));
       }
     };
     xhr.send(file);

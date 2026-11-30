@@ -107,6 +107,30 @@ messagesRouter.get('/channels/:id/messages', async (req, res) => {
   res.json({ messages: rows.slice(0, limit).reverse(), hasMore: rows.length > limit });
 });
 
+/**
+ * MD4: modo lento. Quem pode gerenciar mensagens ou o canal não espera; os outros
+ * recebem 429 com `retryAfter` (ms). A vez é reservada antes de gravar a mensagem.
+ */
+async function slowmode(channel: ChannelRow, access: Access, me: string) {
+  const seconds = channel.slowmode ?? 0;
+  if (!seconds || has(access, Perm.MANAGE_MESSAGES) || has(access, Perm.MANAGE_CHANNELS)) return;
+  const now = Date.now();
+  const won = await q.one<{ sent_at: string }>(
+    `INSERT INTO slowmode_last (channel_id, user_id, sent_at) VALUES ($1, $2, $3)
+     ON CONFLICT (channel_id, user_id) DO UPDATE SET sent_at = EXCLUDED.sent_at
+       WHERE slowmode_last.sent_at <= $3 - $4
+     RETURNING sent_at`,
+    channel.id,
+    me,
+    now,
+    seconds * 1000,
+  );
+  if (won) return;
+  const last = await q.one<{ sent_at: string }>('SELECT sent_at FROM slowmode_last WHERE channel_id = $1 AND user_id = $2', channel.id, me);
+  const retryAfter = Math.max(1000, Number(last?.sent_at ?? now) + seconds * 1000 - now);
+  throw new HttpError(429, `Modo lento: espere ${Math.ceil(retryAfter / 1000)} s para mandar outra mensagem.`, { retryAfter });
+}
+
 messagesRouter.post('/channels/:id/messages', async (req, res) => {
   const me = currentUserId(req);
   const { channel, access } = await requireTextChannel(param(req, 'id'), me);
@@ -134,6 +158,7 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     throw new HttpError(403, 'Você não tem permissão para anexar arquivos aqui.');
   }
   rateLimit(me);
+  await slowmode(channel, access, me);
   const pending = channel.type === 'dm' && !channel.dm_group ? await applyMessageRequests(channel.id, me) : undefined;
   const mentions = await mentionsFor(channel.server_id, channel.id, body.content, me, pending);
   const row = await tx(async (t) => {

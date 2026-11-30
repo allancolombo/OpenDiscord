@@ -64,6 +64,8 @@ export interface Channel {
   position: number;
   /** só canais de texto */
   topic: string | null;
+  /** MD4: segundos entre mensagens de cada pessoa (0 = desligado) */
+  slowmode?: number;
   /** categoria onde o canal está (null = sem categoria) */
   parentId: string | null;
   /** exceções de permissão deste canal */

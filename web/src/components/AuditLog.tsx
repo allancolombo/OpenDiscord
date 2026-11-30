@@ -3,6 +3,7 @@
  * por pessoa e por tipo de ação. Cada linha diz a ação em português e, embaixo, os
  * detalhes do que mudou.
  */
+import { slowmodeLabel } from '../slowmode';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { LoaderCircle, ScrollText } from 'lucide-react';
 import { listAuditLog } from '../actions';
@@ -192,6 +193,7 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
       for (const c of e.changes) {
         if (c.key === 'name') lines.push(<>Nome: {show(c.old)} → {show(c.new)}</>);
         if (c.key === 'topic') lines.push(<>Tópico: {show(c.old)} → {show(c.new)}</>);
+        if (c.key === 'slowmode') lines.push(<>Modo lento: {slowmodeLabel(Number(c.old ?? 0))} → {slowmodeLabel(Number(c.new ?? 0))}</>);
         if (c.key === 'parent') lines.push(<>Categoria: {c.old ? String(c.old) : 'nenhuma'} → {c.new ? String(c.new) : 'nenhuma'}</>);
       }
       return { text: <>editou {channelLabel(liveType, target.name)}</>, lines };

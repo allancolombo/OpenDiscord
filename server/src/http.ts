@@ -3,9 +3,12 @@ import type { z } from 'zod';
 
 export class HttpError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** Campos extras no corpo da resposta (ex.: `retryAfter` do modo lento). */
+  readonly extra?: Record<string, unknown>;
+  constructor(status: number, message: string, extra?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.extra = extra;
   }
 }
 
@@ -28,7 +31,7 @@ export const param = (req: Request, name: string): string => String(req.params[n
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message });
+    res.status(err.status).json({ error: err.message, ...err.extra });
     return;
   }
   if (err?.type === 'entity.too.large') {

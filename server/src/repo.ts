@@ -50,6 +50,8 @@ export interface ChannelRow {
   position: number;
   topic: string | null;
   parent_id: string | null;
+  /** MD4: segundos entre mensagens de cada pessoa (0 = desligado) */
+  slowmode?: number;
   created_at: number;
   /** grupo privado (D4) */
   dm_group?: boolean;
@@ -170,6 +172,7 @@ export const toChannel = (c: ChannelRow, overwrites: Overwrite[] = []) => ({
   position: c.position,
   topic: c.topic,
   parentId: c.parent_id,
+  slowmode: c.slowmode ?? 0,
   overwrites,
 });
 

@@ -498,4 +498,19 @@ CREATE TABLE notification_prefs (
       CREATE INDEX username_changes_user_idx ON username_changes (user_id, changed_at);
     `,
   },
+  {
+    version: 32,
+    name: 'modo lento',
+    sql: `
+      -- MD4: intervalo mínimo (segundos) entre mensagens de cada pessoa no canal; 0 = desligado.
+      ALTER TABLE channels ADD COLUMN slowmode INTEGER NOT NULL DEFAULT 0;
+      -- Última mensagem de cada pessoa em canais com modo lento.
+      CREATE TABLE slowmode_last (
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        sent_at    BIGINT NOT NULL,
+        PRIMARY KEY (channel_id, user_id)
+      );
+    `,
+  },
 ];

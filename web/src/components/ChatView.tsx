@@ -10,6 +10,7 @@ import {
   Hash,
   LoaderCircle,
   Paperclip,
+  Timer,
   Link2,
   MailWarning,
   Phone,
@@ -30,6 +31,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { countdown, slowmodeFromError, slowmodeLabel, startSlowmode, useSlowmodeLeft } from '../slowmode';
 import {
   addPendingFiles,
   clearPendingFiles,
@@ -1267,6 +1269,11 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   const access = useAccess(details.server.id, channel.id);
   const canAttach = canSend && can(access, Perm.ATTACH_FILES);
   const files = useApp((s) => s.pendingFiles[channel.id]);
+  // MD4: modo lento (quem gerencia mensagens ou o canal não espera).
+  const slowSecs = channel.slowmode ?? 0;
+  const slowExempt = can(access, Perm.MANAGE_MESSAGES) || can(access, Perm.MANAGE_CHANNELS);
+  const slowLeft = useSlowmodeLeft(channel.id);
+  const slowWait = slowSecs > 0 && !slowExempt ? slowLeft : 0;
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const sending = progress !== null;
@@ -1372,6 +1379,13 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     const content = encodeMentions(raw, picks, details);
     const pending = files ?? [];
     if ((!content && !pending.length) || sending) return;
+    if (slowWait > 0) {
+      toast(`Modo lento: espere ${countdown(slowWait)} para mandar outra mensagem.`);
+      return;
+    }
+    const startSlow = () => {
+      if (slowSecs > 0 && !slowExempt) startSlowmode(channel.id, slowSecs * 1000);
+    };
     const reply = replying;
     const replyArg = reply ? { messageId: reply.message.id, mention: reply.mention } : null;
     if (pending.length) {
@@ -1379,11 +1393,13 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
       setProgress({ loaded: 0, total: 1 });
       try {
         await sendMessage(channel.id, content, replyArg, pending, (loaded, total) => setProgress({ loaded, total }));
+        startSlow();
         update('');
         setReplying(channel.id, null);
         clearPendingFiles(channel.id);
         lastTypingSent.current = 0;
       } catch (err) {
+        slowmodeFromError(channel.id, err);
         toast(errorMessage(err));
       } finally {
         setProgress(null);
@@ -1396,7 +1412,9 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     lastTypingSent.current = 0;
     try {
       await sendMessage(channel.id, content, replyArg);
+      startSlow();
     } catch (err) {
+      slowmodeFromError(channel.id, err);
       setText(raw);
       drafts.set(channel.id, raw);
       if (reply) setReplying(channel.id, reply);
@@ -1671,7 +1689,18 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           </div>
         )}
       </div>
-      <TypingIndicator channelId={channel.id} details={details} />
+      <TypingIndicator
+        channelId={channel.id}
+        details={details}
+        extra={
+          slowSecs > 0 && canSend ? (
+            <span className={cls('slowmode', slowWait > 0 && 'waiting')} title={`Modo lento: ${slowmodeLabel(slowSecs)} entre mensagens`}>
+              <Timer size={14} />
+              {slowWait > 0 ? countdown(slowWait) : slowExempt ? 'Modo lento (você não espera)' : `Modo lento: ${slowmodeLabel(slowSecs)}`}
+            </span>
+          ) : null
+        }
+      />
     </div>
   );
 }
@@ -1684,7 +1713,7 @@ function picksFor(channelId: string): Picks {
   return p;
 }
 
-function TypingIndicator({ channelId, details }: { channelId: string; details: ServerDetails }) {
+function TypingIndicator({ channelId, details, extra }: { channelId: string; details: ServerDetails; extra?: ReactNode }) {
   const typing = useApp((s) => s.typing[channelId]);
   const [now, setNow] = useState(() => Date.now());
 
@@ -1715,6 +1744,12 @@ function TypingIndicator({ channelId, details }: { channelId: string; details: S
             <i />
           </span>
           <span>{label}</span>
+        </>
+      )}
+      {extra && (
+        <>
+          <div className="spacer" />
+          {extra}
         </>
       )}
     </div>
