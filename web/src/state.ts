@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { ChannelType, Message, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
 
-export type ServerSettingsTab = 'overview' | 'roles' | 'members' | 'bans';
+export type ServerSettingsTab = 'overview' | 'roles' | 'members' | 'bans' | 'audit';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }

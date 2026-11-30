@@ -34,6 +34,8 @@ export const Perm = {
   MENTION_EVERYONE: 1 << 20,
   /** pôr de castigo (sem falar nem escrever por um tempo) quem está abaixo */
   MODERATE_MEMBERS: 1 << 21,
+  /** ver o registro de auditoria (quem mudou o quê no servidor) */
+  VIEW_AUDIT_LOG: 1 << 22,
 } as const;
 
 /** O que sobra para quem está de castigo: ver os canais e ler. */

@@ -13,6 +13,7 @@ import { getChannelAccess, loadSnapshot } from '../channel-perms.js';
 import { resolveMentions } from '../mentions.js';
 import { has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
+import { audit, memberTarget } from '../audit.js';
 import { getChannel, getMessage, getReactions, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
 
 export const messagesRouter = Router();
@@ -153,6 +154,12 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
     throw new HttpError(403, 'Você não tem permissão para apagar mensagens de outras pessoas.');
   }
   await q.run('DELETE FROM messages WHERE id = $1', message.id);
+  if (message.author.id !== me) {
+    const channel = await getChannel(message.channelId);
+    await audit(message.serverId, me, 'message.delete', await memberTarget(message.serverId, message.author.id), [
+      { key: 'channel', new: { id: message.channelId, name: channel?.name ?? null } },
+    ]);
+  }
   await removeFiles(message.attachments.map((a) => a.id));
   await rt.emitToChannel(message.serverId, message.channelId, 'message:delete', { id: message.id, channelId: message.channelId });
   await emitReplyUpdates(message.serverId, message.id);
@@ -259,5 +266,8 @@ messagesRouter.delete('/messages/:id/reactions', async (req, res) => {
   const { message, access } = await reactionTarget(param(req, 'id'), me);
   if (!has(access, Perm.MANAGE_MESSAGES)) throw new HttpError(403, 'Você não tem permissão para limpar reações.');
   await q.run('DELETE FROM reactions WHERE message_id = $1', message.id);
+  await audit(message.serverId, me, 'message.reactions_clear', { type: 'message', id: String(message.id) }, [
+    { key: 'channel', new: { id: message.channelId, name: (await getChannel(message.channelId))?.name ?? null } },
+  ]);
   res.json(await emitReactions(message.serverId, message.channelId, message.id));
 });

@@ -265,4 +265,23 @@ CREATE TABLE notification_prefs (
     name: 'castigo temporário',
     sql: `ALTER TABLE members ADD COLUMN timeout_until BIGINT;`,
   },
+  {
+    version: 15,
+    name: 'registro de auditoria',
+    sql: `
+      CREATE TABLE audit_log (
+        id TEXT PRIMARY KEY,
+        server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        action TEXT NOT NULL,
+        target_type TEXT,
+        target_id TEXT,
+        target_name TEXT,
+        changes JSONB,
+        reason TEXT,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX audit_log_server_idx ON audit_log (server_id, created_at DESC);
+    `,
+  },
 ];

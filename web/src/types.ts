@@ -133,3 +133,20 @@ export interface Ban {
   reason: string | null;
   createdAt: number;
 }
+
+/** Uma linha do registro de auditoria (MD2). */
+export interface AuditEntry {
+  id: string;
+  action: string;
+  actorId: string | null;
+  target: { type: string | null; id: string | null; name: string | null };
+  changes: { key: string; old?: unknown; new?: unknown }[];
+  reason: string | null;
+  createdAt: number;
+}
+
+export interface AuditPage {
+  entries: AuditEntry[];
+  users: User[];
+  hasMore: boolean;
+}

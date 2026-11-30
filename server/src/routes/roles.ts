@@ -16,6 +16,7 @@ import {
 } from '../permissions.js';
 import { getChannelAccess } from '../channel-perms.js';
 import * as rt from '../realtime.js';
+import { audit, diff, memberTarget } from '../audit.js';
 import { MAX_VOICE_PARTICIPANTS } from '../config.js';
 import { getChannel, getRole, listRoleRows, listRoles, memberRoleIds, toPublicUser, toRole, type RoleRow, type UserRow } from '../repo.js';
 
@@ -80,7 +81,11 @@ rolesRouter.post('/servers/:id/roles', async (req, res) => {
     );
   });
   await broadcastRoles(serverId);
-  res.status(201).json(toRole((await getRole(id))!));
+  const created = toRole((await getRole(id))!);
+  await audit(serverId, currentUserId(req), 'role.create', { type: 'role', id, name: created.name }, diff({}, {
+    name: created.name, color: created.color, permissions: created.permissions, hoist: created.hoist, mentionable: created.mentionable,
+  }));
+  res.status(201).json(created);
 });
 
 rolesRouter.patch('/roles/:id', async (req, res) => {
@@ -103,7 +108,13 @@ rolesRouter.patch('/roles/:id', async (req, res) => {
     role.is_default ? false : (body.mentionable ?? role.mentionable),
   );
   await broadcastRoles(role.server_id);
-  res.json(toRole((await getRole(role.id))!));
+  const updated = toRole((await getRole(role.id))!);
+  const changes = diff(
+    { name: role.name, color: role.color, permissions: role.permissions, hoist: role.hoist, mentionable: role.mentionable },
+    { name: updated.name, color: updated.color, permissions: updated.permissions, hoist: updated.hoist, mentionable: updated.mentionable },
+  );
+  if (changes.length) await audit(role.server_id, currentUserId(req), 'role.update', { type: 'role', id: role.id, name: updated.name }, changes);
+  res.json(updated);
 });
 
 rolesRouter.delete('/roles/:id', async (req, res) => {
@@ -122,6 +133,7 @@ rolesRouter.delete('/roles/:id', async (req, res) => {
     );
   });
   await broadcastRoles(role.server_id);
+  await audit(role.server_id, currentUserId(req), 'role.delete', { type: 'role', id: role.id, name: role.name });
   res.status(204).end();
 });
 
@@ -180,6 +192,13 @@ rolesRouter.put('/servers/:id/members/:userId/roles', async (req, res) => {
   });
   const finalIds = await memberRoleIds(serverId, targetId);
   rt.emitToServer(serverId, 'member:update', { serverId, userId: targetId, roleIds: finalIds });
+  if (added.length || removed.length) {
+    const name = (id: string) => ({ id, name: roles.get(id)?.name ?? null });
+    await audit(serverId, currentUserId(req), 'member.roles', await memberTarget(serverId, targetId), [
+      ...(added.length ? [{ key: 'added', new: added.map(name) }] : []),
+      ...(removed.length ? [{ key: 'removed', old: removed.map(name) }] : []),
+    ]);
+  }
   await rt.enforceVoicePermissions(serverId);
   res.json({ roleIds: finalIds });
 });
@@ -213,8 +232,18 @@ rolesRouter.patch('/servers/:id/members/:userId/nickname', async (req, res) => {
       throw new HttpError(403, 'Você só pode mudar o apelido de quem está abaixo de você na hierarquia.');
     }
   }
+  const before = await q.one<{ nickname: string | null }>(
+    'SELECT nickname FROM members WHERE server_id = $1 AND user_id = $2',
+    serverId,
+    targetId,
+  );
   const n = await q.run('UPDATE members SET nickname = $3 WHERE server_id = $1 AND user_id = $2', serverId, targetId, nickname);
   if (!n) throw new HttpError(404, 'Membro não encontrado');
+  if ((before?.nickname ?? null) !== nickname) {
+    await audit(serverId, me, 'member.nickname', await memberTarget(serverId, targetId), [
+      { key: 'nickname', old: before?.nickname ?? null, new: nickname },
+    ]);
+  }
   rt.emitToServer(serverId, 'member:nickname', { serverId, userId: targetId, nickname });
   res.json({ nickname });
 });
@@ -230,7 +259,9 @@ rolesRouter.delete('/servers/:id/members/:userId', async (req, res) => {
   const target = await getAccess(serverId, targetId);
   if (!target) throw new HttpError(404, 'Membro não encontrado');
   if (!outranks(actor, target)) throw new HttpError(403, 'Você só pode expulsar quem está abaixo de você na hierarquia.');
+  const who = await memberTarget(serverId, targetId);
   await removeMember(serverId, targetId, 'kick');
+  await audit(serverId, me, 'member.kick', who);
   res.status(204).end();
 });
 
@@ -259,7 +290,9 @@ rolesRouter.post('/servers/:id/bans', async (req, res) => {
     me,
     Date.now(),
   );
+  const who = await memberTarget(serverId, targetId);
   await removeMember(serverId, targetId, 'ban');
+  await audit(serverId, me, 'member.ban', who, [], reason);
   res.status(204).end();
 });
 
@@ -277,8 +310,11 @@ rolesRouter.get('/servers/:id/bans', async (req, res) => {
 
 rolesRouter.delete('/servers/:id/bans/:userId', async (req, res) => {
   const serverId = param(req, 'id');
-  await requirePerm(serverId, currentUserId(req), Perm.BAN_MEMBERS, 'remover banimentos');
-  await q.run('DELETE FROM bans WHERE server_id = $1 AND user_id = $2', serverId, param(req, 'userId'));
+  const me = currentUserId(req);
+  const targetId = param(req, 'userId');
+  await requirePerm(serverId, me, Perm.BAN_MEMBERS, 'remover banimentos');
+  const n = await q.run('DELETE FROM bans WHERE server_id = $1 AND user_id = $2', serverId, targetId);
+  if (n) await audit(serverId, me, 'member.unban', await memberTarget(serverId, targetId));
   res.status(204).end();
 });
 
@@ -293,6 +329,7 @@ rolesRouter.post('/servers/:id/members/:userId/disconnect', async (req, res) => 
     throw new HttpError(403, 'Você só pode desconectar quem está abaixo de você na hierarquia.');
   }
   rt.kickVoiceUser(serverId, targetId, 'Você foi desconectado da chamada por um moderador.');
+  if (targetId !== me) await audit(serverId, me, 'member.disconnect', await memberTarget(serverId, targetId));
   res.status(204).end();
 });
 
@@ -349,6 +386,11 @@ rolesRouter.patch('/servers/:id/members/:userId/voice', async (req, res) => {
     }
   }
 
+  const prev = await q.one<{ voice_muted: boolean; voice_deafened: boolean }>(
+    'SELECT voice_muted, voice_deafened FROM members WHERE server_id = $1 AND user_id = $2',
+    serverId,
+    targetId,
+  );
   let state = { serverMuted: false, serverDeafened: false };
   if (body.mute !== undefined || body.deaf !== undefined) {
     const row = await q.one<{ voice_muted: boolean; voice_deafened: boolean }>(
@@ -372,8 +414,21 @@ rolesRouter.patch('/servers/:id/members/:userId/voice', async (req, res) => {
     );
     state = { serverMuted: !!row?.voice_muted, serverDeafened: !!row?.voice_deafened };
   }
+  const voiceChanges = diff(
+    { mute: !!prev?.voice_muted, deaf: !!prev?.voice_deafened, channel: participant?.channelId ?? null },
+    { mute: body.mute, deaf: body.deaf, channel: body.channelId },
+  );
   if (body.channelId !== undefined && participant && body.channelId !== participant.channelId) {
     rt.moveVoiceUser(participant, body.channelId);
+  }
+  if (voiceChanges.length && targetId !== me) {
+    for (const c of voiceChanges) {
+      if (c.key !== 'channel') continue;
+      const names = await q.all<{ id: string; name: string }>('SELECT id, name FROM channels WHERE id = ANY($1)', [c.old, c.new].filter((x): x is string => typeof x === "string"));
+      c.old = names.find((x) => x.id === c.old) ?? c.old;
+      c.new = names.find((x) => x.id === c.new) ?? c.new;
+    }
+    await audit(serverId, me, 'member.voice', await memberTarget(serverId, targetId), voiceChanges);
   }
   res.json(state);
 });
@@ -396,7 +451,16 @@ rolesRouter.patch('/servers/:id/members/:userId/timeout', async (req, res) => {
     if (until <= Date.now()) throw new HttpError(400, 'O fim do castigo precisa ser no futuro.');
     if (until > Date.now() + MAX_TIMEOUT_MS) throw new HttpError(400, 'O castigo pode durar no máximo 28 dias.');
   }
+  const prevTimeout = await q.one<{ timeout_until: string | null }>(
+    'SELECT timeout_until FROM members WHERE server_id = $1 AND user_id = $2',
+    serverId,
+    targetId,
+  );
   await q.run('UPDATE members SET timeout_until = $3 WHERE server_id = $1 AND user_id = $2', serverId, targetId, until);
+  const was = prevTimeout?.timeout_until && Number(prevTimeout.timeout_until) > Date.now() ? Number(prevTimeout.timeout_until) : null;
+  if (was !== until) {
+    await audit(serverId, me, 'member.timeout', await memberTarget(serverId, targetId), [{ key: 'until', old: was, new: until }]);
+  }
   rt.emitToServer(serverId, 'member:timeout', { serverId, userId: targetId, timeoutUntil: until });
   // Sai da chamada e perde microfone/vídeo na hora.
   await rt.enforceVoicePermissions(serverId);

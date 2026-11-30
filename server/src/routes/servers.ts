@@ -9,6 +9,7 @@ import { CHANNEL_PERMISSIONS, DEFAULT_EVERYONE_PERMISSIONS } from '../perm-flags
 import { getChannelAccess, loadSnapshot, visibleChannelIds } from '../channel-perms.js';
 import { has, Perm, requireMember, requirePerm } from '../permissions.js';
 import * as rt from '../realtime.js';
+import { audit, diff, memberTarget } from '../audit.js';
 import {
   getChannel,
   getServer,
@@ -213,7 +214,11 @@ serversRouter.patch('/servers/:id', async (req, res) => {
   const serverId = param(req, 'id');
   await requirePerm(serverId, currentUserId(req), Perm.MANAGE_SERVER, 'gerenciar o servidor');
   const { name } = parse(z.object({ name: serverName }), req.body);
+  const oldName = (await getServer(serverId))?.name;
   await q.run('UPDATE servers SET name = $2 WHERE id = $1', serverId, name);
+  if (oldName !== name) {
+    await audit(serverId, currentUserId(req), 'server.update', { type: 'server', id: serverId, name }, [{ key: 'name', old: oldName, new: name }]);
+  }
   const updated = toServer((await getServer(serverId))!);
   rt.emitToServer(serverId, 'server:update', updated);
   res.json(updated);
@@ -229,6 +234,7 @@ serversRouter.put('/servers/:id/icon', rawImage, async (req, res) => {
     await t.run('UPDATE servers SET icon_id = $2 WHERE id = $1', serverId, mediaId);
     await deleteMedia(t, old?.icon_id ?? null);
   });
+  await audit(serverId, me, 'server.icon', { type: 'server', id: serverId }, [{ key: 'icon', new: true }]);
   const updated = toServer((await getServer(serverId))!);
   rt.emitToServer(serverId, 'server:update', updated);
   res.json(updated);
@@ -242,6 +248,7 @@ serversRouter.delete('/servers/:id/icon', async (req, res) => {
     await t.run('UPDATE servers SET icon_id = NULL WHERE id = $1', serverId);
     await deleteMedia(t, old?.icon_id ?? null);
   });
+  await audit(serverId, currentUserId(req), 'server.icon', { type: 'server', id: serverId }, [{ key: 'icon', new: false }]);
   const updated = toServer((await getServer(serverId))!);
   rt.emitToServer(serverId, 'server:update', updated);
   res.json(updated);
@@ -260,6 +267,7 @@ serversRouter.post('/servers/:id/invite', async (req, res) => {
   await requirePerm(serverId, currentUserId(req), Perm.MANAGE_SERVER, 'gerar um novo convite');
   const code = newInviteCode();
   await q.run('UPDATE servers SET invite_code = $2 WHERE id = $1', serverId, code);
+  await audit(serverId, currentUserId(req), 'server.invite', { type: 'server', id: serverId });
   res.json({ code });
 });
 
@@ -396,6 +404,10 @@ serversRouter.post('/servers/:id/channels', async (req, res) => {
   }
   const channel = await channelOut(id);
   await rt.syncChannels(serverId);
+  await audit(serverId, me, 'channel.create', { type: 'channel', id, name: channel.name }, [
+    { key: 'type', new: body.type },
+    ...(body.private ? [{ key: 'private', new: true }] : []),
+  ]);
   res.status(201).json(channel);
 });
 
@@ -423,6 +435,23 @@ serversRouter.patch('/channels/:id', async (req, res) => {
   const updated = await channelOut(channel.id);
   // Mudar de categoria pode mudar quem vê o canal.
   await rt.syncChannels(channel.server_id);
+  const changes = diff(
+    { name: channel.name, topic: channel.topic, parentId: channel.parent_id },
+    { name: updated.name, topic: updated.topic, parentId: updated.parentId },
+  );
+  for (const c of changes) {
+    if (c.key !== 'parentId') continue;
+    const names = await q.all<{ id: string; name: string }>(
+      'SELECT id, name FROM channels WHERE id = ANY($1)',
+      [c.old, c.new].filter((x): x is string => typeof x === 'string'),
+    );
+    c.key = 'parent';
+    c.old = names.find((x) => x.id === c.old)?.name ?? null;
+    c.new = names.find((x) => x.id === c.new)?.name ?? null;
+  }
+  if (changes.length) {
+    await audit(channel.server_id, currentUserId(req), 'channel.update', { type: 'channel', id: channel.id, name: updated.name }, changes);
+  }
   res.json(updated);
 });
 
@@ -431,6 +460,9 @@ serversRouter.delete('/channels/:id', async (req, res) => {
   rt.kickVoiceChannel(channel.id, 'O canal de voz foi excluído.');
   // Excluir uma categoria não exclui os canais: eles ficam sem categoria (ON DELETE SET NULL).
   await q.run('DELETE FROM channels WHERE id = $1', channel.id);
+  await audit(channel.server_id, currentUserId(req), 'channel.delete', { type: 'channel', id: channel.id, name: channel.name }, [
+    { key: 'type', old: channel.type },
+  ]);
   rt.emitToServer(channel.server_id, 'channel:delete', { id: channel.id, serverId: channel.server_id });
   await rt.syncChannels(channel.server_id);
   res.status(204).end();
@@ -464,11 +496,11 @@ async function requireOverwriteEditor(req: Parameters<Parameters<typeof serversR
     throw new HttpError(404, 'Membro não encontrado');
   }
   const inChannel = (await getChannelAccess(channel.server_id, channel.id, me))!;
-  return { channel, actor: inChannel, targetType, targetId };
+  return { channel, actor: inChannel, targetType, targetId, me };
 }
 
 serversRouter.put('/channels/:id/permissions/:type/:targetId', async (req, res) => {
-  const { channel, actor, targetType, targetId } = await requireOverwriteEditor(req);
+  const { channel, actor, targetType, targetId, me } = await requireOverwriteEditor(req);
   const mask = z
     .number()
     .int()
@@ -504,12 +536,13 @@ serversRouter.put('/channels/:id/permissions/:type/:targetId', async (req, res) 
       body.deny,
     );
   }
+  if (changed) await auditOverwrite(channel, me, targetType, targetId, previous ?? null, body);
   await rt.enforceVoicePermissions(channel.server_id);
   res.json(await channelOut(channel.id));
 });
 
 serversRouter.delete('/channels/:id/permissions/:type/:targetId', async (req, res) => {
-  const { channel, actor, targetType, targetId } = await requireOverwriteEditor(req);
+  const { channel, actor, targetType, targetId, me } = await requireOverwriteEditor(req);
   const previous = await q.one<{ allow: number; deny: number }>(
     'SELECT allow, deny FROM channel_overwrites WHERE channel_id = $1 AND target_type = $2 AND target_id = $3',
     channel.id,
@@ -525,6 +558,27 @@ serversRouter.delete('/channels/:id/permissions/:type/:targetId', async (req, re
     targetType,
     targetId,
   );
+  if (previous) await auditOverwrite(channel, me, targetType, targetId, previous, null);
   await rt.enforceVoicePermissions(channel.server_id);
   res.json(await channelOut(channel.id));
 });
+
+/** Exceção de canal no registro: para quem (cargo ou pessoa) e o que liberou/negou. */
+async function auditOverwrite(
+  channel: ChannelRow,
+  me: string,
+  targetType: 'role' | 'member',
+  targetId: string,
+  before: { allow: number; deny: number } | null,
+  after: { allow: number; deny: number } | null,
+) {
+  const who =
+    targetType === 'role'
+      ? { type: 'role', id: targetId, name: (await q.one<{ name: string }>('SELECT name FROM roles WHERE id = $1', targetId))?.name ?? null }
+      : await memberTarget(channel.server_id, targetId);
+  await audit(channel.server_id, me, 'channel.permissions', { type: 'channel', id: channel.id, name: channel.name }, [
+    { key: 'target', new: who },
+    { key: 'allow', old: before?.allow ?? 0, new: after?.allow ?? 0 },
+    { key: 'deny', old: before?.deny ?? 0, new: after?.deny ?? 0 },
+  ]);
+}

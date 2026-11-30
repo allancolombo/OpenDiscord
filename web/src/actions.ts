@@ -3,6 +3,7 @@ import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from '.
 import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
+  AuditPage,
   Attachment,
   Ban,
   Channel,
@@ -1028,6 +1029,13 @@ export async function kickMember(serverId: string, userId: string) {
 
 export async function banMember(serverId: string, userId: string, reason?: string) {
   await api(`/servers/${serverId}/bans`, { method: 'POST', body: { userId, reason: reason || undefined } });
+}
+
+/** Registro de auditoria: `before` é o id da última entrada já carregada. */
+export async function listAuditLog(serverId: string, f: { before?: string; actorId?: string; action?: string } = {}) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v) qs.set(k, v);
+  return api<AuditPage>(`/servers/${serverId}/audit-log${qs.size ? `?${qs}` : ''}`);
 }
 
 export async function listBans(serverId: string): Promise<Ban[]> {

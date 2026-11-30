@@ -36,6 +36,7 @@ import { closeModal, toast, useApp, type ServerSettingsTab } from '../state';
 import type { Ban, Member, Role, ServerDetails } from '../types';
 import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
 import { UserVolumeControls } from './UserVolume';
+import { AuditLogTab } from './AuditLog';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
 
@@ -69,6 +70,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
     tabs.push({ id: 'members', label: 'Membros' });
   }
   if (can(access, Perm.BAN_MEMBERS)) tabs.push({ id: 'bans', label: 'Banimentos' });
+  if (can(access, Perm.VIEW_AUDIT_LOG)) tabs.push({ id: 'audit', label: 'Registro de auditoria' });
   const [tab, setTab] = useState<ServerSettingsTab | undefined>(
     tabs.some((t) => t.id === initialTab) ? initialTab : tabs[0]?.id,
   );
@@ -92,6 +94,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
             {tab === 'roles' && <RolesTab details={details} access={access} />}
             {tab === 'members' && <MembersTab details={details} access={access} />}
             {tab === 'bans' && <BansTab serverId={serverId} />}
+            {tab === 'audit' && <AuditLogTab details={details} />}
           </div>
         </div>
       )}

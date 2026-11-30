@@ -29,6 +29,7 @@ export const Perm = {
   VIEW_CHANNEL: 1 << 19,
   MENTION_EVERYONE: 1 << 20,
   MODERATE_MEMBERS: 1 << 21,
+  VIEW_AUDIT_LOG: 1 << 22,
 } as const;
 
 /** O que sobra para quem está de castigo: só ver os canais (espelho do servidor). */
@@ -69,6 +70,11 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
       },
       { flag: Perm.VIEW_CHANNEL, label: 'Ver canais', detail: 'Ver os canais e ler as mensagens. Dá para tirar canal a canal.' },
       { flag: Perm.MANAGE_CHANNELS, label: 'Gerenciar canais', detail: 'Criar, renomear, reordenar e excluir canais.' },
+      {
+        flag: Perm.VIEW_AUDIT_LOG,
+        label: 'Ver registro de auditoria',
+        detail: 'Ver quem mudou o quê no servidor: canais, cargos, permissões e ações de moderação.',
+      },
       { flag: Perm.CREATE_INVITE, label: 'Convidar pessoas', detail: 'Ver e compartilhar o link de convite.' },
       { flag: Perm.CHANGE_NICKNAME, label: 'Mudar o próprio apelido', detail: 'Usar um nome diferente neste servidor.' },
     ],
