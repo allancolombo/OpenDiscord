@@ -4623,3 +4623,33 @@ kbd,
   color: #fff;
   text-decoration: underline;
 }
+
+/* ---------- avisos do sistema (M12) ---------- */
+
+.system-icon.join {
+  color: var(--success, #3ba55d);
+}
+.msg.system.call .system-icon {
+  color: var(--success, #3ba55d);
+}
+.msg.system.call.missed .system-icon {
+  color: var(--danger, #ed4245);
+}
+.msg.system .call-join {
+  margin-left: 12px;
+}
+.system-settings {
+  margin-top: 28px;
+  display: grid;
+  gap: 12px;
+}
+.system-settings h3 {
+  margin: 0;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+}
+.switch-row.disabled {
+  opacity: 0.55;
+}

@@ -1663,3 +1663,8 @@ export function releaseUnread(channelId: string) {
 export async function markServerRead(serverId: string) {
   await api(`/servers/${serverId}/ack`, { method: 'POST' });
 }
+
+/** Avisos do sistema (M12): canal e o que avisar. */
+export async function updateSystemSettings(serverId: string, patch: { systemChannelId?: string | null; systemJoin?: boolean }) {
+  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}`, { method: 'PATCH', body: patch }));
+}

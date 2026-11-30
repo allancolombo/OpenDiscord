@@ -5,7 +5,7 @@ import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
 import { has, Perm } from './permissions.js';
 import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelIds, type PermSnapshot } from './channel-perms.js';
 import { q } from './db.js';
-import { getChannel, getUser, listChannels, serverIdsForUser } from './repo.js';
+import { getChannel, getMessage, getUser, insertSystemMessage, listChannels, serverIdsForUser } from './repo.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -226,8 +226,35 @@ async function ringDm(channelId: string, callerId: string) {
   }
 }
 
+/** M12: aviso "fulano iniciou uma chamada" na conversa; ao terminar, guarda a duração. */
+const activeCalls = new Map<string, { messageId: number; callerId: string; startedAt: number; answered: boolean }>();
+
+async function startCallNotice(channelId: string, callerId: string) {
+  if (activeCalls.has(channelId)) return;
+  const startedAt = Date.now();
+  const messageId = await insertSystemMessage(channelId, callerId, 'call', JSON.stringify({ startedAt }));
+  activeCalls.set(channelId, { messageId, callerId, startedAt, answered: false });
+  const m = await getMessage(messageId);
+  if (m) await emitToChannel(null, channelId, 'message:new', m);
+}
+
+async function endCallNotice(channelId: string) {
+  const call = activeCalls.get(channelId);
+  if (!call) return;
+  activeCalls.delete(channelId);
+  const endedAt = Date.now();
+  await q.run(
+    'UPDATE messages SET content = $2 WHERE id = $1',
+    call.messageId,
+    JSON.stringify({ startedAt: call.startedAt, endedAt, answered: call.answered }),
+  );
+  const m = await getMessage(call.messageId);
+  if (m) await emitToChannel(null, channelId, 'message:update', m);
+}
+
 function stopRingIfEmpty(channelId: string) {
   if ([...voice.values()].some((p) => p.channelId === channelId)) return;
+  void endCallNotice(channelId).catch((err) => console.error('[voz] aviso de fim da chamada', err));
   void q
     .all<{ user_id: string }>('SELECT user_id FROM dm_participants WHERE channel_id = $1', channelId)
     .then((rows) => rows.forEach((r) => emitToUser(r.user_id, 'call:ended', { channelId })))
@@ -516,7 +543,13 @@ async function handleConnection(socket: Socket) {
       if (isDm) {
         // Quem entrou para de tocar nos outros aparelhos dele; quem falta recebe o toque.
         emitToUser(userId, 'call:answered', { channelId: channel.id });
-        if (others.length === 0) await ringDm(channel.id, userId);
+        if (others.length === 0) {
+          await ringDm(channel.id, userId);
+          await startCallNotice(channel.id, userId);
+        } else {
+          const call = activeCalls.get(channel.id);
+          if (call && call.callerId !== userId) call.answered = true;
+        }
       }
     }),
   );

@@ -10,6 +10,7 @@ import {
   moveRole,
   removeServerIcon,
   renameServer,
+  updateSystemSettings,
   setMemberRoles,
   setNickname,
   unbanMember,
@@ -169,6 +170,47 @@ function OverviewTab({ details }: { details: ServerDetails }) {
           </button>
         </div>
       </form>
+      <SystemMessagesSettings details={details} />
+    </div>
+  );
+}
+
+/** M12: onde e quais avisos automáticos aparecem. */
+function SystemMessagesSettings({ details }: { details: ServerDetails }) {
+  const { server } = details;
+  const textChannels = details.channels.filter((c) => c.type === 'text');
+  const enabled = !!server.systemChannelId;
+  return (
+    <div className="system-settings">
+      <h3>Avisos automáticos</h3>
+      <label className="field">
+        <span>Canal dos avisos</span>
+        <select
+          className="select"
+          value={server.systemChannelId ?? ''}
+          onChange={(e) => void run(() => updateSystemSettings(server.id, { systemChannelId: e.target.value || null }))}
+        >
+          <option value="">Nenhum (sem avisos)</option>
+          {textChannels.map((c) => (
+            <option key={c.id} value={c.id}>
+              #{c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={cls('switch-row', !enabled && 'disabled')}>
+        <input
+          type="checkbox"
+          checked={server.systemJoin ?? true}
+          disabled={!enabled}
+          onChange={(e) => void run(() => updateSystemSettings(server.id, { systemJoin: e.target.checked }))}
+        />
+        <span>
+          <strong>Avisar quando alguém entrar</strong>
+          <small>Uma mensagem de boas-vindas aparece no canal escolhido.</small>
+        </span>
+      </label>
+      <p className="field-note">Avisos de mensagem fixada aparecem sempre no próprio canal da mensagem.</p>
     </div>
   );
 }

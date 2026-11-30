@@ -30,6 +30,8 @@ export interface ServerRow {
   invite_code: string;
   icon_id: string | null;
   created_at: number;
+  system_channel_id: string | null;
+  system_join: boolean;
 }
 
 export interface ChannelRow {
@@ -126,6 +128,8 @@ export const toServer = (s: ServerRow) => ({
   ownerId: s.owner_id,
   iconUrl: mediaUrl(s.icon_id),
   createdAt: s.created_at,
+  systemChannelId: s.system_channel_id,
+  systemJoin: s.system_join,
 });
 
 export const toChannel = (c: ChannelRow, overwrites: Overwrite[] = []) => ({
@@ -348,4 +352,21 @@ export async function listMessages(channelId: string, before: number | null, lim
           limit,
         );
   return rows.map(toMessage);
+}
+
+/**
+ * Aviso automático (M12) num canal: 'join' (entrou no servidor), 'call' (chamada privada).
+ * Devolve o id da mensagem criada.
+ */
+export async function insertSystemMessage(channelId: string, authorId: string, type: string, content = '') {
+  const row = await q.one<{ id: string }>(
+    `INSERT INTO messages (channel_id, author_id, content, created_at, reply_mention, type)
+     VALUES ($1, $2, $3, $4, FALSE, $5) RETURNING id`,
+    channelId,
+    authorId,
+    content,
+    Date.now(),
+    type,
+  );
+  return Number(row!.id);
 }

@@ -155,9 +155,18 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
   const liveType = details.channels.find((c) => c.id === target.id)?.type;
 
   switch (e.action) {
-    case 'server.update':
-      for (const c of e.changes) if (c.key === 'name') lines.push(<>Nome: {show(c.old)} → {show(c.new)}</>);
-      return { text: 'renomeou o servidor', lines };
+    case 'server.update': {
+      for (const c of e.changes) {
+        if (c.key === 'name') lines.push(<>Nome: {show(c.old)} → {show(c.new)}</>);
+        if (c.key === 'system_channel') {
+          const name = (id: unknown) => (id ? `#${details.channels.find((x) => x.id === id)?.name ?? 'canal excluído'}` : 'nenhum');
+          lines.push(<>Canal dos avisos: {name(c.old)} → {name(c.new)}</>);
+        }
+        if (c.key === 'system_join') lines.push(<>Avisar quando alguém entrar: {c.new ? 'ligado' : 'desligado'}</>);
+      }
+      const renamed = e.changes.some((c) => c.key === 'name');
+      return { text: renamed && e.changes.length === 1 ? 'renomeou o servidor' : 'mudou as configurações do servidor', lines };
+    }
     case 'server.icon':
       return { text: change(e, 'icon')?.new ? 'trocou o ícone do servidor' : 'removeu o ícone do servidor', lines };
     case 'server.invite':

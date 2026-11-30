@@ -39,6 +39,10 @@ export interface ServerSummary {
   ownerId: string;
   iconUrl: string | null;
   createdAt: number;
+  /** canal dos avisos automáticos (M12); null = desligado */
+  systemChannelId?: string | null;
+  /** avisar quando alguém entra */
+  systemJoin?: boolean;
 }
 
 export type ChannelType = 'text' | 'voice' | 'category' | 'dm';

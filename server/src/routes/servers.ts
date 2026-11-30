@@ -22,7 +22,7 @@ import {
   toServer,
   type ChannelRow,
   type ChannelType,
-  type ServerRow, toMember } from '../repo.js';
+  type ServerRow, toMember, insertSystemMessage, getMessage } from '../repo.js';
 import { markServerRead } from './reads.js';
 import { rawImage } from './profile.js';
 
@@ -128,6 +128,7 @@ serversRouter.post('/servers', async (req, res) => {
       DEFAULT_EVERYONE_PERMISSIONS,
       now,
     );
+    let systemChannel: string | null = null;
     const defaults: [string, ChannelType, string | null][] = [
       ['Canais de texto', 'category', null],
       ['Canais de voz', 'category', null],
@@ -140,6 +141,7 @@ serversRouter.post('/servers', async (req, res) => {
     for (const [position, [channelName, type, parent]] of defaults.entries()) {
       const channelId = randomUUID();
       if (type === 'category') categoryIds.set(channelName, channelId);
+      if (channelName === 'geral') systemChannel = channelId;
       await t.run(
         'INSERT INTO channels (id, server_id, name, type, position, parent_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
         channelId,
@@ -151,6 +153,8 @@ serversRouter.post('/servers', async (req, res) => {
         now,
       );
     }
+    // Avisos do sistema (M12) vão para #geral.
+    await t.run('UPDATE servers SET system_channel_id = $2 WHERE id = $1', id, systemChannel);
   });
 
   rt.addUserToServerRoom(me, id);
@@ -189,6 +193,12 @@ serversRouter.post('/servers/join', async (req, res) => {
       member: { ...toMember(toPublicUser((await getUser(me))!), null), joinedAt: now, roleIds: [], online: rt.isOnline(me), status: rt.presenceOf(me) },
     });
     rt.emitToUser(me, 'server:added', toServer(server));
+    // M12: "fulano entrou no servidor" no canal de avisos, se ligado.
+    if (server.system_join && server.system_channel_id) {
+      const id = await insertSystemMessage(server.system_channel_id, me, 'join');
+      const message = await getMessage(id);
+      if (message) await rt.emitToChannel(server.id, server.system_channel_id, 'message:new', message);
+    }
   }
   res.json(toServer(server));
 });
@@ -217,11 +227,36 @@ serversRouter.get('/servers/:id', async (req, res) => {
 serversRouter.patch('/servers/:id', async (req, res) => {
   const serverId = param(req, 'id');
   await requirePerm(serverId, currentUserId(req), Perm.MANAGE_SERVER, 'gerenciar o servidor');
-  const { name } = parse(z.object({ name: serverName }), req.body);
-  const oldName = (await getServer(serverId))?.name;
-  await q.run('UPDATE servers SET name = $2 WHERE id = $1', serverId, name);
-  if (oldName !== name) {
-    await audit(serverId, currentUserId(req), 'server.update', { type: 'server', id: serverId, name }, [{ key: 'name', old: oldName, new: name }]);
+  const body = parse(
+    z.object({
+      name: serverName.optional(),
+      systemChannelId: z.string().max(64).nullable().optional(),
+      systemJoin: z.boolean().optional(),
+    }),
+    req.body,
+  );
+  const old = (await getServer(serverId))!;
+  const name = body.name ?? old.name;
+  if (body.systemChannelId) {
+    const ch = await getChannel(body.systemChannelId);
+    if (!ch || ch.server_id !== serverId || ch.type !== 'text') throw new HttpError(400, 'Escolha um canal de texto deste servidor.');
+  }
+  const systemChannelId = body.systemChannelId === undefined ? old.system_channel_id : body.systemChannelId;
+  const systemJoin = body.systemJoin ?? old.system_join;
+  await q.run(
+    'UPDATE servers SET name = $2, system_channel_id = $3, system_join = $4 WHERE id = $1',
+    serverId,
+    name,
+    systemChannelId,
+    systemJoin,
+  );
+  const changes = [
+    ...(old.name !== name ? [{ key: 'name', old: old.name, new: name }] : []),
+    ...(old.system_channel_id !== systemChannelId ? [{ key: 'system_channel', old: old.system_channel_id, new: systemChannelId }] : []),
+    ...(old.system_join !== systemJoin ? [{ key: 'system_join', old: old.system_join, new: systemJoin }] : []),
+  ];
+  if (changes.length) {
+    await audit(serverId, currentUserId(req), 'server.update', { type: 'server', id: serverId, name }, changes);
   }
   const updated = toServer((await getServer(serverId))!);
   rt.emitToServer(serverId, 'server:update', updated);

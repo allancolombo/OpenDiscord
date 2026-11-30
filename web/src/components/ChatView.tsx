@@ -1,4 +1,4 @@
-import { Fragment, useContext, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useContext, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   AtSign,
   Bell,
@@ -13,6 +13,8 @@ import {
   Link2,
   MailWarning,
   Phone,
+  PhoneMissed,
+  ArrowRight,
   Pencil,
   Pin,
   PinOff,
@@ -756,9 +758,28 @@ function ReplyPreview({ reply, members, at }: { reply: MessageReply; members: Ma
 
 /** Aviso automático no canal (M8: "fixou uma mensagem"). */
 function SystemMessage({ message, author, canDelete }: { message: Message; author: { displayName: string }; canDelete: boolean }) {
+  if (message.type === 'join') {
+    return (
+      <div id={`msg-${message.id}`} className="msg system join">
+        <span className="system-icon join">
+          <ArrowRight size={16} />
+        </span>
+        <span className="system-text">
+          {joinPhrase(message.id, <strong>{author.displayName}</strong>)}
+          <span className="msg-time"> {formatDateTime(message.createdAt)}</span>
+        </span>
+        {canDelete && (
+          <button className="icon-btn xs system-delete" onClick={() => confirmDeleteMessage(message)} title="Apagar aviso" aria-label="Apagar aviso">
+            <Trash size={14} />
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (message.type === 'call') return <CallNotice message={message} author={author} />;
   if (message.type === 'pin') {
     return (
-      <div id={`msg-${message.id}`} className="msg system">
+      <div id={`msg-${message.id}`} className="msg system pin">
         <span className="system-icon">
           <Pin size={16} />
         </span>
@@ -786,6 +807,64 @@ function SystemMessage({ message, author, canDelete }: { message: Message; autho
     );
   }
   return null;
+}
+
+/** Frases de boas-vindas (próprias); a escolha depende do id, então é a mesma para todos. */
+const JOIN_PHRASES: ((who: ReactNode) => ReactNode)[] = [
+  (w) => <>{w} chegou. Boas-vindas!</>,
+  (w) => <>{w} entrou no servidor.</>,
+  (w) => <>Que bom ter você aqui, {w}!</>,
+  (w) => <>{w} acabou de aparecer. Diga oi!</>,
+  (w) => <>{w} puxou uma cadeira e entrou na conversa.</>,
+  (w) => <>Olha quem chegou: {w}.</>,
+];
+const joinPhrase = (id: number, who: ReactNode) => JOIN_PHRASES[id % JOIN_PHRASES.length]!(who);
+
+function formatDuration(ms: number) {
+  const s = Math.max(1, Math.round(ms / 1000));
+  if (s < 60) return s === 1 ? '1 segundo' : `${s} segundos`;
+  const m = Math.round(s / 60);
+  if (m < 60) return m === 1 ? '1 minuto' : `${m} minutos`;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  return `${h} ${h === 1 ? 'hora' : 'horas'}${rest ? ` e ${rest} min` : ''}`;
+}
+
+/** M12: aviso de chamada na conversa privada. */
+function CallNotice({ message, author }: { message: Message; author: { id?: string; displayName: string } }) {
+  const meId = useApp((s) => s.me?.id);
+  let info: { startedAt?: number; endedAt?: number; answered?: boolean } = {};
+  try {
+    info = JSON.parse(message.content || '{}');
+  } catch {
+    /* conteúdo antigo ou inválido */
+  }
+  const mine = message.author.id === meId;
+  const ended = !!info.endedAt;
+  const missed = ended && !info.answered;
+  return (
+    <div id={`msg-${message.id}`} className={cls('msg system call', missed && 'missed', !ended && 'live')}>
+      <span className="system-icon">{missed ? <PhoneMissed size={16} /> : <Phone size={16} />}</span>
+      <span className="system-text">
+        {missed && !mine ? (
+          <>
+            Chamada perdida de <strong>{author.displayName}</strong>.
+          </>
+        ) : (
+          <>
+            <strong>{author.displayName}</strong> iniciou uma chamada
+            {ended && info.startedAt ? (missed ? ' que ninguém atendeu.' : ` que durou ${formatDuration(info.endedAt! - info.startedAt)}.`) : '.'}
+          </>
+        )}
+        <span className="msg-time"> {formatDateTime(message.createdAt)}</span>
+      </span>
+      {!ended && (
+        <button className="btn sm call-join" onClick={() => void startDmCall(message.channelId).catch((err) => toast(errorMessage(err)))}>
+          Entrar
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** Botão do cabeçalho com a lista de mensagens fixadas do canal (M8). */

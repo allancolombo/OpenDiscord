@@ -396,4 +396,15 @@ CREATE TABLE notification_prefs (
       CREATE INDEX messages_search_idx ON messages USING GIN (to_tsvector('simple', od_unaccent(content)));
     `,
   },
+  {
+    version: 24,
+    name: 'avisos do sistema',
+    sql: `
+      ALTER TABLE servers ADD COLUMN system_channel_id TEXT REFERENCES channels(id) ON DELETE SET NULL;
+      ALTER TABLE servers ADD COLUMN system_join BOOLEAN NOT NULL DEFAULT TRUE;
+      UPDATE servers s SET system_channel_id = (
+        SELECT c.id FROM channels c WHERE c.server_id = s.id AND c.type = 'text' ORDER BY c.position, c.created_at LIMIT 1
+      );
+    `,
+  },
 ];
