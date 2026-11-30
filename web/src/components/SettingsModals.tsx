@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Check, Headphones, ImagePlus, KeyRound, LoaderCircle, LogOut, Mic, Play, Trash } from 'lucide-react';
-import { logout, removeAvatar, updateProfile, uploadAvatar } from '../actions';
+import { loadProfile, logout, removeAvatar, removeBanner, saveProfileDetails, updateProfile, uploadAvatar, uploadBanner } from '../actions';
+import type { UserProfile } from '../types';
 import { pickImageFile } from '../image';
 import { playSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
 import { setDesktopNotifications, useNotify } from '../notify';
@@ -18,6 +19,112 @@ import { Modal, useSubmit } from './Modals';
 // ---------------------------------------------------------------------------
 // Meu perfil
 // ---------------------------------------------------------------------------
+
+const BANNER_COLORS = ['#5865f2', '#3ba55d', '#faa61a', '#ed4245', '#eb459e', '#9b59b6', '#1abc9c', '#2c2f33'];
+
+/** U3/U5: banner, pronomes e "sobre mim". Cada campo salva ao sair dele. */
+function ProfileExtrasEditor() {
+  const me = useApp((s) => s.me)!;
+  const [p, setP] = useState<UserProfile | null>(null);
+  const [bio, setBio] = useState('');
+  const [pronouns, setPronouns] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    loadProfile(me.id, true).then((x) => {
+      setP(x);
+      setBio(x.bio);
+      setPronouns(x.pronouns);
+    }, (err) => toast(errorMessage(err)));
+  }, [me.id]);
+  if (!p) return null;
+  const reload = async () => {
+    const x = await loadProfile(me.id, true);
+    setP(x);
+  };
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await fn();
+      await reload();
+    } catch (err) {
+      toast(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="profile-extras">
+      <div className="field">
+        <span>Banner</span>
+        <div
+          className="profile-banner small"
+          style={{ background: p.bannerUrl ? `center / cover no-repeat url(${p.bannerUrl})` : (p.bannerColor ?? undefined) }}
+        />
+        <div className="banner-controls">
+          {BANNER_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={cls('color-dot', !p.bannerUrl && p.bannerColor === c && 'on')}
+              style={{ background: c }}
+              aria-label={`Banner na cor ${c}`}
+              disabled={busy}
+              onClick={() => void run(async () => {
+                if (p.bannerUrl) await removeBanner();
+                await saveProfileDetails({ bannerColor: c });
+              })}
+            />
+          ))}
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={busy}
+            onClick={() =>
+              void pickImageFile().then((file) => file && run(() => uploadBanner(file)))
+            }
+          >
+            <ImagePlus size={14} /> Imagem
+          </button>
+          {(p.bannerUrl || p.bannerColor) && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={busy}
+              onClick={() => void run(async () => {
+                if (p.bannerUrl) await removeBanner();
+                await saveProfileDetails({ bannerColor: null });
+              })}
+            >
+              <Trash size={14} /> Tirar
+            </button>
+          )}
+        </div>
+      </div>
+      <label className="field">
+        <span>Pronomes</span>
+        <input
+          value={pronouns}
+          maxLength={40}
+          placeholder="ex.: ela/dela"
+          onChange={(e) => setPronouns(e.target.value)}
+          onBlur={() => pronouns.trim() !== p.pronouns && void run(() => saveProfileDetails({ pronouns }))}
+        />
+      </label>
+      <label className="field">
+        <span>Sobre mim</span>
+        <textarea
+          value={bio}
+          maxLength={190}
+          rows={3}
+          placeholder="Conte um pouco sobre você"
+          onChange={(e) => setBio(e.target.value)}
+          onBlur={() => bio.trim() !== p.bio && void run(() => saveProfileDetails({ bio }))}
+        />
+        <small className="field-note">{190 - bio.length} caracteres restantes · salva ao sair do campo</small>
+      </label>
+    </div>
+  );
+}
 
 export function ProfileModal() {
   const me = useApp((s) => s.me)!;
@@ -74,6 +181,8 @@ export function ProfileModal() {
           <p className="field-note">PNG, JPG, WEBP ou GIF. A imagem é recortada no centro (quadrada).</p>
         </div>
       </div>
+
+      <ProfileExtrasEditor />
 
       <form onSubmit={submit}>
         <label className="field">

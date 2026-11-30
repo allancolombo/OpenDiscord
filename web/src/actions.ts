@@ -9,6 +9,7 @@ import type {
   ChosenStatus,
   CustomEmoji,
   Privacy,
+  UserProfile,
   Presence,
   DirectMessage,
   Relationship,
@@ -25,7 +26,7 @@ import type {
   User,
   VoiceParticipant,
 } from './types';
-import { squareImage } from './image';
+import { coverImage, squareImage } from './image';
 import { can, myAccess, Perm } from './permissions';
 import { playSound } from './sounds';
 import { mentionsUser } from './mentions';
@@ -1802,4 +1803,36 @@ export async function savePrivacy(patch: Partial<Omit<Privacy, 'friendRequests'>
 
 export async function acceptMessageRequest(channelId: string) {
   upsertDm(await api<DirectMessage>(`/me/dms/${channelId}/accept`, { method: 'POST' }));
+}
+
+// ---------------------------------------------------------------------------
+// Cartão de perfil (U3)
+// ---------------------------------------------------------------------------
+
+const profileCache = new Map<string, { at: number; p: UserProfile }>();
+
+export async function loadProfile(userId: string, fresh = false): Promise<UserProfile> {
+  const hit = profileCache.get(userId);
+  if (hit && !fresh && Date.now() - hit.at < 60_000) return hit.p;
+  const p = await api<UserProfile>(`/users/${userId}/profile`);
+  profileCache.set(userId, { at: Date.now(), p });
+  return p;
+}
+
+export async function saveProfileDetails(patch: { bio?: string; pronouns?: string; bannerColor?: string | null }) {
+  await api('/me', { method: 'PATCH', body: patch });
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
+}
+
+export async function uploadBanner(file: File) {
+  await api('/me/banner', { method: 'PUT', file: await coverImage(file) });
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
+}
+
+export async function removeBanner() {
+  await api('/me/banner', { method: 'DELETE' });
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
 }

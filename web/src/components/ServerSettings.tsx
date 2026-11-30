@@ -11,6 +11,7 @@ import {
   removeServerIcon,
   renameServer,
   updateSystemSettings,
+  loadProfile,
   uploadEmoji,
   renameEmoji,
   deleteEmoji,
@@ -39,7 +40,7 @@ import {
   type Access,
 } from '../permissions';
 import { closeModal, DM_SERVER, toast, useApp, type ServerSettingsTab } from '../state';
-import type { Ban, CustomEmoji, Member, Role, ServerDetails } from '../types';
+import type { Ban, CustomEmoji, Member, Role, ServerDetails, UserProfile } from '../types';
 import { customEmojiUrl } from '../markdown';
 import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
 import { UserVolumeControls } from './UserVolume';
@@ -907,6 +908,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
 
   return (
     <Modal title={member.displayName}>
+      <ProfileBanner userId={member.id} />
       <div className="member-card">
         <Avatar user={member} size={80} status={presenceOf(member)} />
         <div className="member-card-info">
@@ -916,11 +918,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           <div className="dim">
             {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
           </div>
-          {!isDm && (
-            <div className="dim small">
-              {isOwner ? 'Dono do servidor · ' : ''}Membro desde {formatDateTime(member.joinedAt)}
-            </div>
-          )}
+          <ProfilePronouns userId={member.id} />
           {member.id !== meId && (
             <div className="member-card-actions">
               {!blocked && <MessageButton userId={member.id} />}
@@ -930,6 +928,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           )}
         </div>
       </div>
+      <ProfileDetails userId={member.id} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />
       {!isDm && (
         <div className="field">
           <span>Cargos</span>
@@ -946,6 +945,83 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
       )}
       <MemberManager details={details} member={member} access={access} quiet />
     </Modal>
+  );
+}
+
+// --- Perfil (U3) ---------------------------------------------------------------
+
+function useProfile(userId: string) {
+  const [p, setP] = useState<UserProfile | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadProfile(userId).then(
+      (x) => alive && setP(x),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+  return p;
+}
+
+function ProfileBanner({ userId }: { userId: string }) {
+  const p = useProfile(userId);
+  return (
+    <div
+      className={cls('profile-banner', !p && 'loading')}
+      style={{ background: p?.bannerUrl ? `center / cover no-repeat url(${p.bannerUrl})` : (p?.bannerColor ?? undefined) }}
+    />
+  );
+}
+
+function ProfilePronouns({ userId }: { userId: string }) {
+  const p = useProfile(userId);
+  return p?.pronouns ? <div className="dim small profile-pronouns">{p.pronouns}</div> : null;
+}
+
+function ProfileDetails({ userId, joinedAt, isOwner }: { userId: string; joinedAt: number | null; isOwner: boolean }) {
+  const p = useProfile(userId);
+  if (!p) return null;
+  const date = (at: number) => new Date(at).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
+  return (
+    <div className="profile-details">
+      {p.bio && (
+        <div className="field">
+          <span>Sobre mim</span>
+          <p className="profile-bio">{p.bio}</p>
+        </div>
+      )}
+      <div className="field">
+        <span>Membro desde</span>
+        <div className="profile-dates">
+          <span title="Conta criada">Na plataforma: {date(p.createdAt)}</span>
+          {joinedAt !== null && (
+            <span title="Entrou neste servidor">
+              Neste servidor: {date(joinedAt)}
+              {isOwner && ' (dono)'}
+            </span>
+          )}
+        </div>
+      </div>
+      {(p.mutualServers.length > 0 || p.mutualFriends.length > 0) && (
+        <div className="field">
+          <span>Em comum</span>
+          <div className="profile-mutual">
+            {p.mutualServers.length > 0 && (
+              <span className="dim small">
+                {p.mutualServers.length} {p.mutualServers.length === 1 ? 'servidor' : 'servidores'}: {p.mutualServers.map((s) => s.name).join(', ')}
+              </span>
+            )}
+            {p.mutualFriends.length > 0 && (
+              <span className="dim small">
+                {p.mutualFriends.length} {p.mutualFriends.length === 1 ? 'amigo' : 'amigos'}: {p.mutualFriends.map((u) => u.displayName).join(', ')}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

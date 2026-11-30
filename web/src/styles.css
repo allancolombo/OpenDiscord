@@ -4972,3 +4972,85 @@ img.emoji-footer-big.custom {
   display: flex;
   gap: 6px;
 }
+
+/* ---------- cartão de perfil (U3) ---------- */
+
+.profile-banner {
+  height: 84px;
+  margin: 10px -24px 0;
+  background: var(--accent);
+}
+.profile-banner.loading {
+  background: var(--bg-hover);
+}
+.profile-banner + .member-card {
+  margin-top: 0;
+  align-items: flex-start;
+}
+.profile-banner + .member-card > .avatar {
+  margin-top: -40px;
+  box-shadow: 0 0 0 6px var(--bg-main);
+}
+.profile-banner + .member-card .member-card-info {
+  padding-top: 8px;
+}
+.profile-banner.small {
+  margin: 0 0 8px;
+  height: 72px;
+  border-radius: 10px;
+}
+.profile-pronouns {
+  margin-top: 2px;
+}
+.profile-bio {
+  white-space: pre-wrap;
+  margin: 0;
+  font-size: 14px;
+}
+.profile-dates,
+.profile-mutual {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+.banner-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.banner-controls .color-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.banner-controls .color-dot.on {
+  border-color: var(--text);
+}
+.profile-extras textarea {
+  resize: vertical;
+}
+.profile-extras textarea {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--bg-rail);
+  color: var(--text);
+  padding: 10px 12px;
+  font: inherit;
+  outline: none;
+}
+.profile-extras textarea:focus {
+  border-color: var(--accent);
+}
+.profile-extras .field-note {
+  text-transform: none;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.modal-actions {
+  flex-wrap: wrap;
+}

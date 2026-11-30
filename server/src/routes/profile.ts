@@ -2,10 +2,10 @@ import express, { Router } from 'express';
 import { z } from 'zod';
 import { MAX_IMAGE_BYTES } from '../config.js';
 import { q, tx } from '../db.js';
-import { currentUserId, parse } from '../http.js';
+import { currentUserId, HttpError, param, parse } from '../http.js';
 import { deleteMedia, storeImage } from '../media.js';
 import { broadcastUserUpdate } from '../membership.js';
-import { getUser, toPublicUser, type UserRow } from '../repo.js';
+import { getUser, mediaUrl, toPublicUser, type UserRow } from '../repo.js';
 import * as rt from '../realtime.js';
 
 export const profileRouter = Router();
@@ -18,16 +18,112 @@ const profileSchema = z.object({
     .string('Informe o nome de exibição')
     .trim()
     .min(1, 'Informe o nome de exibição')
-    .max(32, 'O nome de exibição pode ter no máximo 32 caracteres'),
+    .max(32, 'O nome de exibição pode ter no máximo 32 caracteres')
+    .optional(),
+  // U3/U5
+  bio: z.string().trim().max(190, '"Sobre mim" pode ter até 190 caracteres.').optional(),
+  pronouns: z.string().trim().max(40, 'Pronomes podem ter até 40 caracteres.').optional(),
+  bannerColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida')
+    .nullable()
+    .optional(),
 });
 
 profileRouter.patch('/me', async (req, res) => {
   const me = currentUserId(req);
-  const { displayName } = parse(profileSchema, req.body);
-  await q.run('UPDATE users SET display_name = $2 WHERE id = $1', me, displayName);
+  const body = parse(profileSchema, req.body);
+  const old = (await getUser(me))!;
+  await q.run(
+    'UPDATE users SET display_name = $2, bio = $3, pronouns = $4, banner_color = $5 WHERE id = $1',
+    me,
+    body.displayName ?? old.display_name,
+    body.bio ?? old.bio,
+    body.pronouns ?? old.pronouns,
+    body.bannerColor === undefined ? old.banner_color : body.bannerColor,
+  );
   const user = (await getUser(me))!;
-  await broadcastUserUpdate(user);
-  res.json(toPublicUser(user));
+  if (body.displayName !== undefined && body.displayName !== old.display_name) await broadcastUserUpdate(user);
+  res.json({ ...toPublicUser(user), ...profileExtras(user) });
+});
+
+/** Campos do cartão de perfil (U3) que só vêm quando alguém abre o cartão. */
+export const profileExtras = (u: UserRow) => ({
+  bio: u.bio,
+  pronouns: u.pronouns,
+  bannerColor: u.banner_color,
+  bannerUrl: mediaUrl(u.banner_id),
+  createdAt: Number(u.created_at),
+});
+
+profileRouter.put('/me/banner', rawImage, async (req, res) => {
+  const me = currentUserId(req);
+  const user = await tx(async (t) => {
+    const old = await t.one<{ banner_id: string | null }>('SELECT banner_id FROM users WHERE id = $1 FOR UPDATE', me);
+    const mediaId = await storeImage(t, req.body, me);
+    await t.run('UPDATE users SET banner_id = $2 WHERE id = $1', me, mediaId);
+    await deleteMedia(t, old?.banner_id ?? null);
+    return (await t.one<UserRow>('SELECT * FROM users WHERE id = $1', me))!;
+  });
+  res.json({ ...toPublicUser(user), ...profileExtras(user) });
+});
+
+profileRouter.delete('/me/banner', async (req, res) => {
+  const me = currentUserId(req);
+  const user = await tx(async (t) => {
+    const old = await t.one<{ banner_id: string | null }>('SELECT banner_id FROM users WHERE id = $1 FOR UPDATE', me);
+    await t.run('UPDATE users SET banner_id = NULL WHERE id = $1', me);
+    await deleteMedia(t, old?.banner_id ?? null);
+    return (await t.one<UserRow>('SELECT * FROM users WHERE id = $1', me))!;
+  });
+  res.json({ ...toPublicUser(user), ...profileExtras(user) });
+});
+
+/**
+ * Cartão de perfil de alguém (U3). Só para quem tem algo em comum com a pessoa:
+ * um servidor, uma conversa, ou amizade/pedido (bloqueio esconde o perfil de quem bloqueou).
+ */
+profileRouter.get('/users/:id/profile', async (req, res) => {
+  const me = currentUserId(req);
+  const id = param(req, 'id');
+  const user = await getUser(id);
+  if (!user) throw new HttpError(404, 'Pessoa não encontrada');
+  if (id !== me) {
+    const linked = await q.one(
+      `SELECT 1 WHERE EXISTS (SELECT 1 FROM members a JOIN members b ON b.server_id = a.server_id WHERE a.user_id = $1 AND b.user_id = $2)
+          OR EXISTS (SELECT 1 FROM dm_participants a JOIN dm_participants b ON b.channel_id = a.channel_id WHERE a.user_id = $1 AND b.user_id = $2)
+          OR EXISTS (SELECT 1 FROM relationships r WHERE r.user_id = $1 AND r.target_id = $2 AND r.kind <> 'blocked')`,
+      me,
+      id,
+    );
+    const blockedMe = await q.one("SELECT 1 FROM relationships WHERE user_id = $2 AND target_id = $1 AND kind = 'blocked'", me, id);
+    if (!linked || blockedMe) throw new HttpError(404, 'Pessoa não encontrada');
+  }
+  const [servers, friends] = await Promise.all([
+    q.all<{ id: string; name: string; icon_id: string | null }>(
+      `SELECT s.id, s.name, s.icon_id FROM servers s
+         JOIN members a ON a.server_id = s.id AND a.user_id = $1
+         JOIN members b ON b.server_id = s.id AND b.user_id = $2
+        ORDER BY s.name LIMIT 20`,
+      me,
+      id,
+    ),
+    q.all<UserRow>(
+      `SELECT u.* FROM relationships x
+         JOIN relationships y ON y.target_id = x.target_id AND y.user_id = $2 AND y.kind = 'friend'
+         JOIN users u ON u.id = x.target_id
+        WHERE x.user_id = $1 AND x.kind = 'friend'
+        ORDER BY u.display_name LIMIT 20`,
+      me,
+      id,
+    ),
+  ]);
+  res.json({
+    user: toPublicUser(user),
+    ...profileExtras(user),
+    mutualServers: id === me ? [] : servers.map((s) => ({ id: s.id, name: s.name, iconUrl: mediaUrl(s.icon_id) })),
+    mutualFriends: id === me ? [] : friends.map(toPublicUser),
+  });
 });
 
 profileRouter.put('/me/avatar', rawImage, async (req, res) => {

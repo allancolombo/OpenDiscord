@@ -21,6 +21,10 @@ export interface UserRow {
   sessions_reset_at: string;
   email: string | null;
   email_verified: boolean;
+  bio: string;
+  pronouns: string;
+  banner_color: string | null;
+  banner_id: string | null;
 }
 
 export interface ServerRow {

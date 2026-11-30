@@ -232,3 +232,15 @@ export interface Privacy {
   dmRequests: boolean;
   friendRequests: { everyone: boolean; friendsOfFriends: boolean; serverMembers: boolean };
 }
+
+/** Cartão de perfil (U3). */
+export interface UserProfile {
+  user: User;
+  bio: string;
+  pronouns: string;
+  bannerColor: string | null;
+  bannerUrl: string | null;
+  createdAt: number;
+  mutualServers: { id: string; name: string; iconUrl: string | null }[];
+  mutualFriends: User[];
+}

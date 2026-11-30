@@ -464,4 +464,15 @@ CREATE TABLE notification_prefs (
       ALTER TABLE dm_participants ADD COLUMN request BOOLEAN;
     `,
   },
+  {
+    version: 29,
+    name: 'cartão de perfil',
+    sql: `
+      -- U3/U5: "sobre mim", pronomes e banner (cor ou imagem).
+      ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT '';
+      ALTER TABLE users ADD COLUMN pronouns TEXT NOT NULL DEFAULT '';
+      ALTER TABLE users ADD COLUMN banner_color TEXT;
+      ALTER TABLE users ADD COLUMN banner_id TEXT REFERENCES media(id) ON DELETE SET NULL;
+    `,
+  },
 ];
