@@ -5487,3 +5487,54 @@ img.emoji-footer-big.custom {
   width: 100%;
   margin-top: 4px;
 }
+
+/* V5: qualidade da conexão */
+.voice-panel-status.bad {
+  color: var(--red);
+}
+.net-details {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.net-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+}
+.net-nums {
+  grid-column: 2;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.net-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.net-dot.good {
+  background: var(--green);
+}
+.net-dot.ok {
+  background: var(--yellow);
+}
+.net-dot.bad {
+  background: var(--red);
+}
+.net-hint {
+  margin: 0;
+}
+.tile-net {
+  display: inline-flex;
+  color: var(--yellow);
+}
+.tile-net.bad {
+  color: var(--red);
+}

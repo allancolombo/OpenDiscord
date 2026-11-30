@@ -16,6 +16,7 @@ import {
   Video,
   VideoOff,
   Volume2,
+  SignalLow,
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
 import { openModal } from '../state';
@@ -31,6 +32,7 @@ import {
   toggleScreen,
 } from '../voice/engine';
 import { presetById } from '../voice/settings';
+import { NET_LABEL } from '../voice/netStats';
 import { useVoice, type RemoteView } from '../voice/store';
 import { Avatar } from './Avatar';
 import { VoiceStateIcon } from './ChannelSidebar';
@@ -251,6 +253,7 @@ function Tile({
           {kind === 'screen' ? `Tela de ${name}` : name}
           {isSelf && kind === 'user' ? ' (você)' : ''}
         </span>
+        {!isSelf && kind === 'user' && <TileNetBadge socketId={p.socketId} />}
         {!isSelf && kind === 'user' && <UserVolumeBadge userId={p.userId} />}
       </div>
 
@@ -359,5 +362,17 @@ function CallControls() {
         <PhoneOff size={22} />
       </button>
     </div>
+  );
+}
+
+/** V5: aviso discreto quando a conexão com esta pessoa está instável ou ruim. */
+function TileNetBadge({ socketId }: { socketId: string }) {
+  const n = useVoice((s) => s.net[socketId]);
+  if (!n || n.level === 'good') return null;
+  const text = `Conexão ${NET_LABEL[n.level].toLowerCase()}: ${n.rtt ?? '–'} ms, ${n.loss}% de perda`;
+  return (
+    <span className={cls('tile-net', n.level)} title={text} aria-label={text}>
+      <SignalLow size={14} />
+    </span>
   );
 }

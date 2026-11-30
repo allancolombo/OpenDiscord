@@ -36,6 +36,7 @@ import {
   type InputMode,
 } from './settings';
 import { idleVoice, useVoice } from './store';
+import { readNetStats, type Counters, type NetStat } from './netStats';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
 
@@ -58,6 +59,8 @@ interface Peer {
   streams: Map<string, MediaStream>;
   queue: Promise<void>;
   iceTimer?: number;
+  /** V5: contadores da última leitura de estatísticas */
+  netCounters?: Counters;
 }
 
 interface Meter {
@@ -84,6 +87,7 @@ let iceServers: RTCIceServer[] = [];
 let audioCtx: AudioContext | null = null;
 let micPipe: MicPipeline | null = null;
 let speakTimer: number | null = null;
+let netTimer: number | null = null;
 /** S6: última vez que esta pessoa falou (ou entrou na chamada), para o canal de ausentes. */
 let lastVoiceActivity = Date.now();
 /** V4: portão de voz. Mede uma cópia da faixa (a original fica muda com o portão fechado). */
@@ -184,6 +188,7 @@ export async function joinVoice(serverId: string, channelId: string) {
   pending = [];
   queued.forEach((fn) => fn());
   speakTimer = window.setInterval(tickSpeaking, 100);
+  netTimer = window.setInterval(() => void tickNet(), 2000);
   playSound('join');
   if (res.serverDeafened) toast('Um moderador ensurdeceu você neste servidor.');
   else if (res.serverMuted) toast('Um moderador silenciou você neste servidor.');
@@ -215,6 +220,8 @@ function cleanup() {
   pending = [];
   if (speakTimer !== null) window.clearInterval(speakTimer);
   speakTimer = null;
+  if (netTimer !== null) window.clearInterval(netTimer);
+  netTimer = null;
   void audioCtx?.close();
   audioCtx = null;
   userContainer = null;
@@ -866,11 +873,13 @@ function closePeer(remoteId: string) {
     const remotes = { ...s.remotes };
     const connStates = { ...s.connStates };
     const speaking = { ...s.speaking };
+    const net = { ...s.net };
+    delete net[remoteId];
     delete remotes[remoteId];
     delete connStates[remoteId];
     delete speaking[remoteId];
     const focus = s.focus?.startsWith(`${remoteId}:`) ? null : s.focus;
-    return { remotes, connStates, speaking, focus, version: s.version + 1 };
+    return { remotes, connStates, speaking, net, focus, version: s.version + 1 };
   });
 }
 
@@ -937,6 +946,28 @@ export async function inboundVideoStats(
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Qualidade da conexão (V5)
+// ---------------------------------------------------------------------------
+
+async function tickNet() {
+  const net: Record<string, NetStat> = {};
+  await Promise.all(
+    [...peers.values()].map(async (peer) => {
+      if (peer.pc.connectionState !== 'connected') return;
+      try {
+        const { stat, counters } = readNetStats(await peer.pc.getStats(), peer.netCounters);
+        peer.netCounters = counters;
+        net[peer.id] = stat;
+      } catch {
+        /* conexão fechou no meio da leitura */
+      }
+    }),
+  );
+  if (state().status === 'idle') return;
+  useVoice.setState({ net });
 }
 
 // ---------------------------------------------------------------------------

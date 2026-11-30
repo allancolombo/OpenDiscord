@@ -20,6 +20,9 @@ import {
   Settings,
   Settings2,
   Signal,
+  SignalLow,
+  SignalMedium,
+  Activity,
   Trash,
   UserPlus,
   Video,
@@ -47,6 +50,7 @@ import { cls, errorMessage, readLocal, writeLocal } from '../util';
 import { leaveVoice, setPushToTalk, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
 import { keyLabel } from '../voice/settings';
 import { useVoice } from '../voice/store';
+import type { NetLevel, NetStat } from '../voice/netStats';
 import { Avatar } from './Avatar';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
@@ -582,10 +586,12 @@ function VoicePanel() {
       inputMode: s.inputMode,
       pttActive: s.pttActive,
       pttKey: s.pttKey,
+      net: s.net,
     })),
   );
   const details = useApp((s) => (v.serverId ? s.details[v.serverId] : undefined));
   const access = useAccess(v.serverId, v.channelId);
+  const [netOpen, setNetOpen] = useState(false);
   if (v.status === 'idle' || !v.serverId || !v.channelId) return null;
 
   const channel = details?.channels.find((c) => c.id === v.channelId);
@@ -600,22 +606,37 @@ function VoicePanel() {
           : 'Voz conectada';
   const ok = v.status === 'connected' && label === 'Voz conectada';
   const videoAllowed = can(access, Perm.VIDEO);
+  // V5: a cor do status segue a pior conexão da chamada.
+  const levels = Object.values(v.net).map((n) => n.level);
+  const worst: NetLevel = levels.includes('bad') ? 'bad' : levels.includes('ok') ? 'ok' : 'good';
+  const statusClass = !ok ? 'warn' : worst === 'bad' ? 'bad' : worst === 'ok' ? 'warn' : 'ok';
+  const SignalIcon = !ok || worst === 'good' ? Signal : worst === 'ok' ? SignalMedium : SignalLow;
 
   return (
     <div className="voice-panel">
       <div className="voice-panel-row">
         <button className="voice-panel-info" onClick={() => selectChannel(v.serverId!, v.channelId!)}>
-          <span className={cls('voice-panel-status', ok ? 'ok' : 'warn')}>
-            <Signal size={14} /> {label}
+          <span className={cls('voice-panel-status', statusClass)}>
+            <SignalIcon size={14} /> {label}
           </span>
           <span className="voice-panel-where truncate">
             {channel?.name ?? 'Canal'} / {details?.server.name ?? ''}
           </span>
         </button>
+        <button
+          className={cls('icon-btn', netOpen && 'active')}
+          onClick={() => setNetOpen((o) => !o)}
+          title="Qualidade da conexão"
+          aria-label="Qualidade da conexão"
+          aria-expanded={netOpen}
+        >
+          <Activity size={18} />
+        </button>
         <button className="icon-btn" onClick={leaveVoice} title="Desconectar" aria-label="Desconectar da chamada">
           <PhoneOff size={18} />
         </button>
       </div>
+      {netOpen && <NetDetails net={v.net} details={details} channelId={v.channelId} />}
       <div className="voice-panel-actions">
         <button
           className={cls('pill-btn', v.camera && 'on')}
@@ -635,6 +656,43 @@ function VoicePanel() {
         </button>
       </div>
       {v.inputMode === 'ptt' && v.status === 'connected' && <PushToTalkBar active={v.pttActive} pttKey={v.pttKey} />}
+    </div>
+  );
+}
+
+/** V5: ping, perda e variação de atraso com cada pessoa da chamada. */
+function NetDetails({ net, details, channelId }: { net: Record<string, NetStat>; details?: ServerDetails; channelId: string }) {
+  const selfId = useVoice((s) => s.selfId);
+  const others = (details?.voice[channelId] ?? []).filter((p) => p.socketId !== selfId);
+  const name = (userId: string) => {
+    const m = details?.members.find((x) => x.id === userId);
+    return m?.nickname || m?.displayName || 'Usuário';
+  };
+  const rtts = Object.values(net).map((n) => n.rtt).filter((x): x is number => x !== null);
+  return (
+    <div className="net-details" role="region" aria-label="Qualidade da conexão">
+      {others.length === 0 ? (
+        <span className="dim small">Ninguém mais na chamada.</span>
+      ) : (
+        <>
+          {rtts.length > 0 && (
+            <div className="net-avg small">Ping médio: <strong>{Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length)} ms</strong></div>
+          )}
+          {others.map((p) => {
+            const n = net[p.socketId];
+            return (
+              <div key={p.socketId} className="net-row">
+                <span className={cls('net-dot', n?.level ?? 'wait')} />
+                <span className="truncate">{name(p.userId)}</span>
+                <span className="net-nums">
+                  {n ? `${n.rtt ?? '–'} ms · ${n.loss}% perda · ${n.jitter} ms var.` : 'medindo…'}
+                </span>
+              </div>
+            );
+          })}
+          <p className="net-hint small dim">Perda acima de 2% ou ping acima de 150 ms pode deixar a voz picotada.</p>
+        </>
+      )}
     </div>
   );
 }

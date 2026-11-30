@@ -11,6 +11,7 @@ import {
   type StreamQuality,
 } from './settings';
 import { loadVadAuto, loadVadThreshold } from './vad';
+import type { NetStat } from './netStats';
 
 export interface RemoteView {
   streams: MediaStream[];
@@ -33,6 +34,8 @@ export interface VoiceState {
   /** socketId -> falando agora */
   speaking: Record<string, boolean>;
   connStates: Record<string, RTCPeerConnectionState>;
+  /** V5: qualidade da conexão com cada pessoa (socketId) */
+  net: Record<string, NetStat>;
   /** tile em destaque: `${socketId}:user` ou `${socketId}:screen` */
   focus: string | null;
   /** incrementa quando faixas mudam dentro de um MediaStream (o objeto continua o mesmo) */
@@ -74,6 +77,7 @@ export const idleVoice = {
   remotes: {},
   speaking: {},
   connStates: {},
+  net: {},
   focus: null,
   activeNoise: null,
   serverMuted: false,
