@@ -19,12 +19,14 @@ import { can, myAccess, Perm } from '../permissions';
 import { playSound } from '../sounds';
 import { findParticipant, toast } from '../state';
 import { getSocket } from '../socket';
-import { createMic, type MicPipeline } from './mic';
+import { createMic, setMicFallbackHandler, type MicPipeline } from './mic';
 import {
   CAMERA_ENCODING,
   presetById,
+  saveDevice,
   saveNoiseMode,
   saveQuality,
+  type DeviceKind,
   type NoiseMode,
   type StreamPreset,
   type StreamQuality,
@@ -197,10 +199,12 @@ function cleanup() {
 // Microfone e supressão de ruído
 // ---------------------------------------------------------------------------
 
+setMicFallbackHandler(() => toast('O microfone escolhido não foi encontrado; usando o padrão do sistema.'));
+
 async function openMic(ctx: AudioContext): Promise<MicPipeline | null> {
   const wanted = state().noise;
   try {
-    const pipe = await createMic(ctx, wanted);
+    const pipe = await createMic(ctx, wanted, state().inputDevice);
     if (wanted === 'ai' && pipe.mode !== 'ai') {
       toast('A supressão de ruído por IA não funcionou neste navegador; usando o filtro padrão.');
     }
@@ -223,9 +227,8 @@ function replaceMic(pipe: MicPipeline) {
   if (selfId) ensureMeter(selfId, pipe.track);
 }
 
-export async function setNoiseMode(mode: NoiseMode) {
-  saveNoiseMode(mode);
-  useVoice.setState({ noise: mode });
+/** Reabre o microfone com as preferências atuais (modo de ruído ou dispositivo mudou). */
+async function reopenMic() {
   if (state().status === 'idle' || !audioCtx || !micPipe) return;
   const ctx = audioCtx;
   const pipe = await openMic(ctx);
@@ -288,6 +291,26 @@ function requireVideoPermission(): boolean {
   return false;
 }
 
+export async function setNoiseMode(mode: NoiseMode) {
+  saveNoiseMode(mode);
+  useVoice.setState({ noise: mode });
+  await reopenMic();
+}
+
+/** Troca um dispositivo; no meio da chamada, aplica na hora sem sair. */
+export async function setDevice(kind: DeviceKind, deviceId: string) {
+  saveDevice(kind, deviceId);
+  if (kind === 'input') {
+    useVoice.setState({ inputDevice: deviceId });
+    await reopenMic();
+  } else if (kind === 'output') {
+    useVoice.setState({ outputDevice: deviceId });
+  } else {
+    useVoice.setState({ cameraDevice: deviceId });
+    if (state().camera) await startCamera();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Câmera
 // ---------------------------------------------------------------------------
@@ -299,11 +322,29 @@ export async function toggleCamera() {
     return;
   }
   if (!requireVideoPermission()) return;
+  await startCamera();
+}
+
+async function captureCamera(deviceId: string): Promise<MediaStreamTrack> {
+  const video = (id: string): MediaTrackConstraints => ({
+    ...(id ? { deviceId: { exact: id } } : {}),
+    width: { ideal: 1280, max: 1280 },
+    height: { ideal: 720, max: 720 },
+    frameRate: { ideal: 30, max: 30 },
+  });
   try {
-    const media = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 30, max: 30 } },
-    });
-    const track = media.getVideoTracks()[0]!;
+    return (await navigator.mediaDevices.getUserMedia({ video: video(deviceId) })).getVideoTracks()[0]!;
+  } catch (err) {
+    if (!deviceId || (err as DOMException)?.name !== 'OverconstrainedError') throw err;
+    toast('A câmera escolhida não foi encontrada; usando a padrão do sistema.');
+    return (await navigator.mediaDevices.getUserMedia({ video: video('') })).getVideoTracks()[0]!;
+  }
+}
+
+/** Liga a câmera, ou troca por outra se já estiver ligada. */
+async function startCamera() {
+  try {
+    const track = await captureCamera(state().cameraDevice);
     if (state().status !== 'connected') {
       track.stop();
       return;

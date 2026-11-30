@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { loadNoiseMode, loadQuality, type NoiseMode, type StreamQuality } from './settings';
+import { loadDevice, loadNoiseMode, loadQuality, type NoiseMode, type StreamQuality } from './settings';
 
 export interface RemoteView {
   streams: MediaStream[];
@@ -31,6 +31,10 @@ export interface VoiceState {
   quality: StreamQuality;
   /** modo de ruído realmente ativo no microfone agora (a IA pode cair para o padrão) */
   activeNoise: NoiseMode | null;
+  /** dispositivos escolhidos ('' = padrão do sistema) */
+  inputDevice: string;
+  outputDevice: string;
+  cameraDevice: string;
 }
 
 export const idleVoice = {
@@ -56,4 +60,7 @@ export const useVoice = create<VoiceState>(() => ({
   version: 0,
   noise: loadNoiseMode(),
   quality: loadQuality(),
+  inputDevice: loadDevice('input'),
+  outputDevice: loadDevice('output'),
+  cameraDevice: loadDevice('camera'),
 }));

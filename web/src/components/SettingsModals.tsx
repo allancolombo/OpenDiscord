@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Check, ImagePlus, LoaderCircle, LogOut, Play, Trash } from 'lucide-react';
+import { Check, Headphones, ImagePlus, LoaderCircle, LogOut, Mic, Play, Trash } from 'lucide-react';
 import { logout, removeAvatar, updateProfile, uploadAvatar } from '../actions';
 import { pickImageFile } from '../image';
 import { playSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
-import { closeModal, useApp } from '../state';
+import { closeModal, toast, useApp } from '../state';
 import { cls, errorMessage } from '../util';
-import { setNoiseMode, setStreamQuality } from '../voice/engine';
+import { canPickOutput, deviceLabel, startMicTest, useDevices, type MicTest } from '../voice/devices';
+import { setDevice, setNoiseMode, setStreamQuality } from '../voice/engine';
 import { NOISE_MODES, STREAM_PRESETS } from '../voice/settings';
 import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
@@ -116,6 +117,8 @@ export function VoiceSettingsModal() {
 
   return (
     <Modal title="Voz, vídeo e sons" subtitle="As mudanças valem na hora, inclusive no meio da chamada.">
+      <DeviceSettings />
+
       <div className="field">
         <span>Supressão de ruído do microfone</span>
         <div className="choice-list">
@@ -227,4 +230,131 @@ export function VoiceSettingsModal() {
       </div>
     </Modal>
   );
+}
+
+function DeviceSettings() {
+  const devices = useDevices();
+  const { inputDevice, outputDevice, cameraDevice } = useVoice(
+    useShallow((s) => ({ inputDevice: s.inputDevice, outputDevice: s.outputDevice, cameraDevice: s.cameraDevice })),
+  );
+  const showOutput = canPickOutput();
+
+  const select = (
+    label: string,
+    kind: 'input' | 'output' | 'camera',
+    value: string,
+    list: MediaDeviceInfo[],
+    fallback: string,
+  ) => (
+    <label className="device-row">
+      <span>{label}</span>
+      <select value={list.some((d) => d.deviceId === value) ? value : ''} onChange={(e) => void setDevice(kind, e.target.value)}>
+        <option value="">Padrão do sistema</option>
+        {list.map((d, i) => (
+          <option key={d.deviceId} value={d.deviceId}>
+            {deviceLabel(d, i, fallback)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  return (
+    <div className="field">
+      <span>Dispositivos</span>
+      {devices.needsPermission && (
+        <div className="device-permission">
+          <span className="dim small">O navegador só mostra os nomes dos dispositivos depois que você permitir o acesso.</span>
+          <button type="button" className="btn ghost sm" onClick={() => void devices.requestPermission()}>
+            Permitir acesso
+          </button>
+        </div>
+      )}
+      <div className="device-grid">
+        {select('Microfone', 'input', inputDevice, devices.input, 'Microfone')}
+        {showOutput && select('Saída de áudio', 'output', outputDevice, devices.output, 'Saída')}
+        {select('Câmera', 'camera', cameraDevice, devices.camera, 'Câmera')}
+      </div>
+      <MicTestPanel inputId={inputDevice} outputId={outputDevice} />
+    </div>
+  );
+}
+
+function MicTestPanel({ inputId, outputId }: { inputId: string; outputId: string }) {
+  const [running, setRunning] = useState(false);
+  const [monitor, setMonitor] = useState(false);
+  const [level, setLevel] = useState(0);
+  const test = useRef<MicTest | null>(null);
+
+  function stop() {
+    test.current?.stop();
+    test.current = null;
+    setRunning(false);
+    setLevel(0);
+  }
+
+  async function start() {
+    try {
+      test.current = await startMicTest(inputId, outputId);
+      test.current.setMonitor(monitor);
+      setRunning(true);
+    } catch {
+      toastError();
+    }
+  }
+
+  // Reinicia o teste se trocar de dispositivo no meio; para ao fechar a janela.
+  useEffect(() => {
+    if (!running) return;
+    let alive = true;
+    void startMicTest(inputId, outputId).then((t) => {
+      if (!alive) return t.stop();
+      test.current?.stop();
+      test.current = t;
+      t.setMonitor(monitor);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [inputId, outputId]);
+
+  useEffect(() => () => test.current?.stop(), []);
+
+  useEffect(() => {
+    if (!running) return;
+    let raf = 0;
+    const tick = () => {
+      if (test.current) setLevel(test.current.level());
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [running]);
+
+  return (
+    <div className="mic-test">
+      <button type="button" className={cls('btn sm', running ? 'ghost' : 'primary')} onClick={() => (running ? stop() : void start())}>
+        <Mic size={15} /> {running ? 'Parar teste' : 'Testar microfone'}
+      </button>
+      <div className="mic-meter" aria-label="Volume do microfone" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}>
+        <div style={{ width: `${level * 100}%` }} className={cls(level > 0.85 && 'hot')} />
+      </div>
+      <label className={cls('mic-monitor', !running && 'disabled')} title="Use fone para não dar microfonia">
+        <input
+          type="checkbox"
+          checked={monitor}
+          disabled={!running}
+          onChange={(e) => {
+            setMonitor(e.target.checked);
+            test.current?.setMonitor(e.target.checked);
+          }}
+        />
+        <Headphones size={15} /> Ouvir meu áudio
+      </label>
+    </div>
+  );
+}
+
+function toastError() {
+  toast('Não foi possível acessar o microfone para o teste.');
 }

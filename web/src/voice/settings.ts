@@ -123,4 +123,18 @@ export function loadNoiseMode(): NoiseMode {
 }
 
 export const saveQuality = (q: StreamQuality) => writeLocal(QUALITY_KEY, q);
+
+// ---------------------------------------------------------------------------
+// Dispositivos ('' = padrão do sistema)
+// ---------------------------------------------------------------------------
+
+export type DeviceKind = 'input' | 'output' | 'camera';
+const DEVICE_KEYS: Record<DeviceKind, string> = {
+  input: 'opendiscord.device.input',
+  output: 'opendiscord.device.output',
+  camera: 'opendiscord.device.camera',
+};
+
+export const loadDevice = (kind: DeviceKind) => readLocal(DEVICE_KEYS[kind]) ?? '';
+export const saveDevice = (kind: DeviceKind, id: string) => writeLocal(DEVICE_KEYS[kind], id);
 export const saveNoiseMode = (m: NoiseMode) => writeLocal(NOISE_KEY, m);

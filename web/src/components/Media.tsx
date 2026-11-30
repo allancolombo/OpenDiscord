@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { applySink } from '../voice/devices';
 import { useVoice } from '../voice/store';
 import { cls } from '../util';
 
@@ -22,7 +23,7 @@ export function VideoView({
   return <video ref={ref} className={cls('video', mirror && 'mirror', fit === 'contain' && 'contain')} autoPlay playsInline muted />;
 }
 
-function AudioSink({ stream, muted }: { stream: MediaStream; muted: boolean }) {
+function AudioSink({ stream, muted, sinkId }: { stream: MediaStream; muted: boolean; sinkId: string }) {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -36,6 +37,9 @@ function AudioSink({ stream, muted }: { stream: MediaStream; muted: boolean }) {
   useEffect(() => {
     if (ref.current) ref.current.muted = muted;
   }, [muted]);
+  useEffect(() => {
+    if (ref.current) applySink(ref.current, sinkId);
+  }, [sinkId]);
   return <audio ref={ref} autoPlay />;
 }
 
@@ -43,11 +47,12 @@ function AudioSink({ stream, muted }: { stream: MediaStream; muted: boolean }) {
 export function VoiceAudioLayer() {
   const remotes = useVoice((s) => s.remotes);
   const deafened = useVoice((s) => s.deafened);
+  const sinkId = useVoice((s) => s.outputDevice);
   useVoice((s) => s.version);
   return (
     <div hidden>
       {Object.entries(remotes).flatMap(([socketId, remote]) =>
-        remote.streams.map((stream) => <AudioSink key={`${socketId}:${stream.id}`} stream={stream} muted={deafened} />),
+        remote.streams.map((stream) => <AudioSink key={`${socketId}:${stream.id}`} stream={stream} muted={deafened} sinkId={sinkId} />),
       )}
     </div>
   );

@@ -2700,3 +2700,85 @@ button.member {
   margin-bottom: 16px;
   line-height: 1.5;
 }
+
+/* Dispositivos e teste de microfone */
+.device-grid {
+  display: grid;
+  gap: 8px;
+}
+.device-row {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.device-row select {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text);
+}
+.device-permission {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+.mic-test {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+.mic-test .btn {
+  flex-shrink: 0;
+}
+.mic-meter {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg-input);
+  overflow: hidden;
+}
+.mic-meter div {
+  height: 100%;
+  background: var(--green);
+  transition: width 0.06s linear;
+}
+.mic-meter div.hot {
+  background: var(--yellow);
+}
+.mic-monitor {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.mic-monitor.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.btn.sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  gap: 6px;
+}
+.field .mic-monitor input[type='checkbox'] {
+  all: revert;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.mic-monitor {
+  white-space: nowrap;
+}
