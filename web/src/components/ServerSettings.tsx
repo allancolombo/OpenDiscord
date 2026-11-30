@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Ban as BanIcon, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MicOff, PhoneOff, Plus, Search, Trash, UserMinus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban as BanIcon, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MicOff, PhoneOff, Plus, Search, Trash, UserMinus } from 'lucide-react';
 import {
   banMember,
   createRole,
@@ -16,12 +16,14 @@ import {
   updateRole,
   uploadServerIcon,
   moderateVoice,
+  setMemberTimeout,
 } from '../actions';
 import { pickImageFile } from '../image';
 import {
   accessOf,
   can,
   canManageRole,
+  isTimedOut,
   memberRoles,
   outranks,
   Perm,
@@ -32,7 +34,7 @@ import {
 } from '../permissions';
 import { closeModal, toast, useApp, type ServerSettingsTab } from '../state';
 import type { Ban, Member, Role, ServerDetails } from '../types';
-import { cls, errorMessage, formatDateTime, initials } from '../util';
+import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
 import { UserVolumeControls } from './UserVolume';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
@@ -462,6 +464,53 @@ function RoleChip({ role }: { role: Role }) {
   );
 }
 
+const TIMEOUT_OPTIONS: { label: string; ms: number }[] = [
+  { label: '60 segundos', ms: 60_000 },
+  { label: '5 minutos', ms: 5 * 60_000 },
+  { label: '10 minutos', ms: 10 * 60_000 },
+  { label: '1 hora', ms: 60 * 60_000 },
+  { label: '1 dia', ms: 24 * 60 * 60_000 },
+  { label: '1 semana', ms: 7 * 24 * 60 * 60_000 },
+];
+
+/** Pôr ou tirar alguém de castigo (MD1). */
+function TimeoutField({ serverId, member }: { serverId: string; member: Member }) {
+  const active = isTimedOut(member);
+  return (
+    <div className="field">
+      <span>Castigo</span>
+      {active && (
+        <p className="dim small timeout-note">
+          <Clock size={14} /> De castigo até {formatUntil(member.timeoutUntil!)}.
+        </p>
+      )}
+      <div className="voice-mod">
+        <select
+          className="voice-move"
+          value=""
+          aria-label="Pôr de castigo"
+          onChange={(e) => {
+            const ms = Number(e.target.value);
+            if (ms) void run(() => setMemberTimeout(serverId, member.id, Date.now() + ms));
+          }}
+        >
+          <option value="">{active ? 'Mudar duração…' : 'Pôr de castigo por…'}</option>
+          {TIMEOUT_OPTIONS.map((o) => (
+            <option key={o.ms} value={o.ms}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        {active && (
+          <button className="btn ghost" onClick={() => void run(() => setMemberTimeout(serverId, member.id, null))}>
+            Remover castigo
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Cargos e ações de moderação sobre uma pessoa (usado na aba Membros e no cartão do membro). */
 function MemberManager({
   details,
@@ -498,6 +547,7 @@ function MemberManager({
   const canDeafen = inVoice && can(access, Perm.DEAFEN_MEMBERS) && (isSelf || above);
   const canMove = inVoice && (isSelf || (can(access, Perm.MOVE_MEMBERS) && above));
   const otherVoice = details.channels.filter((c) => c.type === 'voice' && c.id !== voiceState?.channelId);
+  const canTimeout = !isSelf && can(access, Perm.MODERATE_MEMBERS) && above && !can(target, Perm.ADMINISTRATOR);
 
   async function toggleRole(role: Role, on: boolean) {
     const next = on ? [...member.roleIds, role.id] : member.roleIds.filter((id) => id !== role.id);
@@ -517,7 +567,7 @@ function MemberManager({
     }
   }
 
-  if (!canRoles && !canKick && !canBan && !canDisconnect && !canNick && !canMute && !canDeafen) {
+  if (!canRoles && !canKick && !canBan && !canDisconnect && !canNick && !canMute && !canDeafen && !canTimeout) {
     return quiet ? null : <p className="dim small member-manager">Você não pode gerenciar esta pessoa.</p>;
   }
 
@@ -587,6 +637,8 @@ function MemberManager({
           </div>
         </div>
       )}
+
+      {canTimeout && <TimeoutField serverId={serverId} member={member} />}
 
       {pending ? (
         <div className="danger-zone">

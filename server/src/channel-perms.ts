@@ -10,7 +10,7 @@
  * Dono e Administrador ignoram as exceções. Sem "Ver canal", o canal some.
  */
 import { q } from './db.js';
-import { ALL_PERMISSIONS, CHANNEL_PERMISSIONS, Perm } from './perm-flags.js';
+import { ALL_PERMISSIONS, CHANNEL_PERMISSIONS, Perm, TIMEOUT_ALLOWED } from './perm-flags.js';
 import type { Access } from './permissions.js';
 
 export interface Overwrite {
@@ -27,6 +27,8 @@ export interface PermSnapshot {
   roles: Map<string, { permissions: number; position: number }>;
   /** cargos (sem o @everyone) de quem foi carregado; ausente = não é membro */
   memberRoles: Map<string, string[]>;
+  /** fim do castigo de quem está de castigo */
+  timeouts: Map<string, number>;
   overwrites: Map<string, Overwrite[]>;
   parents: Map<string, string | null>;
   types: Map<string, string>;
@@ -42,8 +44,15 @@ export async function loadSnapshot(serverId: string, userIds?: string[]): Promis
       serverId,
     ),
     userIds
-      ? q.all<{ user_id: string }>('SELECT user_id FROM members WHERE server_id = $1 AND user_id = ANY($2)', serverId, userIds)
-      : q.all<{ user_id: string }>('SELECT user_id FROM members WHERE server_id = $1', serverId),
+      ? q.all<{ user_id: string; timeout_until: string | null }>(
+          'SELECT user_id, timeout_until FROM members WHERE server_id = $1 AND user_id = ANY($2)',
+          serverId,
+          userIds,
+        )
+      : q.all<{ user_id: string; timeout_until: string | null }>(
+          'SELECT user_id, timeout_until FROM members WHERE server_id = $1',
+          serverId,
+        ),
     userIds
       ? q.all<{ user_id: string; role_id: string }>(
           'SELECT user_id, role_id FROM member_roles WHERE server_id = $1 AND user_id = ANY($2)',
@@ -63,6 +72,9 @@ export async function loadSnapshot(serverId: string, userIds?: string[]): Promis
     everyoneId: roles.find((r) => r.is_default)?.id ?? '',
     roles: new Map(roles.map((r) => [r.id, { permissions: r.permissions, position: r.position }])),
     memberRoles: new Map(members.map((m) => [m.user_id, [] as string[]])),
+    timeouts: new Map(
+      members.filter((m) => m.timeout_until && Number(m.timeout_until) > Date.now()).map((m) => [m.user_id, Number(m.timeout_until)]),
+    ),
     overwrites: new Map(),
     parents: new Map(channels.map((c) => [c.id, c.parent_id])),
     types: new Map(channels.map((c) => [c.id, c.type])),
@@ -90,6 +102,7 @@ export function serverAccess(s: PermSnapshot, userId: string): Access | null {
     top = Math.max(top, r.position);
   }
   if (perms & Perm.ADMINISTRATOR) perms = ALL_PERMISSIONS;
+  else if ((s.timeouts.get(userId) ?? 0) > Date.now()) perms &= TIMEOUT_ALLOWED;
   return { perms, top, isOwner: false };
 }
 
@@ -123,10 +136,13 @@ export function channelAccess(s: PermSnapshot, userId: string, channelId: string
   const base = serverAccess(s, userId);
   if (!base) return null;
   if (base.isOwner || base.perms & Perm.ADMINISTRATOR) return base;
+  // De castigo: exceções de canal não devolvem nada além de ver e ler.
+  const timedOut = (s.timeouts.get(userId) ?? 0) > Date.now();
   const parent = s.parents.get(channelId) ?? null;
   const layers = [parent ? (s.overwrites.get(parent) ?? []) : [], s.overwrites.get(channelId) ?? []];
   let perms = applyOverwrites(base.perms, layers, s.everyoneId, s.memberRoles.get(userId) ?? [], userId);
   // Quem não vê o canal não faz nada nele.
+  if (timedOut) perms &= TIMEOUT_ALLOWED;
   if (!(perms & Perm.VIEW_CHANNEL)) perms &= ~CHANNEL_PERMISSIONS;
   return { ...base, perms };
 }

@@ -250,6 +250,10 @@ function wireSocket(socket: Socket) {
     applyNickname(serverId, userId, nickname),
   );
 
+  socket.on('member:timeout', ({ serverId, userId, timeoutUntil }: { serverId: string; userId: string; timeoutUntil: number | null }) =>
+    applyTimeout(serverId, userId, timeoutUntil),
+  );
+
   socket.on('roles:update', ({ serverId, roles }: { serverId: string; roles: Role[] }) =>
     updateDetails(serverId, (d) => ({ ...d, roles })),
   );
@@ -1043,6 +1047,22 @@ export async function moderateVoice(
     method: 'PATCH',
     body,
   });
+}
+
+/** Castigo (MD1): `until` em ms, ou null para tirar. */
+export async function setMemberTimeout(serverId: string, userId: string, until: number | null) {
+  const res = await api<{ timeoutUntil: number | null }>(`/servers/${serverId}/members/${userId}/timeout`, {
+    method: 'PATCH',
+    body: { until },
+  });
+  applyTimeout(serverId, userId, res?.timeoutUntil ?? until);
+}
+
+export function applyTimeout(serverId: string, userId: string, timeoutUntil: number | null) {
+  updateDetails(serverId, (d) => ({
+    ...d,
+    members: d.members.map((m) => (m.id === userId ? { ...m, timeoutUntil } : m)),
+  }));
 }
 
 export async function disconnectMember(serverId: string, userId: string) {

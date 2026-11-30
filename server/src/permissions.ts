@@ -4,6 +4,7 @@ import { ALL_PERMISSIONS, Perm } from './perm-flags.js';
 import type { RoleRow } from './repo.js';
 
 export { Perm, ALL_PERMISSIONS };
+import { TIMEOUT_ALLOWED } from './perm-flags.js';
 
 /** O que um membro pode fazer num servidor e onde ele está na hierarquia. */
 export interface Access {
@@ -17,9 +18,10 @@ const OWNER_ACCESS: Access = { perms: ALL_PERMISSIONS, top: Number.MAX_SAFE_INTE
 
 /** null = não é membro (ou o servidor não existe). */
 export async function getAccess(serverId: string, userId: string): Promise<Access | null> {
-  const row = await q.one<{ owner_id: string; is_member: boolean }>(
+  const row = await q.one<{ owner_id: string; is_member: boolean; timeout_until: string | null }>(
     `SELECT s.owner_id,
-            EXISTS (SELECT 1 FROM members m WHERE m.server_id = s.id AND m.user_id = $2) AS is_member
+            EXISTS (SELECT 1 FROM members m WHERE m.server_id = s.id AND m.user_id = $2) AS is_member,
+            (SELECT m.timeout_until FROM members m WHERE m.server_id = s.id AND m.user_id = $2) AS timeout_until
        FROM servers s WHERE s.id = $1`,
     serverId,
     userId,
@@ -41,6 +43,8 @@ export async function getAccess(serverId: string, userId: string): Promise<Acces
     top = Math.max(top, r.position);
   }
   if (perms & Perm.ADMINISTRATOR) perms = ALL_PERMISSIONS;
+  // De castigo: só ver e ler (administradores não podem ficar de castigo).
+  else if (row.timeout_until && Number(row.timeout_until) > Date.now()) perms &= TIMEOUT_ALLOWED;
   return { perms, top, isOwner: false };
 }
 

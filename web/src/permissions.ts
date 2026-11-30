@@ -28,7 +28,14 @@ export const Perm = {
   DEAFEN_MEMBERS: 1 << 18,
   VIEW_CHANNEL: 1 << 19,
   MENTION_EVERYONE: 1 << 20,
+  MODERATE_MEMBERS: 1 << 21,
 } as const;
+
+/** O que sobra para quem está de castigo: só ver os canais (espelho do servidor). */
+export const TIMEOUT_ALLOWED = Perm.VIEW_CHANNEL;
+
+/** Castigo ainda valendo? */
+export const isTimedOut = (m: Pick<Member, 'timeoutUntil'> | undefined) => !!m?.timeoutUntil && m.timeoutUntil > Date.now();
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
 
@@ -85,6 +92,11 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
         flag: Perm.DEAFEN_MEMBERS,
         label: 'Ensurdecer membros',
         detail: 'Impedir quem está abaixo na hierarquia de ouvir e falar nas chamadas do servidor.',
+      },
+      {
+        flag: Perm.MODERATE_MEMBERS,
+        label: 'Pôr membros de castigo',
+        detail: 'Impedir por um tempo que alguém abaixo na hierarquia escreva, reaja ou fale nas chamadas.',
       },
       {
         flag: Perm.MANAGE_NICKNAMES,
@@ -159,6 +171,7 @@ export function accessOf(details: ServerDetails | undefined, userId: string | un
     perms = applyOverwrites(perms, [parent?.overwrites ?? [], channel?.overwrites ?? []], details, member.roleIds, userId);
     if (!(perms & Perm.VIEW_CHANNEL)) perms &= ~CHANNEL_PERMISSIONS;
   }
+  if (isTimedOut(member)) perms &= TIMEOUT_ALLOWED;
   return { perms, top, isOwner: false };
 }
 

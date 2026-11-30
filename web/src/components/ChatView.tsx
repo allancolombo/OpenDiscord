@@ -31,13 +31,14 @@ import {
   selectChannel,
   sendMessage,
   toggleReaction,
+  applyTimeout,
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, TOKEN, type MentionItem, type Picks } from '../mentions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
 import type { Attachment, Channel, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
-import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime } from '../util';
+import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import {
@@ -789,11 +790,25 @@ function autosize(el: HTMLTextAreaElement) {
   el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
 }
 
+/** Fim do meu castigo neste servidor (ou null). Ao acabar, libera sozinho. */
+function useMyTimeout(details: ServerDetails): number | null {
+  const meId = useApp((s) => s.me?.id);
+  const until = details.members.find((m) => m.id === meId)?.timeoutUntil ?? null;
+  const active = until !== null && until > Date.now() ? until : null;
+  useEffect(() => {
+    if (!active || !meId) return;
+    const t = window.setTimeout(() => applyTimeout(details.server.id, meId, null), Math.min(active - Date.now() + 250, 2 ** 31 - 1));
+    return () => window.clearTimeout(t);
+  }, [active, meId, details.server.id]);
+  return active;
+}
+
 function Composer({ channel, details }: { channel: Channel; details: ServerDetails }) {
   const [text, setText] = useState(() => drafts.get(channel.id) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTypingSent = useRef(0);
   const canSend = can(useAccess(details.server.id, channel.id), Perm.SEND_MESSAGES);
+  const myTimeout = useMyTimeout(details);
   const replying = useApp((s) => s.replying[channel.id]);
   const me = useApp((s) => s.me);
   const access = useAccess(details.server.id, channel.id);
@@ -1072,7 +1087,11 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           maxLength={2000}
           disabled={!canSend}
           placeholder={
-            canSend ? `Conversar em #${channel.name}` : 'Você não tem permissão para enviar mensagens neste canal.'
+            canSend
+              ? `Conversar em #${channel.name}`
+              : myTimeout
+                ? `Você está de castigo até ${formatUntil(myTimeout)}.`
+                : 'Você não tem permissão para enviar mensagens neste canal.'
           }
           onChange={(e) => {
             const r = expandShortcode(e.target);

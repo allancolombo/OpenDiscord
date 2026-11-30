@@ -1272,6 +1272,17 @@ p {
   color: var(--yellow);
   display: grid;
 }
+.member-timeout {
+  color: var(--red);
+  display: grid;
+}
+.timeout-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--red);
+  margin: 0 0 6px;
+}
 
 /* ---------- voz / transmissão ---------- */
 

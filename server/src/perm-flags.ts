@@ -32,7 +32,12 @@ export const Perm = {
   VIEW_CHANNEL: 1 << 19,
   /** usar @everyone e @here e mencionar qualquer cargo */
   MENTION_EVERYONE: 1 << 20,
+  /** pôr de castigo (sem falar nem escrever por um tempo) quem está abaixo */
+  MODERATE_MEMBERS: 1 << 21,
 } as const;
+
+/** O que sobra para quem está de castigo: ver os canais e ler. */
+export const TIMEOUT_ALLOWED = 1 << 19;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
 

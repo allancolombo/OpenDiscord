@@ -1,8 +1,8 @@
-import { Crown } from 'lucide-react';
-import { roleColor } from '../permissions';
+import { Clock, Crown } from 'lucide-react';
+import { isTimedOut, roleColor } from '../permissions';
 import { openModal } from '../state';
 import type { Member, ServerDetails } from '../types';
-import { cls } from '../util';
+import { cls, formatUntil } from '../util';
 import { Avatar } from './Avatar';
 
 /**
@@ -53,6 +53,11 @@ function MemberGroup({ title, members, details }: { title: string; members: Memb
           <span className="member-name truncate" style={{ color: roleColor(details, m) }}>
             {m.displayName}
           </span>
+          {isTimedOut(m) && (
+            <span className="member-timeout" title={`De castigo até ${formatUntil(m.timeoutUntil!)}`} aria-label="De castigo">
+              <Clock size={14} />
+            </span>
+          )}
           {m.id === details.server.ownerId && (
             <span className="member-owner" title="Dono do servidor">
               <Crown size={14} />

@@ -62,3 +62,13 @@ export function formatDateTime(ts: number): string {
   if (sameDay(d, yesterday)) return `Ontem às ${formatTime(ts)}`;
   return `${dateFmt.format(d)} ${formatTime(ts)}`;
 }
+
+/** "hoje às 14:05", "amanhã às 09:00" ou "12/12 às 14:05" (para prazos futuros). */
+export function formatUntil(ts: number): string {
+  const d = new Date(ts);
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  if (sameDay(d, new Date())) return `hoje às ${formatTime(ts)}`;
+  if (sameDay(d, tomorrow)) return `amanhã às ${formatTime(ts)}`;
+  return `${dateFmt.format(d)} às ${formatTime(ts)}`;
+}

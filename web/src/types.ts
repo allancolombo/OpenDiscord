@@ -15,6 +15,8 @@ export interface Member extends User {
   online: boolean;
   joinedAt: number;
   roleIds: string[];
+  /** fim do castigo (ms); null = sem castigo */
+  timeoutUntil?: number | null;
 }
 
 export interface ServerSummary {

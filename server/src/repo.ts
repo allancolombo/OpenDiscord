@@ -231,16 +231,17 @@ export async function listMembers(serverId: string, isOnline: (userId: string) =
     Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'> & {
       joined_at: number;
       nickname: string | null;
+      timeout_until: string | null;
       role_ids: string[];
     }
   >(
-    `SELECT u.id, u.username, u.display_name, u.avatar_color, u.avatar_id, m.joined_at, m.nickname,
+    `SELECT u.id, u.username, u.display_name, u.avatar_color, u.avatar_id, m.joined_at, m.nickname, m.timeout_until,
             COALESCE(array_agg(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}') AS role_ids
        FROM members m
        JOIN users u ON u.id = m.user_id
        LEFT JOIN member_roles mr ON mr.server_id = m.server_id AND mr.user_id = m.user_id
       WHERE m.server_id = $1
-      GROUP BY u.id, m.joined_at, m.nickname
+      GROUP BY u.id, m.joined_at, m.nickname, m.timeout_until
       ORDER BY lower(COALESCE(m.nickname, u.display_name))`,
     serverId,
   );
@@ -248,6 +249,7 @@ export async function listMembers(serverId: string, isOnline: (userId: string) =
     ...toMember(toPublicUser(r), r.nickname),
     joinedAt: r.joined_at,
     roleIds: r.role_ids,
+    timeoutUntil: r.timeout_until && Number(r.timeout_until) > Date.now() ? Number(r.timeout_until) : null,
     online: isOnline(r.id),
   }));
 }

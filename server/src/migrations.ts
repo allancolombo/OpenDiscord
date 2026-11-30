@@ -260,4 +260,9 @@ CREATE TABLE notification_prefs (
 );
 `,
   },
+  {
+    version: 14,
+    name: 'castigo temporário',
+    sql: `ALTER TABLE members ADD COLUMN timeout_until BIGINT;`,
+  },
 ];

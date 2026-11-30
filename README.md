@@ -126,6 +126,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 | Mudar o próprio apelido / Gerenciar apelidos | Usar um nome só neste servidor / mudar o de quem está abaixo |
 | Expulsar / Banir membros | Moderação, só sobre quem está abaixo na hierarquia |
 | Mover membros / Silenciar membros / Ensurdecer membros | Mover entre canais de voz ou desconectar / desligar o microfone / impedir de ouvir e falar, em todas as chamadas do servidor (só sobre quem está abaixo) |
+| Pôr membros de castigo | Impedir por um tempo (até 28 dias) que alguém abaixo na hierarquia escreva, reaja ou entre em chamadas |
 | Enviar mensagens / Gerenciar mensagens | Escrever / apagar mensagens de outros e limpar reações |
 | Mencionar @everyone, @here e todos os cargos | Avisar todo mundo do canal e mencionar cargos não mencionáveis |
 | Anexar arquivos | Enviar imagens, vídeos e outros arquivos |

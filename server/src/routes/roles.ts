@@ -377,3 +377,28 @@ rolesRouter.patch('/servers/:id/members/:userId/voice', async (req, res) => {
   }
   res.json(state);
 });
+
+/** Castigo temporário: a pessoa só vê e lê até o prazo acabar (no máximo 28 dias). */
+const MAX_TIMEOUT_MS = 28 * 24 * 60 * 60 * 1000;
+
+rolesRouter.patch('/servers/:id/members/:userId/timeout', async (req, res) => {
+  const serverId = param(req, 'id');
+  const targetId = param(req, 'userId');
+  const me = currentUserId(req);
+  const { until } = parse(z.object({ until: z.number().int().positive().nullable() }), req.body);
+  const actor = await requirePerm(serverId, me, Perm.MODERATE_MEMBERS, 'pôr membros de castigo');
+  if (targetId === me) throw new HttpError(400, 'Você não pode pôr a si mesmo de castigo.');
+  const target = await getAccess(serverId, targetId);
+  if (!target) throw new HttpError(404, 'Membro não encontrado');
+  if (!outranks(actor, target)) throw new HttpError(403, 'Você só pode pôr de castigo quem está abaixo de você na hierarquia.');
+  if (until !== null) {
+    if (has(target, Perm.ADMINISTRATOR)) throw new HttpError(400, 'Administradores não podem ficar de castigo.');
+    if (until <= Date.now()) throw new HttpError(400, 'O fim do castigo precisa ser no futuro.');
+    if (until > Date.now() + MAX_TIMEOUT_MS) throw new HttpError(400, 'O castigo pode durar no máximo 28 dias.');
+  }
+  await q.run('UPDATE members SET timeout_until = $3 WHERE server_id = $1 AND user_id = $2', serverId, targetId, until);
+  rt.emitToServer(serverId, 'member:timeout', { serverId, userId: targetId, timeoutUntil: until });
+  // Sai da chamada e perde microfone/vídeo na hora.
+  await rt.enforceVoicePermissions(serverId);
+  res.json({ timeoutUntil: until });
+});
