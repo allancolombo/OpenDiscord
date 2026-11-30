@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   AtSign,
   CornerUpLeft,
@@ -25,9 +25,12 @@ import {
   editMessage,
   emitTyping,
   loadMessages,
+  openVoiceChannel,
+  selectChannel,
   sendMessage,
   toggleReaction,
 } from '../actions';
+import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, TOKEN, type MentionItem, type Picks } from '../mentions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
 import type { Attachment, Channel, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
@@ -95,7 +98,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
             onClick={() => openModal({ type: 'channelTopic', channelId: channel.id, serverId: channel.serverId })}
             title="Ver o tópico completo"
           >
-            {channel.topic.replace(/\*\*|`/g, '').replace(/\s+/g, ' ')}
+            {plainMentions(channel.topic, details).replace(/\*\*|`/g, '').replace(/\s+/g, ' ')}
           </button>
         ) : (
           can(access, Perm.MANAGE_CHANNELS) && (
@@ -117,7 +120,9 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
           <Users size={20} />
         </button>
       </header>
-      <MessageList details={details} channel={channel} />
+      <MentionContext.Provider value={details}>
+        <MessageList details={details} channel={channel} />
+      </MentionContext.Provider>
       <Composer channel={channel} details={details} />
     </section>
   );
@@ -238,9 +243,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
               canModerate={canModerate}
               meId={me.id}
               onAddReaction={openReactPicker}
-              mentionsMe={
-                m.author.id !== me.id && m.replyMention && m.replyTo?.deleted === false && m.replyTo.author.id === me.id
-              }
+              mentionsMe={mentionsUser(m, me, details)}
               members={members}
             />
           </Fragment>
@@ -491,6 +494,7 @@ function Reactions({
 
 /** Linha acima de uma resposta com o trecho da mensagem original. */
 function ReplyPreview({ reply, members }: { reply: MessageReply; members: Map<string, Member> }) {
+  const details = useContext(MentionContext);
   if (reply.deleted) {
     return (
       <div className="msg-reply deleted">
@@ -503,7 +507,7 @@ function ReplyPreview({ reply, members }: { reply: MessageReply; members: Map<st
     <button className="msg-reply" onClick={() => jumpToMessage(reply.id)} title="Ir para a mensagem original">
       <Avatar user={author} size={16} />
       <span className="msg-reply-author">{author.displayName}</span>
-      <span className="msg-reply-text truncate">{reply.content.replace(/\s+/g, ' ')}</span>
+      <span className="msg-reply-text truncate">{plainMentions(reply.content, details).replace(/\s+/g, ' ')}</span>
     </button>
   );
 }
@@ -522,7 +526,12 @@ function jumpToMessage(id: number) {
 }
 
 function EditBox({ message, onDone }: { message: Message; onDone: () => void }) {
-  const [value, setValue] = useState(message.content);
+  const details = useContext(MentionContext);
+  // Na edição, os marcadores viram nomes de novo ("@Ana") e voltam a ser marcadores ao salvar.
+  const [initial] = useState(() =>
+    details ? decodeForEdit(message.content, details) : { text: message.content, picks: new Map() as Picks },
+  );
+  const [value, setValue] = useState(initial.text);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const caret = useCaret(ref, value);
@@ -536,7 +545,7 @@ function EditBox({ message, onDone }: { message: Message; onDone: () => void }) 
   }, []);
 
   async function save() {
-    const content = value.trim();
+    const content = details ? encodeMentions(value.trim(), initial.picks, details) : value.trim();
     if (!content || content === message.content) {
       onDone();
       return;
@@ -585,10 +594,30 @@ function EditBox({ message, onDone }: { message: Message; onDone: () => void }) 
 // Formatação: ```bloco```, `código`, **negrito**, links e imagens
 // ---------------------------------------------------------------------------
 
-const INLINE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
+const INLINE =
+  /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|`([^`\n]+)`|\*\*([^*\n]+)\*\*|<@!?([0-9a-zA-Z-]{1,64})>|<@&([0-9a-zA-Z-]{1,64})>|<#([0-9a-zA-Z-]{1,64})>|(?<![\w@])@(everyone|here)\b/g;
+
+/** Servidor da conversa, para mostrar nomes nas menções. */
+export const MentionContext = createContext<ServerDetails | null>(null);
+
+/** Troca os marcadores pelos nomes (para trechos de texto puro). */
+export function plainMentions(text: string, details: ServerDetails | null | undefined): string {
+  return text.replace(TOKEN, (_m, userId?: string, roleId?: string, channelId?: string) =>
+    userId
+      ? `@${details?.members.find((x) => x.id === userId)?.displayName ?? 'usuário'}`
+      : roleId
+        ? `@${details?.roles.find((x) => x.id === roleId)?.name ?? 'cargo'}`
+        : `#${details?.channels.find((x) => x.id === channelId)?.name ?? 'canal'}`,
+  );
+}
 const IMAGE_URL = /\.(png|jpe?g|gif|webp|avif)(\?.*)?$/i;
 
-function renderInline(text: string, keyPrefix: string): { nodes: ReactNode[]; images: string[] } {
+function renderInline(
+  text: string,
+  keyPrefix: string,
+  details: ServerDetails | null,
+  meId: string | undefined,
+): { nodes: ReactNode[]; images: string[] } {
   const nodes: ReactNode[] = [];
   const images: string[] = [];
   let last = 0;
@@ -608,6 +637,54 @@ function renderInline(text: string, keyPrefix: string): { nodes: ReactNode[]; im
       nodes.push(<code key={key}>{match[2]}</code>);
     } else if (match[3]) {
       nodes.push(<strong key={key}>{match[3]}</strong>);
+    } else if (match[4]) {
+      const userId = match[4];
+      const member = details?.members.find((m) => m.id === userId);
+      nodes.push(
+        <button
+          key={key}
+          className={cls('mention', userId === meId && 'me')}
+          onClick={() => details && member && openModal({ type: 'member', serverId: details.server.id, userId })}
+        >
+          @{member?.displayName ?? 'usuário desconhecido'}
+        </button>,
+      );
+    } else if (match[5]) {
+      const role = details?.roles.find((r) => r.id === match![5]);
+      const mine = !!role && !!details?.members.find((m) => m.id === meId)?.roleIds.includes(role.id);
+      nodes.push(
+        <span
+          key={key}
+          className={cls('mention role', mine && 'me')}
+          style={role?.color ? ({ '--mention-color': role.color } as CSSProperties) : undefined}
+        >
+          @{role?.name ?? 'cargo excluído'}
+        </span>,
+      );
+    } else if (match[6]) {
+      const c = details?.channels.find((x) => x.id === match![6]);
+      nodes.push(
+        c ? (
+          <button
+            key={key}
+            className="mention channel"
+            onClick={() => (c.type === 'voice' ? void openVoiceChannel(c.serverId, c.id) : selectChannel(c.serverId, c.id))}
+          >
+            {c.type === 'voice' ? '🔊' : '#'}
+            {c.name}
+          </button>
+        ) : (
+          <span key={key} className="mention channel unknown" title="Você não tem acesso a este canal">
+            #sem-acesso
+          </span>
+        ),
+      );
+    } else if (match[7]) {
+      nodes.push(
+        <span key={key} className="mention everyone">
+          @{match[7]}
+        </span>,
+      );
     }
     last = match.index + match[0].length;
   }
@@ -616,6 +693,8 @@ function renderInline(text: string, keyPrefix: string): { nodes: ReactNode[]; im
 }
 
 export function RichText({ text }: { text: string }) {
+  const details = useContext(MentionContext);
+  const meId = useApp((s) => s.me?.id);
   const parts = text.split(/```(?:[a-zA-Z0-9]*\n)?([\s\S]*?)```/g);
   const out: ReactNode[] = [];
   const images: string[] = [];
@@ -623,7 +702,7 @@ export function RichText({ text }: { text: string }) {
     if (i % 2 === 1) {
       out.push(<pre key={`pre-${i}`}>{part.replace(/\n$/, '')}</pre>);
     } else if (part) {
-      const r = renderInline(part, `t${i}`);
+      const r = renderInline(part, `t${i}`, details, meId);
       out.push(<Fragment key={`t-${i}`}>{r.nodes}</Fragment>);
       images.push(...r.images);
     }
@@ -734,8 +813,21 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     return () => window.clearTimeout(t);
   }, []);
   const [suggest, setSuggest] = useState<{ query: string; items: EmojiEntry[]; index: number } | null>(null);
+  const [mention, setMention] = useState<{ query: string; items: MentionItem[]; index: number } | null>(null);
+  const picks = picksFor(channel.id);
 
   function refreshSuggestions(el: HTMLTextAreaElement) {
+    const mq = mentionQuery(el);
+    if (mq) {
+      const items = searchMentions(details, mq.trigger, mq.query, {
+        canMentionAll: can(access, Perm.MENTION_EVERYONE),
+        visibleChannels: details.channels,
+      });
+      setMention(items.length ? { query: mq.query, items, index: 0 } : null);
+      setSuggest(null);
+      return;
+    }
+    setMention(null);
     const query = shortcodeQuery(el);
     if (!query) {
       setSuggest(null);
@@ -760,6 +852,13 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     el?.focus();
   }
 
+  function chooseMention(item: MentionItem) {
+    if (!mention) return;
+    picks.set(item.label, tokenOf(item));
+    insertAtCaret(item.label + ' ', mention.query.length + 1);
+    setMention(null);
+  }
+
   function chooseSuggestion(e: EmojiEntry) {
     if (!suggest) return;
     pushRecent(e.unicode);
@@ -778,7 +877,8 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   }
 
   async function send() {
-    const content = text.trim();
+    const raw = text.trim();
+    const content = encodeMentions(raw, picks, details);
     const pending = files ?? [];
     if ((!content && !pending.length) || sending) return;
     const reply = replying;
@@ -806,14 +906,32 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     try {
       await sendMessage(channel.id, content, replyArg);
     } catch (err) {
-      setText(content);
-      drafts.set(channel.id, content);
+      setText(raw);
+      drafts.set(channel.id, raw);
       if (reply) setReplying(channel.id, reply);
       toast(errorMessage(err));
     }
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (mention) {
+      const n = mention.items.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMention({ ...mention, index: (mention.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n });
+        return;
+      }
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+        e.preventDefault();
+        chooseMention(mention.items[mention.index]!);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMention(null);
+        return;
+      }
+    }
     if (suggest) {
       const n = suggest.items.length;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -950,7 +1068,10 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
             refreshSuggestions(e.target);
           }}
           onKeyDown={onKeyDown}
-          onBlur={() => setSuggest(null)}
+          onBlur={() => {
+            setSuggest(null);
+            setMention(null);
+          }}
           readOnly={sending}
           onPaste={(e) => {
             const pasted = [...e.clipboardData.files];
@@ -1004,10 +1125,48 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
             ))}
           </div>
         )}
+        {mention && (
+          <div className="emoji-suggest mention-suggest" role="listbox" aria-label="Sugestões de menção">
+            <div className="emoji-suggest-title">Mencionar</div>
+            {mention.items.map((item, i) => (
+              <button
+                key={`${item.kind}:${item.id}`}
+                role="option"
+                aria-selected={i === mention.index}
+                className={cls('emoji-suggest-item', i === mention.index && 'active')}
+                onMouseDown={(ev) => {
+                  ev.preventDefault();
+                  chooseMention(item);
+                }}
+                onMouseEnter={() => setMention({ ...mention, index: i })}
+              >
+                <span className="mention-suggest-icon">
+                  {item.kind === 'member' ? (
+                    <Avatar user={item.member} size={22} />
+                  ) : item.kind === 'channel' ? (
+                    <Hash size={18} />
+                  ) : (
+                    <AtSign size={18} style={item.kind === 'role' && item.color ? { color: item.color } : undefined} />
+                  )}
+                </span>
+                <span className="truncate">{item.label.slice(1)}</span>
+                <span className="dim truncate">{item.sub}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <TypingIndicator channelId={channel.id} details={details} />
     </div>
   );
+}
+
+/** Nomes escolhidos nas sugestões de menção, por canal (como o rascunho). */
+const mentionPicks = new Map<string, Picks>();
+function picksFor(channelId: string): Picks {
+  let p = mentionPicks.get(channelId);
+  if (!p) mentionPicks.set(channelId, (p = new Map()));
+  return p;
 }
 
 function TypingIndicator({ channelId, details }: { channelId: string; details: ServerDetails }) {

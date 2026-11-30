@@ -218,4 +218,15 @@ CREATE TABLE channel_overwrites (
 UPDATE roles SET permissions = permissions | 524288 WHERE is_default;
 `,
   },
+  {
+    version: 11,
+    name: 'menções',
+    sql: `
+ALTER TABLE messages ADD COLUMN mention_users TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE messages ADD COLUMN mention_roles TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE messages ADD COLUMN mention_everyone BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE roles ADD COLUMN mentionable BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX messages_mention_users_idx ON messages USING GIN (mention_users);
+`,
+  },
 ];

@@ -58,6 +58,8 @@ export interface Role {
   permissions: number;
   /** mostrar separado na lista de membros */
   hoist: boolean;
+  /** qualquer pessoa pode mencionar com @ */
+  mentionable: boolean;
   isDefault: boolean;
 }
 
@@ -77,6 +79,8 @@ export interface Message {
   replyTo: MessageReply | null;
   /** a resposta avisa o autor da original */
   replyMention: boolean;
+  /** quem foi mencionado de verdade (o servidor confere permissões) */
+  mentions: { users: string[]; roles: string[]; everyone: boolean };
   /** na ordem em que cada emoji apareceu */
   reactions: Reaction[];
   attachments: Attachment[];

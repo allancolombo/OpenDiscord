@@ -30,6 +30,8 @@ export const Perm = {
   DEAFEN_MEMBERS: 1 << 18,
   /** ver o canal (e as mensagens dele); sem isso o canal some da lista */
   VIEW_CHANNEL: 1 << 19,
+  /** usar @everyone e @here e mencionar qualquer cargo */
+  MENTION_EVERYONE: 1 << 20,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
@@ -43,6 +45,7 @@ export const CHANNEL_PERMISSIONS =
   Perm.VIEW_CHANNEL |
   Perm.MANAGE_CHANNELS |
   Perm.SEND_MESSAGES |
+  Perm.MENTION_EVERYONE |
   Perm.MANAGE_MESSAGES |
   Perm.ADD_REACTIONS |
   Perm.ATTACH_FILES |

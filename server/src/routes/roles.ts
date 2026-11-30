@@ -35,6 +35,8 @@ const roleSchema = z.object({
     .optional(),
   permissions: z.number().int().min(0).max(ALL_PERMISSIONS, 'Permissões inválidas').optional(),
   hoist: z.boolean().optional(),
+  /** qualquer pessoa pode mencionar o cargo com @ */
+  mentionable: z.boolean().optional(),
 });
 
 async function broadcastRoles(serverId: string) {
@@ -65,14 +67,15 @@ rolesRouter.post('/servers/:id/roles', async (req, res) => {
   await tx(async (t) => {
     await t.run('UPDATE roles SET position = position + 1 WHERE server_id = $1 AND NOT is_default', serverId);
     await t.run(
-      `INSERT INTO roles (id, server_id, name, color, position, permissions, hoist, is_default, created_at)
-       VALUES ($1, $2, $3, $4, 1, $5, $6, FALSE, $7)`,
+      `INSERT INTO roles (id, server_id, name, color, position, permissions, hoist, mentionable, is_default, created_at)
+       VALUES ($1, $2, $3, $4, 1, $5, $6, $7, FALSE, $8)`,
       id,
       serverId,
       body.name ?? 'novo cargo',
       body.color ?? null,
       permissions,
       body.hoist ?? false,
+      body.mentionable ?? false,
       Date.now(),
     );
   });
@@ -91,12 +94,13 @@ rolesRouter.patch('/roles/:id', async (req, res) => {
   if (body.permissions !== undefined) requireGrantable(actor, body.permissions, role.permissions);
 
   await q.run(
-    'UPDATE roles SET name = $2, color = $3, permissions = $4, hoist = $5 WHERE id = $1',
+    'UPDATE roles SET name = $2, color = $3, permissions = $4, hoist = $5, mentionable = $6 WHERE id = $1',
     role.id,
     role.is_default ? role.name : (body.name ?? role.name),
     body.color === undefined ? role.color : body.color,
     body.permissions ?? role.permissions,
     body.hoist ?? role.hoist,
+    role.is_default ? false : (body.mentionable ?? role.mentionable),
   );
   await broadcastRoles(role.server_id);
   res.json(toRole((await getRole(role.id))!));

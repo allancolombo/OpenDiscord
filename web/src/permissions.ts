@@ -27,6 +27,7 @@ export const Perm = {
   MUTE_MEMBERS: 1 << 17,
   DEAFEN_MEMBERS: 1 << 18,
   VIEW_CHANNEL: 1 << 19,
+  MENTION_EVERYONE: 1 << 20,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
@@ -36,6 +37,7 @@ export const CHANNEL_PERMISSIONS =
   Perm.VIEW_CHANNEL |
   Perm.MANAGE_CHANNELS |
   Perm.SEND_MESSAGES |
+  Perm.MENTION_EVERYONE |
   Perm.MANAGE_MESSAGES |
   Perm.ADD_REACTIONS |
   Perm.ATTACH_FILES |
@@ -95,6 +97,11 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
     title: 'Texto',
     items: [
       { flag: Perm.SEND_MESSAGES, label: 'Enviar mensagens', detail: 'Escrever nos canais de texto.' },
+      {
+        flag: Perm.MENTION_EVERYONE,
+        label: 'Mencionar @everyone, @here e todos os cargos',
+        detail: 'Avisar todo mundo do canal de uma vez e mencionar até cargos não mencionáveis.',
+      },
       {
         flag: Perm.ADD_REACTIONS,
         label: 'Adicionar reações',

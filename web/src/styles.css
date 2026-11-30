@@ -3091,3 +3091,33 @@ select.perm-add {
     grid-template-columns: 1fr;
   }
 }
+
+/* M4 · menções */
+.mention {
+  display: inline;
+  padding: 0 3px;
+  line-height: inherit;
+  vertical-align: baseline;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--mention-color, #c9bfff);
+  background: color-mix(in srgb, var(--mention-color, var(--accent)) 22%, transparent);
+  cursor: pointer;
+}
+button.mention:hover {
+  background: color-mix(in srgb, var(--mention-color, var(--accent)) 40%, transparent);
+}
+span.mention {
+  cursor: default;
+}
+.mention.channel.unknown {
+  font-style: italic;
+  opacity: 0.8;
+}
+.mention-suggest-icon {
+  width: 24px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-3);
+}

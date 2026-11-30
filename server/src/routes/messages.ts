@@ -9,7 +9,8 @@ import {
 } from '../attachments.js';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
-import { getChannelAccess } from '../channel-perms.js';
+import { getChannelAccess, loadSnapshot } from '../channel-perms.js';
+import { resolveMentions } from '../mentions.js';
 import { has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
 import { getChannel, getMessage, getReactions, listMessages, listReplyIds, type ChannelRow } from '../repo.js';
@@ -86,16 +87,21 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     throw new HttpError(403, 'Você não tem permissão para anexar arquivos aqui.');
   }
   rateLimit(me);
+  const mentions = await resolveMentions(body.content, (await loadSnapshot(channel.server_id, [me]))!, channel.id, me);
   const row = await tx(async (t) => {
     const inserted = await t.one<{ id: number }>(
-      `INSERT INTO messages (channel_id, author_id, content, created_at, reply_to_id, reply_mention)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      `INSERT INTO messages (channel_id, author_id, content, created_at, reply_to_id, reply_mention,
+                             mention_users, mention_roles, mention_everyone)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
       channel.id,
       me,
       body.content,
       Date.now(),
       replyTo,
       body.replyMention ?? true,
+      mentions.users,
+      mentions.roles,
+      mentions.everyone,
     );
     await claimAttachments(t, body.attachments, me, channel.id, inserted!.id);
     return inserted;
@@ -113,7 +119,17 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
   }
   if (message.author.id !== me) throw new HttpError(403, 'Você só pode editar suas próprias mensagens');
   const { content } = parse(contentSchema, req.body);
-  await q.run('UPDATE messages SET content = $2, edited_at = $3 WHERE id = $1', message.id, content, Date.now());
+  const mentions = await resolveMentions(content, (await loadSnapshot(message.serverId, [me]))!, message.channelId, me);
+  await q.run(
+    `UPDATE messages SET content = $2, edited_at = $3, mention_users = $4, mention_roles = $5, mention_everyone = $6
+      WHERE id = $1`,
+    message.id,
+    content,
+    Date.now(),
+    mentions.users,
+    mentions.roles,
+    mentions.everyone,
+  );
   const updated = (await getMessage(message.id))!;
   await rt.emitToChannel(message.serverId, message.channelId, 'message:update', updated);
   await emitReplyUpdates(message.serverId, message.id);

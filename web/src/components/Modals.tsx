@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-react';
 import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite, updateChannel } from '../actions';
 import { ChannelPermissions } from './ChannelPermissions';
-import { RichText } from './ChatView';
+import { MentionContext, RichText } from './ChatView';
 import { can, Perm, useAccess } from '../permissions';
 import { closeModal, openModal, toast, useApp, type ModalState } from '../state';
 import type { ChannelType } from '../types';
@@ -159,12 +159,19 @@ function PrivateSwitch({ value, onChange, category }: { value: boolean; onChange
 
 function ChannelTopicModal({ serverId, channelId }: { serverId: string; channelId: string }) {
   const channel = useChannel(serverId, channelId);
+  const details = useApp((s) => s.details[serverId]);
   const canEdit = can(useAccess(serverId, channelId), Perm.MANAGE_CHANNELS);
   if (!channel) return null;
   return (
     <Modal title={`#${channel.name}`}>
       <div className="topic-full msg-content">
-        {channel.topic ? <RichText text={channel.topic} /> : <span className="dim">Este canal não tem tópico.</span>}
+        {channel.topic ? (
+          <MentionContext.Provider value={details ?? null}>
+            <RichText text={channel.topic} />
+          </MentionContext.Provider>
+        ) : (
+          <span className="dim">Este canal não tem tópico.</span>
+        )}
       </div>
       <div className="modal-actions">
         {canEdit && (

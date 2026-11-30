@@ -42,6 +42,7 @@ export interface RoleRow {
   position: number;
   permissions: number;
   hoist: boolean;
+  mentionable: boolean;
   is_default: boolean;
   created_at: number;
 }
@@ -60,6 +61,9 @@ interface MessageRow {
   avatar_id: string | null;
   reply_to_id: number | null;
   reply_mention: boolean;
+  mention_users: string[];
+  mention_roles: string[];
+  mention_everyone: boolean;
   r_author_id: string | null;
   r_content: string | null;
   r_username: string | null;
@@ -147,6 +151,7 @@ export const toRole = (r: RoleRow) => ({
   position: r.position,
   permissions: r.permissions,
   hoist: r.hoist,
+  mentionable: r.mentionable,
   isDefault: r.is_default,
 });
 
@@ -186,6 +191,7 @@ const toMessage = (m: MessageRow) => ({
   }),
   replyTo: toReply(m),
   replyMention: m.reply_mention,
+  mentions: { users: m.mention_users, roles: m.mention_roles, everyone: m.mention_everyone },
   reactions: m.reactions,
   attachments: m.attachments.map(toAttachment),
 });
@@ -264,7 +270,7 @@ export async function getReactions(messageId: number): Promise<{ emoji: string; 
 const MESSAGE_SELECT = `
   SELECT m.id, m.channel_id, c.server_id, m.author_id, m.content, m.created_at, m.edited_at,
          u.username, u.display_name, u.avatar_color, u.avatar_id,
-         m.reply_to_id, m.reply_mention,
+         m.reply_to_id, m.reply_mention, m.mention_users, m.mention_roles, m.mention_everyone,
          r.author_id AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,
          ru.username AS r_username, ru.display_name AS r_display_name,
          ru.avatar_color AS r_avatar_color, ru.avatar_id AS r_avatar_id,

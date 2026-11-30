@@ -19,6 +19,7 @@ import type {
 import { squareImage } from './image';
 import { can, myAccess, Perm } from './permissions';
 import { playSound } from './sounds';
+import { mentionsUser } from './mentions';
 import { errorMessage, readLocal, writeLocal } from './util';
 import { attachVoiceSocket, joinVoice, leaveVoice } from './voice/engine';
 import { useVoice } from './voice/store';
@@ -150,7 +151,7 @@ function wireSocket(socket: Socket) {
   socket.on('message:new', (m: Message) => {
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
-    const repliedToMe = !!m.replyMention && m.replyTo?.deleted === false && m.replyTo.author.id === s.me?.id;
+    const repliedToMe = mentionsUser(m, s.me, s.details[m.serverId]);
     if (m.author.id !== s.me?.id && (repliedToMe || activeChannel !== m.channelId || document.hidden)) {
       playSound('message');
     }
@@ -862,7 +863,7 @@ export async function removeAvatar() {
 // Cargos e moderação
 // ---------------------------------------------------------------------------
 
-export type RolePatch = Partial<Pick<Role, 'name' | 'color' | 'permissions' | 'hoist'>>;
+export type RolePatch = Partial<Pick<Role, 'name' | 'color' | 'permissions' | 'hoist' | 'mentionable'>>;
 
 export async function createRole(serverId: string, patch: RolePatch = {}): Promise<Role> {
   return api<Role>(`/servers/${serverId}/roles`, { method: 'POST', body: patch });

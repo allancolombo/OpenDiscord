@@ -244,10 +244,11 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
   const [name, setName] = useState(role.name);
   const [color, setColor] = useState<string | null>(role.color);
   const [hoist, setHoist] = useState(role.hoist);
+  const [mentionable, setMentionable] = useState(role.mentionable);
   const [perms, setPerms] = useState(role.permissions);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const dirty = name !== role.name || color !== role.color || hoist !== role.hoist || perms !== role.permissions;
+  const dirty = name !== role.name || color !== role.color || hoist !== role.hoist || mentionable !== role.mentionable || perms !== role.permissions;
 
   async function save() {
     setBusy(true);
@@ -256,6 +257,7 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
         name: role.isDefault ? undefined : name.trim(),
         color,
         hoist,
+        mentionable: role.isDefault ? undefined : mentionable,
         permissions: perms,
       }),
     );
@@ -317,6 +319,18 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
               <small>Quem tem este cargo aparece num grupo próprio.</small>
             </span>
           </label>
+          <label className="switch-row">
+            <input
+              type="checkbox"
+              checked={mentionable}
+              onChange={(e) => setMentionable(e.target.checked)}
+              disabled={!editable}
+            />
+            <span>
+              <strong>Qualquer pessoa pode mencionar este cargo</strong>
+              <small>Com @{name.trim() || 'cargo'}, todos que têm o cargo são avisados.</small>
+            </span>
+          </label>
         </>
       )}
 
@@ -373,6 +387,7 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
                 setName(role.name);
                 setColor(role.color);
                 setHoist(role.hoist);
+                setMentionable(role.mentionable);
                 setPerms(role.permissions);
               }}
             >
