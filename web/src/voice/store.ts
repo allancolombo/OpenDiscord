@@ -10,6 +10,7 @@ import {
   type NoiseMode,
   type StreamQuality,
 } from './settings';
+import { loadVadAuto, loadVadThreshold } from './vad';
 
 export interface RemoteView {
   streams: MediaStream[];
@@ -56,6 +57,9 @@ export interface VoiceState {
   pttDelay: number;
   /** a tecla está apertada (ou ainda no atraso ao soltar) */
   pttActive: boolean;
+  /** V4: sensibilidade automática ou limite fixo (dB) */
+  vadAuto: boolean;
+  vadThreshold: number;
 }
 
 export const idleVoice = {
@@ -90,4 +94,6 @@ export const useVoice = create<VoiceState>(() => ({
   inputMode: loadInputMode(),
   pttKey: loadPttKey(),
   pttDelay: loadPttDelay(),
+  vadAuto: loadVadAuto(),
+  vadThreshold: loadVadThreshold(),
 }));

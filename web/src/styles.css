@@ -5449,3 +5449,41 @@ img.emoji-footer-big.custom {
 .rail-item.in-folder {
   z-index: 1;
 }
+
+/* V4: sensibilidade de entrada */
+.vad-settings {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vad-meter-wrap {
+  position: relative;
+}
+.vad-meter {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--bg-input);
+  overflow: hidden;
+}
+.vad-level {
+  height: 100%;
+  background: var(--yellow);
+  transition: width 0.05s linear;
+}
+.vad-meter.open .vad-level {
+  background: var(--green);
+}
+.vad-threshold {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+}
+.vad-slider {
+  width: 100%;
+  margin-top: 4px;
+}

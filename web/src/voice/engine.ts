@@ -36,6 +36,8 @@ import {
   type InputMode,
 } from './settings';
 import { idleVoice, useVoice } from './store';
+import levelWorkletUrl from './levelWorklet.js?url';
+import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
 
 type Slot = 'mic' | 'cam' | 'screenVideo' | 'screenAudio';
 const SLOTS: Slot[] = ['mic', 'cam', 'screenVideo', 'screenAudio'];
@@ -84,6 +86,12 @@ let micPipe: MicPipeline | null = null;
 let speakTimer: number | null = null;
 /** S6: última vez que esta pessoa falou (ou entrou na chamada), para o canal de ausentes. */
 let lastVoiceActivity = Date.now();
+/** V4: portão de voz. Mede uma cópia da faixa (a original fica muda com o portão fechado). */
+let gateMeter: { track: MediaStreamTrack; source: MediaStreamAudioSourceNode; node: AudioWorkletNode } | null = null;
+let gate = new VoiceGate();
+const levelWorkletLoaded = new WeakSet<BaseAudioContext>();
+let lastGateDb = -100;
+let removeLevelSource: (() => void) | null = null;
 /** O cargo permite falar neste servidor? (o servidor confirma no voice:join) */
 let speakAllowed = true;
 
@@ -127,6 +135,7 @@ export async function joinVoice(serverId: string, channelId: string) {
   if (pipe) {
     micPipe = pipe;
     tracks.mic = pipe.track;
+    void setupGate(pipe.track);
     applyMicEnabled();
     if (socket.id) ensureMeter(socket.id, pipe.track);
   }
@@ -200,6 +209,7 @@ function cleanup() {
   }
   micPipe?.dispose();
   micPipe = null;
+  disposeGate();
   for (const m of meters.values()) m.source.disconnect();
   meters.clear();
   pending = [];
@@ -239,6 +249,7 @@ function replaceMic(pipe: MicPipeline) {
   micPipe = pipe;
   setSlot('mic', pipe.track);
   old?.dispose();
+  void setupGate(pipe.track);
   applyMicEnabled();
   const selfId = state().selfId;
   if (selfId) ensureMeter(selfId, pipe.track);
@@ -264,9 +275,77 @@ const effectiveMuted = () => state().muted || state().deafened || !tracks.mic ||
 /** No modo apertar para falar, o microfone só transmite com a tecla apertada (V3). */
 const pttGate = () => state().inputMode !== 'ptt' || state().pttActive;
 
+/** No modo detecção de voz, só transmite com o portão aberto (V4). */
+const vadGate = () => state().inputMode !== 'voice' || !gateMeter || gate.open;
+
 function applyMicEnabled() {
   const { muted, deafened, serverDeafened } = state();
-  if (tracks.mic) tracks.mic.enabled = !muted && !deafened && !serverDeafened && !micBlocked() && pttGate();
+  if (tracks.mic) tracks.mic.enabled = !muted && !deafened && !serverDeafened && !micBlocked() && pttGate() && vadGate();
+}
+
+// --- Sensibilidade de entrada (V4) -------------------------------------------------
+
+function disposeGate() {
+  if (gateMeter) {
+    gateMeter.node.port.onmessage = null;
+    gateMeter.source.disconnect();
+    gateMeter.node.disconnect();
+    gateMeter.track.stop();
+  }
+  gateMeter = null;
+  removeLevelSource?.();
+  removeLevelSource = null;
+}
+
+async function setupGate(track: MediaStreamTrack) {
+  disposeGate();
+  const ctx = audioCtx;
+  if (!ctx) return;
+  try {
+    if (!levelWorkletLoaded.has(ctx)) {
+      await ctx.audioWorklet.addModule(levelWorkletUrl);
+      levelWorkletLoaded.add(ctx);
+    }
+  } catch (err) {
+    console.warn('[voz] medidor do portão de voz indisponível', err);
+    return;
+  }
+  // Trocou de microfone ou saiu enquanto carregava.
+  if (audioCtx !== ctx || tracks.mic !== track) return;
+  const copy = track.clone();
+  copy.enabled = true;
+  const source = ctx.createMediaStreamSource(new MediaStream([copy]));
+  const node = new AudioWorkletNode(ctx, 'od-level', { numberOfOutputs: 0 });
+  source.connect(node);
+  gateMeter = { track: copy, source, node };
+  gate = new VoiceGate();
+  // Fim da faixa original (microfone desconectado) encerra a cópia também.
+  track.addEventListener('ended', () => copy.stop());
+  node.port.onmessage = (e: MessageEvent<number>) => onGateLevel(e.data);
+  removeLevelSource = addLevelSource(() => {
+    if (!gateMeter) return null;
+    const { vadAuto, vadThreshold } = state();
+    return { db: lastGateDb, threshold: gate.threshold(vadAuto, vadThreshold), open: gate.open };
+  });
+  applyMicEnabled();
+}
+
+function onGateLevel(db: number) {
+  lastGateDb = db;
+  const { vadAuto, vadThreshold } = state();
+  const before = gate.open;
+  gate.update(db, performance.now(), vadAuto, vadThreshold);
+  if (gate.open !== before) applyMicEnabled();
+}
+
+export function setVadAuto(on: boolean) {
+  saveVadAuto(on);
+  useVoice.setState({ vadAuto: on });
+}
+
+export function setVadThreshold(db: number) {
+  saveVadThreshold(db);
+  useVoice.setState({ vadThreshold: db });
 }
 
 // --- Apertar para falar (V3) ------------------------------------------------------
@@ -580,22 +659,27 @@ async function applyEncoding(sender: RTCRtpSender, encoding: RTCRtpEncodingParam
   }
 }
 
-/** S6: teto de bitrate do microfone conforme a qualidade escolhida no canal. */
-function micEncoding(): RTCRtpEncodingParameters | null {
+/**
+ * Envio do microfone: teto de bitrate da qualidade escolhida no canal (S6, 64 kbps
+ * quando não há canal) e prioridade alta, para a voz não perder banda para a
+ * câmera ou a transmissão de tela quando a internet aperta.
+ */
+function micEncoding(): RTCRtpEncodingParameters {
   const s = state();
-  if (!s.serverId || !s.channelId) return null;
-  const bitrate = useApp.getState().details[s.serverId]?.channels.find((c) => c.id === s.channelId)?.bitrate;
-  return bitrate ? { maxBitrate: bitrate } : null;
+  const bitrate = s.serverId && s.channelId
+    ? useApp.getState().details[s.serverId]?.channels.find((c) => c.id === s.channelId)?.bitrate
+    : undefined;
+  return { maxBitrate: bitrate ?? 64_000, priority: 'high', networkPriority: 'high' };
 }
 
 // Mudou a qualidade do canal durante a chamada: aplica sem renegociar.
 let appliedBitrate: number | undefined;
 useApp.subscribe(() => {
+  if (state().status === 'idle') return;
   const enc = micEncoding();
-  const b = enc?.maxBitrate;
-  if (b === appliedBitrate) return;
-  appliedBitrate = b;
-  if (enc) applyEncodingToAll('mic', enc);
+  if (enc.maxBitrate === appliedBitrate) return;
+  appliedBitrate = enc.maxBitrate;
+  applyEncodingToAll('mic', enc);
 });
 
 /** S6: ficou tempo demais sem falar: vai sozinho para o canal de ausentes do servidor. */
@@ -621,7 +705,10 @@ function checkAfk() {
 
 if (import.meta.env.DEV) {
   // Só para os testes: finge que a pessoa está calada há muito tempo.
-  (window as unknown as { __odVoice?: object }).__odVoice = { expireAfk: () => (lastVoiceActivity = 0) };
+  (window as unknown as { __odVoice?: object }).__odVoice = {
+    expireAfk: () => (lastVoiceActivity = 0),
+    gateDb: () => lastGateDb,
+  };
 }
 
 function applyEncodingToAll(slot: Slot, encoding: RTCRtpEncodingParameters) {
@@ -706,6 +793,11 @@ function createPeer(remoteId: string): Peer {
     publishRemote(peer);
   };
 
+  // Cada negociação concluída pode recriar os parâmetros de envio: reaplica os do microfone.
+  pc.onsignalingstatechange = () => {
+    if (pc.signalingState === 'stable' && peer.senders.mic) void applyEncoding(peer.senders.mic, micEncoding());
+  };
+
   pc.onconnectionstatechange = () => {
     if (peers.get(remoteId) !== peer) return;
     useVoice.setState((s) => ({ connStates: { ...s.connStates, [remoteId]: pc.connectionState } }));
@@ -713,8 +805,7 @@ function createPeer(remoteId: string): Peer {
     if (st === 'connected') {
       window.clearTimeout(peer.iceTimer);
       // S6: qualidade do áudio definida no canal.
-      const enc = micEncoding();
-      if (enc && peer.senders.mic) void applyEncoding(peer.senders.mic, enc);
+      if (peer.senders.mic) void applyEncoding(peer.senders.mic, micEncoding());
     }
     else if (st === 'failed') restartIce(peer);
     else if (st === 'disconnected') armIceWatchdog(peer, 5_000);

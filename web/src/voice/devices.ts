@@ -1,3 +1,4 @@
+import { rmsDb } from './vad';
 import { useCallback, useEffect, useState } from 'react';
 
 export interface DeviceLists {
@@ -68,6 +69,8 @@ export function applySink(el: HTMLMediaElement, deviceId: string) {
 export interface MicTest {
   /** 0..1 */
   level(): number;
+  /** nível em dB (V4) */
+  db(): number;
   setMonitor(on: boolean): void;
   stop(): void;
 }
@@ -104,6 +107,10 @@ export async function startMicTest(inputId: string, outputId: string): Promise<M
       // Escala em dB, de -60 dB (silêncio) a 0 dB.
       const db = 20 * Math.log10(Math.max(rms, 1e-6));
       return Math.min(1, Math.max(0, (db + 60) / 60));
+    },
+    db() {
+      analyser.getFloatTimeDomainData(data);
+      return rmsDb(data);
     },
     setMonitor(on) {
       el.muted = !on;

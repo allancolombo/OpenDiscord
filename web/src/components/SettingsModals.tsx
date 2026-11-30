@@ -9,7 +9,8 @@ import { setDesktopNotifications, useNotify } from '../notify';
 import { closeModal, openModal, toast, useApp } from '../state';
 import { cls, errorMessage } from '../util';
 import { canPickOutput, deviceLabel, startMicTest, useDevices, type MicTest } from '../voice/devices';
-import { setDevice, setInputMode, setNoiseMode, setPttDelay, setPttKey, setStreamQuality } from '../voice/engine';
+import { setDevice, setInputMode, setNoiseMode, setPttDelay, setPttKey, setStreamQuality, setVadAuto, setVadThreshold } from '../voice/engine';
+import { addLevelSource, DB_MAX, DB_MIN, dbToUnit, liveLevel, VoiceGate } from '../voice/vad';
 import { setCapturingKey } from '../voice/ptt';
 import { keyLabel, NOISE_MODES, STREAM_PRESETS } from '../voice/settings';
 import { useVoice } from '../voice/store';
@@ -464,6 +465,25 @@ function MicTestPanel({ inputId, outputId }: { inputId: string; outputId: string
 
   useEffect(() => () => test.current?.stop(), []);
 
+  // V4: enquanto o teste roda, a sensibilidade mostra o nível dele (com o mesmo portão da chamada).
+  useEffect(() => {
+    if (!running) return;
+    const gate = new VoiceGate();
+    let last = { db: -100, threshold: 0, open: false };
+    const timer = window.setInterval(() => {
+      if (!test.current) return;
+      const { vadAuto, vadThreshold } = useVoice.getState();
+      const db = test.current.db();
+      gate.update(db, performance.now(), vadAuto, vadThreshold);
+      last = { db, threshold: gate.threshold(vadAuto, vadThreshold), open: gate.open };
+    }, 20);
+    const remove = addLevelSource(() => last);
+    return () => {
+      window.clearInterval(timer);
+      remove();
+    };
+  }, [running]);
+
   useEffect(() => {
     if (!running) return;
     let raf = 0;
@@ -558,6 +578,7 @@ function InputModeSettings() {
           </button>
         ))}
       </div>
+      {inputMode === 'voice' && <SensitivitySettings />}
       {inputMode === 'ptt' && (
         <div className="ptt-settings">
           <div className="ptt-key-row">
@@ -586,6 +607,63 @@ function InputModeSettings() {
           </p>
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sensibilidade de entrada (V4)
+// ---------------------------------------------------------------------------
+
+function SensitivitySettings() {
+  const { vadAuto, vadThreshold } = useVoice(useShallow((s) => ({ vadAuto: s.vadAuto, vadThreshold: s.vadThreshold })));
+  const [live, setLive] = useState<ReturnType<typeof liveLevel>>(null);
+
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      setLive(liveLevel());
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const threshold = vadAuto ? (live?.threshold ?? null) : vadThreshold;
+  return (
+    <div className="vad-settings">
+      <label className="switch-row">
+        <input type="checkbox" checked={vadAuto} onChange={(e) => setVadAuto(e.target.checked)} />
+        <span>
+          <strong>Ajustar a sensibilidade automaticamente</strong>
+          <small>O limite acompanha o barulho do ambiente. Desligue para escolher você mesmo.</small>
+        </span>
+      </label>
+      <div className="vad-meter-wrap">
+        <div className={cls('vad-meter', live?.open && 'open')} role="meter" aria-label="Nível do microfone"
+          aria-valuemin={DB_MIN} aria-valuemax={DB_MAX} aria-valuenow={live ? Math.round(live.db) : DB_MIN}>
+          <div className="vad-level" style={{ width: `${live ? dbToUnit(live.db) * 100 : 0}%` }} />
+          {threshold !== null && <div className="vad-threshold" style={{ left: `${dbToUnit(threshold) * 100}%` }} />}
+        </div>
+        {!vadAuto && (
+          <input
+            type="range"
+            className="vad-slider"
+            min={DB_MIN}
+            max={DB_MAX}
+            step={1}
+            value={vadThreshold}
+            onChange={(e) => setVadThreshold(Number(e.target.value))}
+            aria-label="Limite de sensibilidade"
+          />
+        )}
+      </div>
+      <p className="field-note">
+        {live
+          ? `${live.open ? 'Transmitindo' : 'Em silêncio'} · nível ${Math.round(live.db)} dB · limite ${Math.round(live.threshold)} dB. `
+          : 'Entre numa chamada ou use "Testar microfone" para ver seu nível. '}
+        O microfone só transmite quando a barra passa da marca.
+      </p>
     </div>
   );
 }
