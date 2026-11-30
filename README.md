@@ -52,7 +52,7 @@ O backend entrega o front compilado (`web/dist`), a API e o WebSocket, tudo em *
 docker compose up -d --build
 ```
 
-Sobe o Postgres e o app em `http://localhost:3001` (escutando só em `127.0.0.1`). Os dados ficam no volume `postgres-data`: sobrevivem a `docker compose down` e a rebuilds (só `docker compose down -v` apaga). O container do app não guarda nada localmente.
+Sobe o Postgres e o app em `http://localhost:3001` (escutando só em `127.0.0.1`). Os dados ficam no volume `postgres-data` e os anexos das mensagens no volume `uploads-data`: sobrevivem a `docker compose down` e a rebuilds (só `docker compose down -v` apaga).
 
 Para trocar a senha do banco, crie um `.env` na raiz com `POSTGRES_PASSWORD=...` **antes** da primeira subida.
 
@@ -86,6 +86,8 @@ Copie `server/.env.example` para `server/.env`:
 | `PORT` | `3001` | Porta do backend em produção |
 | `JWT_SECRET` | gerado e guardado no banco | Segredo dos tokens de login |
 | `MAX_VOICE_PARTICIPANTS` | `8` | Limite de pessoas por canal de voz |
+| `UPLOADS_DIR` | `data/uploads` | Pasta dos anexos das mensagens (relativa a `server/`) |
+| `MAX_UPLOAD_MB` | `25` | Tamanho máximo de cada anexo |
 | `ICE_SERVERS` | STUN do Google | JSON com STUN/TURN |
 
 ### "sem resposta do Postgres em …@localhost:5432" no container
@@ -106,7 +108,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 - Contas com usuário/senha (scrypt + JWT), **foto de perfil** e nome de exibição
 - Servidores com **ícone** e convite por código ou link (`/?convite=CODIGO`)
 - **Cargos com permissões** (estilo Discord): `@everyone`, cargos com cor, ordem e destaque na lista de membros; expulsar, banir/desbanir e desconectar da chamada
-- Canais de texto: histórico com rolagem infinita, responder, reações, seletor de emoji, editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
+- Canais de texto: histórico com rolagem infinita, responder, reações, seletor de emoji, anexos (arrastar, colar ou escolher), editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
 - Canais de voz: microfone com **supressão de ruído por IA** (RNNoise), ensurdecer, indicador de fala, câmera e **transmissão de tela** com presets de qualidade
 - **Sons** de entrar/sair, mutar, ensurdecer, transmissão e mensagem nova (com volume e liga/desliga por tipo)
 
@@ -121,6 +123,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 | Convidar pessoas | Ver o link de convite |
 | Expulsar / Banir / Desconectar membros | Moderação, só sobre quem está abaixo na hierarquia |
 | Enviar mensagens / Gerenciar mensagens | Escrever / apagar mensagens de outros e limpar reações |
+| Anexar arquivos | Enviar imagens, vídeos e outros arquivos |
 | Adicionar reações | Colocar um emoji novo numa mensagem (somar-se a uma reação existente é livre) |
 | Conectar / Falar / Vídeo e transmissão | Entrar na voz / usar microfone / câmera e tela |
 

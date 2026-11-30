@@ -15,6 +15,10 @@ const portArg = process.argv.find((a) => a.startsWith('--port='))?.slice('--port
 export const PORT = Number(portArg ?? process.env.PORT ?? 3001);
 export const WEB_DIST = path.resolve(SERVER_ROOT, process.env.WEB_DIST ?? '../web/dist');
 export const MAX_VOICE_PARTICIPANTS = Number(process.env.MAX_VOICE_PARTICIPANTS ?? 8);
+/** Pasta dos anexos das mensagens (relativa a server/ se não for absoluta). */
+export const UPLOADS_DIR = path.resolve(SERVER_ROOT, process.env.UPLOADS_DIR ?? 'data/uploads');
+/** Tamanho máximo de cada anexo, em MB. */
+export const MAX_UPLOAD_MB = Math.max(1, Number(process.env.MAX_UPLOAD_MB ?? 25) || 25);
 
 /**
  * Conexão com o Postgres, nesta ordem:

@@ -1,8 +1,9 @@
 import type { Socket } from 'socket.io-client';
-import { api, ApiError, getToken, onUnauthorized, setToken } from './api';
+import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
-import { initialAppState, openModal, toast, updateDetails, useApp, type AppState } from './state';
+import { initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
+  Attachment,
   Ban,
   Channel,
   ChannelType,
@@ -568,9 +569,90 @@ export async function sendMessage(
   channelId: string,
   content: string,
   reply?: { messageId: number; mention: boolean } | null,
+  files: PendingFile[] = [],
+  onProgress?: (loaded: number, total: number) => void,
 ) {
-  const body = reply ? { content, replyTo: reply.messageId, replyMention: reply.mention } : { content };
-  applyMessage(await api<Message>(`/channels/${channelId}/messages`, { method: 'POST', body }));
+  // Envia os arquivos um por um; se algum falhar, desiste dos já enviados e nada é publicado.
+  const total = files.reduce((n, f) => n + f.file.size, 0);
+  let done = 0;
+  const uploaded: Attachment[] = [];
+  try {
+    for (const f of files) {
+      uploaded.push(
+        await uploadFile<Attachment>(`/channels/${channelId}/attachments`, f.file, (loaded) =>
+          onProgress?.(done + loaded, total),
+        ),
+      );
+      done += f.file.size;
+    }
+    const body = {
+      content,
+      ...(reply ? { replyTo: reply.messageId, replyMention: reply.mention } : {}),
+      ...(uploaded.length ? { attachments: uploaded.map((a) => a.id) } : {}),
+    };
+    applyMessage(await api<Message>(`/channels/${channelId}/messages`, { method: 'POST', body }));
+  } catch (err) {
+    for (const a of uploaded) void api(`/attachments/${a.id}`, { method: 'DELETE' }).catch(() => {});
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Anexos ainda não enviados
+// ---------------------------------------------------------------------------
+
+let limits: { maxUploadBytes: number; maxAttachments: number } | null = null;
+async function getLimits() {
+  limits ??= await api<{ maxUploadBytes: number; maxAttachments: number }>('/limits').catch(() => ({
+    maxUploadBytes: 25 * 1024 * 1024,
+    maxAttachments: 10,
+  }));
+  return limits;
+}
+
+export async function addPendingFiles(channelId: string, files: File[]) {
+  if (!files.length) return;
+  const { maxUploadBytes, maxAttachments } = await getLimits();
+  const current = useApp.getState().pendingFiles[channelId] ?? [];
+  const tooBig = files.filter((f) => f.size > maxUploadBytes);
+  const ok = files.filter((f) => f.size <= maxUploadBytes && f.size > 0);
+  const room = Math.max(0, maxAttachments - current.length);
+  if (tooBig.length) {
+    const mb = Math.round(maxUploadBytes / 1024 / 1024);
+    toast(
+      tooBig.length === 1
+        ? `"${tooBig[0]!.name}" passa do limite de ${mb} MB.`
+        : `${tooBig.length} arquivos passam do limite de ${mb} MB.`,
+    );
+  } else if (ok.length > room) {
+    toast(`Dá para anexar no máximo ${maxAttachments} arquivos por mensagem.`);
+  }
+  const added: PendingFile[] = ok.slice(0, room).map((file) => ({
+    key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    file,
+    preview: /^image\/(png|jpeg|gif|webp|avif)$/.test(file.type) ? URL.createObjectURL(file) : null,
+  }));
+  if (!added.length) return;
+  useApp.setState((s) => ({
+    pendingFiles: { ...s.pendingFiles, [channelId]: [...(s.pendingFiles[channelId] ?? []), ...added] },
+  }));
+}
+
+export function removePendingFile(channelId: string, key: string) {
+  useApp.setState((s) => {
+    const list = s.pendingFiles[channelId] ?? [];
+    for (const f of list) if (f.key === key && f.preview) URL.revokeObjectURL(f.preview);
+    return { pendingFiles: { ...s.pendingFiles, [channelId]: list.filter((f) => f.key !== key) } };
+  });
+}
+
+export function clearPendingFiles(channelId: string) {
+  useApp.setState((s) => {
+    for (const f of s.pendingFiles[channelId] ?? []) if (f.preview) URL.revokeObjectURL(f.preview);
+    const pendingFiles = { ...s.pendingFiles };
+    delete pendingFiles[channelId];
+    return { pendingFiles };
+  });
 }
 
 export async function editMessage(id: number, content: string) {

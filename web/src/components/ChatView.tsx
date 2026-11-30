@@ -1,6 +1,25 @@
-import { Fragment, type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { AtSign, CornerUpLeft, Eraser, Hash, LoaderCircle, Pencil, Smile, SmilePlus, Trash, Users, X } from 'lucide-react';
+import { Fragment, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
+  AtSign,
+  CornerUpLeft,
+  Download,
+  Eraser,
+  File as FileIcon,
+  Hash,
+  LoaderCircle,
+  Paperclip,
+  Pencil,
+  Smile,
+  SmilePlus,
+  Trash,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  addPendingFiles,
+  clearPendingFiles,
+  removePendingFile,
   confirmClearReactions,
   confirmDeleteMessage,
   editMessage,
@@ -11,8 +30,8 @@ import {
 } from '../actions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
-import type { Channel, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
-import { cls, dayKey, errorMessage, formatDateTime, formatLongDate, formatTime } from '../util';
+import type { Attachment, Channel, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
+import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime } from '../util';
 import { Avatar } from './Avatar';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import {
@@ -28,8 +47,45 @@ import {
 
 export function ChatView({ details, channel }: { details: ServerDetails; channel: Channel }) {
   const showMembers = useApp((s) => s.showMembers);
+  const access = useAccess(details.server.id);
+  const canAttach = can(access, Perm.SEND_MESSAGES) && can(access, Perm.ATTACH_FILES);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+
+  const hasFiles = (e: ReactDragEvent) => e.dataTransfer.types.includes('Files');
+
   return (
-    <section className="chat">
+    <section
+      className="chat"
+      onDragEnter={(e) => {
+        if (!canAttach || !hasFiles(e)) return;
+        e.preventDefault();
+        dragDepth.current++;
+        setDragging(true);
+      }}
+      onDragOver={(e) => {
+        if (canAttach && hasFiles(e)) e.preventDefault();
+      }}
+      onDragLeave={() => {
+        if (dragDepth.current > 0 && --dragDepth.current === 0) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!canAttach || !hasFiles(e)) return;
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        void addPendingFiles(channel.id, [...e.dataTransfer.files]);
+      }}
+    >
+      {dragging && (
+        <div className="drop-overlay">
+          <div className="drop-card">
+            <Upload size={34} />
+            <strong>Solte para anexar</strong>
+            <span>Os arquivos vão para #{channel.name}</span>
+          </div>
+        </div>
+      )}
       <header className="main-header">
         <Hash size={22} className="dim" />
         <h1 className="truncate">{channel.name}</h1>
@@ -98,6 +154,21 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
       el.scrollTop = el.scrollHeight;
     }
   }, [items]);
+
+  useEffect(() => {
+    // Imagens e vídeos mudam a altura ao carregar: se estava no fim, continua no fim.
+    const el = scrollRef.current;
+    if (!el) return;
+    const onLoad = () => {
+      if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+    };
+    el.addEventListener('load', onLoad, true);
+    el.addEventListener('loadedmetadata', onLoad, true);
+    return () => {
+      el.removeEventListener('load', onLoad, true);
+      el.removeEventListener('loadedmetadata', onLoad, true);
+    };
+  }, []);
 
   function onScroll() {
     const el = scrollRef.current;
@@ -243,6 +314,7 @@ function MessageRow({
             {message.editedAt && <span className="msg-edited">(editado)</span>}
           </div>
         )}
+        {message.attachments.length > 0 && !editing && <Attachments items={message.attachments} />}
         {message.reactions.length > 0 && (
           <Reactions
             message={message}
@@ -301,6 +373,49 @@ function MessageRow({
             </button>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+const IMAGE_MIME = /^image\/(png|jpeg|gif|webp|avif)$/;
+const VIDEO_MIME = /^video\/(mp4|webm)$/;
+const AUDIO_MIME = /^audio\/(mpeg|ogg|wav|webm)$/;
+
+function Attachments({ items }: { items: Attachment[] }) {
+  const images = items.filter((a) => IMAGE_MIME.test(a.mime));
+  const others = items.filter((a) => !IMAGE_MIME.test(a.mime));
+  return (
+    <div className="attachments">
+      {images.length > 0 && (
+        <div className={cls('attachment-images', images.length > 1 && 'grid')}>
+          {images.map((a) => (
+            <a key={a.id} className="attachment-image" href={a.url} target="_blank" rel="noopener noreferrer" title={a.filename}>
+              <img src={a.url} alt={a.filename} loading="lazy" />
+            </a>
+          ))}
+        </div>
+      )}
+      {others.map((a) =>
+        VIDEO_MIME.test(a.mime) ? (
+          <video key={a.id} className="attachment-video" src={a.url} controls preload="metadata" />
+        ) : (
+          <div key={a.id} className={cls('attachment-file', AUDIO_MIME.test(a.mime) && 'audio')}>
+            <div className="attachment-file-row">
+              <FileIcon size={30} className="attachment-file-icon" />
+              <div className="attachment-file-info">
+                <a href={a.url} download={a.filename} className="truncate">
+                  {a.filename}
+                </a>
+                <span className="dim">{formatBytes(a.size)}</span>
+              </div>
+              <a className="icon-btn xs" href={a.url} download={a.filename} title="Baixar" aria-label={`Baixar ${a.filename}`}>
+                <Download size={18} />
+              </a>
+            </div>
+            {AUDIO_MIME.test(a.mime) && <audio src={a.url} controls preload="metadata" />}
+          </div>
+        ),
       )}
     </div>
   );
@@ -571,6 +686,12 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   const canSend = can(useAccess(details.server.id), Perm.SEND_MESSAGES);
   const replying = useApp((s) => s.replying[channel.id]);
   const me = useApp((s) => s.me);
+  const access = useAccess(details.server.id);
+  const canAttach = canSend && can(access, Perm.ATTACH_FILES);
+  const files = useApp((s) => s.pendingFiles[channel.id]);
+  const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const sending = progress !== null;
 
   useEffect(() => {
     if (replying) ref.current?.focus();
@@ -640,13 +761,32 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
 
   async function send() {
     const content = text.trim();
-    if (!content) return;
+    const pending = files ?? [];
+    if ((!content && !pending.length) || sending) return;
     const reply = replying;
+    const replyArg = reply ? { messageId: reply.message.id, mention: reply.mention } : null;
+    if (pending.length) {
+      // Com anexos, nada some da caixa até o envio terminar (dá para tentar de novo se falhar).
+      setProgress({ loaded: 0, total: 1 });
+      try {
+        await sendMessage(channel.id, content, replyArg, pending, (loaded, total) => setProgress({ loaded, total }));
+        update('');
+        setReplying(channel.id, null);
+        clearPendingFiles(channel.id);
+        lastTypingSent.current = 0;
+      } catch (err) {
+        toast(errorMessage(err));
+      } finally {
+        setProgress(null);
+        ref.current?.focus();
+      }
+      return;
+    }
     update('');
     setReplying(channel.id, null);
     lastTypingSent.current = 0;
     try {
-      await sendMessage(channel.id, content, reply ? { messageId: reply.message.id, mention: reply.mention } : null);
+      await sendMessage(channel.id, content, replyArg);
     } catch (err) {
       setText(content);
       drafts.set(channel.id, content);
@@ -714,7 +854,68 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           </button>
         </div>
       )}
-      <div className={cls('composer', !canSend && 'locked', replying && canSend && 'replying')}>
+      {canSend && files && files.length > 0 && (
+        <div className={cls('pending-files', replying && 'below-reply')}>
+          {files.map((f) => (
+            <div key={f.key} className="pending-file" title={f.file.name}>
+              {f.preview ? (
+                <img src={f.preview} alt="" />
+              ) : (
+                <div className="pending-file-icon">
+                  <FileIcon size={30} />
+                </div>
+              )}
+              <span className="pending-file-name truncate">{f.file.name}</span>
+              <span className="pending-file-size">{formatBytes(f.file.size)}</span>
+              {!sending && (
+                <button
+                  className="pending-file-remove"
+                  onClick={() => removePendingFile(channel.id, f.key)}
+                  title="Remover anexo"
+                  aria-label={`Remover ${f.file.name}`}
+                >
+                  <Trash size={14} />
+                </button>
+              )}
+            </div>
+          ))}
+          {progress && (
+            <div className="upload-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress.loaded / Math.max(1, progress.total)) * 100)}>
+              <div style={{ width: `${(progress.loaded / Math.max(1, progress.total)) * 100}%` }} />
+            </div>
+          )}
+        </div>
+      )}
+      <div
+        className={cls(
+          'composer',
+          !canSend && 'locked',
+          ((replying && canSend) || (canSend && files && files.length > 0)) && 'replying',
+        )}
+      >
+        {canAttach && (
+          <>
+            <button
+              className="composer-btn attach"
+              onClick={() => fileInput.current?.click()}
+              disabled={sending}
+              title="Anexar arquivos"
+              aria-label="Anexar arquivos"
+            >
+              <Paperclip size={20} />
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                void addPendingFiles(channel.id, [...(e.target.files ?? [])]);
+                e.target.value = '';
+              }}
+            />
+          </>
+        )}
         <textarea
           ref={ref}
           rows={1}
@@ -732,6 +933,13 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           }}
           onKeyDown={onKeyDown}
           onBlur={() => setSuggest(null)}
+          readOnly={sending}
+          onPaste={(e) => {
+            const pasted = [...e.clipboardData.files];
+            if (!pasted.length || !canAttach) return;
+            e.preventDefault();
+            void addPendingFiles(channel.id, pasted);
+          }}
           onClick={(e) => refreshSuggestions(e.currentTarget)}
         />
         {canSend && (

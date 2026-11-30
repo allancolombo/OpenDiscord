@@ -7,6 +7,8 @@ import { PORT, WEB_DIST } from './config.js';
 import { migrate, pool, waitForDatabase } from './db.js';
 import { errorHandler } from './http.js';
 import { initRealtime } from './realtime.js';
+import { ensureUploadsDir, sweepAttachments } from './attachments.js';
+import { attachmentsPublicRouter, attachmentsRouter } from './routes/attachments.js';
 import { authRouter } from './routes/auth.js';
 import { mediaPublicRouter } from './routes/media.js';
 import { messagesRouter } from './routes/messages.js';
@@ -17,6 +19,12 @@ import { serversRouter } from './routes/servers.js';
 await waitForDatabase();
 await migrate();
 await initJwtSecret();
+await ensureUploadsDir();
+
+// Limpa anexos órfãos ao subir e de hora em hora.
+const runSweep = () => sweepAttachments().catch((err) => console.error('[anexos] falha na limpeza', err));
+void runSweep();
+setInterval(runSweep, 60 * 60 * 1000).unref();
 
 const app = express();
 app.disable('x-powered-by');
@@ -27,8 +35,9 @@ app.get('/api/health', async (_req, res) => {
   res.json({ ok: true });
 });
 app.use('/api/media', mediaPublicRouter);
+app.use('/api/attachments', attachmentsPublicRouter);
 app.use('/api/auth', authRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

@@ -1,3 +1,4 @@
+import { toAttachment } from './attachments.js';
 import { q } from './db.js';
 
 export type ChannelType = 'text' | 'voice';
@@ -63,6 +64,7 @@ interface MessageRow {
   r_avatar_color: string | null;
   r_avatar_id: string | null;
   reactions: { emoji: string; userIds: string[] }[];
+  attachments: { id: string; filename: string; mime: string; size: number }[];
 }
 
 export interface PublicUser {
@@ -150,6 +152,7 @@ const toMessage = (m: MessageRow) => ({
   replyTo: toReply(m),
   replyMention: m.reply_mention,
   reactions: m.reactions,
+  attachments: m.attachments.map(toAttachment),
 });
 
 export const getUser = (id: string) => q.one<UserRow>('SELECT * FROM users WHERE id = $1', id);
@@ -224,7 +227,10 @@ const MESSAGE_SELECT = `
          r.author_id AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,
          ru.username AS r_username, ru.display_name AS r_display_name,
          ru.avatar_color AS r_avatar_color, ru.avatar_id AS r_avatar_id,
-         ${REACTIONS_SQL.replace('$$MID$$', 'm.id')} AS reactions
+         ${REACTIONS_SQL.replace('$$MID$$', 'm.id')} AS reactions,
+         COALESCE((SELECT json_agg(json_build_object('id', a.id, 'filename', a.filename, 'mime', a.mime, 'size', a.size)
+                                   ORDER BY a.position)
+                     FROM attachments a WHERE a.message_id = m.id), '[]'::json) AS attachments
     FROM messages m
     JOIN users u ON u.id = m.author_id
     JOIN channels c ON c.id = m.channel_id

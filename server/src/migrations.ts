@@ -129,4 +129,27 @@ CREATE TABLE reactions (
 UPDATE roles SET permissions = permissions | 8192 WHERE is_default;
 `,
   },
+  {
+    version: 4,
+    name: 'anexos',
+    sql: `
+-- O arquivo fica em disco (UPLOADS_DIR/<id>); aqui só os metadados.
+-- message_id nulo = enviado mas ainda não publicado numa mensagem.
+CREATE TABLE attachments (
+  id          TEXT PRIMARY KEY,
+  message_id  BIGINT REFERENCES messages(id) ON DELETE CASCADE,
+  channel_id  TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  uploader_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  filename    TEXT NOT NULL,
+  mime        TEXT NOT NULL,
+  size        BIGINT NOT NULL,
+  position    INTEGER NOT NULL DEFAULT 0,
+  created_at  BIGINT NOT NULL
+);
+CREATE INDEX attachments_message_idx ON attachments (message_id);
+CREATE INDEX attachments_pending_idx ON attachments (created_at) WHERE message_id IS NULL;
+-- Anexar arquivos (1 << 14) passa a valer para todos em todos os servidores.
+UPDATE roles SET permissions = permissions | 16384 WHERE is_default;
+`,
+  },
 ];

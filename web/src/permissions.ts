@@ -21,6 +21,7 @@ export const Perm = {
   VIDEO: 1 << 11,
   MOVE_MEMBERS: 1 << 12,
   ADD_REACTIONS: 1 << 13,
+  ATTACH_FILES: 1 << 14,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
@@ -61,6 +62,7 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
         label: 'Adicionar reações',
         detail: 'Colocar emojis novos nas mensagens. Somar-se a uma reação existente é sempre permitido.',
       },
+      { flag: Perm.ATTACH_FILES, label: 'Anexar arquivos', detail: 'Enviar imagens, vídeos e outros arquivos.' },
       {
         flag: Perm.MANAGE_MESSAGES,
         label: 'Gerenciar mensagens',

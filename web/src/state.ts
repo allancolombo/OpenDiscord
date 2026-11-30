@@ -20,6 +20,13 @@ export type ModalState =
       onConfirm: () => Promise<unknown> | unknown;
     };
 
+export interface PendingFile {
+  key: string;
+  file: File;
+  /** URL local para a miniatura de imagens */
+  preview: string | null;
+}
+
 export interface ChannelMessages {
   items: Message[];
   hasMore: boolean;
@@ -41,6 +48,8 @@ export interface AppState {
   typing: Record<string, Record<string, number>>;
   /** channelId -> serverId, para canais com mensagens não lidas */
   unread: Record<string, string>;
+  /** channelId -> arquivos escolhidos e ainda não enviados */
+  pendingFiles: Record<string, PendingFile[]>;
   /** channelId -> resposta sendo escrita na caixa de mensagem */
   replying: Record<string, { message: Message; mention: boolean }>;
   showMembers: boolean;
@@ -61,6 +70,7 @@ export const initialAppState = (): AppState => ({
   typing: {},
   unread: {},
   replying: {},
+  pendingFiles: {},
   showMembers: true,
   modal: null,
   toast: null,

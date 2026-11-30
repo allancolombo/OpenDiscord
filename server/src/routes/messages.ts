@@ -1,6 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { q } from '../db.js';
+import {
+  ATTACHMENT_ID,
+  claimAttachments,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_UPLOAD_BYTES,
+  removeFiles,
+} from '../attachments.js';
+import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { getAccess, has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
@@ -16,11 +23,18 @@ const content = z
 
 const contentSchema = z.object({ content });
 
-const sendSchema = z.object({
-  content,
-  replyTo: z.number().int().positive().nullish(),
-  replyMention: z.boolean().optional(),
-});
+const sendSchema = z
+  .object({
+    content: z.string().trim().max(2000, 'A mensagem pode ter no máximo 2000 caracteres').default(''),
+    replyTo: z.number().int().positive().nullish(),
+    replyMention: z.boolean().optional(),
+    attachments: z
+      .array(z.string().regex(ATTACHMENT_ID, 'Anexo inválido'))
+      .max(MAX_ATTACHMENTS_PER_MESSAGE, `No máximo ${MAX_ATTACHMENTS_PER_MESSAGE} anexos por mensagem`)
+      .default([]),
+  })
+  .refine((b) => b.content.length > 0 || b.attachments.length > 0, 'Mensagem vazia')
+  .refine((b) => new Set(b.attachments).size === b.attachments.length, 'Anexo repetido');
 
 async function requireTextChannel(channelId: string, userId: string): Promise<{ channel: ChannelRow; access: Access }> {
   const channel = await getChannel(channelId);
@@ -39,6 +53,11 @@ function rateLimit(userId: string) {
   recent.push(now);
   recentSends.set(userId, recent);
 }
+
+/** Limites que o app precisa conhecer antes de enviar. */
+messagesRouter.get('/limits', (_req, res) => {
+  res.json({ maxUploadBytes: MAX_UPLOAD_BYTES, maxAttachments: MAX_ATTACHMENTS_PER_MESSAGE });
+});
 
 messagesRouter.get('/channels/:id/messages', async (req, res) => {
   const { channel } = await requireTextChannel(param(req, 'id'), currentUserId(req));
@@ -62,17 +81,24 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     }
     replyTo = original.id;
   }
+  if (body.attachments.length && !has(access, Perm.ATTACH_FILES)) {
+    throw new HttpError(403, 'Você não tem permissão para anexar arquivos aqui.');
+  }
   rateLimit(me);
-  const row = await q.one<{ id: number }>(
-    `INSERT INTO messages (channel_id, author_id, content, created_at, reply_to_id, reply_mention)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    channel.id,
-    me,
-    body.content,
-    Date.now(),
-    replyTo,
-    body.replyMention ?? true,
-  );
+  const row = await tx(async (t) => {
+    const inserted = await t.one<{ id: number }>(
+      `INSERT INTO messages (channel_id, author_id, content, created_at, reply_to_id, reply_mention)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      channel.id,
+      me,
+      body.content,
+      Date.now(),
+      replyTo,
+      body.replyMention ?? true,
+    );
+    await claimAttachments(t, body.attachments, me, channel.id, inserted!.id);
+    return inserted;
+  });
   const message = (await getMessage(row!.id))!;
   rt.emitToServer(channel.server_id, 'message:new', message);
   res.status(201).json(message);
@@ -100,6 +126,7 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
     throw new HttpError(403, 'Você não tem permissão para apagar mensagens de outras pessoas.');
   }
   await q.run('DELETE FROM messages WHERE id = $1', message.id);
+  await removeFiles(message.attachments.map((a) => a.id));
   rt.emitToServer(message.serverId, 'message:delete', { id: message.id, channelId: message.channelId });
   await emitReplyUpdates(message.serverId, message.id);
   res.status(204).end();

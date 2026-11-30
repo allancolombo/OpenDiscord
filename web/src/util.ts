@@ -9,6 +9,13 @@ export function initials(name: string): string {
   return (words[0]![0]! + words[1]![0]!).toUpperCase();
 }
 
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0).replace('.', ',')} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+  return `${(n / 1024 ** 3).toFixed(1).replace('.', ',')} GB`;
+}
+
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Erro inesperado';
 }

@@ -20,10 +20,11 @@ export const Perm = {
   MOVE_MEMBERS: 1 << 12,
   /** colocar um emoji novo numa mensagem (somar-se a um existente não precisa) */
   ADD_REACTIONS: 1 << 13,
+  ATTACH_FILES: 1 << 14,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
 
 /** O que o cargo @everyone de um servidor novo pode fazer. */
 export const DEFAULT_EVERYONE_PERMISSIONS =
-  Perm.CREATE_INVITE | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;
+  Perm.CREATE_INVITE | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.ATTACH_FILES | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;

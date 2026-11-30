@@ -61,6 +61,16 @@ export interface Message {
   replyMention: boolean;
   /** na ordem em que cada emoji apareceu */
   reactions: Reaction[];
+  attachments: Attachment[];
+}
+
+export interface Attachment {
+  id: string;
+  filename: string;
+  mime: string;
+  size: number;
+  /** endereço público (id aleatório) */
+  url: string;
 }
 
 export interface Reaction {
