@@ -50,6 +50,8 @@ export interface AppState {
   typing: Record<string, Record<string, number>>;
   /** channelId -> serverId, para canais com mensagens não lidas */
   unread: Record<string, string>;
+  /** channelId -> menções a mim ainda não vistas */
+  mentions: Record<string, { serverId: string; count: number }>;
   /** channelId -> arquivos escolhidos e ainda não enviados */
   pendingFiles: Record<string, PendingFile[]>;
   /** channelId -> resposta sendo escrita na caixa de mensagem */
@@ -71,6 +73,7 @@ export const initialAppState = (): AppState => ({
   messages: {},
   typing: {},
   unread: {},
+  mentions: {},
   replying: {},
   pendingFiles: {},
   showMembers: true,

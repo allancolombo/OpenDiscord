@@ -60,6 +60,7 @@ export function ChannelSidebar({ details, activeChannelId }: { details?: ServerD
 
 function ServerChannels({ details, activeChannelId }: { details: ServerDetails; activeChannelId?: string }) {
   const unread = useApp((s) => s.unread);
+  const mentions = useApp((s) => s.mentions);
   const [menuOpen, setMenuOpen] = useState(false);
   const { server } = details;
   const access = useAccess(server.id);
@@ -89,6 +90,7 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         channel={c}
         active={c.id === activeChannelId}
         unread={!!unread[c.id]}
+        mentions={mentions[c.id]?.count ?? 0}
         canManage={canManage(c)}
         isPrivate={isPrivateChannel(details, c)}
         dnd={dnd.bind(c)}
@@ -382,6 +384,7 @@ function TextChannelItem({
   channel,
   active,
   unread,
+  mentions,
   canManage,
   isPrivate,
   dnd,
@@ -389,6 +392,7 @@ function TextChannelItem({
   channel: Channel;
   active: boolean;
   unread: boolean;
+  mentions: number;
   canManage: boolean;
   isPrivate: boolean;
   dnd: DndProps;
@@ -407,6 +411,11 @@ function TextChannelItem({
         {isPrivate && <Lock size={9} className="channel-lock" aria-label="Canal privado" />}
       </span>
       <span className="channel-name">{channel.name}</span>
+      {mentions > 0 && (
+        <span className="mention-badge" aria-label={`${mentions} menções`}>
+          {mentions > 99 ? '99+' : mentions}
+        </span>
+      )}
       {canManage && (
         <button
           className="channel-action"

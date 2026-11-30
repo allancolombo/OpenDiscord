@@ -99,6 +99,7 @@ async function startSession(me: User, token: string) {
 
   const servers = await api<ServerSummary[]>('/servers');
   useApp.setState({ servers });
+  void loadReadStates();
 
   const invite = consumeInviteParam();
   if (invite) {
@@ -156,8 +157,16 @@ function wireSocket(socket: Socket) {
       playSound('message');
     }
     applyMessage(m);
+    const st = useApp.getState();
+    const active = st.activeServerId ? st.activeChannelByServer[st.activeServerId] : undefined;
+    if (active === m.channelId && m.author.id !== st.me?.id) markRead(m.channelId);
   });
   socket.on('message:update', (m: Message) => applyMessageUpdate(m));
+  socket.on('read:ack', ({ channelId, lastReadId }: { channelId: string; lastReadId: number }) => {
+    // Lido em outra aba ou dispositivo.
+    acked.set(channelId, Math.max(acked.get(channelId) ?? 0, lastReadId));
+    if (lastReadId >= (latestMessage.get(channelId) ?? 0)) clearChannelBadges(channelId);
+  });
   socket.on('message:reactions', ({ id, channelId, reactions }: { id: number; channelId: string; reactions: Reaction[] }) =>
     applyReactions(channelId, id, reactions),
   );
@@ -267,6 +276,7 @@ async function resync() {
         : {},
     });
     await Promise.all(Object.keys(useApp.getState().details).map((id) => loadDetails(id)));
+    await loadReadStates();
     const { activeServerId } = useApp.getState();
     if (activeServerId && ids.has(activeServerId)) await selectServer(activeServerId);
     else if (servers[0]) await selectServer(servers[0].id);
@@ -312,17 +322,15 @@ export async function selectServer(serverId: string) {
 }
 
 export function selectChannel(serverId: string, channelId: string) {
-  useApp.setState((s) => {
-    const unread = { ...s.unread };
-    delete unread[channelId];
-    return {
-      activeServerId: serverId,
-      activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId },
-      unread,
-    };
-  });
+  useApp.setState((s) => ({
+    activeServerId: serverId,
+    activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId },
+  }));
   const channel = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId);
-  if (channel?.type === 'text') void ensureMessages(channelId);
+  if (channel?.type === 'text') {
+    void ensureMessages(channelId);
+    markRead(channelId);
+  }
 }
 
 export async function openVoiceChannel(serverId: string, channelId: string) {
@@ -359,11 +367,13 @@ function removeServerLocal(serverId: string) {
     const activeChannelByServer = { ...s.activeChannelByServer };
     delete activeChannelByServer[serverId];
     const unread = Object.fromEntries(Object.entries(s.unread).filter(([, sid]) => sid !== serverId));
+    const mentions = Object.fromEntries(Object.entries(s.mentions).filter(([, m]) => m.serverId !== serverId));
     return {
       servers: s.servers.filter((x) => x.id !== serverId),
       details,
       activeChannelByServer,
       unread,
+      mentions,
       activeServerId: s.activeServerId === serverId ? null : s.activeServerId,
     };
   });
@@ -460,7 +470,9 @@ function applyChannelDelete(channelId: string, serverId: string) {
     delete messages[channelId];
     const unread = { ...s.unread };
     delete unread[channelId];
-    return { messages, unread };
+    const mentions = { ...s.mentions };
+    delete mentions[channelId];
+    return { messages, unread, mentions };
   });
   const s = useApp.getState();
   if (s.activeChannelByServer[serverId] === channelId) {
@@ -629,15 +641,101 @@ export async function loadMessages(channelId: string, older: boolean) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Não lidas e menções (guardadas no servidor)
+// ---------------------------------------------------------------------------
+
+/** id da mensagem mais nova que conhecemos em cada canal */
+const latestMessage = new Map<string, number>();
+/** até onde já avisamos o servidor que lemos */
+const acked = new Map<string, number>();
+
+interface ReadState {
+  channelId: string;
+  serverId: string;
+  lastMessageId: number;
+  lastReadId: number;
+  mentions: number;
+}
+
+export async function loadReadStates() {
+  try {
+    const list = await api<ReadState[]>('/me/read-states');
+    const unread: Record<string, string> = {};
+    const mentions: AppState['mentions'] = {};
+    for (const r of list) {
+      latestMessage.set(r.channelId, Math.max(latestMessage.get(r.channelId) ?? 0, r.lastMessageId));
+      acked.set(r.channelId, r.lastReadId);
+      if (r.lastMessageId > r.lastReadId) unread[r.channelId] = r.serverId;
+      if (r.mentions > 0) mentions[r.channelId] = { serverId: r.serverId, count: r.mentions };
+    }
+    useApp.setState({ unread, mentions });
+    const s = useApp.getState();
+    const active = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+    if (active) markRead(active);
+  } catch (err) {
+    console.warn('[lidas]', err);
+  }
+}
+
+function clearChannelBadges(channelId: string) {
+  useApp.setState((s) => {
+    if (!s.unread[channelId] && !s.mentions[channelId]) return s;
+    const unread = { ...s.unread };
+    delete unread[channelId];
+    const mentions = { ...s.mentions };
+    delete mentions[channelId];
+    return { unread, mentions };
+  });
+}
+
+/** Marca o canal como lido até a mensagem mais nova (só avisa o servidor se avançou). */
+export function markRead(channelId: string) {
+  if (document.hidden) return;
+  clearChannelBadges(channelId);
+  if ((latestMessage.get(channelId) ?? 0) <= (acked.get(channelId) ?? 0)) return;
+  // Junta vários avisos seguidos (conversa rápida) num só.
+  if (ackTimers.has(channelId)) return;
+  ackTimers.set(
+    channelId,
+    window.setTimeout(() => {
+      ackTimers.delete(channelId);
+      const latest = latestMessage.get(channelId) ?? 0;
+      if (latest <= (acked.get(channelId) ?? 0)) return;
+      acked.set(channelId, latest);
+      void api(`/channels/${channelId}/ack`, { method: 'POST', body: { messageId: latest } }).catch((err) =>
+        console.warn('[lidas] ack', err),
+      );
+    }, 400),
+  );
+}
+const ackTimers = new Map<string, number>();
+
+// Voltar para a aba marca como lido o canal que está aberto.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const s = useApp.getState();
+  const active = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+  if (active) markRead(active);
+});
+
 function applyMessage(m: Message) {
+  latestMessage.set(m.channelId, Math.max(latestMessage.get(m.channelId) ?? 0, m.id));
+  if (m.author.id === useApp.getState().me?.id) acked.set(m.channelId, Math.max(acked.get(m.channelId) ?? 0, m.id));
   useApp.setState((s) => {
     const next: Partial<AppState> = {};
     const cur = s.messages[m.channelId];
     if (cur) next.messages = { ...s.messages, [m.channelId]: { ...cur, items: mergeMessages(cur.items, [m]) } };
 
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
-    if (m.author.id !== s.me?.id && activeChannel !== m.channelId) {
+    // Com a aba escondida, a mensagem fica como não lida até a pessoa voltar.
+    const seen = activeChannel === m.channelId && !document.hidden;
+    if (m.author.id !== s.me?.id && !seen) {
       next.unread = { ...s.unread, [m.channelId]: m.serverId };
+      if (mentionsUser(m, s.me, s.details[m.serverId])) {
+        const cur = s.mentions[m.channelId]?.count ?? 0;
+        next.mentions = { ...s.mentions, [m.channelId]: { serverId: m.serverId, count: cur + 1 } };
+      }
     }
     const typers = s.typing[m.channelId];
     if (typers?.[m.author.id]) {

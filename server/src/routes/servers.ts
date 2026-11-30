@@ -22,6 +22,7 @@ import {
   type ChannelRow,
   type ChannelType,
   type ServerRow, toMember } from '../repo.js';
+import { markServerRead } from './reads.js';
 import { rawImage } from './profile.js';
 
 export const serversRouter = Router();
@@ -176,6 +177,7 @@ serversRouter.post('/servers/join', async (req, res) => {
     now,
   );
   if (inserted) {
+    await markServerRead(server.id, me);
     rt.addUserToServerRoom(me, server.id);
     rt.emitToServer(server.id, 'member:join', {
       serverId: server.id,

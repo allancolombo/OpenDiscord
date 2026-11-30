@@ -104,6 +104,14 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
       mentions.everyone,
     );
     await claimAttachments(t, body.attachments, me, channel.id, inserted!.id);
+    // A própria mensagem já conta como lida para quem escreveu.
+    await t.run(
+      `INSERT INTO read_states (user_id, channel_id, last_read_id) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, channel_id) DO UPDATE SET last_read_id = GREATEST(read_states.last_read_id, EXCLUDED.last_read_id)`,
+      me,
+      channel.id,
+      inserted!.id,
+    );
     return inserted;
   });
   const message = (await getMessage(row!.id))!;

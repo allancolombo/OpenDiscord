@@ -12,6 +12,9 @@ export function ServerRail() {
   const unread = useApp((s) => s.unread);
   const voiceServerId = useVoice((s) => (s.status === 'idle' ? null : s.serverId));
   const unreadServers = new Set(Object.values(unread));
+  const mentions = useApp((s) => s.mentions);
+  const mentionsByServer = new Map<string, number>();
+  for (const m of Object.values(mentions)) mentionsByServer.set(m.serverId, (mentionsByServer.get(m.serverId) ?? 0) + m.count);
   // Arrastar para reordenar: a ordem é só sua.
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<{ id: string; where: 'before' | 'after' } | null>(null);
@@ -72,6 +75,12 @@ export function ServerRail() {
               <span className={cls('rail-icon', s.iconUrl && 'has-image')}>
                 {s.iconUrl ? <img src={s.iconUrl} alt="" draggable={false} /> : initials(s.name)}
               </span>
+              {(mentionsByServer.get(s.id) ?? 0) > 0 && (
+                <span className="rail-mentions" aria-label={`${mentionsByServer.get(s.id)} menções`}>
+                  {Math.min(mentionsByServer.get(s.id)!, 99)}
+                  {mentionsByServer.get(s.id)! > 99 ? '+' : ''}
+                </span>
+              )}
               {voiceServerId === s.id && (
                 <span className="rail-badge" title="Você está em uma chamada aqui">
                   <Volume2 size={11} />

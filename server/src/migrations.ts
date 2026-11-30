@@ -229,4 +229,20 @@ ALTER TABLE roles ADD COLUMN mentionable BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX messages_mention_users_idx ON messages USING GIN (mention_users);
 `,
   },
+  {
+    version: 12,
+    name: 'mensagens lidas',
+    sql: `
+CREATE TABLE read_states (
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  channel_id   TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  last_read_id BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, channel_id)
+);
+-- Quem já é membro começa com tudo lido.
+INSERT INTO read_states (user_id, channel_id, last_read_id)
+  SELECT m.user_id, c.id, COALESCE((SELECT max(id) FROM messages x WHERE x.channel_id = c.id), 0)
+    FROM members m JOIN channels c ON c.server_id = m.server_id AND c.type = 'text';
+`,
+  },
 ];
