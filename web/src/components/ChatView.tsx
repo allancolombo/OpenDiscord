@@ -33,6 +33,7 @@ import {
   Upload,
   Users,
   X,
+  MessageSquare,
 } from 'lucide-react';
 import { BULK_MAX, clearSelection, startSelection, toggleSelected, useSelection } from '../selection';
 import { countdown, slowmodeFromError, slowmodeLabel, startSlowmode, useSlowmodeLeft } from '../slowmode';
@@ -54,6 +55,7 @@ import {
   loadPins,
   goToMessage,
   selectChannel,
+  setVoiceChat,
   markUnread,
   releaseUnread,
   messageLink,
@@ -90,7 +92,7 @@ import { MobileMenuButton } from './MobileMenuButton';
 import { SearchBox } from './Search';
 import { isMobile, showPane } from '../mobile';
 
-export function ChatView({ details, channel }: { details: ServerDetails; channel: Channel }) {
+export function ChatView({ details, channel, side }: { details: ServerDetails; channel: Channel; side?: boolean }) {
   const showMembers = useApp((s) => s.showMembers);
   const prefs = useNotifPrefs();
   const channelMuted = isChannelMuted(details.server.id, channel.id, prefs);
@@ -108,7 +110,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
 
   return (
     <section
-      className="chat"
+      className={cls('chat', side && 'chat-side')}
       onDragEnter={(e) => {
         if (!canAttach || !hasFiles(e)) return;
         e.preventDefault();
@@ -138,6 +140,17 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
           </div>
         </div>
       )}
+      {side ? (
+        <header className="main-header chat-side-header">
+          <MessageSquare size={20} className="dim" />
+          <h1 className="truncate channel-title">Conversa · {channel.name}</h1>
+          <div className="spacer" />
+          <PinsButton channel={channel} />
+          <button className="icon-btn" onClick={() => setVoiceChat(false)} title="Fechar a conversa" aria-label="Fechar a conversa do canal">
+            <X size={20} />
+          </button>
+        </header>
+      ) : (
       <header className="main-header">
         <MobileMenuButton />
         {channel.type === 'dm' ? <DmHeaderAvatar channelId={channel.id} /> : <Hash size={22} className="dim" />}
@@ -196,6 +209,7 @@ export function ChatView({ details, channel }: { details: ServerDetails; channel
         )}
         <InboxButton />
       </header>
+      )}
       {channel.type === 'dm' && (dmCallActive || inThisCall) && <VoiceView details={details} channel={channel} embedded />}
       {channel.type === 'dm' && <MessageRequestBanner channelId={channel.id} />}
       <MentionContext.Provider value={details}>

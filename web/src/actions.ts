@@ -3,7 +3,7 @@ import { dropSelected } from './selection';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
 import { installPushToTalk } from './voice/ptt';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
-import { DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
+import { chatVisible, DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
   AutomodRule,
   ServerFolder,
@@ -501,9 +501,21 @@ export function selectChannel(serverId: string, channelId: string) {
     activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId },
   }));
   const channel = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId);
-  if (channel?.type === 'text' || channel?.type === 'dm') {
-    void ensureMessages(channelId);
+  if (channel?.type === 'text' || channel?.type === 'dm' || channel?.type === 'voice') {
+    if (channel.type !== 'voice' || useApp.getState().voiceChat) void ensureMessages(channelId);
     markRead(channelId);
+  }
+}
+
+/** V6: abre ou fecha a conversa de texto ao lado da chamada (lembrado no navegador). */
+export function setVoiceChat(open: boolean) {
+  writeLocal('opendiscord.voiceChat', open ? '1' : '0');
+  useApp.setState({ voiceChat: open });
+  const s = useApp.getState();
+  const active = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+  if (open && active) {
+    void ensureMessages(active);
+    markRead(active);
   }
 }
 
@@ -898,7 +910,7 @@ function clearChannelBadges(channelId: string) {
 
 /** Marca o canal como lido até a mensagem mais nova (só avisa o servidor se avançou). */
 export function markRead(channelId: string) {
-  if (document.hidden || useApp.getState().heldUnread[channelId]) return;
+  if (document.hidden || useApp.getState().heldUnread[channelId] || !chatVisible(useApp.getState(), channelId)) return;
   clearChannelBadges(channelId);
   if ((latestMessage.get(channelId) ?? 0) <= (acked.get(channelId) ?? 0)) return;
   // Junta vários avisos seguidos (conversa rápida) num só.
@@ -936,7 +948,7 @@ function applyMessage(m: Message) {
 
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     // Com a aba escondida, a mensagem fica como não lida até a pessoa voltar.
-    const seen = activeChannel === m.channelId && !document.hidden;
+    const seen = activeChannel === m.channelId && !document.hidden && chatVisible(s, m.channelId);
     if (m.author.id !== s.me?.id && !seen) {
       next.unread = { ...s.unread, [m.channelId]: m.serverId };
       if (mentionsUser(m, s.me, s.details[m.serverId])) {

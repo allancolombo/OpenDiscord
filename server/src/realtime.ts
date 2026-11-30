@@ -457,7 +457,7 @@ async function handleConnection(socket: Socket) {
         if (!channel) return;
         if (channel.type === 'dm') {
           if (!(await getChannelAccess(null, channel.id, userId))) return;
-        } else if (channel.type !== 'text' || !channel.server_id || !socket.rooms.has(serverRoom(channel.server_id))) return;
+        } else if ((channel.type !== 'text' && channel.type !== 'voice') || !channel.server_id || !socket.rooms.has(serverRoom(channel.server_id))) return;
         await emitToChannel(channel.server_id, channel.id, 'typing', { channelId, userId }, userId);
       })
       .catch((err) => console.error('[socket] digitando', err));

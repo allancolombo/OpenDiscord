@@ -15,6 +15,7 @@ import { Logo } from './components/Logo';
 import { FriendsView } from './components/Friends';
 import { IncomingCall } from './components/IncomingCall';
 import { showPane, useMobileNavigation } from './mobile';
+import { cls } from './util';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -60,6 +61,7 @@ function Shell() {
   const details = useApp((s) => (activeServerId ? s.details[activeServerId] : undefined));
   const channelId = useApp((s) => (activeServerId ? s.activeChannelByServer[activeServerId] : undefined));
   const showMembers = useApp((s) => s.showMembers);
+  const voiceChat = useApp((s) => s.voiceChat);
   const connected = useApp((s) => s.connected);
   const channel = details?.channels.find((c) => c.id === channelId);
   const pane = useApp((s) => s.mobilePane);
@@ -84,7 +86,13 @@ function Shell() {
         <LoaderCircle size={24} className="spin dim" />
       </div>
     );
-  else if (channel?.type === 'voice') main = <VoiceView details={details} channel={channel} />;
+  else if (channel?.type === 'voice')
+    main = (
+      <div className={cls('voice-split', voiceChat && 'with-chat')}>
+        <VoiceView details={details} channel={channel} />
+        {voiceChat && <ChatView details={details} channel={channel} side />}
+      </div>
+    );
   else if (channel) main = <ChatView details={details} channel={channel} />;
   else
     main = (

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { readLocal } from './util';
 import type { MobilePane } from './mobile';
 import type { SearchParams } from './actions';
 import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
@@ -85,6 +86,8 @@ export interface AppState {
   /** chamada privada tocando para mim (D5) */
   incomingCall: { channelId: string; callerId: string } | null;
   showMembers: boolean;
+  /** V6: conversa de texto aberta ao lado da chamada nos canais de voz */
+  voiceChat: boolean;
   /** canal -> última mensagem lida quando a pessoa abriu o canal (linha "Novas", M11) */
   newMarker: Record<string, number>;
   /** canais marcados como não lidos à mão: não marcam como lidos sozinhos até sair e voltar (M11) */
@@ -124,6 +127,7 @@ export const initialAppState = (): AppState => ({
   dms: [],
   incomingCall: null,
   showMembers: true,
+  voiceChat: readLocal('opendiscord.voiceChat') === '1',
   mobilePane: 'nav',
   pinsRev: {},
   jumpTarget: null,
@@ -170,4 +174,14 @@ export function setReplying(channelId: string, reply: { message: Message; mentio
     else delete replying[channelId];
     return { replying };
   });
+}
+
+/** V6: num canal de voz, a conversa só conta como vista com o painel de texto aberto. */
+export function chatVisible(s: AppState, channelId: string): boolean {
+  if (s.voiceChat) return true;
+  for (const d of Object.values(s.details)) {
+    const c = d.channels.find((x) => x.id === channelId);
+    if (c) return c.type !== 'voice';
+  }
+  return true;
 }

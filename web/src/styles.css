@@ -5538,3 +5538,42 @@ img.emoji-footer-big.custom {
 .tile-net.bad {
   color: var(--red);
 }
+
+/* V6: conversa de texto ao lado da chamada */
+.voice-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.voice-split > .voice-view {
+  min-width: 0;
+}
+.chat.chat-side {
+  flex: 0 0 380px;
+  max-width: 45%;
+  border-left: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+  background: var(--bg-main);
+}
+.icon-btn.has-dot {
+  position: relative;
+}
+.icon-btn.has-dot::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+}
+@media (max-width: 900px) {
+  .voice-split.with-chat > .voice-view {
+    display: none;
+  }
+  .chat.chat-side {
+    flex: 1;
+    max-width: none;
+    border-left: none;
+  }
+}

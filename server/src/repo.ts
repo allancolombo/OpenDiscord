@@ -5,7 +5,8 @@ import { q } from './db.js';
 export type ChannelType = 'text' | 'voice' | 'category' | 'dm';
 
 /** Canais onde se escreve: texto de servidor e conversa privada. */
-export const isMessageChannel = (type: ChannelType) => type === 'text' || type === 'dm';
+/** V6: canais de voz também têm conversa de texto. */
+export const isMessageChannel = (type: ChannelType) => type === 'text' || type === 'voice' || type === 'dm';
 
 export interface UserRow {
   id: string;

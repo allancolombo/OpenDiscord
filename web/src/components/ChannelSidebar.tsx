@@ -117,6 +117,8 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         active={c.id === activeChannelId}
         participants={details.voice[c.id] ?? []}
         members={members}
+        unread={!!unread[c.id] && !isChannelMuted(server.id, c.id, prefs)}
+        mentions={mentions[c.id]?.count ?? 0}
         canManage={canManage(c)}
         isPrivate={isPrivateChannel(details, c)}
         dnd={dnd.bind(c)}
@@ -483,11 +485,16 @@ function VoiceChannelItem({
   canManage,
   isPrivate,
   dnd,
+  unread,
+  mentions,
 }: {
   channel: Channel;
   active: boolean;
   participants: VoiceParticipant[];
   members: Map<string, Member>;
+  /** V6: mensagens novas na conversa do canal de voz */
+  unread: boolean;
+  mentions: number;
   canManage: boolean;
   isPrivate: boolean;
   dnd: DndProps;
@@ -501,7 +508,7 @@ function VoiceChannelItem({
     <div className="voice-channel">
       <div
         {...dnd}
-        className={cls('channel', active && 'active', connectedHere && 'connected')}
+        className={cls('channel', active && 'active', connectedHere && 'connected', unread && 'unread')}
         onClick={open}
         role="button"
         tabIndex={0}
@@ -513,6 +520,11 @@ function VoiceChannelItem({
           {isPrivate && <Lock size={9} className="channel-lock" aria-label="Canal privado" />}
         </span>
         <span className="channel-name">{channel.name}</span>
+        {mentions > 0 && (
+          <span className="mention-badge" aria-label={`${mentions} menções`}>
+            {mentions > 99 ? '99+' : mentions}
+          </span>
+        )}
         {channel.userLimit ? (
           <span className={cls('channel-count', 'limit', participants.length >= channel.userLimit && 'full')} title={`Limite de ${channel.userLimit} pessoas`}>
             {String(participants.length).padStart(2, '0')}/{String(channel.userLimit).padStart(2, '0')}

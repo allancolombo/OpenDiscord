@@ -18,7 +18,7 @@ export async function markServerRead(serverId: string, userId: string) {
   await q.run(
     `INSERT INTO read_states (user_id, channel_id, last_read_id)
        SELECT $2, c.id, COALESCE((SELECT max(id) FROM messages x WHERE x.channel_id = c.id), 0)
-         FROM channels c WHERE c.server_id = $1 AND c.type = 'text'
+         FROM channels c WHERE c.server_id = $1 AND c.type IN ('text', 'voice')
      ON CONFLICT (user_id, channel_id) DO UPDATE SET last_read_id = GREATEST(read_states.last_read_id, EXCLUDED.last_read_id)`,
     serverId,
     userId,
@@ -50,7 +50,7 @@ readsRouter.get('/me/read-states', async (req, res) => {
        FROM channels c
        JOIN members m ON m.server_id = c.server_id AND m.user_id = $1
        LEFT JOIN read_states rs ON rs.channel_id = c.id AND rs.user_id = $1
-      WHERE c.type = 'text'
+      WHERE c.type IN ('text', 'voice')
      UNION ALL
      SELECT c.id, NULL,
             (SELECT max(id) FROM messages x WHERE x.channel_id = c.id),
@@ -141,7 +141,7 @@ readsRouter.post('/servers/:id/ack', async (req, res) => {
   const rows = await q.all<{ channel_id: string; last_read_id: string }>(
     `INSERT INTO read_states (user_id, channel_id, last_read_id)
        SELECT $1, c.id, COALESCE((SELECT max(id) FROM messages x WHERE x.channel_id = c.id), 0)
-         FROM channels c WHERE c.server_id = $2 AND c.id = ANY($3::text[]) AND c.type = 'text'
+         FROM channels c WHERE c.server_id = $2 AND c.id = ANY($3::text[]) AND c.type IN ('text', 'voice')
      ON CONFLICT (user_id, channel_id) DO UPDATE SET last_read_id = GREATEST(read_states.last_read_id, EXCLUDED.last_read_id)
      RETURNING channel_id, last_read_id`,
     me,

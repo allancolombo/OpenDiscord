@@ -17,9 +17,11 @@ import {
   VideoOff,
   Volume2,
   SignalLow,
+  MessageSquare,
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
-import { openModal } from '../state';
+import { openModal, useApp } from '../state';
+import { setVoiceChat } from '../actions';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
 import {
@@ -88,6 +90,8 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
       <span className="dim small">
         {participants.length} {participants.length === 1 ? 'pessoa' : 'pessoas'}
       </span>
+      <div className="spacer" />
+      {!isDm && <VoiceChatButton channelId={channel.id} />}
     </header>
   );
 
@@ -374,5 +378,22 @@ function TileNetBadge({ socketId }: { socketId: string }) {
     <span className={cls('tile-net', n.level)} title={text} aria-label={text}>
       <SignalLow size={14} />
     </span>
+  );
+}
+
+/** V6: abre a conversa de texto do canal de voz ao lado da chamada. */
+function VoiceChatButton({ channelId }: { channelId: string }) {
+  const open = useApp((s) => s.voiceChat);
+  const unread = useApp((s) => !s.voiceChat && !!s.unread[channelId]);
+  return (
+    <button
+      className={cls('icon-btn', open && 'active', unread && 'has-dot')}
+      onClick={() => setVoiceChat(!open)}
+      title={open ? 'Fechar a conversa' : 'Abrir a conversa do canal'}
+      aria-label={open ? 'Fechar a conversa do canal' : 'Abrir a conversa do canal'}
+      aria-pressed={open}
+    >
+      <MessageSquare size={20} />
+    </button>
   );
 }
