@@ -1,8 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { createSession, forgetSession, hashPassword, requireAuth, verifyPassword } from '../auth.js';
 import * as rt from '../realtime.js';
+import { PUBLIC_URL } from '../config.js';
+import { emailConfigured, sendMail } from '../mail.js';
 import { q } from '../db.js';
 import { currentUserId, HttpError, parse } from '../http.js';
 import { getUser, toPublicUser, type UserRow } from '../repo.js';
@@ -50,7 +52,7 @@ authRouter.post('/register', async (req, res) => {
     if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Esse nome de usuário já está em uso');
     throw err;
   }
-  res.status(201).json({ token: await createSession(id, req), user: toPublicUser((await getUser(id))!) });
+  res.status(201).json({ token: await createSession(id, req), user: selfView((await getUser(id))!) });
 });
 
 authRouter.post('/login', async (req, res) => {
@@ -59,12 +61,20 @@ authRouter.post('/login', async (req, res) => {
   if (!user || !(await verifyPassword(body.password, user.password_hash))) {
     throw new HttpError(401, 'Usuário ou senha incorretos');
   }
-  res.json({ token: await createSession(user.id, req), user: { ...toPublicUser(user), status: user.status } });
+  res.json({ token: await createSession(user.id, req), user: selfView(user) });
+});
+
+/** Dados da própria conta: o perfil público mais o que só o dono vê. */
+const selfView = (user: UserRow) => ({
+  ...toPublicUser(user),
+  status: user.status,
+  email: user.email,
+  emailVerified: user.email_verified,
+  emailEnabled: emailConfigured(),
 });
 
 authRouter.get('/me', requireAuth, async (req, res) => {
-  const user = (await getUser(currentUserId(req)))!;
-  res.json({ ...toPublicUser(user), status: user.status });
+  res.json(selfView((await getUser(currentUserId(req)))!));
 });
 
 // --- Sessões e senha (A2) ----------------------------------------------------------
@@ -172,4 +182,143 @@ authRouter.post('/password', requireAuth, async (req, res) => {
   // Token antigo (sem sessão) também caiu: devolve um novo para este aparelho.
   const token = req.sessionId ? undefined : await createSession(me, req);
   res.json({ ok: true, endedSessions: ended, token });
+});
+
+// --- E-mail e recuperação de senha (A1) ---------------------------------------------
+
+const VERIFY_TTL = 24 * 60 * 60_000;
+const RESET_TTL = 30 * 60_000;
+const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
+const emailSchema = z.string('Informe o e-mail').trim().max(254, 'E-mail longo demais').email('E-mail inválido');
+
+/** Limite simples em memória: no máximo `max` pedidos por chave a cada `windowMs`. */
+function limiter(max: number, windowMs: number) {
+  const hits = new Map<string, number[]>();
+  return (key: string) => {
+    const now = Date.now();
+    const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (recent.length >= max) throw new HttpError(429, 'Muitas tentativas. Espere alguns minutos e tente de novo.');
+    recent.push(now);
+    hits.set(key, recent);
+    if (hits.size > 10_000) hits.clear();
+  };
+}
+const mailLimit = limiter(5, 15 * 60_000);
+
+async function issueToken(userId: string, kind: 'verify' | 'reset', email: string, ttl: number) {
+  // Um link válido por vez para cada tipo: pedir outro invalida o anterior.
+  await q.run('DELETE FROM email_tokens WHERE user_id = $1 AND kind = $2', userId, kind);
+  const token = randomBytes(32).toString('base64url');
+  await q.run(
+    'INSERT INTO email_tokens (token_hash, user_id, kind, email, expires_at) VALUES ($1, $2, $3, $4, $5)',
+    hashToken(token),
+    userId,
+    kind,
+    email,
+    Date.now() + ttl,
+  );
+  return token;
+}
+
+/** Consome um token (uso único). Devolve null se não existe, venceu ou é de outro tipo. */
+async function takeToken(token: string, kind: 'verify' | 'reset') {
+  const row = await q.one<{ user_id: string; email: string; expires_at: string }>(
+    'DELETE FROM email_tokens WHERE token_hash = $1 AND kind = $2 RETURNING user_id, email, expires_at',
+    hashToken(token),
+    kind,
+  );
+  if (!row || Number(row.expires_at) < Date.now()) return null;
+  return row;
+}
+
+async function sendVerification(user: UserRow, email: string) {
+  const token = await issueToken(user.id, 'verify', email, VERIFY_TTL);
+  await sendMail(
+    email,
+    'Confirme seu e-mail no OpenDiscord',
+    `Olá, ${user.display_name}!\n\nPara confirmar este e-mail na conta @${user.username}, abra o link abaixo (vale por 24 horas):\n\n${PUBLIC_URL}/?verify=${token}\n\nSe não foi você, ignore esta mensagem.`,
+  );
+}
+
+/** Define ou troca o e-mail da conta. Pede a senha, porque o e-mail permite redefini-la. */
+authRouter.put('/email', requireAuth, async (req, res) => {
+  const me = currentUserId(req);
+  const body = parse(z.object({ email: emailSchema, password: z.string('Informe a senha').min(1, 'Informe a senha') }), req.body);
+  const user = (await getUser(me))!;
+  if (!(await verifyPassword(body.password, user.password_hash))) throw new HttpError(400, 'A senha não confere.');
+  mailLimit(`email:${me}`);
+  const same = user.email?.toLowerCase() === body.email.toLowerCase();
+  if (!same) {
+    try {
+      await q.run('UPDATE users SET email = $2, email_verified = FALSE WHERE id = $1', me, body.email);
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Esse e-mail já está em uso em outra conta.');
+      throw err;
+    }
+    await q.run("DELETE FROM email_tokens WHERE user_id = $1 AND kind = 'reset'", me);
+  }
+  const updated = (await getUser(me))!;
+  if (!updated.email_verified) await sendVerification(updated, body.email);
+  res.json(selfView(updated));
+});
+
+/** Reenvia o link de confirmação. */
+authRouter.post('/email/resend', requireAuth, async (req, res) => {
+  const me = currentUserId(req);
+  const user = (await getUser(me))!;
+  if (!user.email) throw new HttpError(400, 'Cadastre um e-mail primeiro.');
+  if (user.email_verified) throw new HttpError(400, 'Este e-mail já está confirmado.');
+  mailLimit(`email:${me}`);
+  await sendVerification(user, user.email);
+  res.json({ ok: true });
+});
+
+/** Confirma o e-mail pelo link (não exige estar logado: o link pode abrir em outro aparelho). */
+authRouter.post('/email/verify', async (req, res) => {
+  const { token } = parse(z.object({ token: z.string().min(1).max(200) }), req.body);
+  const row = await takeToken(token, 'verify');
+  // Só vale se o e-mail ainda for o mesmo para o qual o link foi enviado.
+  const n = row
+    ? await q.run('UPDATE users SET email_verified = TRUE WHERE id = $1 AND lower(email) = lower($2)', row.user_id, row.email)
+    : 0;
+  if (!n) throw new HttpError(400, 'Este link de confirmação é inválido ou já venceu.');
+  const user = (await getUser(row!.user_id))!;
+  rt.emitToUser(user.id, 'user:email', { email: user.email, emailVerified: true });
+  res.json({ ok: true, email: user.email });
+});
+
+/**
+ * "Esqueci a senha": aceita usuário ou e-mail. Responde sempre igual, para não revelar
+ * quais contas existem ou têm e-mail; o link só vai para e-mail confirmado.
+ */
+authRouter.post('/forgot', async (req, res) => {
+  const { login } = parse(z.object({ login: z.string('Informe o usuário ou e-mail').trim().min(1, 'Informe o usuário ou e-mail').max(254) }), req.body);
+  mailLimit(`forgot:${login.toLowerCase()}`);
+  mailLimit(`forgot-ip:${req.ip}`);
+  const user = await q.one<UserRow>(
+    'SELECT * FROM users WHERE lower(username) = lower($1) OR (email_verified AND lower(email) = lower($1))',
+    login,
+  );
+  if (user?.email && user.email_verified) {
+    const token = await issueToken(user.id, 'reset', user.email, RESET_TTL);
+    await sendMail(
+      user.email,
+      'Redefinir sua senha do OpenDiscord',
+      `Olá, ${user.display_name}!\n\nRecebemos um pedido para redefinir a senha da conta @${user.username}. Abra o link abaixo para escolher uma nova senha (vale por 30 minutos):\n\n${PUBLIC_URL}/?reset=${token}\n\nSe não foi você, ignore esta mensagem: sua senha continua a mesma.`,
+    ).catch((err) => console.error('[e-mail] falha ao enviar redefinição:', err));
+  }
+  res.json({ ok: true });
+});
+
+/** Define a nova senha pelo link do e-mail; todas as sessões abertas são encerradas. */
+authRouter.post('/reset', async (req, res) => {
+  const body = parse(z.object({ token: z.string().min(1).max(200), password: registerSchema.shape.password }), req.body);
+  const row = await takeToken(body.token, 'reset');
+  const user = row ? await getUser(row.user_id) : null;
+  if (!row || !user || user.email?.toLowerCase() !== row.email.toLowerCase()) {
+    throw new HttpError(400, 'Este link de redefinição é inválido ou já venceu. Peça outro.');
+  }
+  await q.run('UPDATE users SET password_hash = $2 WHERE id = $1', user.id, await hashPassword(body.password));
+  await endOtherSessions(user.id, null);
+  res.json({ token: await createSession(user.id, req), user: selfView((await getUser(user.id))!) });
 });

@@ -342,4 +342,22 @@ CREATE TABLE notification_prefs (
       ALTER TABLE users ADD COLUMN sessions_reset_at BIGINT NOT NULL DEFAULT 0;
     `,
   },
+  {
+    version: 20,
+    name: 'e-mail e recuperação de senha',
+    sql: `
+      ALTER TABLE users ADD COLUMN email TEXT;
+      ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+      CREATE UNIQUE INDEX users_email_lower_idx ON users (lower(email)) WHERE email IS NOT NULL;
+      -- Só o hash do token fica guardado: quem lê o banco não consegue usar os links.
+      CREATE TABLE email_tokens (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('verify', 'reset')),
+        email TEXT NOT NULL,
+        expires_at BIGINT NOT NULL
+      );
+      CREATE INDEX email_tokens_user_idx ON email_tokens (user_id);
+    `,
+  },
 ];

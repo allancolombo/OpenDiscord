@@ -3,6 +3,7 @@ import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from '.
 import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
+  AccountEmail,
   AuditPage,
   ChosenStatus,
   Presence,
@@ -50,6 +51,7 @@ export async function bootstrap() {
   // O StrictMode do React roda efeitos duas vezes em dev: sem isso abriríamos dois sockets.
   if (bootstrapped) return;
   bootstrapped = true;
+  await consumeVerifyParam();
   const token = getToken();
   if (!token) {
     useApp.setState({ booting: false });
@@ -102,8 +104,15 @@ export function logout(opts: { remote?: boolean } = {}) {
   useApp.setState(initialAppState());
 }
 
-async function startSession(me: User & { status?: ChosenStatus }, token: string) {
-  useApp.setState({ me, myStatus: me.status ?? 'online' });
+type SelfUser = User & { status?: ChosenStatus } & Partial<AccountEmail>;
+
+async function startSession(full: SelfUser, token: string) {
+  const { status, email, emailVerified, emailEnabled, ...me } = full;
+  useApp.setState({
+    me,
+    myStatus: status ?? 'online',
+    account: { email: email ?? null, emailVerified: !!emailVerified, emailEnabled: !!emailEnabled },
+  });
   const socket = connectSocket(token);
   wireSocket(socket);
   watchIdle(socket);
@@ -224,6 +233,9 @@ function wireSocket(socket: Socket) {
     }));
   });
 
+  socket.on('user:email', (e: { email: string | null; emailVerified: boolean }) =>
+    useApp.setState((s) => ({ account: { ...s.account, ...e } })),
+  );
   socket.on('status:self', ({ status }: { status: ChosenStatus }) => useApp.setState({ myStatus: status }));
   socket.on('presence', ({ userId, online, status: st }: { userId: string; online: boolean; status?: Presence }) => {
     const status: Presence = st ?? (online ? 'online' : 'offline');
@@ -1383,4 +1395,56 @@ export async function changePassword(current: string, next: string): Promise<num
   // Token antigo (de antes das sessões): o servidor manda um novo para este aparelho.
   if (res.token) setToken(res.token);
   return res.endedSessions;
+}
+
+// --- E-mail e recuperação de senha (A1) ---------------------------------------------
+
+const VERIFY_PARAM = 'verify';
+export const RESET_PARAM = 'reset';
+
+function takeParam(name: string): string | null {
+  const url = new URL(window.location.href);
+  const value = url.searchParams.get(name);
+  if (!value) return null;
+  url.searchParams.delete(name);
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  return value;
+}
+
+/** Link de confirmação do e-mail: funciona logado ou não (pode abrir em outro aparelho). */
+async function consumeVerifyParam() {
+  const token = takeParam(VERIFY_PARAM);
+  if (!token) return;
+  try {
+    const res = await api<{ email: string }>('/auth/email/verify', { method: 'POST', body: { token } });
+    toast(`E-mail ${res.email} confirmado.`);
+  } catch (err) {
+    toast(errorMessage(err));
+  }
+}
+
+/** Token do link "redefinir senha", se a página abriu por ele. */
+export const readResetParam = () => new URLSearchParams(window.location.search).get(RESET_PARAM);
+export const clearResetParam = () => void takeParam(RESET_PARAM);
+
+export async function setEmail(email: string, password: string) {
+  const res = await api<AccountEmail>('/auth/email', { method: 'PUT', body: { email, password } });
+  useApp.setState({ account: { email: res.email, emailVerified: res.emailVerified, emailEnabled: res.emailEnabled } });
+}
+
+export async function resendVerification() {
+  await api('/auth/email/resend', { method: 'POST' });
+}
+
+export async function forgotPassword(login: string) {
+  await api('/auth/forgot', { method: 'POST', body: { login } });
+}
+
+/** Define a nova senha pelo link; todas as sessões caem e esta entra com a conta. */
+export async function resetPassword(token: string, password: string) {
+  const res = await api<{ token: string; user: SelfUser }>('/auth/reset', { method: 'POST', body: { token, password } });
+  clearResetParam();
+  if (useApp.getState().me) logout({ remote: false });
+  setToken(res.token);
+  await startSession(res.user, res.token);
 }

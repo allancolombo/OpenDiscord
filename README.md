@@ -89,6 +89,9 @@ Copie `server/.env.example` para `server/.env`:
 | `UPLOADS_DIR` | `data/uploads` | Pasta dos anexos das mensagens (relativa a `server/`) |
 | `MAX_UPLOAD_MB` | `25` | Tamanho máximo de cada anexo |
 | `ICE_SERVERS` | STUN do Google | JSON com STUN/TURN |
+| `PUBLIC_URL` | `http://localhost:PORT` | Endereço público do app, usado nos links dos e-mails |
+| `SMTP_URL` | vazio | Servidor de e-mail, ex.: `smtp://usuario:senha@smtp.exemplo.com:587`. Vazio: os e-mails (confirmação e "esqueci a senha") só aparecem no log do servidor |
+| `MAIL_FROM` | `OpenDiscord <no-reply@localhost>` | Remetente dos e-mails |
 
 ### "sem resposta do Postgres em …@localhost:5432" no container
 

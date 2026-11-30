@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { LoaderCircle, WifiOff } from 'lucide-react';
-import { bootstrap } from './actions';
+import { bootstrap, readResetParam } from './actions';
 import { DM_SERVER, useApp } from './state';
-import { AuthScreen } from './components/AuthScreen';
+import { AuthScreen, ResetPasswordScreen } from './components/AuthScreen';
 import { ChannelSidebar } from './components/ChannelSidebar';
 import { ChatView } from './components/ChatView';
 import { VoiceAudioLayer } from './components/Media';
@@ -18,6 +18,8 @@ export function App() {
   const booting = useApp((s) => s.booting);
   const bootError = useApp((s) => s.bootError);
   const me = useApp((s) => s.me);
+  // Página aberta pelo link "redefinir senha" do e-mail (A1).
+  const [resetToken, setResetToken] = useState(readResetParam);
 
   useEffect(() => {
     void bootstrap();
@@ -37,7 +39,13 @@ export function App() {
 
   return (
     <>
-      {me ? <Shell /> : <AuthScreen />}
+      {resetToken ? (
+        <ResetPasswordScreen token={resetToken} onDone={() => setResetToken(null)} />
+      ) : me ? (
+        <Shell />
+      ) : (
+        <AuthScreen />
+      )}
       <ModalHost />
       {me && <IncomingCall />}
       <Toast />

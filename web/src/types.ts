@@ -6,6 +6,14 @@ export interface User {
   avatarUrl: string | null;
 }
 
+/** E-mail da própria conta (A1): só o dono vê. */
+export interface AccountEmail {
+  email: string | null;
+  emailVerified: boolean;
+  /** o servidor tem SMTP configurado (sem ele, os e-mails só vão para o log) */
+  emailEnabled: boolean;
+}
+
 /** Dentro de um servidor, `displayName` já vem com o apelido aplicado. */
 /** O que os outros veem (U1). */
 export type Presence = 'online' | 'idle' | 'dnd' | 'offline';

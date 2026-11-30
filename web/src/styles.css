@@ -3732,3 +3732,63 @@ button.channel {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- e-mail e recuperação de senha (A1) ---------- */
+
+.link-button {
+  color: var(--accent);
+  font-weight: 500;
+  padding: 0;
+}
+.link-button:hover {
+  text-decoration: underline;
+}
+.auth-forgot-link {
+  display: block;
+  margin: -6px 0 14px auto;
+}
+.auth-forgot h2 {
+  font-size: 18px;
+  margin: 0 0 6px;
+}
+.auth-forgot > p {
+  margin: 0 0 14px;
+}
+.auth-sent {
+  background: var(--accent-soft);
+  border-radius: 8px;
+  padding: 10px 12px;
+  line-height: 1.45;
+}
+.auth-back {
+  display: block;
+  margin: 14px auto 0;
+}
+.account-warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--yellow);
+}
+.email-current {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.email-address {
+  font-weight: 600;
+}
+.email-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.email-badge.ok {
+  color: var(--green);
+}
+.email-badge.pending {
+  color: var(--yellow);
+}

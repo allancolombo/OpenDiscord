@@ -1,11 +1,11 @@
 /**
- * Conta e segurança (A2): trocar a senha e ver/encerrar as sessões abertas em
- * outros aparelhos e navegadores.
+ * Conta e segurança: e-mail da conta (A1), trocar a senha e ver/encerrar as sessões
+ * abertas em outros aparelhos e navegadores (A2).
  */
 import { useEffect, useState, type FormEvent } from 'react';
-import { LoaderCircle, LogOut, Monitor, Smartphone } from 'lucide-react';
-import { changePassword, endOtherSessions, endSession, listSessions, type SessionInfo } from '../actions';
-import { toast } from '../state';
+import { CircleAlert, CircleCheck, LoaderCircle, LogOut, Monitor, Smartphone } from 'lucide-react';
+import { changePassword, endOtherSessions, endSession, listSessions, resendVerification, setEmail, type SessionInfo } from '../actions';
+import { toast, useApp } from '../state';
 import { cls, errorMessage, formatDateTime } from '../util';
 import { Modal } from './Modals';
 
@@ -13,10 +13,114 @@ export function AccountModal() {
   // Trocar a senha encerra as outras sessões: a lista recarrega.
   const [rev, setRev] = useState(0);
   return (
-    <Modal title="Conta e segurança" subtitle="Senha e aparelhos conectados à sua conta." wide>
+    <Modal title="Conta e segurança" subtitle="E-mail, senha e aparelhos conectados à sua conta." wide>
+      <EmailSection />
       <PasswordForm onChanged={() => setRev((r) => r + 1)} />
       <Sessions rev={rev} />
     </Modal>
+  );
+}
+
+function EmailSection() {
+  const account = useApp((s) => s.account);
+  const [editing, setEditing] = useState(false);
+  const [email, setEmailValue] = useState(account.email ?? '');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await setEmail(email, password);
+      setEditing(false);
+      setPassword('');
+      toast(`Enviamos um link de confirmação para ${email}.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="account-section">
+      <h3>E-mail</h3>
+      <p className="dim small">Com um e-mail confirmado, você consegue redefinir a senha se esquecê-la. Ninguém mais vê o seu e-mail.</p>
+      {!account.emailEnabled && (
+        <p className="small account-warn">
+          <CircleAlert size={14} /> Este servidor ainda não tem envio de e-mail configurado: os links vão para o log do servidor.
+        </p>
+      )}
+      {!editing ? (
+        <div className="email-current">
+          {account.email ? (
+            <>
+              <span className="email-address">{account.email}</span>
+              {account.emailVerified ? (
+                <span className="email-badge ok">
+                  <CircleCheck size={14} /> Confirmado
+                </span>
+              ) : (
+                <span className="email-badge pending">
+                  <CircleAlert size={14} /> Aguardando confirmação
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="dim">Nenhum e-mail cadastrado.</span>
+          )}
+          <div className="spacer" />
+          {account.email && !account.emailVerified && (
+            <button
+              className="btn ghost sm"
+              onClick={() =>
+                void resendVerification()
+                  .then(() => toast('Link de confirmação reenviado.'))
+                  .catch((err) => toast(errorMessage(err)))
+              }
+            >
+              Reenviar link
+            </button>
+          )}
+          <button
+            className="btn sm"
+            onClick={() => {
+              setEmailValue(account.email ?? '');
+              setEditing(true);
+            }}
+          >
+            {account.email ? 'Trocar e-mail' : 'Adicionar e-mail'}
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={(e) => void submit(e)}>
+          <div className="account-row">
+            <label className="field">
+              <span>E-mail</span>
+              <input autoFocus type="email" autoComplete="email" value={email} onChange={(e) => setEmailValue(e.target.value)} required />
+            </label>
+            <label className="field">
+              <span>Sua senha</span>
+              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            </label>
+          </div>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-actions">
+            <div className="spacer" />
+            <button type="button" className="btn ghost" onClick={() => setEditing(false)}>
+              Cancelar
+            </button>
+            <button className="btn primary" disabled={busy || !email || !password}>
+              {busy && <LoaderCircle size={16} className="spin" />}
+              Salvar e enviar confirmação
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }
 

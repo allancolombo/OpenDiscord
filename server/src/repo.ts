@@ -19,6 +19,8 @@ export interface UserRow {
   status: 'online' | 'idle' | 'dnd' | 'invisible';
   /** tokens sem sessão emitidos antes disto não valem mais (A2) */
   sessions_reset_at: string;
+  email: string | null;
+  email_verified: boolean;
 }
 
 export interface ServerRow {
