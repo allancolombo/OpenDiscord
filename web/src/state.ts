@@ -78,6 +78,8 @@ export interface AppState {
   /** chamada privada tocando para mim (D5) */
   incomingCall: { channelId: string; callerId: string } | null;
   showMembers: boolean;
+  /** mensagem para onde a lista deve rolar e destacar (M10) */
+  jumpTarget: { channelId: string; messageId: number; nonce: number } | null;
   /** canal -> versão da lista de fixadas (M8); muda quando alguém fixa ou desafixa */
   pinsRev: Record<string, number>;
   /** painel visível no celular (I1) */
@@ -110,6 +112,7 @@ export const initialAppState = (): AppState => ({
   showMembers: true,
   mobilePane: 'nav',
   pinsRev: {},
+  jumpTarget: null,
   modal: null,
   toast: null,
 });

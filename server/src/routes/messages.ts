@@ -85,6 +85,22 @@ messagesRouter.get('/channels/:id/messages', async (req, res) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
   const beforeRaw = Number(req.query.before);
   const before = Number.isSafeInteger(beforeRaw) && beforeRaw > 0 ? beforeRaw : null;
+  // M10: `until` carrega tudo entre a mensagem pedida e `before` (para pular até ela), mais um pouco antes.
+  const untilRaw = Number(req.query.until);
+  if (Number.isSafeInteger(untilRaw) && untilRaw > 0) {
+    const span = await q.one<{ n: number }>(
+      'SELECT count(*)::int AS n FROM messages WHERE channel_id = $1 AND id >= $2 AND ($3::bigint IS NULL OR id < $3)',
+      channel.id,
+      untilRaw,
+      before,
+    );
+    if ((span?.n ?? 0) > MAX_JUMP) throw new HttpError(413, 'Essa mensagem está longe demais no histórico para pular até ela.');
+    const CONTEXT = 25;
+    const rows = await listMessages(channel.id, before, (span?.n ?? 0) + CONTEXT + 1);
+    const total = (span?.n ?? 0) + CONTEXT;
+    res.json({ messages: rows.slice(0, total).reverse(), hasMore: rows.length > total });
+    return;
+  }
   const rows = await listMessages(channel.id, before, limit + 1);
   res.json({ messages: rows.slice(0, limit).reverse(), hasMore: rows.length > limit });
 });
@@ -328,6 +344,8 @@ messagesRouter.delete('/messages/:id/reactions', async (req, res) => {
 // --- Mensagens fixadas (M8) ---------------------------------------------------------
 
 export const MAX_PINS = 50;
+/** Até quantas mensagens o salto para uma mensagem antiga carrega de uma vez. */
+const MAX_JUMP = 5000;
 const canPin = (access: Access | null) => has(access, Perm.PIN_MESSAGES) || has(access, Perm.MANAGE_MESSAGES);
 
 messagesRouter.get('/channels/:id/pins', async (req, res) => {

@@ -13,7 +13,7 @@ import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP } from 'node:net';
-import { LINK_PREVIEW_ALLOW_PRIVATE, LINK_PREVIEWS } from './config.js';
+import { LINK_PREVIEW_ALLOW_PRIVATE, LINK_PREVIEWS, PUBLIC_URL } from './config.js';
 import { q } from './db.js';
 
 export interface Embed {
@@ -251,6 +251,16 @@ export function parsePreview(html: string, pageUrl: string): Embed | null {
 // Links da mensagem
 // ---------------------------------------------------------------------------
 
+/** Link para mensagem desta instância (M10): o app mostra um atalho próprio, sem prévia. */
+function isOwnMessageLink(url: string) {
+  try {
+    const u = new URL(url);
+    return u.host === new URL(PUBLIC_URL).host && /^\/m\/[^/]+\/[^/]+\/\d+\/?$/.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
 /** Endereços que ganham prévia: tira blocos de código, `<link sem prévia>` e imagens diretas. */
 export function linksToPreview(content: string): string[] {
   const text = content
@@ -261,7 +271,7 @@ export function linksToPreview(content: string): string[] {
   const found: string[] = [];
   for (const m of text.matchAll(/\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g)) {
     const url = m[1] ?? m[2]!;
-    if (IMAGE_URL.test(url) || found.includes(url) || url.length > 2048) continue;
+    if (IMAGE_URL.test(url) || found.includes(url) || url.length > 2048 || isOwnMessageLink(url)) continue;
     found.push(url);
     if (found.length >= MAX_LINKS) break;
   }

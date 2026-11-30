@@ -10,6 +10,7 @@ import {
   Hash,
   LoaderCircle,
   Paperclip,
+  Link2,
   Phone,
   Pencil,
   Pin,
@@ -36,6 +37,8 @@ import {
   startDmCall,
   removeEmbeds,
   loadPins,
+  goToMessage,
+  messageLink,
   setPinned,
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
@@ -248,6 +251,23 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
     };
   }, []);
 
+  // M10: pular até uma mensagem (resposta, fixadas, busca, link).
+  const jump = useApp((s) => (s.jumpTarget?.channelId === channel.id ? s.jumpTarget : null));
+  useEffect(() => {
+    if (!jump) return;
+    let frames = 0;
+    let raf = 0;
+    const tryFlash = () => {
+      if (flashMessage(jump.messageId)) {
+        stickToBottom.current = false;
+        useApp.setState({ jumpTarget: null });
+      } else if (frames++ < 30) raf = requestAnimationFrame(tryFlash);
+      else useApp.setState({ jumpTarget: null });
+    };
+    raf = requestAnimationFrame(tryFlash);
+    return () => cancelAnimationFrame(raf);
+  }, [jump, items]);
+
   function onScroll() {
     const el = scrollRef.current;
     if (!el || !data) return;
@@ -425,7 +445,7 @@ function MessageRow({
       id={`msg-${message.id}`}
       className={cls('msg', grouped && 'grouped', editing && 'editing', mentionsMe && 'mentions-me')}
     >
-      {message.replyTo && <ReplyPreview reply={message.replyTo} members={members} />}
+      {message.replyTo && <ReplyPreview reply={message.replyTo} members={members} at={message} />}
       <div className="msg-gutter">
         {grouped ? (
           <span className="msg-hover-time">{formatTime(message.createdAt)}</span>
@@ -468,7 +488,7 @@ function MessageRow({
           />
         )}
       </div>
-      {!editing && (canReact || canReply || canEdit || canDelete || canPin) && (
+      {!editing && (
         <div className="msg-actions">
           {canReact && (
             <button
@@ -490,6 +510,19 @@ function MessageRow({
               <CornerUpLeft size={15} />
             </button>
           )}
+          <button
+            className="icon-btn xs"
+            onClick={() =>
+              void navigator.clipboard
+                .writeText(messageLink(message))
+                .then(() => toast('Link da mensagem copiado.'))
+                .catch(() => toast('Não foi possível copiar o link.'))
+            }
+            title="Copiar link"
+            aria-label="Copiar link da mensagem"
+          >
+            <Link2 size={15} />
+          </button>
           {canEdit && (
             <button className="icon-btn xs" onClick={() => setEditing(true)} title="Editar" aria-label="Editar mensagem">
               <Pencil size={15} />
@@ -661,7 +694,7 @@ function Reactions({
 }
 
 /** Linha acima de uma resposta com o trecho da mensagem original. */
-function ReplyPreview({ reply, members }: { reply: MessageReply; members: Map<string, Member> }) {
+function ReplyPreview({ reply, members, at }: { reply: MessageReply; members: Map<string, Member>; at: Message }) {
   const details = useContext(MentionContext);
   if (reply.deleted) {
     return (
@@ -672,7 +705,7 @@ function ReplyPreview({ reply, members }: { reply: MessageReply; members: Map<st
   }
   const author = members.get(reply.author.id) ?? reply.author;
   return (
-    <button className="msg-reply" onClick={() => jumpToMessage(reply.id)} title="Ir para a mensagem original">
+    <button className="msg-reply" onClick={() => void goToMessage(at.serverId, at.channelId, reply.id)} title="Ir para a mensagem original">
       <Avatar user={author} size={16} />
       <span className="msg-reply-author">{author.displayName}</span>
       <span className="msg-reply-text truncate">{plainMentions(reply.content, details).replace(/\s+/g, ' ')}</span>
@@ -691,7 +724,7 @@ function SystemMessage({ message, author, canDelete }: { message: Message; autho
         <span className="system-text">
           <strong>{author.displayName}</strong> fixou{' '}
           {message.replyTo && !message.replyTo.deleted ? (
-            <button className="link-button" onClick={() => jumpToMessage(message.replyTo!.id)}>
+            <button className="link-button" onClick={() => void goToMessage(message.serverId, message.channelId, message.replyTo!.id)}>
               uma mensagem
             </button>
           ) : (
@@ -785,7 +818,7 @@ function PinsPanel({ channel, onClose }: { channel: Channel; onClose: () => void
                     className="btn ghost sm"
                     onClick={() => {
                       onClose();
-                      window.setTimeout(() => jumpToMessage(m.id), 50);
+                      void goToMessage(m.serverId, m.channelId, m.id);
                     }}
                   >
                     Ir para
@@ -814,17 +847,16 @@ function PinsPanel({ channel, onClose }: { channel: Channel; onClose: () => void
   );
 }
 
-function jumpToMessage(id: number) {
+/** Rola até a mensagem e pisca o destaque. */
+function flashMessage(id: number): boolean {
   const el = document.getElementById(`msg-${id}`);
-  if (!el) {
-    toast('A mensagem original é antiga demais e não está carregada. Role para cima para encontrá-la.');
-    return;
-  }
+  if (!el) return false;
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   el.classList.remove('flash');
   void el.offsetWidth; // reinicia a animação se clicar de novo
   el.classList.add('flash');
   window.setTimeout(() => el.classList.remove('flash'), 2500);
+  return true;
 }
 
 function EditBox({ message, onDone }: { message: Message; onDone: () => void }) {

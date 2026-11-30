@@ -137,6 +137,13 @@ async function startSession(full: SelfUser, token: string) {
       toast(errorMessage(err));
     }
   }
+  const link = consumeMessageLinkPath();
+  if (link) {
+    // DMs só chegam depois de loadDms: espera um pouco por elas.
+    if (link.serverId === DM_SERVER) await loadDms().catch(() => {});
+    await goToMessage(link.serverId, link.channelId, link.messageId);
+    return;
+  }
   const last = readLocal(LAST_SERVER_KEY);
   if (last === HOME) return;
   const target = servers.find((s) => s.id === last) ?? servers[0];
@@ -1468,4 +1475,97 @@ export async function loadPins(channelId: string): Promise<Message[]> {
 
 export async function setPinned(message: Message, pinned: boolean) {
   await api(`/channels/${message.channelId}/pins/${message.id}`, { method: pinned ? 'PUT' : 'DELETE' });
+}
+
+// --- Link para mensagem (M10) --------------------------------------------------------
+
+const MESSAGE_LINK = /^\/m\/([^/]+)\/([^/]+)\/(\d+)\/?$/;
+
+export const messageLink = (m: Pick<Message, 'serverId' | 'channelId' | 'id'>) =>
+  `${window.location.origin}/m/${encodeURIComponent(m.serverId)}/${m.channelId}/${m.id}`;
+
+/** É um link de mensagem desta instância? Devolve as partes. */
+export function parseMessageLink(href: string): { serverId: string; channelId: string; messageId: number } | null {
+  try {
+    const u = new URL(href, window.location.origin);
+    if (u.origin !== window.location.origin) return null;
+    const m = MESSAGE_LINK.exec(u.pathname);
+    return m ? { serverId: decodeURIComponent(m[1]!), channelId: m[2]!, messageId: Number(m[3]) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Página aberta por um link de mensagem: vai até ela depois de entrar. */
+function consumeMessageLinkPath() {
+  const target = parseMessageLink(window.location.href);
+  if (!target) return null;
+  window.history.replaceState(null, '', '/' + window.location.search + window.location.hash);
+  return target;
+}
+
+/** Carrega o histórico do canal até a mensagem (se preciso) e manda a lista rolar até ela. */
+async function ensureLoadedUntil(channelId: string, messageId: number): Promise<boolean> {
+  await ensureMessages(channelId);
+  for (let tries = 0; tries < 3; tries++) {
+    const cur = useApp.getState().messages[channelId];
+    if (cur?.items.some((m) => m.id === messageId)) return true;
+    if (cur && !cur.hasMore && cur.loaded) return false;
+    if (cur?.loading) {
+      await new Promise((r) => setTimeout(r, 300));
+      continue;
+    }
+    const oldest = cur?.items[0];
+    if (oldest && oldest.id < messageId) return false; // já passou: a mensagem não existe mais
+    useApp.setState((s) => setChannelMessages(s, channelId, { loading: true }));
+    try {
+      const before = oldest ? `&before=${oldest.id}` : '';
+      const res = await api<{ messages: Message[]; hasMore: boolean }>(`/channels/${channelId}/messages?until=${messageId}${before}`);
+      const fresh = res.messages.map(normalizeMessage);
+      useApp.setState((s) => {
+        const existing = s.messages[channelId]?.items ?? [];
+        return setChannelMessages(s, channelId, { items: mergeMessages(existing, fresh), hasMore: res.hasMore, loading: false, loaded: true });
+      });
+    } catch (err) {
+      useApp.setState((s) => setChannelMessages(s, channelId, { loading: false }));
+      throw err;
+    }
+  }
+  return !!useApp.getState().messages[channelId]?.items.some((m) => m.id === messageId);
+}
+
+let jumpNonce = 0;
+/** Abre o canal e rola até a mensagem, destacando-a. */
+export async function goToMessage(serverId: string, channelId: string, messageId: number) {
+  const s = useApp.getState();
+  if (serverId === DM_SERVER) {
+    if (!s.dms.some((d) => d.id === channelId)) {
+      toast('Você não tem acesso a essa conversa.');
+      return;
+    }
+    openDm(channelId);
+  } else {
+    if (!s.servers.some((x) => x.id === serverId)) {
+      toast('Você não participa do servidor dessa mensagem.');
+      return;
+    }
+    if (s.activeServerId !== serverId) await selectServer(serverId);
+    const d = useApp.getState().details[serverId] ?? (await loadDetails(serverId));
+    if (!d?.channels.some((c) => c.id === channelId)) {
+      toast('Você não tem acesso ao canal dessa mensagem.');
+      return;
+    }
+    selectChannel(serverId, channelId);
+  }
+  try {
+    const found = await ensureLoadedUntil(channelId, messageId);
+    if (!found) {
+      toast('Essa mensagem não existe mais.');
+      return;
+    }
+  } catch (err) {
+    toast(errorMessage(err));
+    return;
+  }
+  useApp.setState({ jumpTarget: { channelId, messageId, nonce: ++jumpNonce } });
 }

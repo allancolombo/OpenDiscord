@@ -1,6 +1,6 @@
 /** Mostra a formatação das mensagens (M6); a sintaxe e o parser estão em ../markdown.ts. */
 import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { openVoiceChannel, selectChannel } from '../actions';
+import { goToMessage, openVoiceChannel, parseMessageLink, selectChannel } from '../actions';
 import { openModal, useApp } from '../state';
 import type { ServerDetails } from '../types';
 import { cls } from '../util';
@@ -33,6 +33,31 @@ function useStateInterval(ms: number, fn: () => void) {
 // ---------------------------------------------------------------------------
 // Renderização
 // ---------------------------------------------------------------------------
+
+/** Link para mensagem desta instância (M10): vira um atalho "#canal › mensagem". */
+function MessageLinkChip({ target, label }: { target: { serverId: string; channelId: string; messageId: number }; label: ReactNode }) {
+  const where = useApp((s) => {
+    const d = s.details[target.serverId];
+    const c = d?.channels.find((x) => x.id === target.channelId);
+    if (target.serverId === '@me') return 'conversa privada';
+    if (c) return `#${c.name}`;
+    const srv = s.servers.find((x) => x.id === target.serverId);
+    return srv ? srv.name : null;
+  });
+  return (
+    <button
+      className="mention message-link"
+      onClick={() => void goToMessage(target.serverId, target.channelId, target.messageId)}
+      title="Ir para a mensagem"
+    >
+      {label ?? (
+        <>
+          {where ?? 'sem acesso'} <span aria-hidden>›</span> mensagem
+        </>
+      )}
+    </button>
+  );
+}
 
 function Spoiler({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -85,7 +110,9 @@ function renderInlineNode(n: Inline, ctx: Ctx, key: string): ReactNode {
       return <s key={key}>{renderInlines(n.c, ctx, key)}</s>;
     case 'spoiler':
       return <Spoiler key={key}>{renderInlines(n.c, ctx, key)}</Spoiler>;
-    case 'link':
+    case 'link': {
+      const target = parseMessageLink(n.href);
+      if (target) return <MessageLinkChip key={key} target={target} label={n.masked ? renderInlines(n.c, ctx, key) : null} />;
       if (n.embed && IMAGE_URL.test(n.href)) ctx.images.push(n.href);
       return (
         <a
@@ -100,6 +127,7 @@ function renderInlineNode(n: Inline, ctx: Ctx, key: string): ReactNode {
           {renderInlines(n.c, ctx, key)}
         </a>
       );
+    }
     case 'time':
       return <Timestamp key={key} at={n.at} style={n.style} />;
     case 'user': {
