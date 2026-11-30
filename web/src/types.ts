@@ -4,6 +4,15 @@ export interface User {
   displayName: string;
   avatarColor: string;
   avatarUrl: string | null;
+  /** U4 */
+  customStatus?: CustomStatus | null;
+}
+
+export interface CustomStatus {
+  text: string;
+  emoji: string | null;
+  /** null = não some */
+  expiresAt: number | null;
 }
 
 /** E-mail da própria conta (A1): só o dono vê. */

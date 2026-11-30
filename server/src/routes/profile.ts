@@ -79,6 +79,40 @@ profileRouter.delete('/me/banner', async (req, res) => {
   res.json({ ...toPublicUser(user), ...profileExtras(user) });
 });
 
+/** U4: status personalizado. `expiresAt` absoluto (o app calcula "hoje" no fuso da pessoa). */
+profileRouter.put('/me/custom-status', async (req, res) => {
+  const me = currentUserId(req);
+  const body = parse(
+    z
+      .object({
+        text: z.string().trim().max(128, 'O status pode ter até 128 caracteres.'),
+        emoji: z.string().max(80).nullable().optional(),
+        expiresAt: z.number().int().positive().nullable().optional(),
+      })
+      .refine((b) => b.text || b.emoji, 'Escreva um texto ou escolha um emoji.'),
+    req.body,
+  );
+  if (body.expiresAt && body.expiresAt <= Date.now()) throw new HttpError(400, 'O prazo já passou.');
+  await q.run(
+    'UPDATE users SET cs_text = $2, cs_emoji = $3, cs_expires = $4 WHERE id = $1',
+    me,
+    body.text || null,
+    body.emoji ?? null,
+    body.expiresAt ?? null,
+  );
+  const user = (await getUser(me))!;
+  await broadcastUserUpdate(user);
+  res.json(toPublicUser(user));
+});
+
+profileRouter.delete('/me/custom-status', async (req, res) => {
+  const me = currentUserId(req);
+  await q.run('UPDATE users SET cs_text = NULL, cs_emoji = NULL, cs_expires = NULL WHERE id = $1', me);
+  const user = (await getUser(me))!;
+  await broadcastUserUpdate(user);
+  res.json(toPublicUser(user));
+});
+
 /**
  * Cartão de perfil de alguém (U3). Só para quem tem algo em comum com a pessoa:
  * um servidor, uma conversa, ou amizade/pedido (bloqueio esconde o perfil de quem bloqueou).

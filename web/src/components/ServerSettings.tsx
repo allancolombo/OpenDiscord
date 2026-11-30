@@ -45,6 +45,7 @@ import { customEmojiUrl } from '../markdown';
 import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
 import { UserVolumeControls } from './UserVolume';
 import { AuditLogTab } from './AuditLog';
+import { StatusLine } from './CustomStatus';
 import { BlockButton, FriendButton, MessageButton } from './Friends';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
@@ -919,6 +920,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
             {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
           </div>
           <ProfilePronouns userId={member.id} />
+          <StatusLine user={member} className="card-status" />
           {member.id !== meId && (
             <div className="member-card-actions">
               {!blocked && <MessageButton userId={member.id} />}

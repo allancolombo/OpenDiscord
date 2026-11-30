@@ -475,4 +475,14 @@ CREATE TABLE notification_prefs (
       ALTER TABLE users ADD COLUMN banner_id TEXT REFERENCES media(id) ON DELETE SET NULL;
     `,
   },
+  {
+    version: 30,
+    name: 'status personalizado',
+    sql: `
+      -- U4: texto curto com emoji opcional e prazo para sumir (NULL = não some).
+      ALTER TABLE users ADD COLUMN cs_text TEXT;
+      ALTER TABLE users ADD COLUMN cs_emoji TEXT;
+      ALTER TABLE users ADD COLUMN cs_expires BIGINT;
+    `,
+  },
 ];

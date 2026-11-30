@@ -1,4 +1,5 @@
 import { Clock, Crown } from 'lucide-react';
+import { StatusLine } from './CustomStatus';
 import { isTimedOut, roleColor } from '../permissions';
 import { openModal } from '../state';
 import type { Member, ServerDetails } from '../types';
@@ -51,8 +52,11 @@ function MemberGroup({ title, members, details }: { title: string; members: Memb
           onClick={() => openModal({ type: 'member', serverId: details.server.id, userId: m.id })}
         >
           <Avatar user={m} size={32} status={presenceOf(m)} />
-          <span className="member-name truncate" style={{ color: roleColor(details, m) }}>
-            {m.displayName}
+          <span className="member-names">
+            <span className="member-name truncate" style={{ color: roleColor(details, m) }}>
+              {m.displayName}
+            </span>
+            <StatusLine user={m} />
           </span>
           {isTimedOut(m) && (
             <span className="member-timeout" title={`De castigo até ${formatUntil(m.timeoutUntil!)}`} aria-label="De castigo">

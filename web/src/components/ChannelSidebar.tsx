@@ -28,6 +28,7 @@ import {
   X,
   Download,
   CheckCheck,
+  Smile,
 } from 'lucide-react';
 import {
   confirmDeleteChannel,
@@ -50,7 +51,7 @@ import { Avatar } from './Avatar';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
-import { markServerRead } from '../actions';
+import { liveStatus, markServerRead } from '../actions';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
   return (
@@ -707,6 +708,15 @@ function UserPanel() {
               className="menu-item"
               onClick={() => {
                 setStatusOpen(false);
+                openModal({ type: 'customStatus' });
+              }}
+            >
+              {liveStatus(me) ? 'Editar status personalizado' : 'Definir status personalizado'} <Smile size={16} />
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
                 openModal({ type: 'account' });
               }}
             >
@@ -737,7 +747,15 @@ function UserPanel() {
         <span className="user-names">
           <span className="truncate strong">{me.displayName}</span>
           <span className="truncate dim small">
-            {!connected ? 'Reconectando…' : presence === 'online' ? `@${me.username}` : presence === 'invisible' ? 'Invisível' : PRESENCE_LABEL[presence]}
+            {!connected
+              ? 'Reconectando…'
+              : liveStatus(me)
+                ? `${liveStatus(me)!.emoji ?? ''} ${liveStatus(me)!.text}`.trim()
+                : presence === 'online'
+                  ? `@${me.username}`
+                  : presence === 'invisible'
+                    ? 'Invisível'
+                    : PRESENCE_LABEL[presence]}
           </span>
         </span>
       </button>

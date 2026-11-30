@@ -25,6 +25,9 @@ export interface UserRow {
   pronouns: string;
   banner_color: string | null;
   banner_id: string | null;
+  cs_text: string | null;
+  cs_emoji: string | null;
+  cs_expires: string | null;
 }
 
 export interface ServerRow {
@@ -104,19 +107,38 @@ export interface PublicUser {
   displayName: string;
   avatarColor: string;
   avatarUrl: string | null;
+  /** U4: só vem onde a consulta trouxe as colunas cs_* (listas de membros, amigos, conversas) */
+  customStatus?: CustomStatus | null;
+}
+
+export interface CustomStatus {
+  text: string;
+  emoji: string | null;
+  expiresAt: number | null;
+}
+
+type StatusCols = { cs_text?: string | null; cs_emoji?: string | null; cs_expires?: string | number | null };
+
+/** Status personalizado ainda válido (o vencido some sozinho). */
+export function customStatusOf(u: StatusCols): CustomStatus | null {
+  if (!u.cs_text && !u.cs_emoji) return null;
+  const expiresAt = u.cs_expires == null ? null : Number(u.cs_expires);
+  if (expiresAt !== null && expiresAt <= Date.now()) return null;
+  return { text: u.cs_text ?? '', emoji: u.cs_emoji ?? null, expiresAt };
 }
 
 /** As imagens são servidas por /api/media/:id (id aleatório, cache longo). */
 export const mediaUrl = (id: string | null) => (id ? `/api/media/${id}` : null);
 
 export const toPublicUser = (
-  u: Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'>,
+  u: Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'> & StatusCols,
 ): PublicUser => ({
   id: u.id,
   username: u.username,
   displayName: u.display_name,
   avatarColor: u.avatar_color,
   avatarUrl: mediaUrl(u.avatar_id),
+  ...('cs_text' in u ? { customStatus: customStatusOf(u) } : {}),
 });
 
 /**
@@ -259,14 +281,15 @@ export async function memberRoleIds(serverId: string, userId: string): Promise<s
 
 export async function listMembers(serverId: string, presenceOf: (userId: string) => 'online' | 'idle' | 'dnd' | 'offline') {
   const rows = await q.all<
-    Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'> & {
+    Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'> & StatusCols & {
       joined_at: number;
       nickname: string | null;
       timeout_until: string | null;
       role_ids: string[];
     }
   >(
-    `SELECT u.id, u.username, u.display_name, u.avatar_color, u.avatar_id, m.joined_at, m.nickname, m.timeout_until,
+    `SELECT u.id, u.username, u.display_name, u.avatar_color, u.avatar_id, u.cs_text, u.cs_emoji, u.cs_expires,
+            m.joined_at, m.nickname, m.timeout_until,
             COALESCE(array_agg(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}') AS role_ids
        FROM members m
        JOIN users u ON u.id = m.user_id

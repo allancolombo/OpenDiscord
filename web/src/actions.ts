@@ -7,6 +7,7 @@ import type {
   AccountEmail,
   AuditPage,
   ChosenStatus,
+  CustomStatus,
   CustomEmoji,
   Privacy,
   UserProfile,
@@ -1106,7 +1107,10 @@ function applyUserUpdate(user: User) {
     );
     const rel = s.relationships[user.id];
     const relationships = rel ? { ...s.relationships, [user.id]: { ...rel, user: { ...rel.user, ...user } } } : s.relationships;
-    const dms = s.dms.map((d) => (d.recipient.id === user.id ? { ...d, recipient: { ...d.recipient, ...user } } : d));
+    const dms = s.dms.map((d) => {
+      const set = <T extends { id: string }>(u: T) => (u.id === user.id ? { ...u, ...user } : u);
+      return { ...d, recipient: set(d.recipient), group: d.group ? { ...d.group, recipients: d.group.recipients.map(set) } : d.group };
+    });
     const me = s.me?.id === user.id ? { ...s.me, ...user } : s.me;
     if (s.dms.length) details[DM_SERVER] = buildDmDetails(dms, me, s.details[DM_SERVER]?.voice);
     return { me, details, relationships, dms };
@@ -1835,4 +1839,38 @@ export async function removeBanner() {
   await api('/me/banner', { method: 'DELETE' });
   const me = useApp.getState().me;
   if (me) profileCache.delete(me.id);
+}
+
+// ---------------------------------------------------------------------------
+// Status personalizado (U4)
+// ---------------------------------------------------------------------------
+
+export type StatusDuration = '30m' | '1h' | '4h' | 'today' | 'never';
+
+/** Quando o status some; "hoje" é a meia-noite no fuso de quem escolheu. */
+export function statusExpiry(d: StatusDuration, now = new Date()): number | null {
+  if (d === 'never') return null;
+  if (d === 'today') {
+    const end = new Date(now);
+    end.setHours(23, 59, 59, 999);
+    return end.getTime();
+  }
+  return now.getTime() + { '30m': 30, '1h': 60, '4h': 240 }[d] * 60_000;
+}
+
+export async function setCustomStatus(text: string, emoji: string | null, duration: StatusDuration) {
+  applyUserUpdate(
+    await api<User>('/me/custom-status', { method: 'PUT', body: { text: text.trim(), emoji, expiresAt: statusExpiry(duration) } }),
+  );
+}
+
+export async function clearCustomStatus() {
+  applyUserUpdate(await api<User>('/me/custom-status', { method: 'DELETE' }));
+}
+
+/** O status ainda vale? (o servidor já tira os vencidos, mas a tela pode ficar aberta) */
+export function liveStatus(u: { customStatus?: CustomStatus | null } | null | undefined): CustomStatus | null {
+  const cs = u?.customStatus;
+  if (!cs) return null;
+  return cs.expiresAt !== null && cs.expiresAt <= Date.now() ? null : cs;
 }

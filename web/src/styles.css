@@ -5054,3 +5054,46 @@ img.emoji-footer-big.custom {
 .modal-actions {
   flex-wrap: wrap;
 }
+
+/* ---------- status personalizado (U4) ---------- */
+
+.member-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.status-line {
+  font-size: 12px;
+  color: var(--text-3);
+  display: block;
+}
+.status-emoji {
+  margin-right: 4px;
+}
+.card-status {
+  font-size: 13px;
+  color: var(--text-2);
+  margin-top: 4px;
+}
+.status-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-rail);
+  border-radius: 8px;
+  padding: 0 6px;
+}
+.status-input input {
+  background: none !important;
+}
+.status-emoji-btn {
+  font-size: 20px;
+  width: 32px;
+  height: 32px;
+}
+.status-picker {
+  position: absolute;
+  z-index: 20;
+  margin-top: 4px;
+}

@@ -23,6 +23,7 @@ export type ModalState =
   | { type: 'profile' }
   | { type: 'account' }
   | { type: 'voiceSettings' }
+  | { type: 'customStatus' }
   /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
   | { type: 'group'; channelId?: string; preselect?: string[] }
   | {
