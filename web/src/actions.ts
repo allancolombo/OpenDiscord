@@ -224,6 +224,10 @@ function wireSocket(socket: Socket) {
     })),
   );
 
+  socket.on('member:nickname', ({ serverId, userId, nickname }: { serverId: string; userId: string; nickname: string | null }) =>
+    applyNickname(serverId, userId, nickname),
+  );
+
   socket.on('roles:update', ({ serverId, roles }: { serverId: string; roles: Role[] }) =>
     updateDetails(serverId, (d) => ({ ...d, roles })),
   );
@@ -723,7 +727,16 @@ function applyUserUpdate(user: User) {
       Object.entries(s.details).map(([id, d]) => [
         id,
         d.members.some((m) => m.id === user.id)
-          ? { ...d, members: d.members.map((m) => (m.id === user.id ? { ...m, ...user } : m)) }
+          ? {
+              ...d,
+              members: sortMembers(
+                d.members.map((m) =>
+                  m.id === user.id
+                    ? { ...m, ...user, displayName: m.nickname ?? user.displayName, globalName: user.displayName }
+                    : m,
+                ),
+              ),
+            }
           : d,
       ]),
     );
@@ -765,6 +778,23 @@ export async function deleteRole(roleId: string) {
 export async function moveRole(serverId: string, roleId: string, direction: 'up' | 'down') {
   const { roles } = await api<{ roles: Role[] }>(`/roles/${roleId}/move`, { method: 'POST', body: { direction } });
   updateDetails(serverId, (d) => ({ ...d, roles }));
+}
+
+function applyNickname(serverId: string, userId: string, nickname: string | null) {
+  updateDetails(serverId, (d) => ({
+    ...d,
+    members: sortMembers(
+      d.members.map((m) => (m.id === userId ? { ...m, nickname, displayName: nickname ?? m.globalName } : m)),
+    ),
+  }));
+}
+
+export async function setNickname(serverId: string, userId: string, nickname: string | null) {
+  const res = await api<{ nickname: string | null }>(`/servers/${serverId}/members/${userId}/nickname`, {
+    method: 'PATCH',
+    body: { nickname },
+  });
+  applyNickname(serverId, userId, res.nickname);
 }
 
 export async function setMemberRoles(serverId: string, userId: string, roleIds: string[]) {

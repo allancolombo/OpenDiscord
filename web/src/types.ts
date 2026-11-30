@@ -6,7 +6,12 @@ export interface User {
   avatarUrl: string | null;
 }
 
+/** Dentro de um servidor, `displayName` já vem com o apelido aplicado. */
 export interface Member extends User {
+  /** apelido neste servidor */
+  nickname: string | null;
+  /** nome de exibição da conta (sem apelido) */
+  globalName: string;
   online: boolean;
   joinedAt: number;
   roleIds: string[];

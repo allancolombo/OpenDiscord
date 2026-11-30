@@ -6,6 +6,7 @@ import { removeMember } from '../membership.js';
 import { ALL_PERMISSIONS } from '../perm-flags.js';
 import {
   getAccess,
+  has,
   outranks,
   Perm,
   requireGrantable,
@@ -174,6 +175,41 @@ rolesRouter.put('/servers/:id/members/:userId/roles', async (req, res) => {
   rt.emitToServer(serverId, 'member:update', { serverId, userId: targetId, roleIds: finalIds });
   await rt.enforceVoicePermissions(serverId);
   res.json({ roleIds: finalIds });
+});
+
+// --- Apelidos ---------------------------------------------------------------
+
+rolesRouter.patch('/servers/:id/members/:userId/nickname', async (req, res) => {
+  const serverId = param(req, 'id');
+  const targetId = param(req, 'userId');
+  const me = currentUserId(req);
+  const { nickname: raw } = parse(
+    z.object({
+      nickname: z
+        .string()
+        .trim()
+        .max(32, 'O apelido pode ter no máximo 32 caracteres')
+        .regex(/^[^\r\n\t]*$/, 'O apelido não pode ter quebras de linha')
+        .nullable(),
+    }),
+    req.body,
+  );
+  const nickname = raw ? raw : null;
+  const actor = await requireMember(serverId, me);
+  if (targetId === me) {
+    if (!has(actor, Perm.CHANGE_NICKNAME)) throw new HttpError(403, 'Você não tem permissão para mudar seu apelido.');
+  } else {
+    if (!has(actor, Perm.MANAGE_NICKNAMES)) throw new HttpError(403, 'Você não tem permissão para gerenciar apelidos.');
+    const target = await getAccess(serverId, targetId);
+    if (!target) throw new HttpError(404, 'Membro não encontrado');
+    if (!outranks(actor, target)) {
+      throw new HttpError(403, 'Você só pode mudar o apelido de quem está abaixo de você na hierarquia.');
+    }
+  }
+  const n = await q.run('UPDATE members SET nickname = $3 WHERE server_id = $1 AND user_id = $2', serverId, targetId, nickname);
+  if (!n) throw new HttpError(404, 'Membro não encontrado');
+  rt.emitToServer(serverId, 'member:nickname', { serverId, userId: targetId, nickname });
+  res.json({ nickname });
 });
 
 // --- Moderação --------------------------------------------------------------

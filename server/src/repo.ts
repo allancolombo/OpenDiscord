@@ -88,6 +88,17 @@ export const toPublicUser = (
   avatarUrl: mediaUrl(u.avatar_id),
 });
 
+/**
+ * Dentro de um servidor, `displayName` já vem com o apelido aplicado; o nome de exibição
+ * da conta fica em `globalName`.
+ */
+export const toMember = (u: PublicUser, nickname: string | null) => ({
+  ...u,
+  displayName: nickname ?? u.displayName,
+  globalName: u.displayName,
+  nickname,
+});
+
 export const toServer = (s: ServerRow) => ({
   id: s.id,
   name: s.name,
@@ -189,20 +200,26 @@ export async function listMembers(serverId: string, isOnline: (userId: string) =
   const rows = await q.all<
     Pick<UserRow, 'id' | 'username' | 'display_name' | 'avatar_color' | 'avatar_id'> & {
       joined_at: number;
+      nickname: string | null;
       role_ids: string[];
     }
   >(
-    `SELECT u.id, u.username, u.display_name, u.avatar_color, u.avatar_id, m.joined_at,
+    `SELECT u.id, u.username, u.display_name, u.avatar_color, u.avatar_id, m.joined_at, m.nickname,
             COALESCE(array_agg(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}') AS role_ids
        FROM members m
        JOIN users u ON u.id = m.user_id
        LEFT JOIN member_roles mr ON mr.server_id = m.server_id AND mr.user_id = m.user_id
       WHERE m.server_id = $1
-      GROUP BY u.id, m.joined_at
-      ORDER BY lower(u.display_name)`,
+      GROUP BY u.id, m.joined_at, m.nickname
+      ORDER BY lower(COALESCE(m.nickname, u.display_name))`,
     serverId,
   );
-  return rows.map((r) => ({ ...toPublicUser(r), joinedAt: r.joined_at, roleIds: r.role_ids, online: isOnline(r.id) }));
+  return rows.map((r) => ({
+    ...toMember(toPublicUser(r), r.nickname),
+    joinedAt: r.joined_at,
+    roleIds: r.role_ids,
+    online: isOnline(r.id),
+  }));
 }
 
 /** Reações agrupadas por emoji, na ordem em que cada emoji apareceu. */

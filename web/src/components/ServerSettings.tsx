@@ -11,6 +11,7 @@ import {
   removeServerIcon,
   renameServer,
   setMemberRoles,
+  setNickname,
   unbanMember,
   updateRole,
   uploadServerIcon,
@@ -393,7 +394,11 @@ function MembersTab({ details, access }: { details: ServerDetails; access: Acces
   const [openId, setOpenId] = useState<string | null>(null);
   const q = query.trim().toLowerCase();
   const list = details.members.filter(
-    (m) => !q || m.displayName.toLowerCase().includes(q) || m.username.toLowerCase().includes(q),
+    (m) =>
+      !q ||
+      m.displayName.toLowerCase().includes(q) ||
+      m.globalName.toLowerCase().includes(q) ||
+      m.username.toLowerCase().includes(q),
   );
 
   return (
@@ -468,6 +473,7 @@ function MemberManager({
   const canKick = !isSelf && can(access, Perm.KICK_MEMBERS) && above;
   const canBan = !isSelf && can(access, Perm.BAN_MEMBERS) && above;
   const canDisconnect = inVoice && (isSelf || (can(access, Perm.MOVE_MEMBERS) && above));
+  const canNick = isSelf ? can(access, Perm.CHANGE_NICKNAME) : can(access, Perm.MANAGE_NICKNAMES) && above;
 
   async function toggleRole(role: Role, on: boolean) {
     const next = on ? [...member.roleIds, role.id] : member.roleIds.filter((id) => id !== role.id);
@@ -487,12 +493,13 @@ function MemberManager({
     }
   }
 
-  if (!canRoles && !canKick && !canBan && !canDisconnect) {
+  if (!canRoles && !canKick && !canBan && !canDisconnect && !canNick) {
     return quiet ? null : <p className="dim small member-manager">Você não pode gerenciar esta pessoa.</p>;
   }
 
   return (
     <div className="member-manager">
+      {canNick && <NicknameField serverId={serverId} member={member} />}
       {canRoles && (
         <div className="field">
           <span>Cargos</span>
@@ -637,7 +644,9 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           <div className="member-card-name" style={{ color: roleColor(details, member) }}>
             {member.displayName} {isOwner && <Crown size={16} className="owner-crown" />}
           </div>
-          <div className="dim">@{member.username}</div>
+          <div className="dim">
+            {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
+          </div>
           <div className="dim small">
             {isOwner ? 'Dono do servidor · ' : ''}Membro desde {formatDateTime(member.joinedAt)}
           </div>
@@ -651,5 +660,54 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
       </div>
       <MemberManager details={details} member={member} access={access} quiet />
     </Modal>
+  );
+}
+
+function NicknameField({ serverId, member }: { serverId: string; member: Member }) {
+  const [value, setValue] = useState(member.nickname ?? '');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setValue(member.nickname ?? ''), [member.nickname]);
+  const changed = value.trim() !== (member.nickname ?? '');
+
+  async function save(next: string) {
+    setBusy(true);
+    try {
+      await setNickname(serverId, member.id, next.trim() || null);
+      toast(next.trim() ? 'Apelido salvo.' : 'Apelido removido.');
+    } catch (err) {
+      toast(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="field nickname-field"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (changed) void save(value);
+      }}
+    >
+      <span>Apelido neste servidor</span>
+      <div className="nickname-row">
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={member.globalName}
+          maxLength={32}
+          disabled={busy}
+          aria-label="Apelido neste servidor"
+        />
+        <button className="btn primary" disabled={busy || !changed}>
+          Salvar
+        </button>
+        {member.nickname && (
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => void save('')}>
+            Remover
+          </button>
+        )}
+      </div>
+    </form>
   );
 }

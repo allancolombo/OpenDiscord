@@ -152,4 +152,13 @@ CREATE INDEX attachments_pending_idx ON attachments (created_at) WHERE message_i
 UPDATE roles SET permissions = permissions | 16384 WHERE is_default;
 `,
   },
+  {
+    version: 5,
+    name: 'apelidos',
+    sql: `
+ALTER TABLE members ADD COLUMN nickname TEXT;
+-- Mudar o próprio apelido (1 << 15) passa a valer para todos em todos os servidores.
+UPDATE roles SET permissions = permissions | 32768 WHERE is_default;
+`,
+  },
 ];

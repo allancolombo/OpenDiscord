@@ -19,8 +19,7 @@ import {
   toServer,
   type ChannelRow,
   type ChannelType,
-  type ServerRow,
-} from '../repo.js';
+  type ServerRow, toMember } from '../repo.js';
 import { rawImage } from './profile.js';
 
 export const serversRouter = Router();
@@ -151,7 +150,7 @@ serversRouter.post('/servers/join', async (req, res) => {
     rt.addUserToServerRoom(me, server.id);
     rt.emitToServer(server.id, 'member:join', {
       serverId: server.id,
-      member: { ...toPublicUser((await getUser(me))!), joinedAt: now, roleIds: [], online: rt.isOnline(me) },
+      member: { ...toMember(toPublicUser((await getUser(me))!), null), joinedAt: now, roleIds: [], online: rt.isOnline(me) },
     });
     rt.emitToUser(me, 'server:added', toServer(server));
   }

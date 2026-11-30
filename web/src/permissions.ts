@@ -22,6 +22,8 @@ export const Perm = {
   MOVE_MEMBERS: 1 << 12,
   ADD_REACTIONS: 1 << 13,
   ATTACH_FILES: 1 << 14,
+  CHANGE_NICKNAME: 1 << 15,
+  MANAGE_NICKNAMES: 1 << 16,
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Perm).reduce((acc, bit) => acc | bit, 0);
@@ -43,6 +45,7 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
       },
       { flag: Perm.MANAGE_CHANNELS, label: 'Gerenciar canais', detail: 'Criar, renomear e excluir canais.' },
       { flag: Perm.CREATE_INVITE, label: 'Convidar pessoas', detail: 'Ver e compartilhar o link de convite.' },
+      { flag: Perm.CHANGE_NICKNAME, label: 'Mudar o próprio apelido', detail: 'Usar um nome diferente neste servidor.' },
     ],
   },
   {
@@ -51,6 +54,11 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
       { flag: Perm.KICK_MEMBERS, label: 'Expulsar membros', detail: 'Remover do servidor (pode voltar com convite).' },
       { flag: Perm.BAN_MEMBERS, label: 'Banir membros', detail: 'Remover e impedir que volte.' },
       { flag: Perm.MOVE_MEMBERS, label: 'Desconectar membros', detail: 'Tirar outras pessoas de uma chamada.' },
+      {
+        flag: Perm.MANAGE_NICKNAMES,
+        label: 'Gerenciar apelidos',
+        detail: 'Mudar ou remover o apelido de quem está abaixo na hierarquia.',
+      },
     ],
   },
   {

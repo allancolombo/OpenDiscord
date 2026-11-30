@@ -105,7 +105,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 
 ## Funcionalidades
 
-- Contas com usuário/senha (scrypt + JWT), **foto de perfil** e nome de exibição
+- Contas com usuário/senha (scrypt + JWT), **foto de perfil**, nome de exibição e apelido por servidor
 - Servidores com **ícone** e convite por código ou link (`/?convite=CODIGO`)
 - **Cargos com permissões** (estilo Discord): `@everyone`, cargos com cor, ordem e destaque na lista de membros; expulsar, banir/desbanir e desconectar da chamada
 - Canais de texto: histórico com rolagem infinita, responder, reações, seletor de emoji, anexos (arrastar, colar ou escolher), editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
@@ -121,6 +121,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 | Gerenciar cargos | Criar/editar/atribuir cargos **abaixo** do próprio cargo mais alto |
 | Gerenciar canais | Criar, renomear e excluir canais |
 | Convidar pessoas | Ver o link de convite |
+| Mudar o próprio apelido / Gerenciar apelidos | Usar um nome só neste servidor / mudar o de quem está abaixo |
 | Expulsar / Banir / Desconectar membros | Moderação, só sobre quem está abaixo na hierarquia |
 | Enviar mensagens / Gerenciar mensagens | Escrever / apagar mensagens de outros e limpar reações |
 | Anexar arquivos | Enviar imagens, vídeos e outros arquivos |

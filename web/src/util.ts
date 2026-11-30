@@ -3,9 +3,15 @@ export function cls(...parts: Array<string | false | null | undefined>): string 
 }
 
 export function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  // Só letras e números contam (emoji e símbolos no nome ou apelido ficam de fora),
+  // e por ponto de código, para não cortar caracteres ao meio.
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .map((w) => Array.from(w).filter((c) => /[\p{L}\p{N}]/u.test(c)))
+    .filter((w) => w.length > 0);
   if (words.length === 0) return '?';
-  if (words.length === 1) return words[0]!.slice(0, 2).toUpperCase();
+  if (words.length === 1) return words[0]!.slice(0, 2).join('').toUpperCase();
   return (words[0]![0]! + words[1]![0]!).toUpperCase();
 }
 
