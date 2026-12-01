@@ -83,6 +83,10 @@ export interface RoleRow {
 }
 
 interface MessageRow {
+  webhook_id: string | null;
+  webhook_name: string | null;
+  webhook_avatar_url: string | null;
+  r_webhook_avatar_url: string | null;
   id: number;
   channel_id: string;
   server_id: string | null;
@@ -234,13 +238,16 @@ function toReply(m: MessageRow) {
     id: m.reply_to_id,
     deleted: false as const,
     content: m.r_content!.slice(0, REPLY_SNIPPET_LENGTH),
-    author: toPublicUser({
-      id: m.r_author_id,
-      username: m.r_username!,
-      display_name: m.r_display_name!,
-      avatar_color: m.r_avatar_color!,
-      avatar_id: m.r_avatar_id,
-    }),
+    author: {
+      ...toPublicUser({
+        id: m.r_author_id,
+        username: m.r_username!,
+        display_name: m.r_display_name!,
+        avatar_color: m.r_avatar_color ?? '#5b8cff',
+        avatar_id: m.r_avatar_id,
+      }),
+      avatarUrl: m.r_webhook_avatar_url ?? mediaUrl(m.r_avatar_id),
+    },
   };
 }
 
@@ -251,7 +258,14 @@ const toMessage = (m: MessageRow) => ({
   content: m.content,
   createdAt: m.created_at,
   editedAt: m.edited_at,
-  author: toPublicUser({
+  webhookId: m.webhook_id,
+  author: m.webhook_id ? {
+    id: m.author_id,
+    username: 'webhook',
+    displayName: m.webhook_name!,
+    avatarColor: '#5b8cff',
+    avatarUrl: m.webhook_avatar_url,
+  } : toPublicUser({
     id: m.author_id,
     username: m.username,
     display_name: m.display_name,
@@ -347,19 +361,20 @@ export async function getReactions(messageId: number): Promise<{ emoji: string; 
 }
 
 const MESSAGE_SELECT = `
-  SELECT m.id, m.channel_id, c.server_id, m.author_id, m.content, m.created_at, m.edited_at,
+  SELECT m.id, m.channel_id, c.server_id, COALESCE(m.author_id, 'webhook:' || m.webhook_id) AS author_id, m.content, m.created_at, m.edited_at,
+         m.webhook_id, m.webhook_name, m.webhook_avatar_url, r.webhook_avatar_url AS r_webhook_avatar_url,
          u.username, u.display_name, u.avatar_color, u.avatar_id, u.deleted_at,
          m.reply_to_id, m.reply_mention, m.mention_users, m.mention_roles, m.mention_everyone,
          m.embeds, m.embeds_suppressed, m.type, m.pinned_at,
-         r.author_id AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,
-         ru.username AS r_username, ru.display_name AS r_display_name,
+         COALESCE(r.author_id, 'webhook:' || r.webhook_id) AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,
+         COALESCE(ru.username, 'webhook') AS r_username, COALESCE(r.webhook_name, ru.display_name) AS r_display_name,
          ru.avatar_color AS r_avatar_color, ru.avatar_id AS r_avatar_id,
          ${REACTIONS_SQL.replace('$$MID$$', 'm.id')} AS reactions,
          COALESCE((SELECT json_agg(json_build_object('id', a.id, 'filename', a.filename, 'mime', a.mime, 'size', a.size)
                                    ORDER BY a.position)
                      FROM attachments a WHERE a.message_id = m.id), '[]'::json) AS attachments
     FROM messages m
-    JOIN users u ON u.id = m.author_id
+    LEFT JOIN users u ON u.id = m.author_id
     JOIN channels c ON c.id = m.channel_id
     LEFT JOIN messages r ON r.id = m.reply_to_id
     LEFT JOIN users ru ON ru.id = r.author_id`;

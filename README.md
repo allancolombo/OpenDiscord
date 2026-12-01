@@ -146,6 +146,25 @@ O dono do servidor tem tudo e não pode ser alvo de ninguém. Ninguém concede u
 
 No build de produção o app desativa o menu do clique direito (fora de campos de texto) e os atalhos do DevTools (F12, Ctrl+Shift+I/J/C, Ctrl+U). Isso só **dificulta** o acesso casual: qualquer pessoa ainda abre o DevTools pelo menu do navegador. A segurança real está nas validações do servidor. Em `npm run dev` o bloqueio fica desligado.
 
+## Webhooks de entrada
+
+Em **Configurações do servidor → Webhooks**, quem tem **Gerenciar servidor** pode criar
+um endereço secreto para um canal de texto. Copie-o na criação ou renove para obter outro.
+A renovação e a revogação invalidam o endereço anterior; as mensagens antigas são mantidas.
+
+O sistema externo envia `POST` com `Content-Type: application/json` para esse endereço:
+
+```json
+{"content":"Build concluído", "username":"Integração CI", "avatar_url":"https://exemplo.com/avatar.png"}
+```
+
+`content` é obrigatório (até 2000 caracteres); nome e avatar são opcionais. O endereço
+dispensa login e deve ser tratado como uma senha. O segredo é armazenado apenas como hash.
+São permitidos 10 webhooks por canal e 8 mensagens por 5 segundos por webhook; o erro 429
+informa `Retry-After` em segundos. Menções dessas mensagens não enviam notificações.
+Os detalhes e os testes reproduzíveis estão em `docs/specs/B1-webhooks-de-entrada.md`
+e `tests/README.md`.
+
 ## Arquitetura
 
 ```

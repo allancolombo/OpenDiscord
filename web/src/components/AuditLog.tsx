@@ -22,6 +22,7 @@ const ACTION_FILTERS: { value: string; label: string }[] = [
   { value: 'message.', label: 'Mensagens' },
   { value: 'emoji.', label: 'Emojis' },
   { value: 'invite.', label: 'Convites' },
+  { value: 'webhook.', label: 'Webhooks' },
   { value: 'automod.', label: 'Filtro automático' },
 ];
 
@@ -181,6 +182,12 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
       return { text: change(e, 'icon')?.new ? 'trocou o ícone do servidor' : 'removeu o ícone do servidor', lines };
     case 'server.invite':
       return { text: 'gerou um novo link de convite (o antigo parou de funcionar)', lines };
+    case 'webhook.create':
+      return { text: <>criou o webhook {b(target.name ?? '?')}</>, lines };
+    case 'webhook.rotate':
+      return { text: <>renovou o endereço do webhook {b(target.name ?? '?')}</>, lines };
+    case 'webhook.delete':
+      return { text: <>revogou o webhook {b(target.name ?? '?')}</>, lines };
     case 'invite.create': {
       const age = Number(change(e, 'maxAge')?.new ?? 0);
       const uses = Number(change(e, 'maxUses')?.new ?? 0);

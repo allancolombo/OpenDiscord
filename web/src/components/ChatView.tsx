@@ -459,6 +459,8 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
           !newDay &&
           (prev.type ?? 'default') === 'default' &&
           prev.author.id === m.author.id &&
+          prev.author.displayName === m.author.displayName &&
+          prev.author.avatarUrl === m.author.avatarUrl &&
           m.createdAt - prev.createdAt < 5 * 60_000;
         const showNew =
           newMarker !== undefined && m.id > newMarker && m.author.id !== me.id && !(prev && prev.id > newMarker && prev.author.id !== me.id) && !firstNewShown.done;
@@ -588,7 +590,7 @@ function MessageRow({
     ? () => openModal({ type: 'member', serverId: message.serverId, userId: member.id })
     : undefined;
   const rowRef = useRef<HTMLDivElement>(null);
-  const authorMenu = contextMenuProps(() => memberMenu(author, message.serverId), author.displayName);
+  const authorMenu = contextMenuProps(() => message.webhookId ? [] : memberMenu(author, message.serverId), author.displayName);
   const copy = (text: string, done: string) =>
     void navigator.clipboard
       .writeText(text)
@@ -663,6 +665,7 @@ function MessageRow({
             <button className="msg-author" style={{ color: nameColor }} onClick={openProfile} disabled={!openProfile} {...authorMenu}>
               {author.displayName}
             </button>
+            {message.webhookId && <span className="webhook-badge">WEBHOOK</span>}
             <span className="msg-time">{formatDateTime(message.createdAt)}</span>
             {message.pinned && (
               <span className="msg-pinned" title="Mensagem fixada">
@@ -1681,7 +1684,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
             Respondendo a <strong>{details.members.find((m) => m.id === replying.message.author.id)?.displayName ?? replying.message.author.displayName}</strong>
           </span>
           <div className="spacer" />
-          {replying.message.author.id !== me?.id && (
+          {replying.message.author.id !== me?.id && !replying.message.webhookId && (
             <button
               className={cls('reply-mention', replying.mention && 'on')}
               onClick={() => setReplying(channel.id, { ...replying, mention: !replying.mention })}
