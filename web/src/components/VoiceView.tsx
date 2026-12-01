@@ -46,6 +46,8 @@ import { VoiceStateIcon } from './ChannelSidebar';
 import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { VoiceUserPopover } from './VoiceUserPopover';
+import { contextMenuProps } from './ContextMenu';
+import { voiceMemberMenu } from './menus';
 import { MobileMenuButton } from './MobileMenuButton';
 
 interface TileData {
@@ -236,6 +238,8 @@ function Tile({
   return (
     <div
       ref={ref}
+      // Botão direito no quadro de outra pessoa: o mesmo menu da lista do canal (com o volume).
+      {...(!isSelf && member ? contextMenuProps(() => voiceMemberMenu(member, p), name) : {})}
       className={cls('tile', kind, speaking && kind === 'user' && 'speaking', focused && 'focused')}
       onClick={onClick}
       title={focused ? 'Clique para sair do destaque' : 'Clique para destacar'}

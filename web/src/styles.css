@@ -5774,6 +5774,12 @@ img.emoji-footer-big.custom {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
   outline: none;
 }
+.context-menu-custom {
+  padding: 6px 10px 8px;
+}
+.context-menu-custom .user-volume {
+  min-width: 0;
+}
 .context-menu-title {
   padding: 4px 10px 6px;
   font-size: 12px;

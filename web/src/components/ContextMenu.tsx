@@ -8,6 +8,8 @@ import { cls } from '../util';
 
 export type MenuEntry =
   | { label: string; icon?: ReactNode; onClick: () => void; danger?: boolean; hint?: string }
+  /** Conteúdo próprio dentro do menu (ex.: o controle de volume). Não fecha o menu ao usar. */
+  | { key: string; content: ReactNode }
   | 'sep'
   | null
   | false
@@ -117,7 +119,8 @@ export function ContextMenuHost() {
   }, [open]);
 
   if (!open) return null;
-  const actions = open.items.map((it, i) => (it === 'sep' ? -1 : i)).filter((i) => i >= 0);
+  // As setas percorrem só os itens clicáveis (o conteúdo próprio usa as setas para si).
+  const actions = open.items.map((it, i) => (it === 'sep' || 'content' in it ? -1 : i)).filter((i) => i >= 0);
   const move = (dir: 1 | -1) => {
     const at = actions.indexOf(focus);
     const next = actions[(at + dir + actions.length) % actions.length] ?? -1;
@@ -151,6 +154,15 @@ export function ContextMenuHost() {
       {open.items.map((it, i) =>
         it === 'sep' ? (
           <div key={i} className="menu-sep" role="separator" />
+        ) : 'content' in it ? (
+          <div
+            key={it.key}
+            className="context-menu-custom"
+            // O slider usa as setas; só o Esc sobe para fechar o menu.
+            onKeyDown={(e) => e.key !== 'Escape' && e.stopPropagation()}
+          >
+            {it.content}
+          </div>
         ) : (
           <button
             key={i}

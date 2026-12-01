@@ -53,7 +53,7 @@ import { useVoice } from '../voice/store';
 import type { NetLevel, NetStat } from '../voice/netStats';
 import { Avatar } from './Avatar';
 import { contextMenuProps } from './ContextMenu';
-import { channelMenu, memberMenu } from './menus';
+import { channelMenu, voiceMemberMenu } from './menus';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
@@ -578,7 +578,8 @@ function VoiceChannelItem({
             return (
               <li
                 key={p.socketId}
-                {...(m ? contextMenuProps(() => memberMenu(m, channel.serverId), m.displayName) : {})}
+                // Botão direito: volume da pessoa (e da live) no topo do menu.
+                {...(m ? contextMenuProps(() => voiceMemberMenu(m, p), m.displayName) : {})}
                 className={cls('voice-user', p.screen && 'streaming', pop?.socketId === p.socketId && 'open')}
                 // Clicar no nome de outra pessoa abre o volume dela (e "assistir", se estiver ao vivo).
                 onClick={(e) => {

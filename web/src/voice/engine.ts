@@ -37,6 +37,7 @@ import {
   type InputMode,
 } from './settings';
 import { idleVoice, useVoice } from './store';
+import { useUserAudio, userAudioOf } from './userAudio';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
@@ -1120,9 +1121,24 @@ function ensureMeter(owner: string, track: MediaStreamTrack) {
   meters.set(key, { owner, track, source, analyser, data: new Uint8Array(analyser.fftSize), lastLoud: 0 });
 }
 
+/**
+ * Só acende como "falando" quem eu de fato ouço: nada de verde para quem aparece
+ * mutado/ensurdecido na chamada, nem para quem eu silenciei ou deixei com volume 0.
+ * (A própria pessoa já não acende mutada: a faixa dela fica desligada.)
+ */
+function audibleToMe(socketId: string, selfId: string | undefined) {
+  if (socketId === selfId) return true;
+  const p = findParticipant(socketId);
+  if (!p) return true;
+  if (p.muted || p.deafened || p.serverMuted || p.serverDeafened) return false;
+  const ua = userAudioOf(useUserAudio.getState(), p.userId);
+  return !ua.muted && ua.volume > 0;
+}
+
 function tickSpeaking() {
   const now = performance.now();
   const loud: Record<string, boolean> = {};
+  const selfId = getSocket()?.id;
   for (const [key, m] of meters) {
     if (m.track.readyState === 'ended') {
       m.source.disconnect();
@@ -1137,9 +1153,8 @@ function tickSpeaking() {
     }
     const rms = Math.sqrt(sum / m.data.length);
     if (rms > 0.03 && m.track.enabled) m.lastLoud = now;
-    if (now - m.lastLoud < 300) loud[m.owner] = true;
+    if (now - m.lastLoud < 300 && audibleToMe(m.owner, selfId)) loud[m.owner] = true;
   }
-  const selfId = getSocket()?.id;
   if (selfId && loud[selfId]) lastVoiceActivity = Date.now();
   checkAfk();
   const prev = state().speaking;
