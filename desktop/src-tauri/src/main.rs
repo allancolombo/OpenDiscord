@@ -1,0 +1,224 @@
+// Sem janela de console no build de release.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    webview::NewWindowResponse,
+    AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags, WindowExt};
+use url::Url;
+
+/// Servidor que o app abre. Dá para trocar com a variável OPENDISCORD_URL
+/// (ex.: `http://localhost:3001` para testar contra o servidor local).
+const DEFAULT_URL: &str = "https://servidor-opendiscord.ul1ge4.easypanel.host";
+const MAIN: &str = "main";
+
+/// Chromium no WebView2: mantém o padrão do wry e libera som sem clique
+/// (sons de entrar/sair, mensagem nova) e evita que o app seja "congelado"
+/// quando a janela está minimizada ou na bandeja durante uma chamada.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --autoplay-policy=no-user-gesture-required \
+    --disable-background-timer-throttling \
+    --disable-backgrounding-occluded-windows \
+    --disable-renderer-backgrounding";
+
+/// Tamanho, posição e maximizado são lembrados; a visibilidade não
+/// (senão quem saiu pela bandeja abriria com a janela escondida).
+fn window_state_flags() -> StateFlags {
+    StateFlags::all() - StateFlags::VISIBLE
+}
+
+fn server_url() -> Url {
+    std::env::var("OPENDISCORD_URL")
+        .ok()
+        .and_then(|s| Url::parse(s.trim()).ok())
+        .filter(|u| matches!(u.scheme(), "https" | "http"))
+        .unwrap_or_else(|| Url::parse(DEFAULT_URL).expect("DEFAULT_URL válida"))
+}
+
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.origin() == b.origin()
+}
+
+/// Abre no navegador padrão. Só http(s) e mailto: outros esquemas vindos
+/// de uma página poderiam disparar programas instalados.
+fn open_outside<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    if matches!(url.scheme(), "http" | "https" | "mailto") {
+        let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    }
+}
+
+fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
+    let server = server_url();
+
+    let nav_app = app.clone();
+    let nav_server = server.clone();
+    let popup_app = app.clone();
+
+    let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(server.clone()))
+        .title("OpenDiscord")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(940.0, 560.0)
+        .center()
+        .visible(false)
+        .background_color(tauri::window::Color(0x0d, 0x0f, 0x14, 0xff))
+        .additional_browser_args(BROWSER_ARGS)
+        // Navegar para fora do servidor abre o navegador em vez de trocar o app.
+        .on_navigation(move |url| {
+            if same_origin(url, &nav_server) || matches!(url.scheme(), "about" | "blob" | "data") {
+                return true;
+            }
+            open_outside(&nav_app, url);
+            false
+        })
+        // Links com target=_blank (anexos, prévias, links nas mensagens) vão
+        // para o navegador padrão.
+        .on_new_window(move |url, _features| {
+            open_outside(&popup_app, &url);
+            NewWindowResponse::Deny
+        })
+        .on_document_title_changed(|window, title| {
+            let _ = window.set_title(if title.trim().is_empty() { "OpenDiscord" } else { &title });
+        })
+        .build()?;
+
+    #[cfg(windows)]
+    {
+        let origin = server.origin();
+        let _ = window.with_webview(move |webview| windows_permissions::install(webview, origin));
+    }
+
+    let _ = window.restore_state(window_state_flags());
+    window.show()?;
+    window.set_focus()?;
+    Ok(window)
+}
+
+fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Abrir OpenDiscord", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Sair do OpenDiscord", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("OpenDiscord")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        // Abrir o atalho de novo só traz a janela existente para frente.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(window_state_flags())
+                .skip_initial_state(MAIN)
+                .build(),
+        )
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let handle = app.handle();
+            build_tray(handle)?;
+            build_main_window(handle)?;
+            Ok(())
+        })
+        // Fechar a janela manda para a bandeja (como o Discord); a chamada de
+        // voz continua. Para sair de verdade: bandeja > Sair.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == MAIN {
+                    let _ = window.app_handle().save_window_state(window_state_flags());
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("erro ao iniciar o OpenDiscord");
+}
+
+/// Microfone, câmera e notificações: liberados sem pergunta só para o
+/// servidor do app; qualquer outra origem (ex.: um iframe) é negada.
+#[cfg(windows)]
+mod windows_permissions {
+    use tauri::webview::PlatformWebview;
+    use url::{Origin, Url};
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY,
+            COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+            COREWEBVIEW2_PERMISSION_KIND_WINDOW_MANAGEMENT, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+            COREWEBVIEW2_PERMISSION_STATE_DENY,
+        },
+        PermissionRequestedEventHandler,
+    };
+    use windows::core::PWSTR;
+
+    pub fn install(webview: PlatformWebview, origin: Origin) {
+        unsafe {
+            let Ok(core) = webview.controller().CoreWebView2() else {
+                return;
+            };
+            let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+
+                let mut uri = PWSTR::null();
+                args.Uri(&mut uri)?;
+                let uri = webview2_com::take_pwstr(uri);
+                let trusted = Url::parse(&uri).map(|u| u.origin() == origin).unwrap_or(false);
+                if !trusted {
+                    return args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY);
+                }
+
+                let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                args.PermissionKind(&mut kind)?;
+                match kind {
+                    COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                    | COREWEBVIEW2_PERMISSION_KIND_CAMERA
+                    | COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS
+                    | COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ
+                    | COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY
+                    | COREWEBVIEW2_PERMISSION_KIND_WINDOW_MANAGEMENT => {
+                        args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)
+                    }
+                    // O resto (localização etc.) fica com a pergunta padrão.
+                    _ => Ok(()),
+                }
+            }));
+            let mut token = 0i64;
+            let _ = core.add_PermissionRequested(&handler, &mut token);
+        }
+    }
+}

@@ -8,3 +8,4 @@ server/data
 Dockerfile
 docker-compose.yml
 .dockerignore
+desktop

@@ -62,6 +62,27 @@ Para subir o **tunnel do Cloudflare junto**, crie o tunnel no painel Zero Trust,
 docker compose --profile tunnel up -d --build
 ```
 
+## App desktop (Windows, Rust + Tauri)
+
+A pasta `desktop/` tem um app em Rust (Tauri 2 + WebView2) que abre o servidor publicado (`https://servidor-opendiscord.ul1ge4.easypanel.host`) numa janela própria. Precisa do Rust (`rustup`, toolchain MSVC) e do Node.
+
+```powershell
+cd desktop; npm install; npm run build
+```
+
+| Arquivo gerado | O quê |
+|---|---|
+| `desktop/src-tauri/target/release/OpenDiscord.exe` | O app, roda direto (precisa do WebView2, que já vem no Windows 10/11) |
+| `desktop/src-tauri/target/release/bundle/nsis/OpenDiscord_<versão>_x64-setup.exe` | Instalador (por usuário, sem admin; instala o WebView2 se faltar) |
+
+`npm run build:exe` gera só o `.exe`, sem o instalador.
+
+- Microfone, câmera e notificações são liberados sem pergunta, **só para o servidor do app**.
+- Links externos, anexos e prévias abrem no navegador padrão.
+- Fechar a janela manda o app para a bandeja (a chamada de voz continua). Para sair: ícone da bandeja > **Sair do OpenDiscord**.
+- Abrir o app de novo só traz a janela aberta para frente. Tamanho e posição da janela são lembrados.
+- Para apontar para outro servidor sem recompilar, defina `OPENDISCORD_URL` (ex.: `http://localhost:3001`). O padrão fica em `DEFAULT_URL`, em `desktop/src-tauri/src/main.rs`.
+
 ## Publicando com Cloudflare Tunnel
 
 Use o modo produção (ou o Docker acima) e aponte o tunnel para `http://localhost:3001`:
