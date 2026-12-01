@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { findParticipant } from '../state';
 import { applySink } from '../voice/devices';
-import { useUserAudio, userAudioOf } from '../voice/userAudio';
+import { useStreamAudio, useUserAudio, userAudioOf } from '../voice/userAudio';
 import { useVoice } from '../voice/store';
 import { cls } from '../util';
 
@@ -102,27 +102,35 @@ function AudioSink({
   return <audio ref={ref} autoPlay />;
 }
 
-/** Toca o áudio de todos os participantes remotos, em qualquer tela do app. */
+/**
+ * Toca o áudio de todos os participantes remotos, em qualquer tela do app.
+ * A voz segue o volume da pessoa; o áudio da transmissão de tela, o volume da live.
+ */
 export function VoiceAudioLayer() {
   const remotes = useVoice((s) => s.remotes);
   const deafened = useVoice((s) => s.deafened || s.serverDeafened);
   const sinkId = useVoice((s) => s.outputDevice);
   const userAudio = useUserAudio();
+  const streamAudio = useStreamAudio();
   useVoice((s) => s.version);
   useCtxSink(sinkId);
   return (
     <div hidden>
       {Object.entries(remotes).flatMap(([socketId, remote]) => {
-        const ua = userAudioOf(userAudio, findParticipant(socketId)?.userId);
-        return remote.streams.map((stream) => (
-          <AudioSink
-            key={`${socketId}:${stream.id}`}
-            stream={stream}
-            muted={deafened || ua.muted}
-            volume={ua.volume}
-            sinkId={sinkId}
-          />
-        ));
+        const p = findParticipant(socketId);
+        return remote.streams.map((stream) => {
+          const isScreen = !!p?.screenStreamId && stream.id === p.screenStreamId;
+          const ua = userAudioOf(isScreen ? streamAudio : userAudio, p?.userId);
+          return (
+            <AudioSink
+              key={`${socketId}:${stream.id}`}
+              stream={stream}
+              muted={deafened || ua.muted}
+              volume={ua.volume}
+              sinkId={sinkId}
+            />
+          );
+        });
       })}
     </div>
   );

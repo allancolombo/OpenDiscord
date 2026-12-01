@@ -212,6 +212,7 @@ function Tile({
   const ref = useRef<HTMLDivElement>(null);
   const { participant: p, kind, stream, isSelf, member } = tile;
   const videoTrack = stream?.getVideoTracks()[0];
+  const hasAudio = !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
   const wantsVideo = kind === 'screen' ? p.screen : p.camera;
   const showVideo = wantsVideo && !!videoTrack && videoTrack.readyState === 'live';
   const name = member?.displayName ?? 'Usuário';
@@ -260,10 +261,12 @@ function Tile({
           {isSelf && kind === 'user' ? ' (você)' : ''}
         </span>
         {!isSelf && kind === 'user' && <TileNetBadge socketId={p.socketId} />}
-        {!isSelf && kind === 'user' && <UserVolumeBadge userId={p.userId} />}
+        {!isSelf && <UserVolumeBadge userId={p.userId} kind={kind === 'screen' ? 'stream' : 'voice'} />}
       </div>
 
       {!isSelf && kind === 'user' && <TileVolumeButton userId={p.userId} />}
+      {/* A live tem volume próprio, separado da voz de quem transmite. Só aparece se ela tiver áudio. */}
+      {!isSelf && kind === 'screen' && hasAudio && <TileVolumeButton userId={p.userId} kind="stream" />}
 
       <button className="tile-fs" onClick={fullscreen} title="Tela cheia" aria-label="Tela cheia">
         {document.fullscreenElement === ref.current && ref.current ? <Minimize2 size={16} /> : <Maximize2 size={16} />}

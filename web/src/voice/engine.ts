@@ -122,7 +122,7 @@ export async function joinVoice(serverId: string, channelId: string) {
   }
 
   useVoice.setState({ ...idleVoice, status: 'connecting', serverId, channelId, selfId: socket.id ?? null });
-  speakAllowed = can(myAccess(serverId, channelId), Perm.SPEAK);
+  speakAllowed = canSpeakIn(serverId, channelId);
   // 48 kHz é o que o RNNoise espera e o que o WebRTC usa: evita reamostragem.
   audioCtx = new AudioContext({ sampleRate: 48_000, latencyHint: 'interactive' });
   void audioCtx.resume();
@@ -184,6 +184,9 @@ export async function joinVoice(serverId: string, channelId: string) {
     serverDeafened: res.serverDeafened === true,
   });
   applyMicEnabled();
+  // Mutar/desmutar durante o "conectando" não chegou ao servidor (o voice:join já tinha
+  // saído com o estado antigo): manda o estado atual para os outros verem o certo.
+  sendUpdate();
   for (const p of res.peers ?? []) createPeer(p.socketId);
   const queued = pending;
   pending = [];
@@ -193,7 +196,9 @@ export async function joinVoice(serverId: string, channelId: string) {
   playSound('join');
   if (res.serverDeafened) toast('Um moderador ensurdeceu você neste servidor.');
   else if (res.serverMuted) toast('Um moderador silenciou você neste servidor.');
-  else if (!speakAllowed) toast('Seu cargo não permite falar neste servidor: você entrou silenciado.');
+  else if (!speakAllowed && !isAfkChannel(serverId, channelId)) {
+    toast('Seu cargo não permite falar neste servidor: você entrou silenciado.');
+  }
 }
 
 export function leaveVoice() {
@@ -274,6 +279,17 @@ async function reopenMic() {
     return;
   }
   replaceMic(pipe);
+}
+
+/** S6: no canal de ausentes do servidor ninguém fala (o servidor recusa o desmutar). */
+function isAfkChannel(serverId: string | null, channelId: string | null) {
+  if (!serverId || !channelId) return false;
+  return useApp.getState().servers.find((s) => s.id === serverId)?.afkChannelId === channelId;
+}
+
+/** Pode falar neste canal? Mesma regra do servidor: cargo com "Falar" e fora do canal de ausentes. */
+function canSpeakIn(serverId: string | null, channelId: string | null) {
+  return can(myAccess(serverId, channelId), Perm.SPEAK) && !isAfkChannel(serverId, channelId);
 }
 
 /** Microfone bloqueado por fora: cargo sem "Falar" ou moderação do servidor. */
@@ -410,9 +426,12 @@ export async function toggleMute() {
   }
 
   if (!nextMuted && status !== 'idle') {
-    speakAllowed = can(myAccess(serverId, state().channelId), Perm.SPEAK);
+    const channelId = state().channelId;
+    speakAllowed = canSpeakIn(serverId, channelId);
     if (!speakAllowed) {
-      toast('Você não tem permissão para falar neste canal.');
+      // Antes o canal de ausentes passava daqui: o microfone abria, mas o servidor
+      // continuava mostrando a pessoa como silenciada.
+      toast(isAfkChannel(serverId, channelId) ? 'No canal de ausentes ninguém fala.' : 'Você não tem permissão para falar neste canal.');
       return;
     }
   }
@@ -557,9 +576,11 @@ export async function toggleScreen() {
   try {
     // Opções extras do Chrome: não oferecer a própria aba (evita o "espelho infinito")
     // e permitir áudio do sistema/aba. Navegadores que não conhecem ignoram.
+    // restrictOwnAudio: o som do sistema não leva junto o que o próprio app toca
+    // (a voz de quem está na chamada), senão as pessoas se ouvem de volta na live.
     const options = {
       video: screenConstraints(preset),
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true },
       selfBrowserSurface: 'exclude',
       surfaceSwitching: 'include',
       systemAudio: 'include',
@@ -1092,6 +1113,10 @@ export function attachVoiceSocket(socket: Socket) {
     const before = state();
     useVoice.setState({ serverMuted, serverDeafened });
     applyMicEnabled();
+    // O servidor marca "silenciado" ao aplicar a moderação, mas não sabe se a pessoa
+    // estava mutada por conta própria. Ao tirar a moderação, devolve o estado real;
+    // sem isso ela continuava aparecendo silenciada para todos.
+    sendUpdate();
     if (serverDeafened && !before.serverDeafened) {
       playSound('deafen');
       toast('Um moderador ensurdeceu você neste servidor.');
