@@ -4,7 +4,7 @@ import { readLocal, writeLocal } from '../util';
 // Qualidade da transmissão de tela
 // ---------------------------------------------------------------------------
 
-export type StreamQuality = 'saver' | 'balanced' | 'smooth' | 'hd' | 'sharp';
+export type StreamQuality = 'saver' | 'balanced' | 'smooth' | 'hd' | 'max' | 'sharp';
 
 export interface StreamPreset {
   id: StreamQuality;
@@ -22,58 +22,75 @@ export interface StreamPreset {
   hint: 'motion' | 'detail';
 }
 
+/**
+ * Bitrates pensados para um grupo pequeno: a imagem fica nítida mesmo com
+ * movimento. O navegador só usa o teto se a internet aguentar.
+ */
 export const STREAM_PRESETS: StreamPreset[] = [
   {
     id: 'balanced',
     label: 'Equilibrado',
-    detail: '720p · 30 fps — recomendado',
-    width: 1280,
-    height: 720,
+    detail: '1080p · 30 fps — recomendado',
+    width: 1920,
+    height: 1080,
     fps: 30,
-    maxBitrate: 2_500_000,
+    maxBitrate: 5_000_000,
     hint: 'motion',
   },
   {
     id: 'smooth',
     label: 'Fluido',
-    detail: '720p · 60 fps — jogos e vídeos',
-    width: 1280,
-    height: 720,
+    detail: '1080p · 60 fps — jogos e vídeos',
+    width: 1920,
+    height: 1080,
     fps: 60,
-    maxBitrate: 4_000_000,
+    maxBitrate: 8_000_000,
     hint: 'motion',
   },
   {
     id: 'hd',
     label: 'Alta definição',
-    detail: '1080p · 30 fps — exige boa internet',
-    width: 1920,
-    height: 1080,
+    detail: '1440p · 30 fps — telas grandes, exige boa internet',
+    width: 2560,
+    height: 1440,
     fps: 30,
-    maxBitrate: 4_500_000,
+    maxBitrate: 9_000_000,
+    hint: 'motion',
+  },
+  {
+    id: 'max',
+    label: 'Máxima',
+    detail: '1440p · 60 fps — internet muito boa dos dois lados',
+    width: 2560,
+    height: 1440,
+    fps: 60,
+    maxBitrate: 14_000_000,
     hint: 'motion',
   },
   {
     id: 'sharp',
     label: 'Texto nítido',
-    detail: '1080p · 15 fps — código, documentos e slides',
-    width: 1920,
-    height: 1080,
+    detail: '1440p · 15 fps — código, documentos e slides',
+    width: 2560,
+    height: 1440,
     fps: 15,
-    maxBitrate: 2_500_000,
+    maxBitrate: 5_000_000,
     hint: 'detail',
   },
   {
     id: 'saver',
     label: 'Economia',
-    detail: '480p · 30 fps — internet fraca ou muita gente assistindo',
-    width: 854,
-    height: 480,
+    detail: '720p · 30 fps — internet fraca ou muita gente assistindo',
+    width: 1280,
+    height: 720,
     fps: 30,
-    maxBitrate: 900_000,
+    maxBitrate: 1_500_000,
     hint: 'motion',
   },
 ];
+
+/** Áudio da tela (jogo, vídeo, música): bitrate alto, já que não é só voz. */
+export const SCREEN_AUDIO_ENCODING: RTCRtpEncodingParameters = { maxBitrate: 128_000 };
 
 export const presetById = (id: StreamQuality): StreamPreset =>
   STREAM_PRESETS.find((p) => p.id === id) ?? STREAM_PRESETS[0]!;
@@ -123,4 +140,95 @@ export function loadNoiseMode(): NoiseMode {
 }
 
 export const saveQuality = (q: StreamQuality) => writeLocal(QUALITY_KEY, q);
+
+// ---------------------------------------------------------------------------
+// Dispositivos ('' = padrão do sistema)
+// ---------------------------------------------------------------------------
+
+export type DeviceKind = 'input' | 'output' | 'camera';
+const DEVICE_KEYS: Record<DeviceKind, string> = {
+  input: 'opendiscord.device.input',
+  output: 'opendiscord.device.output',
+  camera: 'opendiscord.device.camera',
+};
+
+export const loadDevice = (kind: DeviceKind) => readLocal(DEVICE_KEYS[kind]) ?? '';
+export const saveDevice = (kind: DeviceKind, id: string) => writeLocal(DEVICE_KEYS[kind], id);
 export const saveNoiseMode = (m: NoiseMode) => writeLocal(NOISE_KEY, m);
+
+// ---------------------------------------------------------------------------
+// Modo de entrada: detecção de voz ou apertar para falar (V3)
+// ---------------------------------------------------------------------------
+
+export type InputMode = 'voice' | 'ptt';
+const INPUT_MODE_KEY = 'opendiscord.inputMode';
+const PTT_KEY_KEY = 'opendiscord.pttKey';
+const PTT_DELAY_KEY = 'opendiscord.pttDelay';
+export const DEFAULT_PTT_KEY = 'Backquote';
+export const DEFAULT_PTT_DELAY = 200;
+
+export const loadInputMode = (): InputMode => (readLocal(INPUT_MODE_KEY) === 'ptt' ? 'ptt' : 'voice');
+export const saveInputMode = (m: InputMode) => writeLocal(INPUT_MODE_KEY, m);
+export const loadPttKey = () => readLocal(PTT_KEY_KEY) || DEFAULT_PTT_KEY;
+export const savePttKey = (code: string) => writeLocal(PTT_KEY_KEY, code);
+export function loadPttDelay() {
+  const n = Number(readLocal(PTT_DELAY_KEY));
+  return Number.isFinite(n) && readLocal(PTT_DELAY_KEY) !== null ? Math.min(2000, Math.max(0, n)) : DEFAULT_PTT_DELAY;
+}
+export const savePttDelay = (ms: number) => writeLocal(PTT_DELAY_KEY, String(ms));
+
+const KEY_NAMES: Record<string, string> = {
+  Backquote: '`',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  IntlBackslash: '\\',
+  Semicolon: 'Ç',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: ';',
+  IntlRo: '/',
+  Space: 'Espaço',
+  CapsLock: 'Caps Lock',
+  Tab: 'Tab',
+  Enter: 'Enter',
+  Backspace: 'Backspace',
+  ShiftLeft: 'Shift esquerdo',
+  ShiftRight: 'Shift direito',
+  ControlLeft: 'Ctrl esquerdo',
+  ControlRight: 'Ctrl direito',
+  AltLeft: 'Alt esquerdo',
+  AltRight: 'Alt direito',
+  MetaLeft: 'Meta esquerdo',
+  MetaRight: 'Meta direito',
+  Insert: 'Insert',
+  Delete: 'Delete',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'Page Up',
+  PageDown: 'Page Down',
+  ArrowUp: 'Seta para cima',
+  ArrowDown: 'Seta para baixo',
+  ArrowLeft: 'Seta para a esquerda',
+  ArrowRight: 'Seta para a direita',
+  Pause: 'Pause',
+  ScrollLock: 'Scroll Lock',
+  ContextMenu: 'Menu',
+};
+
+/** Nome legível de um `KeyboardEvent.code` (ou `Mouse4`, `Mouse5`...). */
+export function keyLabel(code: string): string {
+  if (KEY_NAMES[code]) return KEY_NAMES[code]!;
+  let m = /^Key([A-Z])$/.exec(code);
+  if (m) return m[1]!;
+  m = /^Digit(\d)$/.exec(code);
+  if (m) return m[1]!;
+  m = /^Numpad(.+)$/.exec(code);
+  if (m) return `${m[1]} (teclado numérico)`;
+  m = /^Mouse(\d)$/.exec(code);
+  if (m) return `Botão ${m[1]} do mouse`;
+  return code;
+}

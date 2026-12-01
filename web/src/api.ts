@@ -19,15 +19,48 @@ export function setToken(token: string | null) {
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** Corpo da resposta de erro (ex.: `retryAfter` do modo lento). */
+  readonly data?: unknown;
+  constructor(status: number, message: string, data?: unknown) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }
 
 let unauthorizedHandler: (() => void) | null = null;
 export function onUnauthorized(handler: () => void) {
   unauthorizedHandler = handler;
+}
+
+/** Envia um arquivo cru com progresso (fetch não informa progresso de envio). */
+export function uploadFile<T>(path: string, file: File, onProgress: (loaded: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api${path}`);
+    const token = getToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    // Tipo real à parte: com application/octet-stream o servidor nunca tenta ler o corpo como JSON.
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('X-File-Type', file.type || 'application/octet-stream');
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name || 'arquivo'));
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onerror = () => reject(new ApiError(0, 'Não foi possível falar com o servidor.'));
+    xhr.onload = () => {
+      let data: unknown = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        /* sem corpo */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data as T);
+      else {
+        if (xhr.status === 401 && token) unauthorizedHandler?.();
+        reject(new ApiError(xhr.status, (data as { error?: string } | null)?.error ?? `Erro ${xhr.status}`, data));
+      }
+    };
+    xhr.send(file);
+  });
 }
 
 export async function api<T>(

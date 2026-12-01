@@ -1,4 +1,7 @@
 import { useEffect, useRef } from 'react';
+import { findParticipant } from '../state';
+import { applySink } from '../voice/devices';
+import { useUserAudio, userAudioOf } from '../voice/userAudio';
 import { useVoice } from '../voice/store';
 import { cls } from '../util';
 
@@ -22,33 +25,105 @@ export function VideoView({
   return <video ref={ref} className={cls('video', mirror && 'mirror', fit === 'contain' && 'contain')} autoPlay playsInline muted />;
 }
 
-function AudioSink({ stream, muted }: { stream: MediaStream; muted: boolean }) {
+// Um único AudioContext toca todas as vozes: permite volume acima de 100% (ganho)
+// e, onde o navegador deixa, escolher a saída de áudio.
+let playbackCtx: AudioContext | null = null;
+function getPlaybackCtx(): AudioContext {
+  playbackCtx ??= new AudioContext({ latencyHint: 'interactive' });
+  if (playbackCtx.state === 'suspended') void playbackCtx.resume();
+  return playbackCtx;
+}
+
+const ctxCanPickSink = () => typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
+
+function useCtxSink(sinkId: string) {
+  useEffect(() => {
+    if (!ctxCanPickSink()) return;
+    const ctx = getPlaybackCtx() as AudioContext & { setSinkId(id: string): Promise<void>; sinkId?: string };
+    if (ctx.sinkId === sinkId) return;
+    void ctx.setSinkId(sinkId).catch((err) => console.warn('[voz] saída de áudio', err));
+  }, [sinkId]);
+}
+
+function AudioSink({
+  stream,
+  muted,
+  volume,
+  sinkId,
+}: {
+  stream: MediaStream;
+  muted: boolean;
+  volume: number;
+  sinkId: string;
+}) {
   const ref = useRef<HTMLAudioElement>(null);
+  const gain = useRef<GainNode | null>(null);
+  // Sem setSinkId no AudioContext, toca pelo <audio> (volume limitado a 100%) para respeitar a saída escolhida.
+  const viaElement = !!sinkId && !ctxCanPickSink();
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // O <audio> sempre recebe o stream: o Chrome só entrega áudio WebRTC ao Web Audio se ele estiver tocando.
     el.srcObject = stream;
     void el.play().catch(() => {});
+    if (viaElement || !stream.getAudioTracks().length) {
+      return () => {
+        el.srcObject = null;
+      };
+    }
+    const ctx = getPlaybackCtx();
+    const source = ctx.createMediaStreamSource(stream);
+    const node = ctx.createGain();
+    source.connect(node).connect(ctx.destination);
+    gain.current = node;
     return () => {
+      source.disconnect();
+      node.disconnect();
+      gain.current = null;
       el.srcObject = null;
     };
-  }, [stream]);
+    // stream.getAudioTracks().length muda quando a faixa chega depois
+  }, [stream, viaElement, stream.getAudioTracks().length]);
+
   useEffect(() => {
-    if (ref.current) ref.current.muted = muted;
-  }, [muted]);
+    const el = ref.current;
+    if (!el) return;
+    if (viaElement) {
+      el.muted = muted;
+      el.volume = Math.min(1, volume);
+      applySink(el, sinkId);
+    } else {
+      el.muted = true;
+      if (gain.current) gain.current.gain.value = muted ? 0 : volume;
+    }
+  });
+
   return <audio ref={ref} autoPlay />;
 }
 
 /** Toca o áudio de todos os participantes remotos, em qualquer tela do app. */
 export function VoiceAudioLayer() {
   const remotes = useVoice((s) => s.remotes);
-  const deafened = useVoice((s) => s.deafened);
+  const deafened = useVoice((s) => s.deafened || s.serverDeafened);
+  const sinkId = useVoice((s) => s.outputDevice);
+  const userAudio = useUserAudio();
   useVoice((s) => s.version);
+  useCtxSink(sinkId);
   return (
     <div hidden>
-      {Object.entries(remotes).flatMap(([socketId, remote]) =>
-        remote.streams.map((stream) => <AudioSink key={`${socketId}:${stream.id}`} stream={stream} muted={deafened} />),
-      )}
+      {Object.entries(remotes).flatMap(([socketId, remote]) => {
+        const ua = userAudioOf(userAudio, findParticipant(socketId)?.userId);
+        return remote.streams.map((stream) => (
+          <AudioSink
+            key={`${socketId}:${stream.id}`}
+            stream={stream}
+            muted={deafened || ua.muted}
+            volume={ua.volume}
+            sinkId={sinkId}
+          />
+        ));
+      })}
     </div>
   );
 }

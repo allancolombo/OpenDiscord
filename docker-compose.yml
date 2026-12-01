@@ -34,6 +34,11 @@ services:
       PORT: 3001
       DATABASE_URL: postgres://opendiscord:${POSTGRES_PASSWORD:-opendiscord}@postgres:5432/opendiscord
       MAX_VOICE_PARTICIPANTS: 8
+      # Tamanho máximo de cada anexo, em MB
+      MAX_UPLOAD_MB: 25
+    volumes:
+      # Anexos das mensagens (imagens, vídeos, arquivos)
+      - uploads-data:/app/server/data/uploads
       # JWT_SECRET: um-segredo-longo   # se omitido, é gerado e guardado no banco
       # ICE_SERVERS: '[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:turn.seudominio.com:3478","username":"u","credential":"s"}]'
 
@@ -54,3 +59,4 @@ services:
 
 volumes:
   postgres-data:
+  uploads-data:

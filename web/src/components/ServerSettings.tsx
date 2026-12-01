@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Ban as BanIcon, Crown, ImagePlus, LoaderCircle, Lock, PhoneOff, Plus, Search, Trash, UserMinus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban as BanIcon, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MicOff, PhoneOff, Plus, Search, Trash, UserMinus } from 'lucide-react';
 import {
   banMember,
   createRole,
@@ -10,16 +10,28 @@ import {
   moveRole,
   removeServerIcon,
   renameServer,
+  updateSystemSettings,
+  transferServer,
+  loadProfile,
+  uploadEmoji,
+  renameEmoji,
+  deleteEmoji,
+  emojiNameFromFile,
+  MAX_EMOJIS,
   setMemberRoles,
+  setNickname,
   unbanMember,
   updateRole,
   uploadServerIcon,
+  moderateVoice,
+  setMemberTimeout,
 } from '../actions';
 import { pickImageFile } from '../image';
 import {
   accessOf,
   can,
   canManageRole,
+  isTimedOut,
   memberRoles,
   outranks,
   Perm,
@@ -28,11 +40,19 @@ import {
   useAccess,
   type Access,
 } from '../permissions';
-import { closeModal, toast, useApp, type ServerSettingsTab } from '../state';
-import type { Ban, Member, Role, ServerDetails } from '../types';
-import { cls, errorMessage, formatDateTime, initials } from '../util';
+import { closeModal, DM_SERVER, toast, useApp, type ServerSettingsTab } from '../state';
+import type { Ban, CustomEmoji, Member, Role, ServerDetails, UserProfile } from '../types';
+import { customEmojiUrl } from '../markdown';
+import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
+import { UserVolumeControls } from './UserVolume';
+import { AuditLogTab } from './AuditLog';
+import { StatusLine } from './CustomStatus';
+import { BlockButton, FriendButton, MessageButton } from './Friends';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
+import { AutomodTab } from './Automod';
+import { InvitesTab } from './Invites';
+import { presenceOf } from '../presence';
 
 const ROLE_COLORS = [
   '#f0545c', '#ff8a4c', '#f5b83d', '#3ecf8e', '#22b8cf', '#5b8cff',
@@ -60,10 +80,14 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
   const tabs: { id: ServerSettingsTab; label: string }[] = [];
   if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'overview', label: 'Visão geral' });
   if (can(access, Perm.MANAGE_ROLES)) tabs.push({ id: 'roles', label: 'Cargos' });
+  if (can(access, Perm.MANAGE_EMOJIS)) tabs.push({ id: 'emojis', label: 'Emojis' });
   if (can(access, Perm.MANAGE_ROLES) || can(access, Perm.KICK_MEMBERS) || can(access, Perm.BAN_MEMBERS)) {
     tabs.push({ id: 'members', label: 'Membros' });
   }
   if (can(access, Perm.BAN_MEMBERS)) tabs.push({ id: 'bans', label: 'Banimentos' });
+  if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'invites', label: 'Convites' });
+  if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'automod', label: 'Filtro automático' });
+  if (can(access, Perm.VIEW_AUDIT_LOG)) tabs.push({ id: 'audit', label: 'Registro de auditoria' });
   const [tab, setTab] = useState<ServerSettingsTab | undefined>(
     tabs.some((t) => t.id === initialTab) ? initialTab : tabs[0]?.id,
   );
@@ -85,14 +109,29 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
           <div className="settings-body">
             {tab === 'overview' && <OverviewTab details={details} />}
             {tab === 'roles' && <RolesTab details={details} access={access} />}
+            {tab === 'emojis' && <EmojisTab details={details} />}
             {tab === 'members' && <MembersTab details={details} access={access} />}
             {tab === 'bans' && <BansTab serverId={serverId} />}
+            {tab === 'invites' && <InvitesTab serverId={serverId} />}
+            {tab === 'automod' && <AutomodTab details={details} />}
+            {tab === 'audit' && <AuditLogTab details={details} />}
           </div>
         </div>
       )}
     </Modal>
   );
 }
+
+/** MD5: quanto apagar das mensagens de quem é banido (horas). */
+const BAN_PURGE: [number, string][] = [
+  [0, 'Não apagar nada'],
+  [1, 'Última hora'],
+  [6, 'Últimas 6 horas'],
+  [12, 'Últimas 12 horas'],
+  [24, 'Últimas 24 horas'],
+  [72, 'Últimos 3 dias'],
+  [168, 'Últimos 7 dias'],
+];
 
 function OverviewTab({ details }: { details: ServerDetails }) {
   const { server } = details;
@@ -159,6 +198,101 @@ function OverviewTab({ details }: { details: ServerDetails }) {
           </button>
         </div>
       </form>
+      <SystemMessagesSettings details={details} />
+      <AfkSettings details={details} />
+    </div>
+  );
+}
+
+/** S6: tempos aceitos para ir ao canal de ausentes (segundos). */
+const AFK_TIMEOUTS: [number, string][] = [
+  [60, '1 minuto'],
+  [300, '5 minutos'],
+  [900, '15 minutos'],
+  [1800, '30 minutos'],
+  [3600, '1 hora'],
+];
+
+/** S6: canal para onde vai quem fica sem falar numa chamada. */
+function AfkSettings({ details }: { details: ServerDetails }) {
+  const { server } = details;
+  const voiceChannels = details.channels.filter((c) => c.type === 'voice');
+  return (
+    <div className="afk-settings">
+      <h3>Canal de ausentes</h3>
+      <div className="account-row">
+        <label className="field">
+          <span>Canal de ausentes</span>
+          <select
+            className="select"
+            value={server.afkChannelId ?? ''}
+            onChange={(e) => void run(() => updateSystemSettings(server.id, { afkChannelId: e.target.value || null }))}
+          >
+            <option value="">Nenhum</option>
+            {voiceChannels.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={cls('field', !server.afkChannelId && 'disabled')}>
+          <span>Mover depois de</span>
+          <select
+            className="select"
+            value={server.afkTimeout ?? 300}
+            disabled={!server.afkChannelId}
+            onChange={(e) => void run(() => updateSystemSettings(server.id, { afkTimeout: Number(e.target.value) }))}
+          >
+            {AFK_TIMEOUTS.map(([s, label]) => (
+              <option key={s} value={s}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="field-note">Quem fica esse tempo sem falar numa chamada vai para o canal de ausentes. Lá ninguém fala.</p>
+    </div>
+  );
+}
+
+/** M12: onde e quais avisos automáticos aparecem. */
+function SystemMessagesSettings({ details }: { details: ServerDetails }) {
+  const { server } = details;
+  const textChannels = details.channels.filter((c) => c.type === 'text');
+  const enabled = !!server.systemChannelId;
+  return (
+    <div className="system-settings">
+      <h3>Avisos automáticos</h3>
+      <label className="field">
+        <span>Canal dos avisos</span>
+        <select
+          className="select"
+          value={server.systemChannelId ?? ''}
+          onChange={(e) => void run(() => updateSystemSettings(server.id, { systemChannelId: e.target.value || null }))}
+        >
+          <option value="">Nenhum (sem avisos)</option>
+          {textChannels.map((c) => (
+            <option key={c.id} value={c.id}>
+              #{c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={cls('switch-row', !enabled && 'disabled')}>
+        <input
+          type="checkbox"
+          checked={server.systemJoin ?? true}
+          disabled={!enabled}
+          onChange={(e) => void run(() => updateSystemSettings(server.id, { systemJoin: e.target.checked }))}
+        />
+        <span>
+          <strong>Avisar quando alguém entrar</strong>
+          <small>Uma mensagem de boas-vindas aparece no canal escolhido.</small>
+        </span>
+      </label>
+      <p className="field-note">Avisos de mensagem fixada aparecem sempre no próprio canal da mensagem.</p>
     </div>
   );
 }
@@ -241,10 +375,11 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
   const [name, setName] = useState(role.name);
   const [color, setColor] = useState<string | null>(role.color);
   const [hoist, setHoist] = useState(role.hoist);
+  const [mentionable, setMentionable] = useState(role.mentionable);
   const [perms, setPerms] = useState(role.permissions);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const dirty = name !== role.name || color !== role.color || hoist !== role.hoist || perms !== role.permissions;
+  const dirty = name !== role.name || color !== role.color || hoist !== role.hoist || mentionable !== role.mentionable || perms !== role.permissions;
 
   async function save() {
     setBusy(true);
@@ -253,6 +388,7 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
         name: role.isDefault ? undefined : name.trim(),
         color,
         hoist,
+        mentionable: role.isDefault ? undefined : mentionable,
         permissions: perms,
       }),
     );
@@ -314,6 +450,18 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
               <small>Quem tem este cargo aparece num grupo próprio.</small>
             </span>
           </label>
+          <label className="switch-row">
+            <input
+              type="checkbox"
+              checked={mentionable}
+              onChange={(e) => setMentionable(e.target.checked)}
+              disabled={!editable}
+            />
+            <span>
+              <strong>Qualquer pessoa pode mencionar este cargo</strong>
+              <small>Com @{name.trim() || 'cargo'}, todos que têm o cargo são avisados.</small>
+            </span>
+          </label>
         </>
       )}
 
@@ -370,6 +518,7 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
                 setName(role.name);
                 setColor(role.color);
                 setHoist(role.hoist);
+                setMentionable(role.mentionable);
                 setPerms(role.permissions);
               }}
             >
@@ -393,7 +542,11 @@ function MembersTab({ details, access }: { details: ServerDetails; access: Acces
   const [openId, setOpenId] = useState<string | null>(null);
   const q = query.trim().toLowerCase();
   const list = details.members.filter(
-    (m) => !q || m.displayName.toLowerCase().includes(q) || m.username.toLowerCase().includes(q),
+    (m) =>
+      !q ||
+      m.displayName.toLowerCase().includes(q) ||
+      m.globalName.toLowerCase().includes(q) ||
+      m.username.toLowerCase().includes(q),
   );
 
   return (
@@ -406,7 +559,7 @@ function MembersTab({ details, access }: { details: ServerDetails; access: Acces
         {list.map((m) => (
           <div key={m.id} className={cls('member-row', openId === m.id && 'open')}>
             <button className="member-row-head" onClick={() => setOpenId(openId === m.id ? null : m.id)}>
-              <Avatar user={m} size={32} status={m.online ? 'online' : 'offline'} />
+              <Avatar user={m} size={32} status={presenceOf(m)} />
               <span className="member-row-names">
                 <span className="truncate strong" style={{ color: roleColor(details, m) }}>
                   {m.displayName}
@@ -440,6 +593,53 @@ function RoleChip({ role }: { role: Role }) {
   );
 }
 
+const TIMEOUT_OPTIONS: { label: string; ms: number }[] = [
+  { label: '60 segundos', ms: 60_000 },
+  { label: '5 minutos', ms: 5 * 60_000 },
+  { label: '10 minutos', ms: 10 * 60_000 },
+  { label: '1 hora', ms: 60 * 60_000 },
+  { label: '1 dia', ms: 24 * 60 * 60_000 },
+  { label: '1 semana', ms: 7 * 24 * 60 * 60_000 },
+];
+
+/** Pôr ou tirar alguém de castigo (MD1). */
+function TimeoutField({ serverId, member }: { serverId: string; member: Member }) {
+  const active = isTimedOut(member);
+  return (
+    <div className="field">
+      <span>Castigo</span>
+      {active && (
+        <p className="dim small timeout-note">
+          <Clock size={14} /> De castigo até {formatUntil(member.timeoutUntil!)}.
+        </p>
+      )}
+      <div className="voice-mod">
+        <select
+          className="voice-move"
+          value=""
+          aria-label="Pôr de castigo"
+          onChange={(e) => {
+            const ms = Number(e.target.value);
+            if (ms) void run(() => setMemberTimeout(serverId, member.id, Date.now() + ms));
+          }}
+        >
+          <option value="">{active ? 'Mudar duração…' : 'Pôr de castigo por…'}</option>
+          {TIMEOUT_OPTIONS.map((o) => (
+            <option key={o.ms} value={o.ms}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        {active && (
+          <button className="btn ghost" onClick={() => void run(() => setMemberTimeout(serverId, member.id, null))}>
+            Remover castigo
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Cargos e ações de moderação sobre uma pessoa (usado na aba Membros e no cartão do membro). */
 function MemberManager({
   details,
@@ -458,9 +658,13 @@ function MemberManager({
   const isSelf = member.id === meId;
   const above = outranks(access, target);
   const roles = details.roles.filter((r) => !r.isDefault);
-  const inVoice = Object.values(details.voice).some((list) => list.some((p) => p.userId === member.id));
+  const voiceState = Object.values(details.voice)
+    .flat()
+    .find((p) => p.userId === member.id);
+  const inVoice = !!voiceState;
   const [pending, setPending] = useState<'kick' | 'ban' | null>(null);
   const [reason, setReason] = useState('');
+  const [deleteHours, setDeleteHours] = useState(0);
   const [busy, setBusy] = useState(false);
   const serverId = details.server.id;
 
@@ -468,6 +672,12 @@ function MemberManager({
   const canKick = !isSelf && can(access, Perm.KICK_MEMBERS) && above;
   const canBan = !isSelf && can(access, Perm.BAN_MEMBERS) && above;
   const canDisconnect = inVoice && (isSelf || (can(access, Perm.MOVE_MEMBERS) && above));
+  const canNick = isSelf ? can(access, Perm.CHANGE_NICKNAME) : can(access, Perm.MANAGE_NICKNAMES) && above;
+  const canMute = inVoice && can(access, Perm.MUTE_MEMBERS) && (isSelf || above);
+  const canDeafen = inVoice && can(access, Perm.DEAFEN_MEMBERS) && (isSelf || above);
+  const canMove = inVoice && (isSelf || (can(access, Perm.MOVE_MEMBERS) && above));
+  const otherVoice = details.channels.filter((c) => c.type === 'voice' && c.id !== voiceState?.channelId);
+  const canTimeout = !isSelf && can(access, Perm.MODERATE_MEMBERS) && above && !can(target, Perm.ADMINISTRATOR);
 
   async function toggleRole(role: Role, on: boolean) {
     const next = on ? [...member.roleIds, role.id] : member.roleIds.filter((id) => id !== role.id);
@@ -478,7 +688,7 @@ function MemberManager({
     setBusy(true);
     try {
       if (pending === 'kick') await kickMember(serverId, member.id);
-      if (pending === 'ban') await banMember(serverId, member.id, reason.trim());
+      if (pending === 'ban') await banMember(serverId, member.id, reason.trim(), deleteHours);
       toast(pending === 'kick' ? `${member.displayName} foi expulso.` : `${member.displayName} foi banido.`);
       closeModal();
     } catch (err) {
@@ -487,12 +697,13 @@ function MemberManager({
     }
   }
 
-  if (!canRoles && !canKick && !canBan && !canDisconnect) {
+  if (!canRoles && !canKick && !canBan && !canDisconnect && !canNick && !canMute && !canDeafen && !canTimeout) {
     return quiet ? null : <p className="dim small member-manager">Você não pode gerenciar esta pessoa.</p>;
   }
 
   return (
     <div className="member-manager">
+      {canNick && <NicknameField serverId={serverId} member={member} />}
       {canRoles && (
         <div className="field">
           <span>Cargos</span>
@@ -513,6 +724,53 @@ function MemberManager({
         </div>
       )}
 
+      {voiceState && (canMute || canDeafen || (canMove && otherVoice.length > 0)) && (
+        <div className="field">
+          <span>Moderação de voz</span>
+          <div className="voice-mod">
+            {canMute && (
+              <button
+                className={cls('btn', voiceState.serverMuted ? 'danger' : 'ghost')}
+                aria-pressed={voiceState.serverMuted}
+                onClick={() => void run(() => moderateVoice(serverId, member.id, { mute: !voiceState.serverMuted }))}
+              >
+                <MicOff size={16} /> {voiceState.serverMuted ? 'Silenciado no servidor' : 'Silenciar no servidor'}
+              </button>
+            )}
+            {canDeafen && (
+              <button
+                className={cls('btn', voiceState.serverDeafened ? 'danger' : 'ghost')}
+                aria-pressed={voiceState.serverDeafened}
+                onClick={() => void run(() => moderateVoice(serverId, member.id, { deaf: !voiceState.serverDeafened }))}
+              >
+                <HeadphoneOff size={16} /> {voiceState.serverDeafened ? 'Ensurdecido no servidor' : 'Ensurdecer no servidor'}
+              </button>
+            )}
+            {canMove && otherVoice.length > 0 && (
+              <select
+                className="voice-move"
+                value=""
+                aria-label="Mover para outro canal de voz"
+                onChange={(e) => {
+                  const channelId = e.target.value;
+                  if (channelId) void run(() => moderateVoice(serverId, member.id, { channelId }));
+                }}
+              >
+                <option value="">Mover para…</option>
+                {otherVoice.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+      )}
+
+      {canTimeout && <TimeoutField serverId={serverId} member={member} />}
+      {access.isOwner && !isSelf && <TransferOwnership serverId={serverId} member={member} />}
+
       {pending ? (
         <div className="danger-zone">
           <p>
@@ -528,6 +786,18 @@ function MemberManager({
               placeholder="Motivo (opcional, só a moderação vê)"
               maxLength={200}
             />
+          )}
+          {pending === 'ban' && (
+            <label className="field ban-purge">
+              <span>Apagar mensagens recentes</span>
+              <select className="select" value={deleteHours} onChange={(e) => setDeleteHours(Number(e.target.value))}>
+                {BAN_PURGE.map(([h, label]) => (
+                  <option key={h} value={h}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           <div className="modal-actions">
             <button className="btn ghost" onClick={() => setPending(null)} disabled={busy}>
@@ -560,6 +830,95 @@ function MemberManager({
           </div>
         )
       )}
+    </div>
+  );
+}
+
+// --- Emojis (M13) --------------------------------------------------------------
+
+function EmojisTab({ details }: { details: ServerDetails }) {
+  const emojis = details.emojis ?? [];
+  const [busy, setBusy] = useState(false);
+  const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
+  const full = emojis.length >= MAX_EMOJIS;
+
+  async function add() {
+    const file = await pickImageFile();
+    if (!file) return;
+    setBusy(true);
+    // Se o nome já existe, acrescenta um número.
+    const base = emojiNameFromFile(file.name);
+    let name = base;
+    for (let i = 2; emojis.some((e) => e.name.toLowerCase() === name.toLowerCase()); i++) name = `${base.slice(0, 29)}_${i}`;
+    await run(() => uploadEmoji(details.server.id, file, name));
+    setBusy(false);
+  }
+
+  return (
+    <div className="settings-section emojis-tab">
+      <p className="dim">
+        Emojis enviados aqui podem ser usados por todos do servidor, nas mensagens (digite <code>:nome:</code>) e nas reações.
+        Use PNG, JPG, WEBP ou GIF (GIF de até 256 KB continua animado). Imagens são recortadas num quadrado de 128 px.
+      </p>
+      <div className="emojis-head">
+        <button className="btn primary" onClick={() => void add()} disabled={busy || full}>
+          {busy ? <LoaderCircle size={16} className="spin" /> : <ImagePlus size={16} />} Enviar emoji
+        </button>
+        <span className={cls('dim', full && 'warn')}>
+          {emojis.length} de {MAX_EMOJIS}
+        </span>
+      </div>
+      {emojis.length === 0 ? (
+        <p className="dim">Nenhum emoji ainda.</p>
+      ) : (
+        <div className="emoji-rows">
+          {emojis.map((e) => (
+            <EmojiRow key={e.id} emoji={e} by={e.createdBy ? members.get(e.createdBy)?.displayName : undefined} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EmojiRow({ emoji, by }: { emoji: CustomEmoji; by?: string }) {
+  const [name, setName] = useState(emoji.name);
+  useEffect(() => setName(emoji.name), [emoji.name]);
+  function save() {
+    const next = name.trim();
+    if (!next || next === emoji.name) {
+      setName(emoji.name);
+      return;
+    }
+    void run(() => renameEmoji(emoji, next)).then(() => setName(useApp.getState().details[emoji.serverId]?.emojis?.find((x) => x.id === emoji.id)?.name ?? emoji.name));
+  }
+  return (
+    <div className="emoji-row">
+      <img src={customEmojiUrl(emoji.id)} alt="" className="emoji-row-img" />
+      <label className="emoji-row-name">
+        <span className="dim">:</span>
+        <input
+          value={name}
+          aria-label={`Nome do emoji ${emoji.name}`}
+          maxLength={32}
+          onChange={(e) => setName(e.target.value.replace(/[^A-Za-z0-9_]/g, '_'))}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') setName(emoji.name);
+          }}
+        />
+        <span className="dim">:</span>
+      </label>
+      <span className="dim small truncate">{by ? `enviado por ${by}` : ''}</span>
+      <button
+        className="icon-btn"
+        title="Apagar emoji"
+        aria-label={`Apagar emoji ${emoji.name}`}
+        onClick={() => void run(() => deleteEmoji(emoji))}
+      >
+        <Trash size={16} />
+      </button>
     </div>
   );
 }
@@ -617,6 +976,9 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const details = useApp((s) => s.details[serverId]);
   const access = useAccess(serverId);
   const member = details?.members.find((m) => m.id === userId);
+  const meId = useApp((s) => s.me?.id);
+  const relationKind = useApp((s) => s.relationships[userId]?.kind);
+  const inVoice = !!details && Object.values(details.voice).some((list) => list.some((p) => p.userId === userId));
 
   if (!details) return null;
   if (!member) {
@@ -628,28 +990,229 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   }
   const roles = memberRoles(details, member);
   const isOwner = member.id === details.server.ownerId;
+  const isDm = serverId === DM_SERVER;
+  const blocked = relationKind === 'blocked';
 
   return (
     <Modal title={member.displayName}>
+      <ProfileBanner userId={member.id} />
       <div className="member-card">
-        <Avatar user={member} size={80} status={member.online ? 'online' : 'offline'} />
+        <Avatar user={member} size={80} status={presenceOf(member)} />
         <div className="member-card-info">
           <div className="member-card-name" style={{ color: roleColor(details, member) }}>
             {member.displayName} {isOwner && <Crown size={16} className="owner-crown" />}
           </div>
-          <div className="dim">@{member.username}</div>
-          <div className="dim small">
-            {isOwner ? 'Dono do servidor · ' : ''}Membro desde {formatDateTime(member.joinedAt)}
+          <div className="dim">
+            {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
+          </div>
+          <ProfilePronouns userId={member.id} />
+          <StatusLine user={member} className="card-status" />
+          {member.id !== meId && (
+            <div className="member-card-actions">
+              {!blocked && <MessageButton userId={member.id} />}
+              <FriendButton user={member} />
+              <BlockButton user={member} />
+            </div>
+          )}
+        </div>
+      </div>
+      <ProfileDetails userId={member.id} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />
+      {!isDm && (
+        <div className="field">
+          <span>Cargos</span>
+          <div className="role-chips wrap">
+            {roles.length ? roles.map((r) => <RoleChip key={r.id} role={r} />) : <span className="dim small">Sem cargos</span>}
           </div>
         </div>
-      </div>
-      <div className="field">
-        <span>Cargos</span>
-        <div className="role-chips wrap">
-          {roles.length ? roles.map((r) => <RoleChip key={r.id} role={r} />) : <span className="dim small">Sem cargos</span>}
+      )}
+      {inVoice && member.id !== meId && (
+        <div className="field">
+          <span>Na chamada</span>
+          <UserVolumeControls userId={member.id} />
         </div>
-      </div>
+      )}
       <MemberManager details={details} member={member} access={access} quiet />
     </Modal>
+  );
+}
+
+// --- Perfil (U3) ---------------------------------------------------------------
+
+function useProfile(userId: string) {
+  const [p, setP] = useState<UserProfile | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadProfile(userId).then(
+      (x) => alive && setP(x),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+  return p;
+}
+
+function ProfileBanner({ userId }: { userId: string }) {
+  const p = useProfile(userId);
+  return (
+    <div
+      className={cls('profile-banner', !p && 'loading')}
+      style={{ background: p?.bannerUrl ? `center / cover no-repeat url(${p.bannerUrl})` : (p?.bannerColor ?? undefined) }}
+    />
+  );
+}
+
+function ProfilePronouns({ userId }: { userId: string }) {
+  const p = useProfile(userId);
+  return p?.pronouns ? <div className="dim small profile-pronouns">{p.pronouns}</div> : null;
+}
+
+function ProfileDetails({ userId, joinedAt, isOwner }: { userId: string; joinedAt: number | null; isOwner: boolean }) {
+  const p = useProfile(userId);
+  if (!p) return null;
+  const date = (at: number) => new Date(at).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
+  return (
+    <div className="profile-details">
+      {p.bio && (
+        <div className="field">
+          <span>Sobre mim</span>
+          <p className="profile-bio">{p.bio}</p>
+        </div>
+      )}
+      <div className="field">
+        <span>Membro desde</span>
+        <div className="profile-dates">
+          <span title="Conta criada">Na plataforma: {date(p.createdAt)}</span>
+          {joinedAt !== null && (
+            <span title="Entrou neste servidor">
+              Neste servidor: {date(joinedAt)}
+              {isOwner && ' (dono)'}
+            </span>
+          )}
+        </div>
+      </div>
+      {(p.mutualServers.length > 0 || p.mutualFriends.length > 0) && (
+        <div className="field">
+          <span>Em comum</span>
+          <div className="profile-mutual">
+            {p.mutualServers.length > 0 && (
+              <span className="dim small">
+                {p.mutualServers.length} {p.mutualServers.length === 1 ? 'servidor' : 'servidores'}: {p.mutualServers.map((s) => s.name).join(', ')}
+              </span>
+            )}
+            {p.mutualFriends.length > 0 && (
+              <span className="dim small">
+                {p.mutualFriends.length} {p.mutualFriends.length === 1 ? 'amigo' : 'amigos'}: {p.mutualFriends.map((u) => u.displayName).join(', ')}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** S8: passar o servidor para este membro, confirmando com a senha. */
+function TransferOwnership({ serverId, member }: { serverId: string; member: Member }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!open) {
+    return (
+      <button className="btn ghost transfer-btn" onClick={() => setOpen(true)}>
+        <Crown size={16} /> Transferir propriedade
+      </button>
+    );
+  }
+  return (
+    <form
+      className="field transfer-box"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setBusy(true);
+        void transferServer(serverId, member.id, password).then(
+          () => {
+            toast(`${member.displayName} agora é dono do servidor.`);
+            closeModal();
+          },
+          (err) => {
+            toast(errorMessage(err));
+            setBusy(false);
+          },
+        );
+      }}
+    >
+      <span>Transferir propriedade para {member.displayName}</span>
+      <p className="dim small">
+        {member.displayName} passa a ter todos os poderes, inclusive excluir o servidor. Você continua como membro, com os seus cargos, e não
+        consegue desfazer isso sozinho.
+      </p>
+      <label className="switch-row">
+        <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+        <span>
+          <strong>Entendo que vou deixar de ser o dono</strong>
+        </span>
+      </label>
+      <input type="password" placeholder="Sua senha" aria-label="Sua senha" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+      <div className="modal-actions">
+        <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
+          Cancelar
+        </button>
+        <button className="btn danger" disabled={!sure || !password || busy}>
+          Transferir
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function NicknameField({ serverId, member }: { serverId: string; member: Member }) {
+  const [value, setValue] = useState(member.nickname ?? '');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setValue(member.nickname ?? ''), [member.nickname]);
+  const changed = value.trim() !== (member.nickname ?? '');
+
+  async function save(next: string) {
+    setBusy(true);
+    try {
+      await setNickname(serverId, member.id, next.trim() || null);
+      toast(next.trim() ? 'Apelido salvo.' : 'Apelido removido.');
+    } catch (err) {
+      toast(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="field nickname-field"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (changed) void save(value);
+      }}
+    >
+      <span>Apelido neste servidor</span>
+      <div className="nickname-row">
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={member.globalName}
+          maxLength={32}
+          disabled={busy}
+          aria-label="Apelido neste servidor"
+        />
+        <button className="btn primary" disabled={busy || !changed}>
+          Salvar
+        </button>
+        {member.nickname && (
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => void save('')}>
+            Remover
+          </button>
+        )}
+      </div>
+    </form>
   );
 }

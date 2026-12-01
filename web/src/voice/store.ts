@@ -1,5 +1,17 @@
 import { create } from 'zustand';
-import { loadNoiseMode, loadQuality, type NoiseMode, type StreamQuality } from './settings';
+import {
+  loadDevice,
+  loadInputMode,
+  loadNoiseMode,
+  loadPttDelay,
+  loadPttKey,
+  loadQuality,
+  type InputMode,
+  type NoiseMode,
+  type StreamQuality,
+} from './settings';
+import { loadVadAuto, loadVadThreshold } from './vad';
+import type { NetStat } from './netStats';
 
 export interface RemoteView {
   streams: MediaStream[];
@@ -22,6 +34,8 @@ export interface VoiceState {
   /** socketId -> falando agora */
   speaking: Record<string, boolean>;
   connStates: Record<string, RTCPeerConnectionState>;
+  /** V5: qualidade da conexão com cada pessoa (socketId) */
+  net: Record<string, NetStat>;
   /** tile em destaque: `${socketId}:user` ou `${socketId}:screen` */
   focus: string | null;
   /** incrementa quando faixas mudam dentro de um MediaStream (o objeto continua o mesmo) */
@@ -31,6 +45,24 @@ export interface VoiceState {
   quality: StreamQuality;
   /** modo de ruído realmente ativo no microfone agora (a IA pode cair para o padrão) */
   activeNoise: NoiseMode | null;
+  /** dispositivos escolhidos ('' = padrão do sistema) */
+  inputDevice: string;
+  outputDevice: string;
+  cameraDevice: string;
+  /** silenciado/ensurdecido por um moderador do servidor */
+  serverMuted: boolean;
+  serverDeafened: boolean;
+  /** V3: detecção de voz ou apertar para falar */
+  inputMode: InputMode;
+  /** tecla (KeyboardEvent.code) ou botão do mouse (`Mouse4`) */
+  pttKey: string;
+  /** atraso ao soltar, em ms */
+  pttDelay: number;
+  /** a tecla está apertada (ou ainda no atraso ao soltar) */
+  pttActive: boolean;
+  /** V4: sensibilidade automática ou limite fixo (dB) */
+  vadAuto: boolean;
+  vadThreshold: number;
 }
 
 export const idleVoice = {
@@ -45,8 +77,12 @@ export const idleVoice = {
   remotes: {},
   speaking: {},
   connStates: {},
+  net: {},
   focus: null,
   activeNoise: null,
+  serverMuted: false,
+  serverDeafened: false,
+  pttActive: false,
 };
 
 export const useVoice = create<VoiceState>(() => ({
@@ -56,4 +92,12 @@ export const useVoice = create<VoiceState>(() => ({
   version: 0,
   noise: loadNoiseMode(),
   quality: loadQuality(),
+  inputDevice: loadDevice('input'),
+  outputDevice: loadDevice('output'),
+  cameraDevice: loadDevice('camera'),
+  inputMode: loadInputMode(),
+  pttKey: loadPttKey(),
+  pttDelay: loadPttDelay(),
+  vadAuto: loadVadAuto(),
+  vadThreshold: loadVadThreshold(),
 }));

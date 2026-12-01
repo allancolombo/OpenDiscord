@@ -2,8 +2,10 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifyToken } from './auth.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
-import { getAccess, has, Perm } from './permissions.js';
-import { getChannel, getUser, serverIdsForUser } from './repo.js';
+import { has, Perm } from './permissions.js';
+import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelIds, type PermSnapshot } from './channel-perms.js';
+import { q } from './db.js';
+import { getChannel, getMessage, getUser, insertSystemMessage, listChannels, serverIdsForUser } from './repo.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -18,14 +20,26 @@ export interface VoiceParticipant {
   deafened: boolean;
   camera: boolean;
   screen: boolean;
+  /** silenciado por um moderador (vale em todas as chamadas do servidor) */
+  serverMuted: boolean;
+  /** ensurdecido por um moderador */
+  serverDeafened: boolean;
   /** id do MediaStream de microfone+câmera, para o outro lado saber qual stream é qual */
   userStreamId: string | null;
   /** id do MediaStream da transmissão de tela */
   screenStreamId: string | null;
   joinedAt: number;
+  /** S6: está no canal de ausentes (ninguém fala lá) */
+  afk?: boolean;
 }
 
 let io: Server | undefined;
+
+/**
+ * Chamadas em conversa privada (D5) usam este "servidor" nos estados de voz, igual ao
+ * id local que o app usa para as conversas. Nunca vira consulta de servidor real.
+ */
+export const DM_VOICE = '@me';
 const socketsByUser = new Map<string, Set<string>>();
 const voice = new Map<string, VoiceParticipant>(); // chave: socketId
 
@@ -45,7 +59,68 @@ function str(value: unknown, max = 128): string | null {
 // API usada pelas rotas REST
 // ---------------------------------------------------------------------------
 
-export const isOnline = (userId: string) => (socketsByUser.get(userId)?.size ?? 0) > 0;
+// --- Presença (U1) ----------------------------------------------------------
+
+/** Status escolhido pela pessoa; "invisível" aparece como offline para os outros. */
+export type ChosenStatus = 'online' | 'idle' | 'dnd' | 'invisible';
+/** O que os outros veem. */
+export type Presence = 'online' | 'idle' | 'dnd' | 'offline';
+
+const chosenStatus = new Map<string, ChosenStatus>();
+/** sockets cujo app está sem uso há alguns minutos (o cliente avisa) */
+const idleSockets = new Set<string>();
+const lastPresence = new Map<string, Presence>();
+
+export function presenceOf(userId: string): Presence {
+  const sockets = socketsByUser.get(userId);
+  if (!sockets || sockets.size === 0) return 'offline';
+  const chosen = chosenStatus.get(userId) ?? 'online';
+  if (chosen === 'invisible') return 'offline';
+  if (chosen === 'dnd' || chosen === 'idle') return chosen;
+  return [...sockets].every((id) => idleSockets.has(id)) ? 'idle' : 'online';
+}
+
+/** Online para os outros (invisível conta como offline). */
+export const isOnline = (userId: string) => presenceOf(userId) !== 'offline';
+
+/** Recalcula e, se mudou, avisa servidores e amigos. */
+async function refreshPresence(userId: string) {
+  const now = presenceOf(userId);
+  if ((lastPresence.get(userId) ?? 'offline') === now) return;
+  if (now === 'offline') lastPresence.delete(userId);
+  else lastPresence.set(userId, now);
+  await broadcastPresence(userId, now, await serverIdsForUser(userId));
+}
+
+/** A pessoa trocou o status (rota PATCH /me/status). */
+export async function setChosenStatus(userId: string, status: ChosenStatus) {
+  chosenStatus.set(userId, status);
+  emitToUser(userId, 'status:self', { status });
+  await refreshPresence(userId);
+}
+
+/**
+ * Sessão encerrada (A2): avisa e desconecta os sockets dela. Com `exceptSession`,
+ * encerra todas as da pessoa menos essa (tokens antigos, sem sessão, também caem).
+ */
+export function disconnectSessions(userId: string, opts: { only?: string; exceptSession?: string | null }) {
+  for (const socketId of socketsByUser.get(userId) ?? []) {
+    const socket = io?.sockets.sockets.get(socketId);
+    if (!socket) continue;
+    const sid = (socket.data.sessionId as string | null | undefined) ?? null;
+    // Quem pede com token antigo (sem sessão) não derruba as próprias abas antigas aqui:
+    // elas recebem 401 na próxima requisição.
+    const hit =
+      opts.only !== undefined
+        ? sid === opts.only
+        : opts.exceptSession === null || opts.exceptSession === undefined
+          ? sid !== null
+          : sid === null || sid !== opts.exceptSession;
+    if (!hit) continue;
+    socket.emit('session:revoked', {});
+    socket.disconnect(true);
+  }
+}
 
 export function emitToServer(serverId: string, event: string, payload: unknown) {
   io?.to(serverRoom(serverId)).emit(event, payload);
@@ -67,17 +142,163 @@ export function closeServerRoom(serverId: string) {
   io?.in(serverRoom(serverId)).socketsLeave(serverRoom(serverId));
 }
 
-export function voiceStates(serverId: string): Record<string, VoiceParticipant[]> {
+/** Quem está em cada canal de voz; com `visible`, só os canais que a pessoa vê. */
+export function voiceStates(serverId: string, visible?: Set<string>): Record<string, VoiceParticipant[]> {
   const out: Record<string, VoiceParticipant[]> = {};
   for (const p of voice.values()) {
-    if (p.serverId === serverId) (out[p.channelId] ??= []).push(p);
+    if (p.serverId === serverId && (!visible || visible.has(p.channelId))) (out[p.channelId] ??= []).push(p);
   }
   for (const list of Object.values(out)) list.sort((a, b) => a.joinedAt - b.joinedAt);
   return out;
 }
 
-function broadcastVoice(serverId: string) {
-  emitToServer(serverId, 'voice:states', { serverId, channels: voiceStates(serverId) });
+/** Pessoas com o app aberto neste servidor agora. */
+function onlineUserIds(serverId: string): string[] {
+  const ids = new Set<string>();
+  for (const socketId of io?.sockets.adapter.rooms.get(serverRoom(serverId)) ?? []) {
+    const userId = io?.sockets.sockets.get(socketId)?.data.userId as string | undefined;
+    if (userId) ids.add(userId);
+  }
+  return [...ids];
+}
+
+async function onlineSnapshot(serverId: string): Promise<{ snap: PermSnapshot; users: string[] } | null> {
+  const users = onlineUserIds(serverId);
+  if (!users.length) return null;
+  const snap = await loadSnapshot(serverId, users);
+  return snap ? { snap, users } : null;
+}
+
+/** Cada pessoa só recebe a situação dos canais de voz que ela vê. */
+function broadcastVoice(serverId: string, channelId?: string) {
+  if (serverId === DM_VOICE) {
+    if (channelId) void broadcastDmVoice(channelId).catch((err) => console.error('[voz] estados da conversa', err));
+    return;
+  }
+  void onlineSnapshot(serverId)
+    .then((res) => {
+      if (!res) return;
+      for (const userId of res.users) {
+        const visible = visibleChannelIds(res.snap, userId);
+        // Lido depois do await: sempre manda o estado mais recente.
+        emitToUser(userId, 'voice:states', { serverId, channels: voiceStates(serverId, visible) });
+      }
+    })
+    .catch((err) => console.error('[voz] estados', err));
+}
+
+/** Chamada de conversa privada: cada participante recebe o estado das chamadas das conversas dele. */
+async function broadcastDmVoice(channelId: string) {
+  const people = await q.all<{ user_id: string }>('SELECT user_id FROM dm_participants WHERE channel_id = $1', channelId);
+  for (const { user_id } of people) {
+    const mine = await q.all<{ channel_id: string }>('SELECT channel_id FROM dm_participants WHERE user_id = $1', user_id);
+    emitToUser(user_id, 'voice:states', { serverId: DM_VOICE, channels: voiceStates(DM_VOICE, new Set(mine.map((r) => r.channel_id))) });
+  }
+}
+
+/** Pode ligar na conversa: sem bloqueio e ainda amigos ou num servidor em comum. */
+async function canCallDm(channelId: string, userId: string): Promise<string | null> {
+  const group = await q.one<{ dm_group: boolean }>('SELECT dm_group FROM channels WHERE id = $1', channelId);
+  if (group?.dm_group) {
+    const inside = await q.one('SELECT 1 FROM dm_participants WHERE channel_id = $1 AND user_id = $2', channelId, userId);
+    return inside ? null : 'Conversa não encontrada.';
+  }
+  const other = await q.one<{ user_id: string }>(
+    'SELECT user_id FROM dm_participants WHERE channel_id = $1 AND user_id <> $2',
+    channelId,
+    userId,
+  );
+  if (!other) return 'Conversa não encontrada.';
+  const rel = await q.all<{ user_id: string; kind: string }>(
+    `SELECT user_id, kind FROM relationships WHERE (user_id = $1 AND target_id = $2) OR (user_id = $2 AND target_id = $1)`,
+    userId,
+    other.user_id,
+  );
+  if (rel.some((r) => r.kind === 'blocked')) return 'Não é possível ligar para esta pessoa.';
+  if (rel.some((r) => r.kind === 'friend')) return null;
+  const policy = await q.one<{ dm_policy: string }>('SELECT dm_policy FROM users WHERE id = $1', other.user_id);
+  if (policy?.dm_policy === 'friends') return 'Essa pessoa só recebe chamadas de amigos.';
+  const shared = await q.one(
+    'SELECT 1 FROM members a JOIN members b ON b.server_id = a.server_id WHERE a.user_id = $1 AND b.user_id = $2 LIMIT 1',
+    userId,
+    other.user_id,
+  );
+  return shared ? null : 'Vocês precisam ser amigos ou estar num mesmo servidor para conversar.';
+}
+
+/** Toca para quem ainda não está na chamada da conversa; para de tocar quando a chamada esvazia. */
+async function ringDm(channelId: string, callerId: string) {
+  const inCall = new Set([...voice.values()].filter((p) => p.channelId === channelId).map((p) => p.userId));
+  const people = await q.all<{ user_id: string }>('SELECT user_id FROM dm_participants WHERE channel_id = $1', channelId);
+  for (const { user_id } of people) {
+    if (!inCall.has(user_id)) emitToUser(user_id, 'call:ring', { channelId, callerId });
+  }
+}
+
+/** M12: aviso "fulano iniciou uma chamada" na conversa; ao terminar, guarda a duração. */
+const activeCalls = new Map<string, { messageId: number; callerId: string; startedAt: number; answered: boolean }>();
+
+async function startCallNotice(channelId: string, callerId: string) {
+  if (activeCalls.has(channelId)) return;
+  const startedAt = Date.now();
+  const messageId = await insertSystemMessage(channelId, callerId, 'call', JSON.stringify({ startedAt }));
+  activeCalls.set(channelId, { messageId, callerId, startedAt, answered: false });
+  const m = await getMessage(messageId);
+  if (m) await emitToChannel(null, channelId, 'message:new', m);
+}
+
+async function endCallNotice(channelId: string) {
+  const call = activeCalls.get(channelId);
+  if (!call) return;
+  activeCalls.delete(channelId);
+  const endedAt = Date.now();
+  await q.run(
+    'UPDATE messages SET content = $2 WHERE id = $1',
+    call.messageId,
+    JSON.stringify({ startedAt: call.startedAt, endedAt, answered: call.answered }),
+  );
+  const m = await getMessage(call.messageId);
+  if (m) await emitToChannel(null, channelId, 'message:update', m);
+}
+
+function stopRingIfEmpty(channelId: string) {
+  if ([...voice.values()].some((p) => p.channelId === channelId)) return;
+  void endCallNotice(channelId).catch((err) => console.error('[voz] aviso de fim da chamada', err));
+  void q
+    .all<{ user_id: string }>('SELECT user_id FROM dm_participants WHERE channel_id = $1', channelId)
+    .then((rows) => rows.forEach((r) => emitToUser(r.user_id, 'call:ended', { channelId })))
+    .catch((err) => console.error('[voz] fim da chamada', err));
+}
+
+/** Evento de um canal (mensagens, digitando…) só para quem vê o canal. */
+export async function emitToChannel(serverId: string | null, channelId: string, event: string, payload: unknown, exceptUser?: string) {
+  if (serverId === null) {
+    // Conversa privada: vai para os participantes.
+    const rows = await q.all<{ user_id: string }>('SELECT user_id FROM dm_participants WHERE channel_id = $1', channelId);
+    for (const r of rows) if (r.user_id !== exceptUser) emitToUser(r.user_id, event, payload);
+    return;
+  }
+  const res = await onlineSnapshot(serverId);
+  if (!res) return;
+  for (const userId of res.users) {
+    if (userId !== exceptUser && canView(res.snap, userId, channelId)) emitToUser(userId, event, payload);
+  }
+}
+
+/**
+ * Manda para cada pessoa online a lista de canais que ela vê. Usado depois de
+ * qualquer mudança em canais, cargos ou exceções: canais podem aparecer e sumir.
+ */
+export async function syncChannels(serverId: string, onlyUsers?: string[]) {
+  const res = await onlineSnapshot(serverId);
+  if (!res) return;
+  const all = await listChannels(serverId);
+  for (const userId of res.users) {
+    if (onlyUsers && !onlyUsers.includes(userId)) continue;
+    const visible = visibleChannelIds(res.snap, userId);
+    emitToUser(userId, 'channels:sync', { serverId, channels: all.filter((c) => visible.has(c.id)) });
+    emitToUser(userId, 'voice:states', { serverId, channels: voiceStates(serverId, visible) });
+  }
 }
 
 function leaveVoice(socketId: string, reason?: string) {
@@ -88,7 +309,8 @@ function leaveVoice(socketId: string, reason?: string) {
   void socket?.leave(voiceRoom(p.channelId));
   io.to(voiceRoom(p.channelId)).emit('voice:peer-left', { socketId });
   if (reason) socket?.emit('voice:kicked', { channelId: p.channelId, reason });
-  broadcastVoice(p.serverId);
+  broadcastVoice(p.serverId, p.channelId);
+  if (p.serverId === DM_VOICE) stopRingIfEmpty(p.channelId);
 }
 
 export function kickVoiceChannel(channelId: string, reason: string) {
@@ -114,9 +336,10 @@ export function kickVoiceServer(serverId: string, reason: string) {
  */
 export async function enforceVoicePermissions(serverId: string) {
   let changed = false;
-  for (const p of [...voice.values()]) {
-    if (p.serverId !== serverId) continue;
-    const access = await getAccess(serverId, p.userId);
+  const inCall = [...voice.values()].filter((p) => p.serverId === serverId);
+  const snap = inCall.length ? await loadSnapshot(serverId, [...new Set(inCall.map((p) => p.userId))]) : null;
+  for (const p of inCall) {
+    const access = snap ? channelAccess(snap, p.userId, p.channelId) : null;
     if (!voice.has(p.socketId)) continue;
     if (!has(access, Perm.CONNECT)) {
       leaveVoice(p.socketId, 'Você não tem mais permissão para ficar neste canal de voz.');
@@ -138,7 +361,34 @@ export async function enforceVoicePermissions(serverId: string) {
     }
   }
   if (changed) broadcastVoice(serverId);
+  // Cargos e exceções também mudam quais canais cada pessoa vê.
+  await syncChannels(serverId);
 }
+
+/** Quem está numa chamada deste servidor (um usuário só fica em uma chamada por vez). */
+export function voiceParticipant(serverId: string, userId: string): VoiceParticipant | undefined {
+  for (const p of voice.values()) if (p.serverId === serverId && p.userId === userId) return p;
+  return undefined;
+}
+
+/** Aplica o silenciar/ensurdecer de moderação na chamada em andamento. */
+export function applyVoiceModeration(serverId: string, userId: string, state: { serverMuted: boolean; serverDeafened: boolean }) {
+  const p = voiceParticipant(serverId, userId);
+  if (!p) return;
+  p.serverMuted = state.serverMuted;
+  p.serverDeafened = state.serverDeafened;
+  if (p.serverMuted || p.serverDeafened) p.muted = true;
+  if (p.serverDeafened) p.deafened = true;
+  io?.to(p.socketId).emit('voice:moderation', state);
+  broadcastVoice(serverId);
+}
+
+/** Pede ao app da pessoa para trocar de canal de voz (ela entra no novo canal sozinha). */
+export function moveVoiceUser(p: VoiceParticipant, channelId: string) {
+  io?.to(p.socketId).emit('voice:move', { serverId: p.serverId, channelId });
+}
+
+export const voiceCount = (channelId: string) => [...voice.values()].filter((p) => p.channelId === channelId).length;
 
 // ---------------------------------------------------------------------------
 // Socket.IO
@@ -150,12 +400,16 @@ export function initRealtime(httpServer: HttpServer) {
   io.use(async (socket, next) => {
     try {
       const token = field(socket.handshake.auth, 'token');
-      const userId = typeof token === 'string' ? verifyToken(token) : null;
-      if (!userId || !(await getUser(userId))) {
+      const info = typeof token === 'string' ? await verifyToken(token) : null;
+      const userId = info?.userId;
+      const user = userId ? await getUser(userId) : undefined;
+      if (!userId || !user) {
         next(new Error('unauthorized'));
         return;
       }
       socket.data.userId = userId;
+      socket.data.sessionId = info!.sessionId;
+      socket.data.status = user.status;
       next();
     } catch (err) {
       console.error('[socket] auth', err);
@@ -185,14 +439,28 @@ async function handleConnection(socket: Socket) {
     socketsByUser.set(userId, sockets);
   }
   sockets.add(socket.id);
+  if (!chosenStatus.has(userId)) chosenStatus.set(userId, (socket.data.status as ChosenStatus | undefined) ?? 'online');
+
+  // Ausente automático: o cliente avisa quando fica alguns minutos sem uso e quando volta.
+  socket.on('presence:idle', (payload: unknown) => {
+    const idle = field(payload, 'idle') === true;
+    if (idle) idleSockets.add(socket.id);
+    else idleSockets.delete(socket.id);
+    void refreshPresence(userId).catch((err) => console.error('[socket] ausente', err));
+  });
 
   socket.on('typing', (payload: unknown) => {
     const channelId = str(field(payload, 'channelId'));
     if (!channelId) return;
-    void getChannel(channelId).then((channel) => {
-      if (!channel || channel.type !== 'text' || !socket.rooms.has(serverRoom(channel.server_id))) return;
-      socket.to(serverRoom(channel.server_id)).except(userRoom(userId)).emit('typing', { channelId, userId });
-    });
+    void getChannel(channelId)
+      .then(async (channel) => {
+        if (!channel) return;
+        if (channel.type === 'dm') {
+          if (!(await getChannelAccess(null, channel.id, userId))) return;
+        } else if ((channel.type !== 'text' && channel.type !== 'voice') || !channel.server_id || !socket.rooms.has(serverRoom(channel.server_id))) return;
+        await emitToChannel(channel.server_id, channel.id, 'typing', { channelId, userId }, userId);
+      })
+      .catch((err) => console.error('[socket] digitando', err));
   });
 
   socket.on(
@@ -201,13 +469,29 @@ async function handleConnection(socket: Socket) {
       const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
       const channelId = str(field(payload, 'channelId'));
       const channel = channelId ? await getChannel(channelId) : undefined;
-      if (!channel || channel.type !== 'voice' || !socket.rooms.has(serverRoom(channel.server_id))) {
+      const isDm = channel?.type === 'dm';
+      if (
+        !channel ||
+        (!isDm && (channel.type !== 'voice' || !channel.server_id || !socket.rooms.has(serverRoom(channel.server_id))))
+      ) {
         reply({ error: 'Canal de voz não encontrado.' });
         return;
       }
-      const access = await getAccess(channel.server_id, userId);
+      const scope = isDm ? DM_VOICE : channel.server_id!;
+      const access = await getChannelAccess(isDm ? null : scope, channel.id, userId);
+      if (isDm && access) {
+        const why = await canCallDm(channel.id, userId);
+        if (why) {
+          reply({ error: why });
+          return;
+        }
+      }
+      if (!has(access, Perm.VIEW_CHANNEL)) {
+        reply({ error: 'Canal de voz não encontrado.' });
+        return;
+      }
       if (!has(access, Perm.CONNECT)) {
-        reply({ error: 'Você não tem permissão para entrar em canais de voz neste servidor.' });
+        reply({ error: 'Você não tem permissão para entrar neste canal de voz.' });
         return;
       }
       if (!socket.connected) return;
@@ -225,20 +509,43 @@ async function handleConnection(socket: Socket) {
         reply({ error: `Este canal está cheio (máximo de ${MAX_VOICE_PARTICIPANTS} pessoas).` });
         return;
       }
+      // S6: limite do próprio canal (quem pode mover membros entra mesmo cheio).
+      const limit = channel.user_limit ?? 0;
+      if (limit > 0 && others.length >= limit && !has(access, Perm.MOVE_MEMBERS)) {
+        reply({ error: `Este canal está cheio (limite de ${limit} ${limit === 1 ? 'pessoa' : 'pessoas'}).` });
+        return;
+      }
+      // S6: no canal de ausentes ninguém fala.
+      const afk = isDm
+        ? null
+        : await q.one<{ afk_channel_id: string | null }>('SELECT afk_channel_id FROM servers WHERE id = $1', channel.server_id);
 
-      const canSpeak = has(access, Perm.SPEAK);
+      const canSpeak = has(access, Perm.SPEAK) && afk?.afk_channel_id !== channel.id;
+      const mod = isDm
+        ? null
+        : await q.one<{ voice_muted: boolean; voice_deafened: boolean }>(
+            'SELECT voice_muted, voice_deafened FROM members WHERE server_id = $1 AND user_id = $2',
+            channel.server_id,
+            userId,
+          );
+      const serverMuted = mod?.voice_muted === true;
+      const serverDeafened = mod?.voice_deafened === true;
+      if (!socket.connected) return;
       voice.set(socket.id, {
         socketId: socket.id,
         userId,
-        serverId: channel.server_id,
+        serverId: scope,
         channelId: channel.id,
-        muted: !canSpeak || field(payload, 'muted') === true,
-        deafened: field(payload, 'deafened') === true,
+        muted: !canSpeak || serverMuted || serverDeafened || field(payload, 'muted') === true,
+        deafened: serverDeafened || field(payload, 'deafened') === true,
+        serverMuted,
+        serverDeafened,
         camera: false,
         screen: false,
         userStreamId: str(field(payload, 'userStreamId')),
         screenStreamId: str(field(payload, 'screenStreamId')),
         joinedAt: Date.now(),
+        afk: !!afk && afk.afk_channel_id === channel.id,
       });
       void socket.join(voiceRoom(channel.id));
 
@@ -248,13 +555,39 @@ async function handleConnection(socket: Socket) {
         iceServers: ICE_SERVERS,
         canSpeak,
         canVideo: has(access, Perm.VIDEO),
+        serverMuted,
+        serverDeafened,
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
-      broadcastVoice(channel.server_id);
+      broadcastVoice(scope, channel.id);
+      if (isDm) {
+        // Quem entrou para de tocar nos outros aparelhos dele; quem falta recebe o toque.
+        emitToUser(userId, 'call:answered', { channelId: channel.id });
+        if (others.length === 0) {
+          await ringDm(channel.id, userId);
+          await startCallNotice(channel.id, userId);
+        } else {
+          const call = activeCalls.get(channel.id);
+          if (call && call.callerId !== userId) call.answered = true;
+        }
+      }
     }),
   );
 
   socket.on('voice:leave', () => leaveVoice(socket.id));
+
+  // Recusar uma chamada de conversa privada: para de tocar e avisa quem ligou.
+  socket.on(
+    'call:decline',
+    safe(async (payload: unknown) => {
+      const channelId = str(field(payload, 'channelId'));
+      if (!channelId || !(await getChannelAccess(null, channelId, userId))) return;
+      emitToUser(userId, 'call:ended', { channelId });
+      for (const p of voice.values()) {
+        if (p.channelId === channelId) io?.to(p.socketId).emit('call:declined', { channelId, userId });
+      }
+    }),
+  );
 
   socket.on(
     'voice:update',
@@ -263,17 +596,21 @@ async function handleConnection(socket: Socket) {
       if (!p) return;
       const wantsUnmute = field(payload, 'muted') === false;
       const wantsVideo = field(payload, 'camera') === true || field(payload, 'screen') === true;
-      const access = wantsUnmute || wantsVideo ? await getAccess(p.serverId, userId) : null;
+      const access =
+        wantsUnmute || wantsVideo
+          ? await getChannelAccess(p.serverId === DM_VOICE ? null : p.serverId, p.channelId, userId)
+          : null;
       if (!voice.has(socket.id)) return;
 
       for (const key of ['muted', 'deafened', 'camera', 'screen'] as const) {
         const value = field(payload, key);
         if (typeof value !== 'boolean') continue;
-        if (key === 'muted' && !value && !has(access, Perm.SPEAK)) continue;
+        if (key === 'muted' && !value && (!has(access, Perm.SPEAK) || p.serverMuted || p.serverDeafened || p.afk)) continue;
+        if (key === 'deafened' && !value && p.serverDeafened) continue;
         if ((key === 'camera' || key === 'screen') && value && !has(access, Perm.VIDEO)) continue;
         p[key] = value;
       }
-      broadcastVoice(p.serverId);
+      broadcastVoice(p.serverId, p.channelId);
     }),
   );
 
@@ -294,9 +631,12 @@ async function handleConnection(socket: Socket) {
       set?.delete(socket.id);
       if (set && set.size === 0) {
         socketsByUser.delete(userId);
-        for (const id of await serverIdsForUser(userId)) {
-          if (!isOnline(userId)) emitToServer(id, 'presence', { userId, online: false });
-        }
+      }
+      idleSockets.delete(socket.id);
+      await refreshPresence(userId);
+      if (!socketsByUser.has(userId)) {
+        chosenStatus.delete(userId);
+        for (const hook of offlineHooks) hook(userId);
       }
     }),
   );
@@ -306,5 +646,23 @@ async function handleConnection(socket: Socket) {
   const serverIds = await serverIdsForUser(userId);
   if (!socket.connected) return;
   for (const id of serverIds) void socket.join(serverRoom(id));
-  if (cameOnline) for (const id of serverIds) emitToServer(id, 'presence', { userId, online: true });
+  if (cameOnline || !lastPresence.has(userId)) await refreshPresence(userId);
+}
+
+/** Avisos de "a pessoa ficou sem nenhuma conexão" (S5: acesso temporário). */
+const offlineHooks: ((userId: string) => void)[] = [];
+export function onUserOffline(hook: (userId: string) => void) {
+  offlineHooks.push(hook);
+}
+
+/** Presença vai para os servidores da pessoa e para os amigos dela (D2). */
+async function broadcastPresence(userId: string, status: Presence, serverIds: string[]) {
+  const online = status !== 'offline';
+  const payload = { userId, online, status };
+  for (const id of serverIds) emitToServer(id, 'presence', payload);
+  const friends = await q.all<{ target_id: string }>(
+    `SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`,
+    userId,
+  );
+  for (const f of friends) emitToUser(f.target_id, 'presence', payload);
 }

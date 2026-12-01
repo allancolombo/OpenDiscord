@@ -1,0 +1,110 @@
+/**
+ * I2: o que cada menu de contexto oferece (pessoa, canal, servidor).
+ * Cada função roda na hora de abrir, então lê permissões e estado atuais.
+ */
+import { AtSign, Bell, BellOff, CheckCheck, Copy, LogOut, MessageSquare, Pencil, Phone, Settings, Trash, User as UserIcon, UserPlus } from 'lucide-react';
+import {
+  confirmDeleteChannel,
+  confirmDeleteServer,
+  confirmLeaveServer,
+  markChannelRead,
+  markServerRead,
+  openVoiceChannel,
+  setVoiceChat,
+  startDm,
+} from '../actions';
+import { isMutedPref, prefOf, saveNotifPref, useNotifPrefs } from '../notifPrefs';
+import { can, myAccess, Perm } from '../permissions';
+import { DM_SERVER, openModal, toast, useApp } from '../state';
+import type { Channel, ServerSummary } from '../types';
+import { errorMessage } from '../util';
+import type { MenuEntry } from './ContextMenu';
+
+const fail = (err: unknown) => toast(errorMessage(err));
+
+const copy = (text: string, done: string) =>
+  void navigator.clipboard
+    .writeText(text)
+    .then(() => toast(done))
+    .catch(() => toast('Não foi possível copiar.'));
+
+/** Pede para a caixa de mensagem do canal aberto inserir um texto (ex.: "@ana "). */
+export function insertInComposer(text: string) {
+  window.dispatchEvent(new CustomEvent('od:composer-insert', { detail: text }));
+}
+
+export function memberMenu(user: { id: string; username: string; displayName: string }, serverId: string | null): MenuEntry[] {
+  const s = useApp.getState();
+  const isMe = user.id === s.me?.id;
+  const inServer = !!serverId && serverId !== DM_SERVER;
+  return [
+    inServer && { label: 'Ver perfil', icon: <UserIcon size={15} />, onClick: () => openModal({ type: 'member', serverId: serverId!, userId: user.id }) },
+    !isMe && { label: 'Enviar mensagem', icon: <MessageSquare size={15} />, onClick: () => void startDm(user.id).catch(fail) },
+    inServer && { label: 'Mencionar', icon: <AtSign size={15} />, onClick: () => insertInComposer(`@${user.username} `) },
+    'sep',
+    { label: 'Copiar nome de usuário', icon: <Copy size={15} />, onClick: () => copy(user.username, 'Nome de usuário copiado.') },
+  ];
+}
+
+function muteEntry(type: 'server' | 'channel', id: string): MenuEntry {
+  const muted = isMutedPref(prefOf(useNotifPrefs.getState(), type, id));
+  const what = type === 'server' ? 'servidor' : 'canal';
+  return {
+    label: muted ? `Tirar o silêncio do ${what}` : `Silenciar ${what}`,
+    icon: muted ? <Bell size={15} /> : <BellOff size={15} />,
+    onClick: () =>
+      void saveNotifPref(type, id, { mutedUntil: muted ? null : -1 })
+        .then(() => toast(muted ? `O ${what} voltou a notificar.` : `${what === 'canal' ? 'Canal silenciado' : 'Servidor silenciado'} até você desfazer.`))
+        .catch(fail),
+  };
+}
+
+export function channelMenu(channel: Channel): MenuEntry[] {
+  const access = myAccess(channel.serverId, channel.id);
+  const manage = can(access, Perm.MANAGE_CHANNELS);
+  const s = useApp.getState();
+  const unread = !!s.unread[channel.id] || !!s.mentions[channel.id];
+  if (channel.type === 'category') {
+    return [
+      manage && { label: 'Editar categoria', icon: <Pencil size={15} />, onClick: () => openModal({ type: 'editChannel', channelId: channel.id, serverId: channel.serverId }) },
+      manage && { label: 'Excluir categoria', icon: <Trash size={15} />, onClick: () => confirmDeleteChannel(channel), danger: true },
+    ];
+  }
+  return [
+    channel.type === 'voice' && { label: 'Entrar na chamada', icon: <Phone size={15} />, onClick: () => void openVoiceChannel(channel.serverId, channel.id) },
+    channel.type === 'voice' && {
+      label: 'Abrir a conversa do canal',
+      icon: <MessageSquare size={15} />,
+      onClick: () => {
+        void openVoiceChannel(channel.serverId, channel.id);
+        setVoiceChat(true);
+      },
+    },
+    unread && { label: 'Marcar como lido', icon: <CheckCheck size={15} />, onClick: () => void markChannelRead(channel.id).catch(fail) },
+    'sep',
+    muteEntry('channel', channel.id),
+    { label: 'Configurações de notificação', icon: <Bell size={15} />, onClick: () => openModal({ type: 'notifications', serverId: channel.serverId, channelId: channel.id }) },
+    'sep',
+    can(access, Perm.CREATE_INVITE) && { label: 'Convidar pessoas', icon: <UserPlus size={15} />, onClick: () => openModal({ type: 'invite', serverId: channel.serverId }) },
+    manage && { label: 'Editar canal', icon: <Pencil size={15} />, onClick: () => openModal({ type: 'editChannel', channelId: channel.id, serverId: channel.serverId }) },
+    manage && { label: 'Excluir canal', icon: <Trash size={15} />, onClick: () => confirmDeleteChannel(channel), danger: true },
+  ];
+}
+
+export function serverMenu(server: ServerSummary): MenuEntry[] {
+  const access = myAccess(server.id);
+  const settings =
+    can(access, Perm.MANAGE_SERVER) || can(access, Perm.MANAGE_ROLES) || can(access, Perm.KICK_MEMBERS) || can(access, Perm.BAN_MEMBERS);
+  return [
+    { label: 'Marcar tudo como lido', icon: <CheckCheck size={15} />, onClick: () => void markServerRead(server.id).catch(fail) },
+    'sep',
+    can(access, Perm.CREATE_INVITE) && { label: 'Convidar pessoas', icon: <UserPlus size={15} />, onClick: () => openModal({ type: 'invite', serverId: server.id }) },
+    muteEntry('server', server.id),
+    { label: 'Configurações de notificação', icon: <Bell size={15} />, onClick: () => openModal({ type: 'notifications', serverId: server.id }) },
+    settings && { label: 'Configurações do servidor', icon: <Settings size={15} />, onClick: () => openModal({ type: 'serverSettings', serverId: server.id }) },
+    'sep',
+    access.isOwner
+      ? { label: 'Excluir servidor', icon: <Trash size={15} />, onClick: () => confirmDeleteServer(server), danger: true }
+      : { label: 'Sair do servidor', icon: <LogOut size={15} />, onClick: () => confirmLeaveServer(server), danger: true },
+  ];
+}

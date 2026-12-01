@@ -17,19 +17,29 @@
 import type { Socket } from 'socket.io-client';
 import { can, myAccess, Perm } from '../permissions';
 import { playSound } from '../sounds';
-import { findParticipant, toast } from '../state';
+import { findParticipant, toast, useApp } from '../state';
 import { getSocket } from '../socket';
-import { createMic, type MicPipeline } from './mic';
+import { createMic, setMicFallbackHandler, type MicPipeline } from './mic';
 import {
   CAMERA_ENCODING,
+  SCREEN_AUDIO_ENCODING,
   presetById,
+  saveDevice,
   saveNoiseMode,
   saveQuality,
+  type DeviceKind,
   type NoiseMode,
   type StreamPreset,
   type StreamQuality,
+  saveInputMode,
+  savePttKey,
+  savePttDelay,
+  type InputMode,
 } from './settings';
 import { idleVoice, useVoice } from './store';
+import { readNetStats, type Counters, type NetStat } from './netStats';
+import levelWorkletUrl from './levelWorklet.js?url';
+import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
 
 type Slot = 'mic' | 'cam' | 'screenVideo' | 'screenAudio';
 const SLOTS: Slot[] = ['mic', 'cam', 'screenVideo', 'screenAudio'];
@@ -50,6 +60,8 @@ interface Peer {
   streams: Map<string, MediaStream>;
   queue: Promise<void>;
   iceTimer?: number;
+  /** V5: contadores da última leitura de estatísticas */
+  netCounters?: Counters;
 }
 
 interface Meter {
@@ -76,6 +88,15 @@ let iceServers: RTCIceServer[] = [];
 let audioCtx: AudioContext | null = null;
 let micPipe: MicPipeline | null = null;
 let speakTimer: number | null = null;
+let netTimer: number | null = null;
+/** S6: última vez que esta pessoa falou (ou entrou na chamada), para o canal de ausentes. */
+let lastVoiceActivity = Date.now();
+/** V4: portão de voz. Mede uma cópia da faixa (a original fica muda com o portão fechado). */
+let gateMeter: { track: MediaStreamTrack; source: MediaStreamAudioSourceNode; node: AudioWorkletNode } | null = null;
+let gate = new VoiceGate();
+const levelWorkletLoaded = new WeakSet<BaseAudioContext>();
+let lastGateDb = -100;
+let removeLevelSource: (() => void) | null = null;
 /** O cargo permite falar neste servidor? (o servidor confirma no voice:join) */
 let speakAllowed = true;
 
@@ -101,7 +122,7 @@ export async function joinVoice(serverId: string, channelId: string) {
   }
 
   useVoice.setState({ ...idleVoice, status: 'connecting', serverId, channelId, selfId: socket.id ?? null });
-  speakAllowed = can(myAccess(serverId), Perm.SPEAK);
+  speakAllowed = can(myAccess(serverId, channelId), Perm.SPEAK);
   // 48 kHz é o que o RNNoise espera e o que o WebRTC usa: evita reamostragem.
   audioCtx = new AudioContext({ sampleRate: 48_000, latencyHint: 'interactive' });
   void audioCtx.resume();
@@ -119,9 +140,11 @@ export async function joinVoice(serverId: string, channelId: string) {
   if (pipe) {
     micPipe = pipe;
     tracks.mic = pipe.track;
+    void setupGate(pipe.track);
     applyMicEnabled();
     if (socket.id) ensureMeter(socket.id, pipe.track);
   }
+  lastVoiceActivity = Date.now();
 
   let res: {
     ok?: boolean;
@@ -129,6 +152,8 @@ export async function joinVoice(serverId: string, channelId: string) {
     peers?: { socketId: string }[];
     iceServers?: RTCIceServer[];
     canSpeak?: boolean;
+    serverMuted?: boolean;
+    serverDeafened?: boolean;
   };
   try {
     res = await socket.timeout(10_000).emitWithAck('voice:join', {
@@ -152,14 +177,23 @@ export async function joinVoice(serverId: string, channelId: string) {
   iceServers = res.iceServers ?? [];
   if (typeof res.canSpeak === 'boolean') speakAllowed = res.canSpeak;
   applyMicEnabled();
-  useVoice.setState({ status: 'connected', selfId: socket.id ?? null });
+  useVoice.setState({
+    status: 'connected',
+    selfId: socket.id ?? null,
+    serverMuted: res.serverMuted === true,
+    serverDeafened: res.serverDeafened === true,
+  });
+  applyMicEnabled();
   for (const p of res.peers ?? []) createPeer(p.socketId);
   const queued = pending;
   pending = [];
   queued.forEach((fn) => fn());
   speakTimer = window.setInterval(tickSpeaking, 100);
+  netTimer = window.setInterval(() => void tickNet(), 2000);
   playSound('join');
-  if (!speakAllowed) toast('Seu cargo não permite falar neste servidor: você entrou silenciado.');
+  if (res.serverDeafened) toast('Um moderador ensurdeceu você neste servidor.');
+  else if (res.serverMuted) toast('Um moderador silenciou você neste servidor.');
+  else if (!speakAllowed) toast('Seu cargo não permite falar neste servidor: você entrou silenciado.');
 }
 
 export function leaveVoice() {
@@ -181,11 +215,14 @@ function cleanup() {
   }
   micPipe?.dispose();
   micPipe = null;
+  disposeGate();
   for (const m of meters.values()) m.source.disconnect();
   meters.clear();
   pending = [];
   if (speakTimer !== null) window.clearInterval(speakTimer);
   speakTimer = null;
+  if (netTimer !== null) window.clearInterval(netTimer);
+  netTimer = null;
   void audioCtx?.close();
   audioCtx = null;
   userContainer = null;
@@ -197,10 +234,12 @@ function cleanup() {
 // Microfone e supressão de ruído
 // ---------------------------------------------------------------------------
 
+setMicFallbackHandler(() => toast('O microfone escolhido não foi encontrado; usando o padrão do sistema.'));
+
 async function openMic(ctx: AudioContext): Promise<MicPipeline | null> {
   const wanted = state().noise;
   try {
-    const pipe = await createMic(ctx, wanted);
+    const pipe = await createMic(ctx, wanted, state().inputDevice);
     if (wanted === 'ai' && pipe.mode !== 'ai') {
       toast('A supressão de ruído por IA não funcionou neste navegador; usando o filtro padrão.');
     }
@@ -218,14 +257,14 @@ function replaceMic(pipe: MicPipeline) {
   micPipe = pipe;
   setSlot('mic', pipe.track);
   old?.dispose();
+  void setupGate(pipe.track);
   applyMicEnabled();
   const selfId = state().selfId;
   if (selfId) ensureMeter(selfId, pipe.track);
 }
 
-export async function setNoiseMode(mode: NoiseMode) {
-  saveNoiseMode(mode);
-  useVoice.setState({ noise: mode });
+/** Reabre o microfone com as preferências atuais (modo de ruído ou dispositivo mudou). */
+async function reopenMic() {
   if (state().status === 'idle' || !audioCtx || !micPipe) return;
   const ctx = audioCtx;
   const pipe = await openMic(ctx);
@@ -237,28 +276,143 @@ export async function setNoiseMode(mode: NoiseMode) {
   replaceMic(pipe);
 }
 
-const effectiveMuted = () => state().muted || state().deafened || !tracks.mic || !speakAllowed;
+/** Microfone bloqueado por fora: cargo sem "Falar" ou moderação do servidor. */
+const micBlocked = () => !speakAllowed || state().serverMuted || state().serverDeafened;
+const effectiveMuted = () => state().muted || state().deafened || !tracks.mic || micBlocked();
+
+/** No modo apertar para falar, o microfone só transmite com a tecla apertada (V3). */
+const pttGate = () => state().inputMode !== 'ptt' || state().pttActive;
+
+/** No modo detecção de voz, só transmite com o portão aberto (V4). */
+const vadGate = () => state().inputMode !== 'voice' || !gateMeter || gate.open;
 
 function applyMicEnabled() {
-  const { muted, deafened } = state();
-  if (tracks.mic) tracks.mic.enabled = !muted && !deafened && speakAllowed;
+  const { muted, deafened, serverDeafened } = state();
+  if (tracks.mic) tracks.mic.enabled = !muted && !deafened && !serverDeafened && !micBlocked() && pttGate() && vadGate();
+}
+
+// --- Sensibilidade de entrada (V4) -------------------------------------------------
+
+function disposeGate() {
+  if (gateMeter) {
+    gateMeter.node.port.onmessage = null;
+    gateMeter.source.disconnect();
+    gateMeter.node.disconnect();
+    gateMeter.track.stop();
+  }
+  gateMeter = null;
+  removeLevelSource?.();
+  removeLevelSource = null;
+}
+
+async function setupGate(track: MediaStreamTrack) {
+  disposeGate();
+  const ctx = audioCtx;
+  if (!ctx) return;
+  try {
+    if (!levelWorkletLoaded.has(ctx)) {
+      await ctx.audioWorklet.addModule(levelWorkletUrl);
+      levelWorkletLoaded.add(ctx);
+    }
+  } catch (err) {
+    console.warn('[voz] medidor do portão de voz indisponível', err);
+    return;
+  }
+  // Trocou de microfone ou saiu enquanto carregava.
+  if (audioCtx !== ctx || tracks.mic !== track) return;
+  const copy = track.clone();
+  copy.enabled = true;
+  const source = ctx.createMediaStreamSource(new MediaStream([copy]));
+  const node = new AudioWorkletNode(ctx, 'od-level', { numberOfOutputs: 0 });
+  source.connect(node);
+  gateMeter = { track: copy, source, node };
+  gate = new VoiceGate();
+  // Fim da faixa original (microfone desconectado) encerra a cópia também.
+  track.addEventListener('ended', () => copy.stop());
+  node.port.onmessage = (e: MessageEvent<number>) => onGateLevel(e.data);
+  removeLevelSource = addLevelSource(() => {
+    if (!gateMeter) return null;
+    const { vadAuto, vadThreshold } = state();
+    return { db: lastGateDb, threshold: gate.threshold(vadAuto, vadThreshold), open: gate.open };
+  });
+  applyMicEnabled();
+}
+
+function onGateLevel(db: number) {
+  lastGateDb = db;
+  const { vadAuto, vadThreshold } = state();
+  const before = gate.open;
+  gate.update(db, performance.now(), vadAuto, vadThreshold);
+  if (gate.open !== before) applyMicEnabled();
+}
+
+export function setVadAuto(on: boolean) {
+  saveVadAuto(on);
+  useVoice.setState({ vadAuto: on });
+}
+
+export function setVadThreshold(db: number) {
+  saveVadThreshold(db);
+  useVoice.setState({ vadThreshold: db });
+}
+
+// --- Apertar para falar (V3) ------------------------------------------------------
+
+let pttReleaseTimer: number | undefined;
+
+/** A tecla foi apertada (true) ou solta (false). Soltar respeita o atraso configurado. */
+export function setPushToTalk(down: boolean, immediate = false) {
+  if (state().inputMode !== 'ptt') return;
+  window.clearTimeout(pttReleaseTimer);
+  const apply = (active: boolean) => {
+    if (state().pttActive === active) return;
+    useVoice.setState({ pttActive: active });
+    applyMicEnabled();
+    if (state().status === 'connected' && !state().muted && !state().deafened && !micBlocked()) {
+      playSound(active ? 'pttOn' : 'pttOff');
+    }
+  };
+  if (down) apply(true);
+  else if (immediate || state().pttDelay <= 0) apply(false);
+  else pttReleaseTimer = window.setTimeout(() => apply(false), state().pttDelay);
+}
+
+export function setInputMode(mode: InputMode) {
+  saveInputMode(mode);
+  window.clearTimeout(pttReleaseTimer);
+  useVoice.setState({ inputMode: mode, pttActive: false });
+  applyMicEnabled();
+}
+
+export function setPttKey(code: string) {
+  savePttKey(code);
+  useVoice.setState({ pttKey: code });
+}
+
+export function setPttDelay(ms: number) {
+  savePttDelay(ms);
+  useVoice.setState({ pttDelay: ms });
 }
 
 function sendUpdate() {
   if (state().status !== 'connected') return;
-  const { deafened, camera, screen } = state();
-  getSocket()?.emit('voice:update', { muted: effectiveMuted(), deafened, camera, screen });
+  const { deafened, serverDeafened, camera, screen } = state();
+  getSocket()?.emit('voice:update', { muted: effectiveMuted(), deafened: deafened || serverDeafened, camera, screen });
 }
 
 export async function toggleMute() {
   const { muted, deafened, status, serverId } = state();
   // Desmutar enquanto ensurdecido também tira o ensurdecer.
   const nextMuted = deafened ? false : !muted;
+  if (!nextMuted && status !== 'idle' && (state().serverMuted || state().serverDeafened)) {
+    toast(state().serverDeafened ? 'Um moderador ensurdeceu você neste servidor.' : 'Um moderador silenciou você neste servidor.');
+    return;
+  }
 
   if (!nextMuted && status !== 'idle') {
-    speakAllowed = can(myAccess(serverId), Perm.SPEAK);
+    speakAllowed = can(myAccess(serverId, state().channelId), Perm.SPEAK);
     if (!speakAllowed) {
-      toast('Seu cargo não permite falar neste servidor.');
+      toast('Você não tem permissão para falar neste canal.');
       return;
     }
   }
@@ -275,6 +429,10 @@ export async function toggleMute() {
 }
 
 export function toggleDeafen() {
+  if (state().serverDeafened && state().status !== 'idle') {
+    toast('Um moderador ensurdeceu você neste servidor.');
+    return;
+  }
   const deafened = !state().deafened;
   useVoice.setState({ deafened });
   applyMicEnabled();
@@ -283,9 +441,29 @@ export function toggleDeafen() {
 }
 
 function requireVideoPermission(): boolean {
-  if (can(myAccess(state().serverId), Perm.VIDEO)) return true;
-  toast('Seu cargo não permite usar câmera nem transmitir a tela neste servidor.');
+  if (can(myAccess(state().serverId, state().channelId), Perm.VIDEO)) return true;
+  toast('Você não tem permissão para usar câmera nem transmitir a tela neste canal.');
   return false;
+}
+
+export async function setNoiseMode(mode: NoiseMode) {
+  saveNoiseMode(mode);
+  useVoice.setState({ noise: mode });
+  await reopenMic();
+}
+
+/** Troca um dispositivo; no meio da chamada, aplica na hora sem sair. */
+export async function setDevice(kind: DeviceKind, deviceId: string) {
+  saveDevice(kind, deviceId);
+  if (kind === 'input') {
+    useVoice.setState({ inputDevice: deviceId });
+    await reopenMic();
+  } else if (kind === 'output') {
+    useVoice.setState({ outputDevice: deviceId });
+  } else {
+    useVoice.setState({ cameraDevice: deviceId });
+    if (state().camera) await startCamera();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -299,11 +477,29 @@ export async function toggleCamera() {
     return;
   }
   if (!requireVideoPermission()) return;
+  await startCamera();
+}
+
+async function captureCamera(deviceId: string): Promise<MediaStreamTrack> {
+  const video = (id: string): MediaTrackConstraints => ({
+    ...(id ? { deviceId: { exact: id } } : {}),
+    width: { ideal: 1280, max: 1280 },
+    height: { ideal: 720, max: 720 },
+    frameRate: { ideal: 30, max: 30 },
+  });
   try {
-    const media = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 30, max: 30 } },
-    });
-    const track = media.getVideoTracks()[0]!;
+    return (await navigator.mediaDevices.getUserMedia({ video: video(deviceId) })).getVideoTracks()[0]!;
+  } catch (err) {
+    if (!deviceId || (err as DOMException)?.name !== 'OverconstrainedError') throw err;
+    toast('A câmera escolhida não foi encontrada; usando a padrão do sistema.');
+    return (await navigator.mediaDevices.getUserMedia({ video: video('') })).getVideoTracks()[0]!;
+  }
+}
+
+/** Liga a câmera, ou troca por outra se já estiver ligada. */
+async function startCamera() {
+  try {
+    const track = await captureCamera(state().cameraDevice);
     if (state().status !== 'connected') {
       track.stop();
       return;
@@ -333,7 +529,12 @@ function stopCamera() {
 const screenEncoding = (p: StreamPreset): RTCRtpEncodingParameters => ({
   maxBitrate: p.maxBitrate,
   maxFramerate: p.fps,
+  scaleResolutionDownBy: 1,
 });
+
+/** Sob aperto: texto nítido segura a resolução; os outros seguram o FPS. */
+const screenDegradation = (p: StreamPreset): RTCDegradationPreference =>
+  p.hint === 'detail' ? 'maintain-resolution' : 'maintain-framerate';
 
 const screenConstraints = (p: StreamPreset): MediaTrackConstraints => ({
   width: { max: p.width },
@@ -408,6 +609,7 @@ export async function setStreamQuality(quality: StreamQuality) {
   const video = tracks.screenVideo;
   if (!video) return;
   const preset = presetById(quality);
+  const hintChanged = video.contentHint !== preset.hint;
   video.contentHint = preset.hint;
   try {
     await video.applyConstraints(screenConstraints(preset));
@@ -415,6 +617,16 @@ export async function setStreamQuality(quality: StreamQuality) {
     console.warn('[voz] applyConstraints', err);
   }
   applyEncodingToAll('screenVideo', screenEncoding(preset));
+  // Texto nítido usa outro codec: renegocia para trocar sem parar a transmissão.
+  if (hintChanged) {
+    for (const peer of peers.values()) {
+      const t = peer.pc.getTransceivers().find((x) => x.sender === peer.senders.screenVideo);
+      if (t) {
+        preferScreenCodecs(t, preset);
+        void negotiate(peer);
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -426,21 +638,35 @@ const containerFor = (slot: Slot) => (slot === 'mic' || slot === 'cam' ? userCon
 function encodingFor(slot: Slot): RTCRtpEncodingParameters | null {
   if (slot === 'cam') return CAMERA_ENCODING;
   if (slot === 'screenVideo') return screenEncoding(presetById(state().quality));
+  if (slot === 'screenAudio') return SCREEN_AUDIO_ENCODING;
   return null;
 }
 
-/** Coloca H.264 (e depois VP8) na frente: costuma ter codificação por hardware e menos latência. */
-function preferFastCodecs(transceiver: RTCRtpTransceiver) {
+/**
+ * Ordem de codecs da transmissão de tela:
+ * - fluido/equilibrado: H.264 (costuma ter codificação por hardware, pouca CPU e latência),
+ *   com os perfis mais altos primeiro (mais qualidade no mesmo bitrate);
+ * - texto nítido: VP9, que preserva letras finas bem melhor no mesmo bitrate.
+ * Só entram codecs que este navegador consegue codificar.
+ */
+function preferScreenCodecs(transceiver: RTCRtpTransceiver, preset: StreamPreset) {
   if (typeof transceiver.setCodecPreferences !== 'function') return;
   const caps = RTCRtpReceiver.getCapabilities?.('video');
   if (!caps) return;
-  const order = ['video/H264', 'video/VP8'];
-  const rank = (mime: string) => {
-    const i = order.indexOf(mime);
-    return i === -1 ? order.length : i;
+  const send = RTCRtpSender.getCapabilities?.('video')?.codecs;
+  const order = preset.hint === 'detail' ? ['video/VP9', 'video/H264', 'video/VP8'] : ['video/H264', 'video/VP9', 'video/VP8'];
+  const profile = (c: RTCRtpCodec) => {
+    const id = /profile-level-id=([0-9a-f]{2})/i.exec(c.sdpFmtpLine ?? '')?.[1]?.toLowerCase();
+    return id === '64' ? 0 : id === '4d' ? 1 : 2;
   };
+  const rank = (c: RTCRtpCodec) => {
+    const i = order.indexOf(c.mimeType);
+    return (i === -1 ? order.length : i) * 10 + (c.mimeType === 'video/H264' ? profile(c) : 0);
+  };
+  const canSend = (c: RTCRtpCodec) =>
+    !send || !order.includes(c.mimeType) || send.some((x) => x.mimeType === c.mimeType && (x.sdpFmtpLine ?? '') === (c.sdpFmtpLine ?? ''));
   try {
-    transceiver.setCodecPreferences([...caps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType)));
+    transceiver.setCodecPreferences([...caps.codecs].filter(canSend).sort((a, b) => rank(a) - rank(b)));
   } catch (err) {
     console.warn('[voz] setCodecPreferences', err);
   }
@@ -455,7 +681,7 @@ function addSender(peer: Peer, slot: Slot, track: MediaStreamTrack, container: M
     streams: [container],
     sendEncodings: [encoding],
   });
-  if (slot === 'screenVideo') preferFastCodecs(transceiver);
+  if (slot === 'screenVideo') preferScreenCodecs(transceiver, presetById(state().quality));
   return transceiver.sender;
 }
 
@@ -465,10 +691,63 @@ async function applyEncoding(sender: RTCRtpSender, encoding: RTCRtpEncodingParam
     // Antes da primeira negociação a lista pode vir vazia; aí vale o sendEncodings inicial.
     if (!params.encodings?.length) return;
     params.encodings[0] = { ...params.encodings[0], ...encoding };
+    if (sender.track && sender.track === tracks.screenVideo) params.degradationPreference = screenDegradation(presetById(state().quality));
     await sender.setParameters(params);
   } catch (err) {
     console.warn('[voz] setParameters', err);
   }
+}
+
+/**
+ * Envio do microfone: teto de bitrate da qualidade escolhida no canal (S6, 64 kbps
+ * quando não há canal) e prioridade alta, para a voz não perder banda para a
+ * câmera ou a transmissão de tela quando a internet aperta.
+ */
+function micEncoding(): RTCRtpEncodingParameters {
+  const s = state();
+  const bitrate = s.serverId && s.channelId
+    ? useApp.getState().details[s.serverId]?.channels.find((c) => c.id === s.channelId)?.bitrate
+    : undefined;
+  return { maxBitrate: bitrate ?? 64_000, priority: 'high', networkPriority: 'high' };
+}
+
+// Mudou a qualidade do canal durante a chamada: aplica sem renegociar.
+let appliedBitrate: number | undefined;
+useApp.subscribe(() => {
+  if (state().status === 'idle') return;
+  const enc = micEncoding();
+  if (enc.maxBitrate === appliedBitrate) return;
+  appliedBitrate = enc.maxBitrate;
+  applyEncodingToAll('mic', enc);
+});
+
+/** S6: ficou tempo demais sem falar: vai sozinho para o canal de ausentes do servidor. */
+function checkAfk() {
+  const s = state();
+  if (s.status !== 'connected' || !s.serverId || !s.channelId) return;
+  const server = useApp.getState().servers.find((x) => x.id === s.serverId);
+  const afk = server?.afkChannelId;
+  if (!afk || afk === s.channelId) return;
+  const timeout = (server.afkTimeout ?? 300) * 1000;
+  if (Date.now() - lastVoiceActivity < timeout) return;
+  lastVoiceActivity = Date.now();
+  const serverId = s.serverId;
+  const from = s.channelId;
+  useApp.setState((a) =>
+    a.activeChannelByServer[serverId] === from ? { activeChannelByServer: { ...a.activeChannelByServer, [serverId]: afk } } : a,
+  );
+  void joinVoice(serverId, afk).then(() => {
+    const minutes = Math.round(timeout / 60000);
+    toast(`Você foi para o canal de ausentes por ficar ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'} sem falar.`);
+  });
+}
+
+if (import.meta.env.DEV) {
+  // Só para os testes: finge que a pessoa está calada há muito tempo.
+  (window as unknown as { __odVoice?: object }).__odVoice = {
+    expireAfk: () => (lastVoiceActivity = 0),
+    gateDb: () => lastGateDb,
+  };
 }
 
 function applyEncodingToAll(slot: Slot, encoding: RTCRtpEncodingParameters) {
@@ -527,17 +806,7 @@ function createPeer(remoteId: string): Peer {
     if (candidate) signal(remoteId, { candidate: candidate.toJSON() });
   };
 
-  pc.onnegotiationneeded = async () => {
-    try {
-      peer.makingOffer = true;
-      await pc.setLocalDescription();
-      if (pc.localDescription) signal(remoteId, { description: pc.localDescription.toJSON() });
-    } catch (err) {
-      console.warn('[voz] negociação', err);
-    } finally {
-      peer.makingOffer = false;
-    }
-  };
+  pc.onnegotiationneeded = () => void negotiate(peer);
 
   pc.ontrack = ({ track, streams }) => {
     const stream = streams[0] ?? new MediaStream([track]);
@@ -553,11 +822,22 @@ function createPeer(remoteId: string): Peer {
     publishRemote(peer);
   };
 
+  // Cada negociação concluída pode recriar os parâmetros de envio: reaplica os do microfone e da tela.
+  pc.onsignalingstatechange = () => {
+    if (pc.signalingState !== 'stable') return;
+    if (peer.senders.mic) void applyEncoding(peer.senders.mic, micEncoding());
+    if (peer.senders.screenVideo && tracks.screenVideo) void applyEncoding(peer.senders.screenVideo, screenEncoding(presetById(state().quality)));
+  };
+
   pc.onconnectionstatechange = () => {
     if (peers.get(remoteId) !== peer) return;
     useVoice.setState((s) => ({ connStates: { ...s.connStates, [remoteId]: pc.connectionState } }));
     const st = pc.connectionState;
-    if (st === 'connected') window.clearTimeout(peer.iceTimer);
+    if (st === 'connected') {
+      window.clearTimeout(peer.iceTimer);
+      // S6: qualidade do áudio definida no canal.
+      if (peer.senders.mic) void applyEncoding(peer.senders.mic, micEncoding());
+    }
     else if (st === 'failed') restartIce(peer);
     else if (st === 'disconnected') armIceWatchdog(peer, 5_000);
   };
@@ -570,6 +850,19 @@ function createPeer(remoteId: string): Peer {
   useVoice.setState((s) => ({ connStates: { ...s.connStates, [remoteId]: pc.connectionState } }));
   armIceWatchdog(peer, 10_000);
   return peer;
+}
+
+async function negotiate(peer: Peer) {
+  if (peer.pc.signalingState !== 'stable') return;
+  try {
+    peer.makingOffer = true;
+    await peer.pc.setLocalDescription();
+    if (peer.pc.localDescription) signal(peer.id, { description: peer.pc.localDescription.toJSON() });
+  } catch (err) {
+    console.warn('[voz] negociação', err);
+  } finally {
+    peer.makingOffer = false;
+  }
 }
 
 /**
@@ -617,11 +910,13 @@ function closePeer(remoteId: string) {
     const remotes = { ...s.remotes };
     const connStates = { ...s.connStates };
     const speaking = { ...s.speaking };
+    const net = { ...s.net };
+    delete net[remoteId];
     delete remotes[remoteId];
     delete connStates[remoteId];
     delete speaking[remoteId];
     const focus = s.focus?.startsWith(`${remoteId}:`) ? null : s.focus;
-    return { remotes, connStates, speaking, focus, version: s.version + 1 };
+    return { remotes, connStates, speaking, net, focus, version: s.version + 1 };
   });
 }
 
@@ -691,6 +986,28 @@ export async function inboundVideoStats(
 }
 
 // ---------------------------------------------------------------------------
+// Qualidade da conexão (V5)
+// ---------------------------------------------------------------------------
+
+async function tickNet() {
+  const net: Record<string, NetStat> = {};
+  await Promise.all(
+    [...peers.values()].map(async (peer) => {
+      if (peer.pc.connectionState !== 'connected') return;
+      try {
+        const { stat, counters } = readNetStats(await peer.pc.getStats(), peer.netCounters);
+        peer.netCounters = counters;
+        net[peer.id] = stat;
+      } catch {
+        /* conexão fechou no meio da leitura */
+      }
+    }),
+  );
+  if (state().status === 'idle') return;
+  useVoice.setState({ net });
+}
+
+// ---------------------------------------------------------------------------
 // Indicador de quem está falando
 // ---------------------------------------------------------------------------
 
@@ -724,6 +1041,9 @@ function tickSpeaking() {
     if (rms > 0.03 && m.track.enabled) m.lastLoud = now;
     if (now - m.lastLoud < 300) loud[m.owner] = true;
   }
+  const selfId = getSocket()?.id;
+  if (selfId && loud[selfId]) lastVoiceActivity = Date.now();
+  checkAfk();
   const prev = state().speaking;
   const changed =
     Object.keys(prev).length !== Object.keys(loud).length || Object.keys(loud).some((k) => !prev[k]);
@@ -766,6 +1086,39 @@ export function attachVoiceSocket(socket: Socket) {
       if (state().screen) stopScreen();
       toast('Sua permissão de vídeo foi removida: câmera e transmissão encerradas.');
     }
+  });
+  socket.on('voice:moderation', ({ serverMuted, serverDeafened }: { serverMuted: boolean; serverDeafened: boolean }) => {
+    if (state().status === 'idle') return;
+    const before = state();
+    useVoice.setState({ serverMuted, serverDeafened });
+    applyMicEnabled();
+    if (serverDeafened && !before.serverDeafened) {
+      playSound('deafen');
+      toast('Um moderador ensurdeceu você neste servidor.');
+    } else if (!serverDeafened && before.serverDeafened) {
+      playSound('undeafen');
+      toast('Um moderador tirou seu ensurdecimento.');
+    } else if (serverMuted && !before.serverMuted) {
+      playSound('mute');
+      toast('Um moderador silenciou você neste servidor.');
+    } else if (!serverMuted && before.serverMuted) {
+      playSound('unmute');
+      toast('Um moderador tirou seu silenciamento.');
+    }
+  });
+  socket.on('voice:move', ({ serverId, channelId }: { serverId: string; channelId: string }) => {
+    const from = state().channelId;
+    if (state().status === 'idle' || state().serverId !== serverId || !from || from === channelId) return;
+    // Quem estava olhando o canal antigo passa a ver o novo.
+    useApp.setState((s) =>
+      s.activeChannelByServer[serverId] === from
+        ? { activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId } }
+        : s,
+    );
+    void joinVoice(serverId, channelId).then(() => {
+      const name = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId)?.name;
+      if (state().channelId === channelId) toast(`Um moderador moveu você para ${name ?? 'outro canal'}.`);
+    });
   });
   socket.on('voice:signal', ({ from, data }: { from: string; data: SignalData }) => {
     if (!from || !data) return;

@@ -18,7 +18,10 @@ export type SoundId =
   | 'streamStart'
   | 'streamStop'
   | 'message'
-  | 'disconnect';
+  | 'disconnect'
+  | 'ring'
+  | 'pttOn'
+  | 'pttOff';
 
 export type SoundCategory = 'calls' | 'controls' | 'stream' | 'messages';
 
@@ -28,10 +31,13 @@ const CATEGORY_OF: Record<SoundId, SoundCategory> = {
   peerJoin: 'calls',
   peerLeave: 'calls',
   disconnect: 'calls',
+  ring: 'calls',
   mute: 'controls',
   unmute: 'controls',
   deafen: 'controls',
   undeafen: 'controls',
+  pttOn: 'controls',
+  pttOff: 'controls',
   streamStart: 'stream',
   streamStop: 'stream',
   message: 'messages',
@@ -39,7 +45,7 @@ const CATEGORY_OF: Record<SoundId, SoundCategory> = {
 
 export const SOUND_CATEGORIES: { id: SoundCategory; label: string; detail: string; sample: SoundId }[] = [
   { id: 'calls', label: 'Entradas e saídas', detail: 'Quando você ou outra pessoa entra ou sai da chamada.', sample: 'peerJoin' },
-  { id: 'controls', label: 'Microfone e áudio', detail: 'Ao silenciar/ativar o microfone e ensurdecer.', sample: 'mute' },
+  { id: 'controls', label: 'Microfone e áudio', detail: 'Ao silenciar/ativar o microfone, ensurdecer e apertar/soltar a tecla de falar.', sample: 'mute' },
   { id: 'stream', label: 'Transmissão', detail: 'Ao iniciar e encerrar a transmissão de tela.', sample: 'streamStart' },
   { id: 'messages', label: 'Mensagens', detail: 'Mensagem nova em canal que não está aberto.', sample: 'message' },
 ];
@@ -147,6 +153,15 @@ const SOUNDS: Record<SoundId, Note[]> = {
     { freq: 987.77, to: 1318.5, at: 0, dur: 0.07, gain: 0.8 },
     { freq: 1318.5, at: 0.06, dur: 0.14, gain: 0.5 },
   ],
+  // chamada privada chegando: três toques curtos, repetidos enquanto toca
+  ring: [
+    { freq: 698.46, at: 0, dur: 0.18, type: 'triangle' },
+    { freq: 880, at: 0.2, dur: 0.18, type: 'triangle' },
+    { freq: 1046.5, at: 0.4, dur: 0.3, type: 'triangle' },
+  ],
+  // apertar para falar: clique curtinho e baixo, para não cansar
+  pttOn: [{ freq: 1200, at: 0, dur: 0.035, gain: 0.35 }],
+  pttOff: [{ freq: 800, at: 0, dur: 0.035, gain: 0.3 }],
   disconnect: [
     { freq: 440, to: 220, at: 0, dur: 0.3, type: 'sawtooth', gain: 0.35 },
     { freq: 330, to: 165, at: 0.02, dur: 0.3, type: 'triangle', gain: 0.5 },

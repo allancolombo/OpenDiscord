@@ -8,6 +8,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  PhoneCall,
   PhoneOff,
   ScreenShare,
   ScreenShareOff,
@@ -15,13 +16,18 @@ import {
   Video,
   VideoOff,
   Volume2,
+  SignalLow,
+  MessageSquare,
+  ChevronDown,
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
-import { openModal } from '../state';
+import { openModal, useApp } from '../state';
+import { setVoiceChat } from '../actions';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
 import {
   inboundVideoStats,
+  setStreamQuality,
   joinVoice,
   leaveVoice,
   toggleCamera,
@@ -29,10 +35,14 @@ import {
   toggleMute,
   toggleScreen,
 } from '../voice/engine';
-import { presetById } from '../voice/settings';
+import { presetById, STREAM_PRESETS } from '../voice/settings';
+import { NET_LABEL } from '../voice/netStats';
 import { useVoice, type RemoteView } from '../voice/store';
 import { Avatar } from './Avatar';
+import { VoiceStateIcon } from './ChannelSidebar';
 import { VideoView } from './Media';
+import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
+import { MobileMenuButton } from './MobileMenuButton';
 
 interface TileData {
   id: string;
@@ -53,7 +63,8 @@ function pickRemoteStreams(remote: RemoteView | undefined, p: VoiceParticipant) 
   return { user, screen };
 }
 
-export function VoiceView({ details, channel }: { details: ServerDetails; channel: Channel }) {
+/** `embedded`: dentro da conversa privada (D5), sem cabeçalho e mais baixo. */
+export function VoiceView({ details, channel, embedded }: { details: ServerDetails; channel: Channel; embedded?: boolean }) {
   const participants = details.voice[channel.id] ?? [];
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
   const v = useVoice(
@@ -70,32 +81,40 @@ export function VoiceView({ details, channel }: { details: ServerDetails; channe
     })),
   );
   const joined = v.status !== 'idle' && v.channelId === channel.id;
-  const canConnect = can(useAccess(channel.serverId), Perm.CONNECT);
+  const canConnect = can(useAccess(channel.serverId, channel.id), Perm.CONNECT);
 
-  const header = (
+  const isDm = channel.type === 'dm';
+  const header = embedded ? null : (
     <header className="main-header">
+      <MobileMenuButton />
       <Volume2 size={22} className="dim" />
       <h1 className="truncate">{channel.name}</h1>
       <span className="dim small">
         {participants.length} {participants.length === 1 ? 'pessoa' : 'pessoas'}
       </span>
+      <div className="spacer" />
+      {!isDm && <VoiceChatButton channelId={channel.id} />}
     </header>
   );
 
   if (!joined) {
     return (
-      <section className="voice-view">
+      <section className={cls('voice-view', embedded && 'embedded')}>
         {header}
         <div className="voice-lobby">
           <div className="voice-lobby-card">
-            <div className="lobby-icon">
-              <Volume2 size={34} />
-            </div>
-            <h2>{channel.name}</h2>
+            {!embedded && (
+              <div className="lobby-icon">
+                <Volume2 size={34} />
+              </div>
+            )}
+            {!embedded && <h2>{channel.name}</h2>}
             <p className="dim">
-              {participants.length === 0
-                ? 'Ninguém está aqui ainda. Entre e chame o pessoal!'
-                : `${participants.length} ${participants.length === 1 ? 'pessoa está' : 'pessoas estão'} na chamada`}
+              {isDm
+                ? `Chamada em andamento com ${channel.name}`
+                : participants.length === 0
+                  ? 'Ninguém está aqui ainda. Entre e chame o pessoal!'
+                  : `${participants.length} ${participants.length === 1 ? 'pessoa está' : 'pessoas estão'} na chamada`}
             </p>
             {participants.length > 0 && (
               <div className="lobby-avatars">
@@ -138,12 +157,17 @@ export function VoiceView({ details, channel }: { details: ServerDetails; channe
   const rows = Math.max(1, Math.ceil(tiles.length / cols));
 
   return (
-    <section className="voice-view in-call">
+    <section className={cls('voice-view in-call', embedded && 'embedded')}>
       {header}
       <div className="stage-wrap">
         {v.status === 'connecting' && (
           <div className="stage-overlay">
             <LoaderCircle size={22} className="spin" /> Conectando à chamada…
+          </div>
+        )}
+        {isDm && v.status !== 'connecting' && participants.length === 1 && (
+          <div className="stage-overlay calling">
+            <PhoneCall size={18} /> Chamando {channel.name}…
           </div>
         )}
         {focused ? (
@@ -230,12 +254,16 @@ function Tile({
       )}
 
       <div className="tile-name">
-        {kind === 'user' && (p.deafened ? <HeadphoneOff size={14} /> : p.muted && <MicOff size={14} />)}
+        {kind === 'user' && <VoiceStateIcon p={p} />}
         <span className="truncate">
           {kind === 'screen' ? `Tela de ${name}` : name}
           {isSelf && kind === 'user' ? ' (você)' : ''}
         </span>
+        {!isSelf && kind === 'user' && <TileNetBadge socketId={p.socketId} />}
+        {!isSelf && kind === 'user' && <UserVolumeBadge userId={p.userId} />}
       </div>
+
+      {!isSelf && kind === 'user' && <TileVolumeButton userId={p.userId} />}
 
       <button className="tile-fs" onClick={fullscreen} title="Tela cheia" aria-label="Tela cheia">
         {document.fullscreenElement === ref.current && ref.current ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -268,12 +296,56 @@ function StreamStats({ socketId, track }: { socketId: string; track: MediaStream
   );
 }
 
+/** Qualidade da própria transmissão; clicar abre a troca rápida (vale na hora). */
 function SelfStreamInfo() {
   const quality = useVoice((s) => s.quality);
   const preset = presetById(quality);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: globalThis.MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
   return (
-    <span className="stream-stats">
-      {preset.label} · {preset.height}p{preset.fps}
+    <span className="stream-quality" ref={ref} onClick={(e) => e.stopPropagation()}>
+      <button
+        className="stream-stats as-btn"
+        onClick={(e) => {
+          // O quadro corta o que passa da borda: o menu fica fixo na tela, abaixo do botão.
+          const r = e.currentTarget.getBoundingClientRect();
+          setPos({ top: r.bottom + 6, left: Math.min(r.left, window.innerWidth - 270) });
+          setOpen((o) => !o);
+        }}
+        aria-label="Mudar a qualidade da transmissão"
+        aria-expanded={open}
+        title="Mudar a qualidade da transmissão"
+      >
+        {preset.label} · {preset.height}p{preset.fps} <ChevronDown size={12} />
+      </button>
+      {open && (
+        <div className="stream-quality-menu" role="menu" style={{ top: pos.top, left: pos.left }}>
+          {STREAM_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              role="menuitemradio"
+              aria-checked={p.id === quality}
+              className={cls(p.id === quality && 'active')}
+              onClick={() => {
+                void setStreamQuality(p.id);
+                setOpen(false);
+              }}
+            >
+              <strong>{p.label}</strong>
+              <small>{p.detail}</small>
+            </button>
+          ))}
+        </div>
+      )}
     </span>
   );
 }
@@ -283,13 +355,14 @@ function CallControls() {
     useShallow((s) => ({
       status: s.status,
       serverId: s.serverId,
-      muted: s.muted,
-      deafened: s.deafened,
+      channelId: s.channelId,
+      muted: s.muted || s.serverMuted,
+      deafened: s.deafened || s.serverDeafened,
       camera: s.camera,
       screen: s.screen,
     })),
   );
-  const videoAllowed = can(useAccess(v.serverId), Perm.VIDEO);
+  const videoAllowed = can(useAccess(v.serverId, v.channelId), Perm.VIDEO);
   const ready = v.status === 'connected' && videoAllowed;
   const micOff = v.muted || v.deafened;
   return (
@@ -339,5 +412,34 @@ function CallControls() {
         <PhoneOff size={22} />
       </button>
     </div>
+  );
+}
+
+/** V5: aviso discreto quando a conexão com esta pessoa está instável ou ruim. */
+function TileNetBadge({ socketId }: { socketId: string }) {
+  const n = useVoice((s) => s.net[socketId]);
+  if (!n || n.level === 'good') return null;
+  const text = `Conexão ${NET_LABEL[n.level].toLowerCase()}: ${n.rtt ?? '–'} ms, ${n.loss}% de perda`;
+  return (
+    <span className={cls('tile-net', n.level)} title={text} aria-label={text}>
+      <SignalLow size={14} />
+    </span>
+  );
+}
+
+/** V6: abre a conversa de texto do canal de voz ao lado da chamada. */
+function VoiceChatButton({ channelId }: { channelId: string }) {
+  const open = useApp((s) => s.voiceChat);
+  const unread = useApp((s) => !s.voiceChat && !!s.unread[channelId]);
+  return (
+    <button
+      className={cls('icon-btn', open && 'active', unread && 'has-dot')}
+      onClick={() => setVoiceChat(!open)}
+      title={open ? 'Fechar a conversa' : 'Abrir a conversa do canal'}
+      aria-label={open ? 'Fechar a conversa do canal' : 'Abrir a conversa do canal'}
+      aria-pressed={open}
+    >
+      <MessageSquare size={20} />
+    </button>
   );
 }

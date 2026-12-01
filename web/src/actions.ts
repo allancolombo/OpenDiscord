@@ -1,25 +1,47 @@
 import type { Socket } from 'socket.io-client';
-import { api, ApiError, getToken, onUnauthorized, setToken } from './api';
+import { dropSelected } from './selection';
+import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
+import { installPushToTalk } from './voice/ptt';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
-import { initialAppState, openModal, toast, updateDetails, useApp, type AppState } from './state';
+import { chatVisible, DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
 import type {
+  AutomodRule,
+  ServerFolder,
+  Invite,
+  AccountEmail,
+  AuditPage,
+  ChosenStatus,
+  CustomStatus,
+  CustomEmoji,
+  Privacy,
+  UserProfile,
+  Presence,
+  DirectMessage,
+  Relationship,
+  Attachment,
   Ban,
   Channel,
   ChannelType,
   Member,
   Message,
+  Reaction,
   Role,
   ServerDetails,
   ServerSummary,
   User,
   VoiceParticipant,
 } from './types';
-import { squareImage } from './image';
+import { coverImage, squareImage } from './image';
 import { can, myAccess, Perm } from './permissions';
 import { playSound } from './sounds';
+import { mentionsUser } from './mentions';
+import { toPlainText as plainText } from './markdown';
+import { applyNotifPref, loadNotifPrefs, shouldNotify, type NotifPref } from './notifPrefs';
+import { notifyMessage, setNotificationOpener, setNotificationRule } from './notify';
 import { errorMessage, readLocal, writeLocal } from './util';
 import { attachVoiceSocket, joinVoice, leaveVoice } from './voice/engine';
 import { useVoice } from './voice/store';
+import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 
 const LAST_SERVER_KEY = 'opendiscord.lastServer';
 const INVITE_PARAM = 'convite';
@@ -39,6 +61,7 @@ export async function bootstrap() {
   // O StrictMode do React roda efeitos duas vezes em dev: sem isso abriríamos dois sockets.
   if (bootstrapped) return;
   bootstrapped = true;
+  await consumeVerifyParam();
   const token = getToken();
   if (!token) {
     useApp.setState({ booting: false });
@@ -64,12 +87,13 @@ export async function bootstrap() {
 }
 
 export async function login(username: string, password: string) {
-  const res = await api<{ token: string; user: User }>('/auth/login', {
+  const res = await api<{ token: string; user: User; reactivated?: boolean }>('/auth/login', {
     method: 'POST',
     body: { username, password },
   });
   setToken(res.token);
   await startSession(res.user, res.token);
+  if (res.reactivated) toast('Que bom te ver de volta! Sua conta foi reativada.');
 }
 
 export async function register(username: string, password: string, displayName: string) {
@@ -81,21 +105,38 @@ export async function register(username: string, password: string, displayName: 
   await startSession(res.user, res.token);
 }
 
-export function logout() {
+export function logout(opts: { remote?: boolean } = {}) {
+  // Encerra a sessão no servidor (A2); sem esperar, para sair na hora mesmo offline.
+  if (opts.remote !== false && getToken()) void api('/auth/logout', { method: 'POST' }).catch(() => {});
+  stopIdleWatch();
   leaveVoice();
   disconnectSocket();
   setToken(null);
   useApp.setState(initialAppState());
 }
 
-async function startSession(me: User, token: string) {
-  useApp.setState({ me });
+type SelfUser = User & { status?: ChosenStatus } & Partial<AccountEmail>;
+
+async function startSession(full: SelfUser, token: string) {
+  const { status, email, emailVerified, emailEnabled, ...me } = full;
+  useApp.setState({
+    me,
+    myStatus: status ?? 'online',
+    account: { email: email ?? null, emailVerified: !!emailVerified, emailEnabled: !!emailEnabled },
+  });
   const socket = connectSocket(token);
   wireSocket(socket);
+  watchIdle(socket);
   attachVoiceSocket(socket);
+  installPushToTalk();
 
   const servers = await api<ServerSummary[]>('/servers');
   useApp.setState({ servers });
+  void loadFolders();
+  void loadReadStates();
+  void loadNotifPrefs();
+  void loadRelationships();
+  void loadDms();
 
   const invite = consumeInviteParam();
   if (invite) {
@@ -106,7 +147,15 @@ async function startSession(me: User, token: string) {
       toast(errorMessage(err));
     }
   }
+  const link = consumeMessageLinkPath();
+  if (link) {
+    // DMs só chegam depois de loadDms: espera um pouco por elas.
+    if (link.serverId === DM_SERVER) await loadDms().catch(() => {});
+    await goToMessage(link.serverId, link.channelId, link.messageId);
+    return;
+  }
   const last = readLocal(LAST_SERVER_KEY);
+  if (last === HOME) return;
   const target = servers.find((s) => s.id === last) ?? servers[0];
   if (target) await selectServer(target.id);
 }
@@ -138,22 +187,87 @@ function wireSocket(socket: Socket) {
     void resync();
   });
   socket.on('disconnect', () => useApp.setState({ connected: false }));
+  socket.on('session:revoked', () => {
+    logout({ remote: false });
+    toast('Esta sessão foi encerrada em outro aparelho. Entre novamente.');
+  });
   socket.on('connect_error', (err) => {
     if (err.message === 'unauthorized') {
+      logout({ remote: false });
       toast('Sua sessão expirou. Entre novamente.');
-      logout();
     }
   });
 
-  socket.on('message:new', (m: Message) => {
+  socket.on('message:new', (raw: Message) => {
+    const m = normalizeMessage(raw);
+    if (m.serverId === DM_SERVER) bumpDm(m.channelId, m.id, m.createdAt);
+    if (isBlocked(m.author.id)) {
+      // Mensagem de quem eu bloqueei: entra recolhida, sem som nem notificação.
+      applyMessage(m);
+      return;
+    }
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
-    if (m.author.id !== s.me?.id && (activeChannel !== m.channelId || document.hidden)) playSound('message');
+    // Som conforme as preferências de notificação; menção toca mesmo no canal aberto.
+    if ((m.type ?? 'default') === 'default' && !isDoNotDisturb() && shouldNotify(m) && (mentionsUser(m, s.me, s.details[m.serverId]) || activeChannel !== m.channelId || document.hidden)) {
+      playSound('message');
+    }
     applyMessage(m);
+    if ((m.type ?? 'default') === 'default') notifyMessage(m, plainText(m.content, useApp.getState().details[m.serverId]));
+    const st = useApp.getState();
+    const active = st.activeServerId ? st.activeChannelByServer[st.activeServerId] : undefined;
+    if (active === m.channelId && m.author.id !== st.me?.id) markRead(m.channelId);
   });
-  socket.on('message:update', (m: Message) => applyMessageUpdate(m));
+  socket.on('message:update', (m: Message) => applyMessageUpdate(normalizeMessage(m)));
+  socket.on('dm:open', (dm: DirectMessage) => upsertDm(dm));
+  socket.on('call:ring', ({ channelId, callerId }: { channelId: string; callerId: string }) => {
+    const v = useVoice.getState();
+    if (v.status !== 'idle' && v.channelId === channelId) return;
+    if (!useApp.getState().dms.some((d) => d.id === channelId)) void loadDms();
+    useApp.setState({ incomingCall: { channelId, callerId } });
+    startRinging();
+  });
+  socket.on('call:answered', ({ channelId }: { channelId: string }) => stopIncomingCall(channelId));
+  socket.on('call:ended', ({ channelId }: { channelId: string }) => stopIncomingCall(channelId));
+  socket.on('call:declined', ({ userId }: { channelId: string; userId: string }) => {
+    const who = useApp.getState().dms.find((d) => d.recipient.id === userId)?.recipient.displayName ?? 'A pessoa';
+    toast(`${who} recusou a chamada.`);
+  });
+  socket.on('dm:close', ({ id }: { id: string }) => removeDmLocal(id));
+  socket.on('notif:settings', (p: NotifPref) => applyNotifPref(p));
+  socket.on(
+    'read:unread',
+    ({ channelId, serverId, lastReadId, mentions }: { channelId: string; serverId: string | null; lastReadId: number; mentions: number }) => {
+      // Marcado como não lido (nesta ou em outra aba): volta o aviso e segura até sair e voltar.
+      acked.set(channelId, lastReadId);
+      const sid = serverId ?? DM_SERVER;
+      useApp.setState((s) => {
+        const mentionsMap = { ...s.mentions };
+        if (mentions > 0) mentionsMap[channelId] = { serverId: sid, count: mentions };
+        else delete mentionsMap[channelId];
+        return {
+          unread: { ...s.unread, [channelId]: sid },
+          mentions: mentionsMap,
+          heldUnread: { ...s.heldUnread, [channelId]: true },
+          newMarker: { ...s.newMarker, [channelId]: lastReadId },
+        };
+      });
+    },
+  );
+  socket.on('read:ack', ({ channelId, lastReadId }: { channelId: string; lastReadId: number }) => {
+    // Lido em outra aba ou dispositivo.
+    acked.set(channelId, Math.max(acked.get(channelId) ?? 0, lastReadId));
+    if (lastReadId >= (latestMessage.get(channelId) ?? 0)) clearChannelBadges(channelId);
+  });
+  socket.on('message:reactions', ({ id, channelId, reactions }: { id: number; channelId: string; reactions: Reaction[] }) =>
+    applyReactions(channelId, id, reactions),
+  );
   socket.on('message:delete', ({ id, channelId }: { id: number; channelId: string }) =>
     applyMessageDelete(id, channelId),
+  );
+  // MD5: várias de uma vez (lote ou limpeza ao banir).
+  socket.on('message:bulk-delete', ({ ids, channelId }: { ids: number[]; channelId: string }) =>
+    applyBulkDelete(ids, channelId),
   );
 
   socket.on('typing', ({ channelId, userId }: { channelId: string; userId: string }) => {
@@ -162,17 +276,43 @@ function wireSocket(socket: Socket) {
     }));
   });
 
-  socket.on('presence', ({ userId, online }: { userId: string; online: boolean }) => {
+  socket.on('user:email', (e: { email: string | null; emailVerified: boolean }) =>
+    useApp.setState((s) => ({ account: { ...s.account, ...e } })),
+  );
+  socket.on('channel:pins', ({ channelId }: { channelId: string }) =>
+    useApp.setState((s) => ({ pinsRev: { ...s.pinsRev, [channelId]: (s.pinsRev[channelId] ?? 0) + 1 } })),
+  );
+  socket.on('status:self', ({ status }: { status: ChosenStatus }) => useApp.setState({ myStatus: status }));
+  socket.on('presence', ({ userId, online, status: st }: { userId: string; online: boolean; status?: Presence }) => {
+    const status: Presence = st ?? (online ? 'online' : 'offline');
     useApp.setState((s) => {
       let changed = false;
       const details = { ...s.details };
       for (const [id, d] of Object.entries(details)) {
-        if (d.members.some((m) => m.id === userId && m.online !== online)) {
-          details[id] = { ...d, members: d.members.map((m) => (m.id === userId ? { ...m, online } : m)) };
+        if (d.members.some((m) => m.id === userId && (m.online !== online || m.status !== status))) {
+          details[id] = { ...d, members: d.members.map((m) => (m.id === userId ? { ...m, online, status } : m)) };
           changed = true;
         }
       }
-      return changed ? { details } : s;
+      const dms = s.dms.some(
+        (d) =>
+          (d.recipient.id === userId && (d.recipient.online !== online || d.recipient.status !== status)) ||
+          d.group?.recipients.some((u) => u.id === userId),
+      )
+        ? s.dms.map((d) => {
+            const set = <T extends { id: string }>(u: T) => (u.id === userId ? { ...u, online, status } : u);
+            return { ...d, recipient: set(d.recipient), group: d.group ? { ...d.group, recipients: d.group.recipients.map(set) } : d.group };
+          })
+        : s.dms;
+      if (dms !== s.dms) {
+        changed = true;
+        details[DM_SERVER] = buildDmDetails(dms, s.me, s.details[DM_SERVER]?.voice);
+      }
+      const rel = s.relationships[userId];
+      const relationships = rel && (rel.user.online !== online || rel.user.status !== status)
+        ? { ...s.relationships, [userId]: { ...rel, user: { ...rel.user, online, status } } }
+        : s.relationships;
+      return changed || relationships !== s.relationships ? { details, relationships, dms } : s;
     });
   });
 
@@ -184,6 +324,17 @@ function wireSocket(socket: Socket) {
   );
 
   socket.on('channel:create', (c: Channel) => applyChannelCreate(c));
+  socket.on('channels:order', ({ serverId, channels }: { serverId: string; channels: Channel[] }) =>
+    updateDetails(serverId, (d) => ({ ...d, channels: sortChannels(channels) })),
+  );
+  socket.on('channels:sync', ({ serverId, channels }: { serverId: string; channels: Channel[] }) =>
+    applyChannelsSync(serverId, channels),
+  );
+  socket.on('servers:order', ({ serverIds }: { serverIds: string[] }) => applyServerOrder(serverIds));
+  socket.on('servers:layout', ({ serverIds, folders }: { serverIds: string[]; folders: ServerFolder[] }) => {
+    applyServerOrder(serverIds);
+    useApp.setState({ folders });
+  });
   socket.on('channel:update', (c: Channel) =>
     updateDetails(c.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === c.id ? c : x)) })),
   );
@@ -203,6 +354,7 @@ function wireSocket(socket: Socket) {
         removeServerLocal(serverId);
         if (reason === 'kick') toast(`Você foi expulso de "${serverName ?? 'um servidor'}".`);
         if (reason === 'ban') toast(`Você foi banido de "${serverName ?? 'um servidor'}".`);
+        if (reason === 'temporary') toast(`Seu acesso temporário a "${serverName ?? 'um servidor'}" terminou.`);
       } else {
         updateDetails(serverId, (d) => ({ ...d, members: d.members.filter((m) => m.id !== userId) }));
       }
@@ -216,14 +368,33 @@ function wireSocket(socket: Socket) {
     })),
   );
 
+  socket.on('member:nickname', ({ serverId, userId, nickname }: { serverId: string; userId: string; nickname: string | null }) =>
+    applyNickname(serverId, userId, nickname),
+  );
+
+  socket.on('member:timeout', ({ serverId, userId, timeoutUntil }: { serverId: string; userId: string; timeoutUntil: number | null }) =>
+    applyTimeout(serverId, userId, timeoutUntil),
+  );
+
   socket.on('roles:update', ({ serverId, roles }: { serverId: string; roles: Role[] }) =>
     updateDetails(serverId, (d) => ({ ...d, roles })),
   );
 
   socket.on('user:update', (user: User) => applyUserUpdate(user));
 
+  socket.on('relationship:update', (rel: Relationship) => {
+    const before = useApp.getState().relationships[rel.user.id]?.kind;
+    setRelationship(rel);
+    if (rel.kind === 'incoming' && before !== 'incoming') toast(`${rel.user.displayName} mandou um pedido de amizade.`);
+    if (rel.kind === 'friend' && before === 'outgoing') toast(`${rel.user.displayName} aceitou seu pedido de amizade.`);
+  });
+  socket.on('relationship:remove', ({ userId }: { userId: string }) => dropRelationship(userId));
+
   socket.on('server:added', (s: ServerSummary) => addServerLocal(s));
   socket.on('server:update', (s: ServerSummary) => applyServerUpdate(s));
+  socket.on('emojis:update', ({ serverId, emojis }: { serverId: string; emojis: CustomEmoji[] }) =>
+    updateDetails(serverId, (d) => ({ ...d, emojis })),
+  );
   socket.on('server:delete', ({ id }: { id: string }) => {
     const name = useApp.getState().servers.find((s) => s.id === id)?.name;
     removeServerLocal(id);
@@ -235,21 +406,27 @@ function wireSocket(socket: Socket) {
 async function resync() {
   try {
     const servers = await api<ServerSummary[]>('/servers');
+    void loadFolders();
     const ids = new Set(servers.map((s) => s.id));
     const s = useApp.getState();
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     useApp.setState({
       servers,
-      details: Object.fromEntries(Object.entries(s.details).filter(([id]) => ids.has(id))),
+      details: Object.fromEntries(Object.entries(s.details).filter(([id]) => ids.has(id) || id === DM_SERVER)),
       // Mantém só o canal aberto (sem piscar a tela); os outros recarregam ao abrir.
       messages: activeChannel && s.messages[activeChannel]
         ? { [activeChannel]: { ...s.messages[activeChannel]!, loaded: false } }
         : {},
     });
     await Promise.all(Object.keys(useApp.getState().details).map((id) => loadDetails(id)));
-    const { activeServerId } = useApp.getState();
-    if (activeServerId && ids.has(activeServerId)) await selectServer(activeServerId);
-    else if (servers[0]) await selectServer(servers[0].id);
+    await Promise.all([loadReadStates(), loadNotifPrefs(), loadRelationships(), loadDms()]);
+    const { activeServerId, activeChannelByServer } = useApp.getState();
+    if (activeServerId === DM_SERVER) {
+      const dm = activeChannelByServer[DM_SERVER];
+      if (dm && useApp.getState().dms.some((d) => d.id === dm)) openDm(dm);
+      else goHome();
+    } else if (activeServerId && ids.has(activeServerId)) await selectServer(activeServerId);
+    else if (activeServerId && servers[0]) await selectServer(servers[0].id);
     else useApp.setState({ activeServerId: null });
   } catch (err) {
     console.warn('[resync]', err);
@@ -275,6 +452,20 @@ export async function loadDetails(serverId: string): Promise<ServerDetails | und
   }
 }
 
+setNotificationRule(shouldNotify);
+setNotificationOpener((serverId, channelId) => {
+  if (serverId === DM_SERVER) return openDm(channelId);
+  void selectServer(serverId).then(() => selectChannel(serverId, channelId));
+});
+
+/** Marca no localStorage que a última tela foi o início (amigos). */
+const HOME = '@home';
+
+export function goHome() {
+  useApp.setState({ activeServerId: null });
+  writeLocal(LAST_SERVER_KEY, HOME);
+}
+
 export async function selectServer(serverId: string) {
   useApp.setState({ activeServerId: serverId });
   writeLocal(LAST_SERVER_KEY, serverId);
@@ -292,23 +483,46 @@ export async function selectServer(serverId: string) {
 }
 
 export function selectChannel(serverId: string, channelId: string) {
+  const lastRead = acked.get(channelId) ?? 0;
+  const hasNew = (latestMessage.get(channelId) ?? 0) > lastRead;
   useApp.setState((s) => {
-    const unread = { ...s.unread };
-    delete unread[channelId];
-    return {
-      activeServerId: serverId,
-      activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId },
-      unread,
-    };
+    // Linha "Novas" (M11): onde a pessoa parou ao entrar no canal; reabrir o canal solta o "não lida".
+    const newMarker = { ...s.newMarker };
+    if (s.activeChannelByServer[serverId] !== channelId || s.activeServerId !== serverId) {
+      if (hasNew && !s.heldUnread[channelId]) newMarker[channelId] = lastRead;
+      else if (!s.heldUnread[channelId]) delete newMarker[channelId];
+    }
+    const heldUnread = { ...s.heldUnread };
+    delete heldUnread[channelId];
+    return { newMarker, heldUnread };
   });
+  useApp.setState((s) => ({
+    activeServerId: serverId,
+    activeChannelByServer: { ...s.activeChannelByServer, [serverId]: channelId },
+  }));
   const channel = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId);
-  if (channel?.type === 'text') void ensureMessages(channelId);
+  if (channel?.type === 'text' || channel?.type === 'dm' || channel?.type === 'voice') {
+    if (channel.type !== 'voice' || useApp.getState().voiceChat) void ensureMessages(channelId);
+    markRead(channelId);
+  }
+}
+
+/** V6: abre ou fecha a conversa de texto ao lado da chamada (lembrado no navegador). */
+export function setVoiceChat(open: boolean) {
+  writeLocal('opendiscord.voiceChat', open ? '1' : '0');
+  useApp.setState({ voiceChat: open });
+  const s = useApp.getState();
+  const active = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+  if (open && active) {
+    void ensureMessages(active);
+    markRead(active);
+  }
 }
 
 export async function openVoiceChannel(serverId: string, channelId: string) {
   selectChannel(serverId, channelId);
-  if (!can(myAccess(serverId), Perm.CONNECT)) {
-    toast('Você não tem permissão para entrar em canais de voz neste servidor.');
+  if (!can(myAccess(serverId, channelId), Perm.CONNECT)) {
+    toast('Você não tem permissão para entrar neste canal de voz.');
     return;
   }
   await joinVoice(serverId, channelId);
@@ -339,17 +553,113 @@ function removeServerLocal(serverId: string) {
     const activeChannelByServer = { ...s.activeChannelByServer };
     delete activeChannelByServer[serverId];
     const unread = Object.fromEntries(Object.entries(s.unread).filter(([, sid]) => sid !== serverId));
+    const mentions = Object.fromEntries(Object.entries(s.mentions).filter(([, m]) => m.serverId !== serverId));
     return {
       servers: s.servers.filter((x) => x.id !== serverId),
       details,
       activeChannelByServer,
       unread,
+      mentions,
       activeServerId: s.activeServerId === serverId ? null : s.activeServerId,
     };
   });
   if (wasActive) {
     const next = useApp.getState().servers[0];
     if (next) void selectServer(next.id);
+  }
+}
+
+/** Arrastar e soltar canais: aplica na hora e confirma no servidor (desfaz se falhar). */
+export async function reorderChannels(serverId: string, items: { id: string; position: number; parentId: string | null }[]) {
+  const before = useApp.getState().details[serverId]?.channels;
+  if (!before || items.length === 0) return;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  updateDetails(serverId, (d) => ({
+    ...d,
+    channels: sortChannels(
+      d.channels.map((c) => {
+        const i = byId.get(c.id);
+        return i ? { ...c, position: i.position, parentId: i.parentId } : c;
+      }),
+    ),
+  }));
+  try {
+    const channels = await api<Channel[]>(`/servers/${serverId}/channels/order`, { method: 'PUT', body: { channels: items } });
+    updateDetails(serverId, (d) => ({ ...d, channels: sortChannels(channels) }));
+  } catch (err) {
+    updateDetails(serverId, (d) => ({ ...d, channels: before }));
+    toast(errorMessage(err));
+  }
+}
+
+/** Lista de canais que a pessoa vê agora (muda com cargos e exceções de permissão). */
+function applyChannelsSync(serverId: string, channels: Channel[]) {
+  const before = useApp.getState().details[serverId]?.channels ?? [];
+  const keep = new Set(channels.map((c) => c.id));
+  updateDetails(serverId, (d) => ({ ...d, channels: sortChannels(channels) }));
+  for (const c of before) if (!keep.has(c.id)) applyChannelDelete(c.id, serverId);
+}
+
+export async function setChannelOverwrite(
+  channel: Channel,
+  target: { type: 'role' | 'member'; id: string },
+  allow: number,
+  deny: number,
+) {
+  const updated = await api<Channel>(`/channels/${channel.id}/permissions/${target.type}/${target.id}`, {
+    method: 'PUT',
+    body: { allow, deny },
+  });
+  updateDetails(channel.serverId, (d) => ({ ...d, channels: d.channels.map((c) => (c.id === updated.id ? updated : c)) }));
+}
+
+export async function removeChannelOverwrite(channel: Channel, target: { type: 'role' | 'member'; id: string }) {
+  const updated = await api<Channel>(`/channels/${channel.id}/permissions/${target.type}/${target.id}`, { method: 'DELETE' });
+  updateDetails(channel.serverId, (d) => ({ ...d, channels: d.channels.map((c) => (c.id === updated.id ? updated : c)) }));
+}
+
+function applyServerOrder(serverIds: string[]) {
+  const rank = new Map(serverIds.map((id, i) => [id, i]));
+  useApp.setState((s) => ({
+    servers: [...s.servers].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)),
+  }));
+}
+
+/** S7: pastas da barra de servidores. */
+export async function loadFolders() {
+  try {
+    useApp.setState({ folders: await api<ServerFolder[]>('/me/folders') });
+  } catch {
+    /* sem pastas: a barra mostra os servidores soltos */
+  }
+}
+
+/** S7: salva a barra inteira (ordem e pastas). Aplica na hora e desfaz se o servidor recusar. */
+export async function saveServerLayout(serverIds: string[], folders: ServerFolder[]) {
+  const before = { servers: useApp.getState().servers, folders: useApp.getState().folders };
+  applyServerOrder(serverIds);
+  useApp.setState({ folders });
+  try {
+    const res = await api<{ serverIds: string[]; folders: ServerFolder[] }>('/me/server-layout', {
+      method: 'PUT',
+      body: { serverIds, folders: folders.map((f) => ({ ...f, id: f.id.startsWith('new-') ? undefined : f.id })) },
+    });
+    useApp.setState({ folders: res.folders });
+  } catch (err) {
+    useApp.setState(before);
+    toast(errorMessage(err));
+  }
+}
+
+/** A ordem dos servidores é de cada pessoa. */
+export async function reorderServers(serverIds: string[]) {
+  const before = useApp.getState().servers;
+  applyServerOrder(serverIds);
+  try {
+    await api('/me/server-order', { method: 'PUT', body: { serverIds } });
+  } catch (err) {
+    useApp.setState({ servers: before });
+    toast(errorMessage(err));
   }
 }
 
@@ -360,13 +670,21 @@ function applyChannelCreate(channel: Channel) {
 }
 
 function applyChannelDelete(channelId: string, serverId: string) {
-  updateDetails(serverId, (d) => ({ ...d, channels: d.channels.filter((c) => c.id !== channelId) }));
+  // Canais de uma categoria excluída ficam sem categoria.
+  updateDetails(serverId, (d) => ({
+    ...d,
+    channels: d.channels
+      .filter((c) => c.id !== channelId)
+      .map((c) => (c.parentId === channelId ? { ...c, parentId: null } : c)),
+  }));
   useApp.setState((s) => {
     const messages = { ...s.messages };
     delete messages[channelId];
     const unread = { ...s.unread };
     delete unread[channelId];
-    return { messages, unread };
+    const mentions = { ...s.mentions };
+    delete mentions[channelId];
+    return { messages, unread, mentions };
   });
   const s = useApp.getState();
   if (s.activeChannelByServer[serverId] === channelId) {
@@ -414,21 +732,41 @@ export async function removeServerIcon(serverId: string) {
   applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/icon`, { method: 'DELETE' }));
 }
 
-export async function createChannel(serverId: string, name: string, type: ChannelType) {
-  const channel = await api<Channel>(`/servers/${serverId}/channels`, { method: 'POST', body: { name, type } });
+export async function createChannel(
+  serverId: string,
+  name: string,
+  type: ChannelType,
+  parentId: string | null = null,
+  isPrivate = false,
+) {
+  const channel = await api<Channel>(`/servers/${serverId}/channels`, {
+    method: 'POST',
+    body: { name, type, parentId, private: isPrivate || undefined },
+  });
   applyChannelCreate(channel);
   if (type === 'text') selectChannel(serverId, channel.id);
 }
 
+export async function updateChannel(
+  channelId: string,
+  patch: { name?: string; topic?: string | null; parentId?: string | null; slowmode?: number; userLimit?: number; bitrate?: number },
+) {
+  const channel = await api<Channel>(`/channels/${channelId}`, { method: 'PATCH', body: patch });
+  updateDetails(channel.serverId, (d) => ({ ...d, channels: d.channels.map((x) => (x.id === channel.id ? channel : x)) }));
+}
+
 export function confirmDeleteChannel(channel: Channel) {
   const label = channel.type === 'text' ? `#${channel.name}` : channel.name;
+  const isCategory = channel.type === 'category';
   openModal({
     type: 'confirm',
-    title: 'Excluir canal',
-    message: `Tem certeza que deseja excluir ${label}? ${
-      channel.type === 'text' ? 'Todas as mensagens serão apagadas.' : 'Quem estiver na chamada será desconectado.'
-    } Isso não pode ser desfeito.`,
-    confirmLabel: 'Excluir canal',
+    title: isCategory ? 'Excluir categoria' : 'Excluir canal',
+    message: isCategory
+      ? `Tem certeza que deseja excluir a categoria ${label}? Os canais dela não são apagados: ficam sem categoria.`
+      : `Tem certeza que deseja excluir ${label}? ${
+          channel.type === 'text' ? 'Todas as mensagens serão apagadas.' : 'Quem estiver na chamada será desconectado.'
+        } Isso não pode ser desfeito.`,
+    confirmLabel: isCategory ? 'Excluir categoria' : 'Excluir canal',
     danger: true,
     onConfirm: async () => {
       await api(`/channels/${channel.id}`, { method: 'DELETE' });
@@ -496,6 +834,7 @@ export async function loadMessages(channelId: string, older: boolean) {
   try {
     const query = older ? `?limit=50&before=${oldest!.id}` : '?limit=50';
     const res = await api<{ messages: Message[]; hasMore: boolean }>(`/channels/${channelId}/messages${query}`);
+    res.messages = res.messages.map(normalizeMessage);
     useApp.setState((s) => {
       const existing = s.messages[channelId]?.items ?? [];
       let items: Message[];
@@ -515,15 +854,107 @@ export async function loadMessages(channelId: string, older: boolean) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Não lidas e menções (guardadas no servidor)
+// ---------------------------------------------------------------------------
+
+/** id da mensagem mais nova que conhecemos em cada canal */
+const latestMessage = new Map<string, number>();
+/** até onde já avisamos o servidor que lemos */
+const acked = new Map<string, number>();
+
+interface ReadState {
+  channelId: string;
+  /** null nas conversas privadas */
+  serverId: string | null;
+  lastMessageId: number;
+  lastReadId: number;
+  mentions: number;
+}
+
+export async function loadReadStates() {
+  try {
+    const list = await api<ReadState[]>('/me/read-states');
+    const unread: Record<string, string> = {};
+    const mentions: AppState['mentions'] = {};
+    for (const r of list) {
+      latestMessage.set(r.channelId, Math.max(latestMessage.get(r.channelId) ?? 0, r.lastMessageId));
+      acked.set(r.channelId, r.lastReadId);
+      const serverId = r.serverId ?? DM_SERVER;
+      if (r.lastMessageId > r.lastReadId) unread[r.channelId] = serverId;
+      if (r.mentions > 0) mentions[r.channelId] = { serverId, count: r.mentions };
+    }
+    useApp.setState({ unread, mentions });
+    const s = useApp.getState();
+    const active = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+    // O canal aberto ao iniciar também ganha a linha "Novas" (M11).
+    if (active && unread[active] && s.newMarker[active] === undefined) {
+      useApp.setState((st) => ({ newMarker: { ...st.newMarker, [active]: acked.get(active) ?? 0 } }));
+    }
+    if (active) markRead(active);
+  } catch (err) {
+    console.warn('[lidas]', err);
+  }
+}
+
+function clearChannelBadges(channelId: string) {
+  useApp.setState((s) => {
+    if (!s.unread[channelId] && !s.mentions[channelId]) return s;
+    const unread = { ...s.unread };
+    delete unread[channelId];
+    const mentions = { ...s.mentions };
+    delete mentions[channelId];
+    return { unread, mentions };
+  });
+}
+
+/** Marca o canal como lido até a mensagem mais nova (só avisa o servidor se avançou). */
+export function markRead(channelId: string) {
+  if (document.hidden || useApp.getState().heldUnread[channelId] || !chatVisible(useApp.getState(), channelId)) return;
+  clearChannelBadges(channelId);
+  if ((latestMessage.get(channelId) ?? 0) <= (acked.get(channelId) ?? 0)) return;
+  // Junta vários avisos seguidos (conversa rápida) num só.
+  if (ackTimers.has(channelId)) return;
+  ackTimers.set(
+    channelId,
+    window.setTimeout(() => {
+      ackTimers.delete(channelId);
+      const latest = latestMessage.get(channelId) ?? 0;
+      if (latest <= (acked.get(channelId) ?? 0)) return;
+      acked.set(channelId, latest);
+      void api(`/channels/${channelId}/ack`, { method: 'POST', body: { messageId: latest } }).catch((err) =>
+        console.warn('[lidas] ack', err),
+      );
+    }, 400),
+  );
+}
+const ackTimers = new Map<string, number>();
+
+// Voltar para a aba marca como lido o canal que está aberto.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const s = useApp.getState();
+  const active = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
+  if (active) markRead(active);
+});
+
 function applyMessage(m: Message) {
+  latestMessage.set(m.channelId, Math.max(latestMessage.get(m.channelId) ?? 0, m.id));
+  if (m.author.id === useApp.getState().me?.id) acked.set(m.channelId, Math.max(acked.get(m.channelId) ?? 0, m.id));
   useApp.setState((s) => {
     const next: Partial<AppState> = {};
     const cur = s.messages[m.channelId];
     if (cur) next.messages = { ...s.messages, [m.channelId]: { ...cur, items: mergeMessages(cur.items, [m]) } };
 
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
-    if (m.author.id !== s.me?.id && activeChannel !== m.channelId) {
+    // Com a aba escondida, a mensagem fica como não lida até a pessoa voltar.
+    const seen = activeChannel === m.channelId && !document.hidden && chatVisible(s, m.channelId);
+    if (m.author.id !== s.me?.id && !seen) {
       next.unread = { ...s.unread, [m.channelId]: m.serverId };
+      if (mentionsUser(m, s.me, s.details[m.serverId])) {
+        const cur = s.mentions[m.channelId]?.count ?? 0;
+        next.mentions = { ...s.mentions, [m.channelId]: { serverId: m.serverId, count: cur + 1 } };
+      }
     }
     const typers = s.typing[m.channelId];
     if (typers?.[m.author.id]) {
@@ -546,17 +977,168 @@ function applyMessageUpdate(m: Message) {
 function applyMessageDelete(id: number, channelId: string) {
   useApp.setState((s) => {
     const cur = s.messages[channelId];
-    if (!cur) return s;
-    return setChannelMessages(s, channelId, { items: cur.items.filter((x) => x.id !== id) });
+    const next: Partial<AppState> = {};
+    if (cur) Object.assign(next, setChannelMessages(s, channelId, { items: cur.items.filter((x) => x.id !== id) }));
+    if (s.replying[channelId]?.message.id === id) {
+      const replying = { ...s.replying };
+      delete replying[channelId];
+      next.replying = replying;
+    }
+    return next;
   });
 }
 
-export async function sendMessage(channelId: string, content: string) {
-  applyMessage(await api<Message>(`/channels/${channelId}/messages`, { method: 'POST', body: { content } }));
+function applyBulkDelete(ids: number[], channelId: string) {
+  const gone = new Set(ids);
+  useApp.setState((s) => {
+    const cur = s.messages[channelId];
+    const next: Partial<AppState> = {};
+    if (cur) Object.assign(next, setChannelMessages(s, channelId, { items: cur.items.filter((x) => !gone.has(x.id)) }));
+    const replying = s.replying[channelId];
+    if (replying && gone.has(replying.message.id)) {
+      const r = { ...s.replying };
+      delete r[channelId];
+      next.replying = r;
+    }
+    return next;
+  });
+  dropSelected(ids);
+}
+
+/** MD5: apaga as mensagens selecionadas de um canal; devolve quantas sumiram. */
+export async function bulkDeleteMessages(channelId: string, ids: number[]): Promise<number> {
+  const { deleted } = await api<{ deleted: number }>(`/channels/${channelId}/messages/bulk-delete`, { method: 'POST', body: { ids } });
+  applyBulkDelete(ids, channelId);
+  return deleted;
+}
+
+export async function sendMessage(
+  channelId: string,
+  content: string,
+  reply?: { messageId: number; mention: boolean } | null,
+  files: PendingFile[] = [],
+  onProgress?: (loaded: number, total: number) => void,
+) {
+  // Envia os arquivos um por um; se algum falhar, desiste dos já enviados e nada é publicado.
+  const total = files.reduce((n, f) => n + f.file.size, 0);
+  let done = 0;
+  const uploaded: Attachment[] = [];
+  try {
+    for (const f of files) {
+      uploaded.push(
+        await uploadFile<Attachment>(`/channels/${channelId}/attachments`, f.file, (loaded) =>
+          onProgress?.(done + loaded, total),
+        ),
+      );
+      done += f.file.size;
+    }
+    const body = {
+      content,
+      ...(reply ? { replyTo: reply.messageId, replyMention: reply.mention } : {}),
+      ...(uploaded.length ? { attachments: uploaded.map((a) => a.id) } : {}),
+    };
+    applyMessage(normalizeMessage(await api<Message>(`/channels/${channelId}/messages`, { method: 'POST', body })));
+  } catch (err) {
+    for (const a of uploaded) void api(`/attachments/${a.id}`, { method: 'DELETE' }).catch(() => {});
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Anexos ainda não enviados
+// ---------------------------------------------------------------------------
+
+let limits: { maxUploadBytes: number; maxAttachments: number } | null = null;
+async function getLimits() {
+  limits ??= await api<{ maxUploadBytes: number; maxAttachments: number }>('/limits').catch(() => ({
+    maxUploadBytes: 25 * 1024 * 1024,
+    maxAttachments: 10,
+  }));
+  return limits;
+}
+
+export async function addPendingFiles(channelId: string, files: File[]) {
+  if (!files.length) return;
+  const { maxUploadBytes, maxAttachments } = await getLimits();
+  const current = useApp.getState().pendingFiles[channelId] ?? [];
+  const tooBig = files.filter((f) => f.size > maxUploadBytes);
+  const ok = files.filter((f) => f.size <= maxUploadBytes && f.size > 0);
+  const room = Math.max(0, maxAttachments - current.length);
+  if (tooBig.length) {
+    const mb = Math.round(maxUploadBytes / 1024 / 1024);
+    toast(
+      tooBig.length === 1
+        ? `"${tooBig[0]!.name}" passa do limite de ${mb} MB.`
+        : `${tooBig.length} arquivos passam do limite de ${mb} MB.`,
+    );
+  } else if (ok.length > room) {
+    toast(`Dá para anexar no máximo ${maxAttachments} arquivos por mensagem.`);
+  }
+  const added: PendingFile[] = ok.slice(0, room).map((file) => ({
+    key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    file,
+    preview: /^image\/(png|jpeg|gif|webp|avif)$/.test(file.type) ? URL.createObjectURL(file) : null,
+  }));
+  if (!added.length) return;
+  useApp.setState((s) => ({
+    pendingFiles: { ...s.pendingFiles, [channelId]: [...(s.pendingFiles[channelId] ?? []), ...added] },
+  }));
+}
+
+export function removePendingFile(channelId: string, key: string) {
+  useApp.setState((s) => {
+    const list = s.pendingFiles[channelId] ?? [];
+    for (const f of list) if (f.key === key && f.preview) URL.revokeObjectURL(f.preview);
+    return { pendingFiles: { ...s.pendingFiles, [channelId]: list.filter((f) => f.key !== key) } };
+  });
+}
+
+export function clearPendingFiles(channelId: string) {
+  useApp.setState((s) => {
+    for (const f of s.pendingFiles[channelId] ?? []) if (f.preview) URL.revokeObjectURL(f.preview);
+    const pendingFiles = { ...s.pendingFiles };
+    delete pendingFiles[channelId];
+    return { pendingFiles };
+  });
 }
 
 export async function editMessage(id: number, content: string) {
-  applyMessageUpdate(await api<Message>(`/messages/${id}`, { method: 'PATCH', body: { content } }));
+  applyMessageUpdate(normalizeMessage(await api<Message>(`/messages/${id}`, { method: 'PATCH', body: { content } })));
+}
+
+function applyReactions(channelId: string, id: number, reactions: Reaction[]) {
+  useApp.setState((s) => {
+    const cur = s.messages[channelId];
+    if (!cur) return s;
+    return setChannelMessages(s, channelId, {
+      items: cur.items.map((x) => (x.id === id ? { ...x, reactions } : x)),
+    });
+  });
+}
+
+/** Coloca ou tira a minha reação com este emoji. */
+export async function toggleReaction(m: Message, emoji: string) {
+  const me = useApp.getState().me?.id;
+  const mine = !!me && m.reactions.some((r) => r.emoji === emoji && r.userIds.includes(me));
+  const path = `/messages/${m.id}/reactions/${encodeURIComponent(emoji)}`;
+  try {
+    applyReactions(m.channelId, m.id, await api<Reaction[]>(path, { method: mine ? 'DELETE' : 'PUT' }));
+  } catch (err) {
+    toast(errorMessage(err));
+  }
+}
+
+export function confirmClearReactions(m: Message) {
+  openModal({
+    type: 'confirm',
+    title: 'Limpar reações',
+    message: 'Remover todas as reações desta mensagem?',
+    confirmLabel: 'Limpar',
+    danger: true,
+    onConfirm: async () => {
+      applyReactions(m.channelId, m.id, await api<Reaction[]>(`/messages/${m.id}/reactions`, { method: 'DELETE' }));
+    },
+  });
 }
 
 export function confirmDeleteMessage(m: Message) {
@@ -588,11 +1170,28 @@ function applyUserUpdate(user: User) {
       Object.entries(s.details).map(([id, d]) => [
         id,
         d.members.some((m) => m.id === user.id)
-          ? { ...d, members: d.members.map((m) => (m.id === user.id ? { ...m, ...user } : m)) }
+          ? {
+              ...d,
+              members: sortMembers(
+                d.members.map((m) =>
+                  m.id === user.id
+                    ? { ...m, ...user, displayName: m.nickname ?? user.displayName, globalName: user.displayName }
+                    : m,
+                ),
+              ),
+            }
           : d,
       ]),
     );
-    return { me: s.me?.id === user.id ? { ...s.me, ...user } : s.me, details };
+    const rel = s.relationships[user.id];
+    const relationships = rel ? { ...s.relationships, [user.id]: { ...rel, user: { ...rel.user, ...user } } } : s.relationships;
+    const dms = s.dms.map((d) => {
+      const set = <T extends { id: string }>(u: T) => (u.id === user.id ? { ...u, ...user } : u);
+      return { ...d, recipient: set(d.recipient), group: d.group ? { ...d.group, recipients: d.group.recipients.map(set) } : d.group };
+    });
+    const me = s.me?.id === user.id ? { ...s.me, ...user } : s.me;
+    if (s.dms.length) details[DM_SERVER] = buildDmDetails(dms, me, s.details[DM_SERVER]?.voice);
+    return { me, details, relationships, dms };
   });
 }
 
@@ -601,6 +1200,12 @@ export async function updateProfile(displayName: string) {
 }
 
 export async function uploadAvatar(file: File) {
+  // U7: GIF vai como veio para continuar animado (o recorte redondo é feito na exibição).
+  if (file.type === 'image/gif') {
+    if (file.size > 8 * 1024 * 1024) throw new Error('GIF grande demais para foto de perfil (máximo de 8 MB).');
+    applyUserUpdate(await api<User>('/me/avatar', { method: 'PUT', file }));
+    return;
+  }
   const image = await squareImage(file, 256);
   applyUserUpdate(await api<User>('/me/avatar', { method: 'PUT', file: image }));
 }
@@ -613,7 +1218,7 @@ export async function removeAvatar() {
 // Cargos e moderação
 // ---------------------------------------------------------------------------
 
-export type RolePatch = Partial<Pick<Role, 'name' | 'color' | 'permissions' | 'hoist'>>;
+export type RolePatch = Partial<Pick<Role, 'name' | 'color' | 'permissions' | 'hoist' | 'mentionable'>>;
 
 export async function createRole(serverId: string, patch: RolePatch = {}): Promise<Role> {
   return api<Role>(`/servers/${serverId}/roles`, { method: 'POST', body: patch });
@@ -632,6 +1237,23 @@ export async function moveRole(serverId: string, roleId: string, direction: 'up'
   updateDetails(serverId, (d) => ({ ...d, roles }));
 }
 
+function applyNickname(serverId: string, userId: string, nickname: string | null) {
+  updateDetails(serverId, (d) => ({
+    ...d,
+    members: sortMembers(
+      d.members.map((m) => (m.id === userId ? { ...m, nickname, displayName: nickname ?? m.globalName } : m)),
+    ),
+  }));
+}
+
+export async function setNickname(serverId: string, userId: string, nickname: string | null) {
+  const res = await api<{ nickname: string | null }>(`/servers/${serverId}/members/${userId}/nickname`, {
+    method: 'PATCH',
+    body: { nickname },
+  });
+  applyNickname(serverId, userId, res.nickname);
+}
+
 export async function setMemberRoles(serverId: string, userId: string, roleIds: string[]) {
   const res = await api<{ roleIds: string[] }>(`/servers/${serverId}/members/${userId}/roles`, {
     method: 'PUT',
@@ -647,8 +1269,18 @@ export async function kickMember(serverId: string, userId: string) {
   await api(`/servers/${serverId}/members/${userId}`, { method: 'DELETE' });
 }
 
-export async function banMember(serverId: string, userId: string, reason?: string) {
-  await api(`/servers/${serverId}/bans`, { method: 'POST', body: { userId, reason: reason || undefined } });
+export async function banMember(serverId: string, userId: string, reason?: string, deleteHours = 0) {
+  await api(`/servers/${serverId}/bans`, {
+    method: 'POST',
+    body: { userId, reason: reason || undefined, ...(deleteHours ? { deleteHours } : {}) },
+  });
+}
+
+/** Registro de auditoria: `before` é o id da última entrada já carregada. */
+export async function listAuditLog(serverId: string, f: { before?: string; actorId?: string; action?: string } = {}) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v) qs.set(k, v);
+  return api<AuditPage>(`/servers/${serverId}/audit-log${qs.size ? `?${qs}` : ''}`);
 }
 
 export async function listBans(serverId: string): Promise<Ban[]> {
@@ -659,6 +1291,746 @@ export async function unbanMember(serverId: string, userId: string) {
   await api(`/servers/${serverId}/bans/${userId}`, { method: 'DELETE' });
 }
 
+export async function moderateVoice(
+  serverId: string,
+  userId: string,
+  body: { mute?: boolean; deaf?: boolean; channelId?: string },
+) {
+  return api<{ serverMuted: boolean; serverDeafened: boolean }>(`/servers/${serverId}/members/${userId}/voice`, {
+    method: 'PATCH',
+    body,
+  });
+}
+
+/** Castigo (MD1): `until` em ms, ou null para tirar. */
+export async function setMemberTimeout(serverId: string, userId: string, until: number | null) {
+  const res = await api<{ timeoutUntil: number | null }>(`/servers/${serverId}/members/${userId}/timeout`, {
+    method: 'PATCH',
+    body: { until },
+  });
+  applyTimeout(serverId, userId, res?.timeoutUntil ?? until);
+}
+
+export function applyTimeout(serverId: string, userId: string, timeoutUntil: number | null) {
+  updateDetails(serverId, (d) => ({
+    ...d,
+    members: d.members.map((m) => (m.id === userId ? { ...m, timeoutUntil } : m)),
+  }));
+}
+
 export async function disconnectMember(serverId: string, userId: string) {
   await api(`/servers/${serverId}/members/${userId}/disconnect`, { method: 'POST' });
+}
+
+// ---------------------------------------------------------------------------
+// Amigos (D2)
+// ---------------------------------------------------------------------------
+
+export async function loadRelationships() {
+  try {
+    const list = await api<Relationship[]>('/me/relationships');
+    useApp.setState({ relationships: Object.fromEntries(list.map((r) => [r.user.id, r])) });
+  } catch (err) {
+    console.warn('[amigos]', err);
+  }
+}
+
+function setRelationship(rel: Relationship) {
+  useApp.setState((s) => ({ relationships: { ...s.relationships, [rel.user.id]: rel } }));
+}
+
+function dropRelationship(userId: string) {
+  useApp.setState((s) => {
+    if (!s.relationships[userId]) return s;
+    const relationships = { ...s.relationships };
+    delete relationships[userId];
+    return { relationships };
+  });
+}
+
+/** Pedido pelo nome de usuário (com ou sem @). Se a pessoa já tinha pedido, vira amizade. */
+export async function sendFriendRequest(username: string) {
+  const rel = await api<Relationship>('/me/relationships', { method: 'POST', body: { username } });
+  setRelationship(rel);
+  return rel;
+}
+
+export async function acceptFriend(userId: string) {
+  setRelationship(await api<Relationship>(`/me/relationships/${userId}`, { method: 'PUT' }));
+}
+
+/** Desfaz amizade, cancela pedido enviado ou recusa pedido recebido. */
+export async function removeRelationship(userId: string) {
+  await api(`/me/relationships/${userId}`, { method: 'DELETE' });
+  dropRelationship(userId);
+}
+
+// ---------------------------------------------------------------------------
+// Mensagens diretas (D1)
+// ---------------------------------------------------------------------------
+
+/** O servidor manda serverId null nas conversas privadas; aqui elas usam o id local. */
+function normalizeMessage(m: Message): Message {
+  return m.serverId ? m : { ...m, serverId: DM_SERVER };
+}
+
+/** Tudo que só a conversa privada pode (espelho de DM_PERMISSIONS do servidor). */
+const DM_PERMS = Perm.VIEW_CHANNEL | Perm.SEND_MESSAGES | Perm.ADD_REACTIONS | Perm.ATTACH_FILES | Perm.CONNECT | Perm.SPEAK | Perm.VIDEO;
+
+/** "Servidor" local das conversas: um canal por conversa e as duas pessoas como membros. */
+function buildDmDetails(
+  dms: DirectMessage[],
+  me: User | null,
+  voice: Record<string, VoiceParticipant[]> = {},
+): ServerDetails {
+  const asMember = (u: User & { status?: Presence }, online: boolean): Member => ({
+    ...u,
+    nickname: null,
+    globalName: u.displayName,
+    online,
+    joinedAt: 0,
+    roleIds: [],
+  });
+  const members = new Map<string, Member>();
+  if (me) members.set(me.id, asMember(me, true));
+  for (const d of dms) {
+    for (const u of d.group?.recipients ?? [d.recipient]) members.set(u.id, asMember(u, u.online));
+  }
+  return {
+    server: { id: DM_SERVER, name: 'Mensagens diretas', ownerId: '', iconUrl: null, createdAt: 0 },
+    channels: dms.map((d) => ({
+      id: d.id,
+      serverId: DM_SERVER,
+      name: dmTitle(d),
+      type: 'dm' as const,
+      position: 0,
+      topic: null,
+      parentId: null,
+      overwrites: [],
+    })),
+    roles: [
+      { id: `${DM_SERVER}:everyone`, serverId: DM_SERVER, name: '@everyone', color: null, position: 0, permissions: DM_PERMS, hoist: false, mentionable: false, isDefault: true },
+    ],
+    members: [...members.values()],
+    voice,
+  };
+}
+
+function setDms(dms: DirectMessage[]) {
+  const sorted = [...dms].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  useApp.setState((s) => ({ dms: sorted, details: { ...s.details, [DM_SERVER]: buildDmDetails(sorted, s.me, s.details[DM_SERVER]?.voice) } }));
+}
+
+export async function loadDms() {
+  try {
+    const [dms, voice] = await Promise.all([
+      api<DirectMessage[]>('/me/dms'),
+      api<Record<string, VoiceParticipant[]>>('/me/dms/voice'),
+    ]);
+    setDms(dms);
+    updateDetails(DM_SERVER, (d) => ({ ...d, voice }));
+  } catch (err) {
+    console.warn('[conversas]', err);
+  }
+}
+
+function upsertDm(dm: DirectMessage) {
+  setDms([dm, ...useApp.getState().dms.filter((d) => d.id !== dm.id)]);
+}
+
+function removeDmLocal(id: string) {
+  const s = useApp.getState();
+  setDms(s.dms.filter((d) => d.id !== id));
+  if (s.activeServerId === DM_SERVER && s.activeChannelByServer[DM_SERVER] === id) goHome();
+}
+
+/** Mensagem nova numa conversa: sobe para o topo da lista. */
+function bumpDm(channelId: string, messageId: number, at: number) {
+  const dms = useApp.getState().dms;
+  const dm = dms.find((d) => d.id === channelId);
+  if (!dm) {
+    void loadDms();
+    return;
+  }
+  setDms(dms.map((d) => (d.id === channelId ? { ...d, lastMessageId: messageId, lastActivityAt: Math.max(d.lastActivityAt, at) } : d)));
+}
+
+export function openDm(channelId: string) {
+  writeLocal(LAST_SERVER_KEY, HOME);
+  selectChannel(DM_SERVER, channelId);
+}
+
+/** Abre (ou cria) a conversa com alguém e vai para ela. */
+export async function startDm(userId: string) {
+  const dm = await api<DirectMessage>('/me/dms', { method: 'POST', body: { userId } });
+  upsertDm(dm);
+  openDm(dm.id);
+}
+
+/** Tira a conversa da lista (o histórico continua e ela volta com a próxima mensagem). */
+export async function closeDm(channelId: string) {
+  await api(`/me/dms/${channelId}`, { method: 'DELETE' });
+  removeDmLocal(channelId);
+}
+
+/** Bloquear (D3): desfaz amizade e pedidos; a pessoa não manda mais pedido nem mensagem direta. */
+export async function blockUser(userId: string) {
+  setRelationship(await api<Relationship>(`/me/relationships/${userId}/block`, { method: 'POST' }));
+}
+
+/** A pessoa está bloqueada por mim? */
+export const isBlocked = (userId: string) => useApp.getState().relationships[userId]?.kind === 'blocked';
+
+// ---------------------------------------------------------------------------
+// Chamada privada (D5)
+// ---------------------------------------------------------------------------
+
+let ringTimer: number | undefined;
+let ringStop: number | undefined;
+
+function startRinging() {
+  window.clearInterval(ringTimer);
+  window.clearTimeout(ringStop);
+  // Não perturbe: aparece o aviso, mas sem som.
+  const ring = () => {
+    if (!isDoNotDisturb()) playSound('ring');
+  };
+  ring();
+  ringTimer = window.setInterval(ring, 2500);
+  // Ninguém atendeu em 45 s: para de tocar (a chamada continua para quem ligou).
+  ringStop = window.setTimeout(() => stopIncomingCall(), 45_000);
+}
+
+function stopIncomingCall(channelId?: string) {
+  const current = useApp.getState().incomingCall;
+  if (channelId && current?.channelId !== channelId) return;
+  window.clearInterval(ringTimer);
+  window.clearTimeout(ringStop);
+  useApp.setState({ incomingCall: null });
+}
+
+/** Ligar ou atender: entra na chamada da conversa e abre a conversa. */
+export async function startDmCall(channelId: string) {
+  stopIncomingCall(channelId);
+  openDm(channelId);
+  await joinVoice(DM_SERVER, channelId);
+}
+
+export function declineDmCall(channelId: string) {
+  stopIncomingCall(channelId);
+  getSocket()?.emit('call:decline', { channelId });
+}
+
+// ---------------------------------------------------------------------------
+// Conta: senha e sessões (A2)
+// ---------------------------------------------------------------------------
+
+export interface SessionInfo {
+  id: string;
+  current: boolean;
+  device: string;
+  ip: string | null;
+  createdAt: number;
+  lastSeenAt: number;
+}
+
+export const listSessions = () => api<SessionInfo[]>('/auth/sessions');
+
+export async function endSession(id: string) {
+  await api(`/auth/sessions/${id}`, { method: 'DELETE' });
+}
+
+export async function endOtherSessions() {
+  return api<{ ended: number }>('/auth/sessions', { method: 'DELETE' });
+}
+
+/** A3: troca o nome de usuário (@), confirmando a senha. */
+export async function changeUsername(username: string, password: string) {
+  applyUserUpdate(await api<User>('/auth/username', { method: 'POST', body: { username, password } }));
+}
+
+/** A5: desativa a conta (volta ao entrar de novo) e sai. */
+export async function disableAccount(password: string) {
+  await api('/auth/account/disable', { method: 'POST', body: { password } });
+  logout({ remote: false });
+  toast('Conta desativada. Para reativar, é só entrar de novo.');
+}
+
+/** A5: exclui a conta para sempre e sai. */
+export async function deleteAccount(password: string) {
+  await api('/auth/account/delete', { method: 'POST', body: { password } });
+  logout({ remote: false });
+  toast('Sua conta foi excluída.');
+}
+
+/** Troca a senha; devolve quantas outras sessões foram encerradas. */
+export async function changePassword(current: string, next: string): Promise<number> {
+  const res = await api<{ endedSessions: number; token?: string }>('/auth/password', { method: 'POST', body: { current, next } });
+  // Token antigo (de antes das sessões): o servidor manda um novo para este aparelho.
+  if (res.token) setToken(res.token);
+  return res.endedSessions;
+}
+
+// --- E-mail e recuperação de senha (A1) ---------------------------------------------
+
+const VERIFY_PARAM = 'verify';
+export const RESET_PARAM = 'reset';
+
+function takeParam(name: string): string | null {
+  const url = new URL(window.location.href);
+  const value = url.searchParams.get(name);
+  if (!value) return null;
+  url.searchParams.delete(name);
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  return value;
+}
+
+/** Link de confirmação do e-mail: funciona logado ou não (pode abrir em outro aparelho). */
+async function consumeVerifyParam() {
+  const token = takeParam(VERIFY_PARAM);
+  if (!token) return;
+  try {
+    const res = await api<{ email: string }>('/auth/email/verify', { method: 'POST', body: { token } });
+    toast(`E-mail ${res.email} confirmado.`);
+  } catch (err) {
+    toast(errorMessage(err));
+  }
+}
+
+/** Token do link "redefinir senha", se a página abriu por ele. */
+export const readResetParam = () => new URLSearchParams(window.location.search).get(RESET_PARAM);
+export const clearResetParam = () => void takeParam(RESET_PARAM);
+
+export async function setEmail(email: string, password: string) {
+  const res = await api<AccountEmail>('/auth/email', { method: 'PUT', body: { email, password } });
+  useApp.setState({ account: { email: res.email, emailVerified: res.emailVerified, emailEnabled: res.emailEnabled } });
+}
+
+export async function resendVerification() {
+  await api('/auth/email/resend', { method: 'POST' });
+}
+
+export async function forgotPassword(login: string) {
+  await api('/auth/forgot', { method: 'POST', body: { login } });
+}
+
+/** Define a nova senha pelo link; todas as sessões caem e esta entra com a conta. */
+export async function resetPassword(token: string, password: string) {
+  const res = await api<{ token: string; user: SelfUser }>('/auth/reset', { method: 'POST', body: { token, password } });
+  clearResetParam();
+  if (useApp.getState().me) logout({ remote: false });
+  setToken(res.token);
+  await startSession(res.user, res.token);
+}
+
+/** Tira as prévias de links de uma mensagem (M7); o servidor manda a mensagem atualizada. */
+export async function removeEmbeds(messageId: number) {
+  await api(`/messages/${messageId}/embeds`, { method: 'DELETE' });
+}
+
+// --- Mensagens fixadas (M8) ----------------------------------------------------------
+
+export async function loadPins(channelId: string): Promise<Message[]> {
+  return (await api<Message[]>(`/channels/${channelId}/pins`)).map(normalizeMessage);
+}
+
+export async function setPinned(message: Message, pinned: boolean) {
+  await api(`/channels/${message.channelId}/pins/${message.id}`, { method: pinned ? 'PUT' : 'DELETE' });
+}
+
+// --- Link para mensagem (M10) --------------------------------------------------------
+
+const MESSAGE_LINK = /^\/m\/([^/]+)\/([^/]+)\/(\d+)\/?$/;
+
+export const messageLink = (m: Pick<Message, 'serverId' | 'channelId' | 'id'>) =>
+  `${window.location.origin}/m/${encodeURIComponent(m.serverId)}/${m.channelId}/${m.id}`;
+
+/** É um link de mensagem desta instância? Devolve as partes. */
+export function parseMessageLink(href: string): { serverId: string; channelId: string; messageId: number } | null {
+  try {
+    const u = new URL(href, window.location.origin);
+    if (u.origin !== window.location.origin) return null;
+    const m = MESSAGE_LINK.exec(u.pathname);
+    return m ? { serverId: decodeURIComponent(m[1]!), channelId: m[2]!, messageId: Number(m[3]) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Página aberta por um link de mensagem: vai até ela depois de entrar. */
+function consumeMessageLinkPath() {
+  const target = parseMessageLink(window.location.href);
+  if (!target) return null;
+  window.history.replaceState(null, '', '/' + window.location.search + window.location.hash);
+  return target;
+}
+
+/** Carrega o histórico do canal até a mensagem (se preciso) e manda a lista rolar até ela. */
+async function ensureLoadedUntil(channelId: string, messageId: number): Promise<boolean> {
+  await ensureMessages(channelId);
+  for (let tries = 0; tries < 3; tries++) {
+    const cur = useApp.getState().messages[channelId];
+    if (cur?.items.some((m) => m.id === messageId)) return true;
+    if (cur && !cur.hasMore && cur.loaded) return false;
+    if (cur?.loading) {
+      await new Promise((r) => setTimeout(r, 300));
+      continue;
+    }
+    const oldest = cur?.items[0];
+    if (oldest && oldest.id < messageId) return false; // já passou: a mensagem não existe mais
+    useApp.setState((s) => setChannelMessages(s, channelId, { loading: true }));
+    try {
+      const before = oldest ? `&before=${oldest.id}` : '';
+      const res = await api<{ messages: Message[]; hasMore: boolean }>(`/channels/${channelId}/messages?until=${messageId}${before}`);
+      const fresh = res.messages.map(normalizeMessage);
+      useApp.setState((s) => {
+        const existing = s.messages[channelId]?.items ?? [];
+        return setChannelMessages(s, channelId, { items: mergeMessages(existing, fresh), hasMore: res.hasMore, loading: false, loaded: true });
+      });
+    } catch (err) {
+      useApp.setState((s) => setChannelMessages(s, channelId, { loading: false }));
+      throw err;
+    }
+  }
+  return !!useApp.getState().messages[channelId]?.items.some((m) => m.id === messageId);
+}
+
+let jumpNonce = 0;
+/** Abre o canal e rola até a mensagem, destacando-a. */
+export async function goToMessage(serverId: string, channelId: string, messageId: number) {
+  const s = useApp.getState();
+  if (serverId === DM_SERVER) {
+    if (!s.dms.some((d) => d.id === channelId)) {
+      toast('Você não tem acesso a essa conversa.');
+      return;
+    }
+    openDm(channelId);
+  } else {
+    if (!s.servers.some((x) => x.id === serverId)) {
+      toast('Você não participa do servidor dessa mensagem.');
+      return;
+    }
+    if (s.activeServerId !== serverId) await selectServer(serverId);
+    const d = useApp.getState().details[serverId] ?? (await loadDetails(serverId));
+    if (!d?.channels.some((c) => c.id === channelId)) {
+      toast('Você não tem acesso ao canal dessa mensagem.');
+      return;
+    }
+    selectChannel(serverId, channelId);
+  }
+  try {
+    const found = await ensureLoadedUntil(channelId, messageId);
+    if (!found) {
+      toast('Essa mensagem não existe mais.');
+      return;
+    }
+  } catch (err) {
+    toast(errorMessage(err));
+    return;
+  }
+  useApp.setState({ jumpTarget: { channelId, messageId, nonce: ++jumpNonce } });
+}
+
+// --- Busca (M9) ----------------------------------------------------------------------
+
+export interface SearchParams {
+  q?: string;
+  authorId?: string;
+  channelId?: string;
+  mentions?: string;
+  has?: 'file' | 'image' | 'link';
+  before?: number;
+  after?: number;
+  sort?: 'new' | 'old';
+}
+
+export interface SearchResult {
+  message: Message;
+  before: Message | null;
+  after: Message | null;
+}
+
+export async function searchMessages(serverId: string, params: SearchParams, page: number) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') qs.set(k, String(v));
+  if (page) qs.set('page', String(page));
+  const res = await api<{ total: number; capped: boolean; pageSize: number; results: SearchResult[] }>(
+    `/servers/${serverId}/search?${qs.toString()}`,
+  );
+  return {
+    ...res,
+    results: res.results.map((r) => ({
+      message: normalizeMessage(r.message),
+      before: r.before ? normalizeMessage(r.before) : null,
+      after: r.after ? normalizeMessage(r.after) : null,
+    })),
+  };
+}
+
+// --- Não lidas (M11) -----------------------------------------------------------------
+
+/** Marca como não lida a partir desta mensagem (ela e as seguintes voltam a contar como novas). */
+export async function markUnread(message: Message) {
+  await api(`/channels/${message.channelId}/unread`, { method: 'POST', body: { messageId: message.id } });
+}
+
+/** Solta o "não lida" do canal aberto e marca como lido. */
+export function releaseUnread(channelId: string) {
+  useApp.setState((s) => {
+    const heldUnread = { ...s.heldUnread };
+    delete heldUnread[channelId];
+    return { heldUnread };
+  });
+  markRead(channelId);
+}
+
+/** I2: marca um canal como lido até a mensagem mais nova (pelo menu de contexto). */
+export async function markChannelRead(channelId: string) {
+  useApp.setState((s) => {
+    const heldUnread = { ...s.heldUnread };
+    delete heldUnread[channelId];
+    return { heldUnread };
+  });
+  await api(`/channels/${channelId}/ack`, { method: 'POST', body: {} });
+  clearChannelBadges(channelId);
+}
+
+/** Marca todos os canais do servidor como lidos. */
+export async function markServerRead(serverId: string) {
+  await api(`/servers/${serverId}/ack`, { method: 'POST' });
+}
+
+/** Avisos do sistema (M12): canal e o que avisar. */
+export async function updateSystemSettings(
+  serverId: string,
+  patch: { systemChannelId?: string | null; systemJoin?: boolean; afkChannelId?: string | null; afkTimeout?: number },
+) {
+  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}`, { method: 'PATCH', body: patch }));
+}
+
+// ---------------------------------------------------------------------------
+// Emojis personalizados (M13)
+// ---------------------------------------------------------------------------
+
+export const MAX_EMOJIS = 50;
+const MAX_EMOJI_BYTES = 256 * 1024;
+
+/** Nome sugerido a partir do arquivo: "Party Parrot!.gif" → "party_parrot". */
+export function emojiNameFromFile(fileName: string) {
+  const base = fileName.replace(/\.[^.]+$/, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const name = base.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+  return name.length >= 2 ? name : 'emoji';
+}
+
+/** GIF pequeno vai como está (continua animado); o resto vira um quadrado de 128 px. */
+export async function uploadEmoji(serverId: string, file: File, name: string) {
+  const blob = file.type === 'image/gif' && file.size <= MAX_EMOJI_BYTES ? file : await squareImage(file, 128);
+  if (blob.size > MAX_EMOJI_BYTES) throw new Error('Imagem grande demais para um emoji (máximo de 256 KB).');
+  const emoji = await api<CustomEmoji>(`/servers/${serverId}/emojis?name=${encodeURIComponent(name)}`, { method: 'POST', file: blob });
+  updateDetails(serverId, (d) => ({ ...d, emojis: [...(d.emojis ?? []).filter((e) => e.id !== emoji.id), emoji] }));
+  return emoji;
+}
+
+export async function renameEmoji(emoji: CustomEmoji, name: string) {
+  const updated = await api<CustomEmoji>(`/emojis/${emoji.id}`, { method: 'PATCH', body: { name } });
+  updateDetails(emoji.serverId, (d) => ({ ...d, emojis: (d.emojis ?? []).map((e) => (e.id === updated.id ? updated : e)) }));
+}
+
+export async function deleteEmoji(emoji: CustomEmoji) {
+  await api(`/emojis/${emoji.id}`, { method: 'DELETE' });
+  updateDetails(emoji.serverId, (d) => ({ ...d, emojis: (d.emojis ?? []).filter((e) => e.id !== emoji.id) }));
+}
+
+// ---------------------------------------------------------------------------
+// Caixa de menções (N4)
+// ---------------------------------------------------------------------------
+
+export interface MentionFilters {
+  everyone: boolean;
+  roles: boolean;
+  thisServer: boolean;
+}
+
+export async function loadMentions(f: MentionFilters & { serverId?: string; before?: number }) {
+  const qs = new URLSearchParams({ everyone: f.everyone ? '1' : '0', roles: f.roles ? '1' : '0' });
+  if (f.serverId) qs.set('serverId', f.serverId);
+  if (f.before) qs.set('before', String(f.before));
+  const page = await api<{ messages: Message[]; hasMore: boolean }>(`/me/mentions?${qs}`);
+  return { messages: page.messages.map(normalizeMessage), hasMore: page.hasMore };
+}
+
+export async function dismissMention(messageId: number) {
+  await api(`/me/mentions/${messageId}`, { method: 'DELETE' });
+}
+
+// ---------------------------------------------------------------------------
+// Grupos privados (D4)
+// ---------------------------------------------------------------------------
+
+export const MAX_GROUP = 10;
+
+/** Nome da conversa: o do grupo, ou os nomes das pessoas. */
+export function dmTitle(d: DirectMessage): string {
+  if (!d.group) return d.recipient.displayName;
+  if (d.group.name) return d.group.name;
+  const names = d.group.recipients.map((u) => u.displayName);
+  return names.length ? names.join(', ') : 'Grupo sem ninguém';
+}
+
+export async function createGroup(userIds: string[]) {
+  const dm = await api<DirectMessage>('/me/groups', { method: 'POST', body: { userIds } });
+  upsertDm(dm);
+  openDm(dm.id);
+}
+
+export async function addToGroup(channelId: string, userIds: string[]) {
+  for (const id of userIds) upsertDm(await api<DirectMessage>(`/me/groups/${channelId}/members/${id}`, { method: 'PUT' }));
+}
+
+export async function removeFromGroup(channelId: string, userId: string) {
+  await api(`/me/groups/${channelId}/members/${userId}`, { method: 'DELETE' });
+}
+
+export async function leaveGroup(channelId: string) {
+  const me = useApp.getState().me;
+  if (!me) return;
+  await api(`/me/groups/${channelId}/members/${me.id}`, { method: 'DELETE' });
+  removeDmLocal(channelId);
+}
+
+export async function renameGroup(channelId: string, name: string) {
+  upsertDm(await api<DirectMessage>(`/me/groups/${channelId}`, { method: 'PATCH', body: { name } }));
+}
+
+export async function setGroupIcon(channelId: string, file: File | null) {
+  const dm = file
+    ? await api<DirectMessage>(`/me/groups/${channelId}/icon`, { method: 'PUT', file: await squareImage(file, 256) })
+    : await api<DirectMessage>(`/me/groups/${channelId}/icon`, { method: 'DELETE' });
+  upsertDm(dm);
+}
+
+export async function transferGroup(channelId: string, userId: string) {
+  upsertDm(await api<DirectMessage>(`/me/groups/${channelId}/owner`, { method: 'PUT', body: { userId } }));
+}
+
+// ---------------------------------------------------------------------------
+// Privacidade e solicitações de mensagem (D6)
+// ---------------------------------------------------------------------------
+
+export async function loadPrivacy(): Promise<Privacy> {
+  return api<Privacy>('/me/privacy');
+}
+
+export async function savePrivacy(patch: Partial<Omit<Privacy, 'friendRequests'>> & { friendRequests?: Partial<Privacy['friendRequests']> }) {
+  return api<Privacy>('/me/privacy', { method: 'PATCH', body: patch });
+}
+
+export async function acceptMessageRequest(channelId: string) {
+  upsertDm(await api<DirectMessage>(`/me/dms/${channelId}/accept`, { method: 'POST' }));
+}
+
+// ---------------------------------------------------------------------------
+// Cartão de perfil (U3)
+// ---------------------------------------------------------------------------
+
+const profileCache = new Map<string, { at: number; p: UserProfile }>();
+
+export async function loadProfile(userId: string, fresh = false): Promise<UserProfile> {
+  const hit = profileCache.get(userId);
+  if (hit && !fresh && Date.now() - hit.at < 60_000) return hit.p;
+  const p = await api<UserProfile>(`/users/${userId}/profile`);
+  profileCache.set(userId, { at: Date.now(), p });
+  return p;
+}
+
+export async function saveProfileDetails(patch: { bio?: string; pronouns?: string; bannerColor?: string | null }) {
+  await api('/me', { method: 'PATCH', body: patch });
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
+}
+
+export async function uploadBanner(file: File) {
+  await api('/me/banner', { method: 'PUT', file: await coverImage(file) });
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
+}
+
+export async function removeBanner() {
+  await api('/me/banner', { method: 'DELETE' });
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
+}
+
+// ---------------------------------------------------------------------------
+// Status personalizado (U4)
+// ---------------------------------------------------------------------------
+
+export type StatusDuration = '30m' | '1h' | '4h' | 'today' | 'never';
+
+/** Quando o status some; "hoje" é a meia-noite no fuso de quem escolheu. */
+export function statusExpiry(d: StatusDuration, now = new Date()): number | null {
+  if (d === 'never') return null;
+  if (d === 'today') {
+    const end = new Date(now);
+    end.setHours(23, 59, 59, 999);
+    return end.getTime();
+  }
+  return now.getTime() + { '30m': 30, '1h': 60, '4h': 240 }[d] * 60_000;
+}
+
+export async function setCustomStatus(text: string, emoji: string | null, duration: StatusDuration) {
+  applyUserUpdate(
+    await api<User>('/me/custom-status', { method: 'PUT', body: { text: text.trim(), emoji, expiresAt: statusExpiry(duration) } }),
+  );
+}
+
+export async function clearCustomStatus() {
+  applyUserUpdate(await api<User>('/me/custom-status', { method: 'DELETE' }));
+}
+
+/** O status ainda vale? (o servidor já tira os vencidos, mas a tela pode ficar aberta) */
+export function liveStatus(u: { customStatus?: CustomStatus | null } | null | undefined): CustomStatus | null {
+  const cs = u?.customStatus;
+  if (!cs) return null;
+  return cs.expiresAt !== null && cs.expiresAt <= Date.now() ? null : cs;
+}
+
+/** S8: passar o servidor para outro membro. */
+export async function transferServer(serverId: string, userId: string, password: string) {
+  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/owner`, { method: 'PUT', body: { userId, password } }));
+}
+
+// ---------------------------------------------------------------------------
+// Filtro automático (MD6)
+// ---------------------------------------------------------------------------
+
+export async function listAutomod(serverId: string): Promise<AutomodRule[]> {
+  return api<AutomodRule[]>(`/servers/${serverId}/automod`);
+}
+
+export async function saveAutomodRule(serverId: string, rule: Omit<AutomodRule, 'id' | 'createdAt'> & { id?: string }): Promise<AutomodRule> {
+  const { id, ...body } = rule;
+  return id
+    ? api<AutomodRule>(`/servers/${serverId}/automod/${id}`, { method: 'PUT', body })
+    : api<AutomodRule>(`/servers/${serverId}/automod`, { method: 'POST', body });
+}
+
+export async function deleteAutomodRule(serverId: string, ruleId: string) {
+  await api(`/servers/${serverId}/automod/${ruleId}`, { method: 'DELETE' });
+}
+
+// ---------------------------------------------------------------------------
+// Convites (S5)
+// ---------------------------------------------------------------------------
+
+export async function listInvites(serverId: string): Promise<Invite[]> {
+  return api<Invite[]>(`/servers/${serverId}/invites`);
+}
+
+export async function createInvite(serverId: string, opts: { maxAge: number; maxUses: number; temporary: boolean }): Promise<Invite> {
+  return api<Invite>(`/servers/${serverId}/invites`, { method: 'POST', body: opts });
+}
+
+export async function revokeInvite(code: string) {
+  await api(`/invites/${code}`, { method: 'DELETE' });
 }

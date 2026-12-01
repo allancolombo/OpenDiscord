@@ -1,13 +1,18 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  Bell,
   ChevronDown,
+  FolderPlus,
   Hash,
   HeadphoneOff,
   Headphones,
+  Lock,
   LogOut,
   Mic,
   MicOff,
+  KeyRound,
+  Pencil,
   PhoneOff,
   Plus,
   ScreenShare,
@@ -15,28 +20,44 @@ import {
   Settings,
   Settings2,
   Signal,
+  SignalLow,
+  SignalMedium,
+  Activity,
   Trash,
   UserPlus,
   Video,
   VideoOff,
   Volume2,
   X,
+  Download,
+  CheckCheck,
+  Smile,
 } from 'lucide-react';
 import {
   confirmDeleteChannel,
   confirmDeleteServer,
   confirmLeaveServer,
   openVoiceChannel,
+  reorderChannels,
   selectChannel,
   watchStream,
 } from '../actions';
-import { can, Perm, useAccess } from '../permissions';
-import { openModal, useApp } from '../state';
+import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
+import { accessOf, can, isPrivateChannel, Perm, useAccess } from '../permissions';
+import { openModal, toast, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
-import { cls } from '../util';
-import { leaveVoice, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
+import { cls, errorMessage, readLocal, writeLocal } from '../util';
+import { leaveVoice, setPushToTalk, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
+import { keyLabel } from '../voice/settings';
 import { useVoice } from '../voice/store';
+import type { NetLevel, NetStat } from '../voice/netStats';
 import { Avatar } from './Avatar';
+import { contextMenuProps } from './ContextMenu';
+import { channelMenu, memberMenu } from './menus';
+import { HomeSidebar } from './Friends';
+import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
+import { installApp, useCanInstall } from '../mobile';
+import { liveStatus, markServerRead } from '../actions';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
   return (
@@ -44,9 +65,7 @@ export function ChannelSidebar({ details, activeChannelId }: { details?: ServerD
       {details ? (
         <ServerChannels details={details} activeChannelId={activeChannelId} />
       ) : (
-        <div className="sidebar-empty">
-          <header className="sidebar-header static">OpenDiscord</header>
-        </div>
+        <HomeSidebar />
       )}
       <VoicePanel />
       <UserPanel />
@@ -56,6 +75,8 @@ export function ChannelSidebar({ details, activeChannelId }: { details?: ServerD
 
 function ServerChannels({ details, activeChannelId }: { details: ServerDetails; activeChannelId?: string }) {
   const unread = useApp((s) => s.unread);
+  const mentions = useApp((s) => s.mentions);
+  const prefs = useNotifPrefs();
   const [menuOpen, setMenuOpen] = useState(false);
   const { server } = details;
   const access = useAccess(server.id);
@@ -66,8 +87,45 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
     can(access, Perm.KICK_MEMBERS) ||
     can(access, Perm.BAN_MEMBERS);
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
-  const text = details.channels.filter((c) => c.type === 'text');
-  const voice = details.channels.filter((c) => c.type === 'voice');
+  const [collapsed, toggleCollapsed] = useCollapsedCategories();
+  const categories = details.channels.filter((c) => c.type === 'category').sort((a, b) => a.position - b.position);
+  const categoryIds = new Set(categories.map((c) => c.id));
+  const loose = sortChannels(
+    details.channels.filter((c) => c.type !== 'category' && (!c.parentId || !categoryIds.has(c.parentId))),
+  );
+
+  const dnd = useChannelDnd(details, canChannels);
+  const meId = useApp((s) => s.me?.id);
+  // "Gerenciar canais" pode ser dado ou tirado canal a canal.
+  const canManage = (c: Channel) => can(accessOf(details, meId, c.id), Perm.MANAGE_CHANNELS);
+
+  const renderChannel = (c: Channel) =>
+    c.type === 'text' ? (
+      <TextChannelItem
+        key={c.id}
+        channel={c}
+        active={c.id === activeChannelId}
+        unread={!!unread[c.id] && !isChannelMuted(server.id, c.id, prefs)}
+        muted={isChannelMuted(server.id, c.id, prefs)}
+        mentions={mentions[c.id]?.count ?? 0}
+        canManage={canManage(c)}
+        isPrivate={isPrivateChannel(details, c)}
+        dnd={dnd.bind(c)}
+      />
+    ) : (
+      <VoiceChannelItem
+        key={c.id}
+        channel={c}
+        active={c.id === activeChannelId}
+        participants={details.voice[c.id] ?? []}
+        members={members}
+        unread={!!unread[c.id] && !isChannelMuted(server.id, c.id, prefs)}
+        mentions={mentions[c.id]?.count ?? 0}
+        canManage={canManage(c)}
+        isPrivate={isPrivateChannel(details, c)}
+        dnd={dnd.bind(c)}
+      />
+    );
 
   const menu = (fn: () => void) => () => {
     setMenuOpen(false);
@@ -95,12 +153,32 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
                 Configurações do servidor <Settings size={16} />
               </button>
             )}
+            <button
+              className="menu-item"
+              onClick={menu(() => void markServerRead(server.id).catch((err) => toast(errorMessage(err))))}
+            >
+              Marcar tudo como lido <CheckCheck size={16} />
+            </button>
+            <button
+              className="menu-item"
+              onClick={menu(() => openModal({ type: 'notifications', serverId: server.id }))}
+            >
+              Configurações de notificação <Bell size={16} />
+            </button>
             {canChannels && (
               <button
                 className="menu-item"
                 onClick={menu(() => openModal({ type: 'createChannel', serverId: server.id, channelType: 'text' }))}
               >
                 Criar canal <Plus size={16} />
+              </button>
+            )}
+            {canChannels && (
+              <button
+                className="menu-item"
+                onClick={menu(() => openModal({ type: 'createChannel', serverId: server.id, channelType: 'category' }))}
+              >
+                Criar categoria <FolderPlus size={16} />
               </button>
             )}
             <div className="menu-sep" />
@@ -118,50 +196,214 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
       )}
 
       <div className="channel-scroll">
-        <ChannelGroup
-          title="Canais de texto"
-          onAdd={canChannels ? () => openModal({ type: 'createChannel', serverId: server.id, channelType: 'text' }) : undefined}
-        >
-          {text.map((c) => (
-            <TextChannelItem
-              key={c.id}
-              channel={c}
-              active={c.id === activeChannelId}
-              unread={!!unread[c.id]}
-              canManage={canChannels}
-            />
-          ))}
-        </ChannelGroup>
-
-        <ChannelGroup
-          title="Canais de voz"
-          onAdd={canChannels ? () => openModal({ type: 'createChannel', serverId: server.id, channelType: 'voice' }) : undefined}
-        >
-          {voice.map((c) => (
-            <VoiceChannelItem
-              key={c.id}
-              channel={c}
-              active={c.id === activeChannelId}
-              participants={details.voice[c.id] ?? []}
-              members={members}
-              canManage={canChannels}
-            />
-          ))}
-        </ChannelGroup>
+        {loose.length > 0 && <section className="channel-group loose">{loose.map(renderChannel)}</section>}
+        {categories.map((cat) => {
+          const children = sortChannels(details.channels.filter((c) => c.parentId === cat.id));
+          const isCollapsed = collapsed.has(cat.id);
+          // Recolhida, a categoria ainda mostra o canal aberto e as chamadas com gente.
+          const visible = isCollapsed
+            ? children.filter((c) => c.id === activeChannelId || (details.voice[c.id]?.length ?? 0) > 0)
+            : children;
+          return (
+            <CategoryGroup
+              key={cat.id}
+              category={cat}
+              collapsed={isCollapsed}
+              onToggle={() => toggleCollapsed(cat.id)}
+              canManage={canManage(cat)}
+              dnd={dnd.bind(cat)}
+            >
+              {visible.map(renderChannel)}
+            </CategoryGroup>
+          );
+        })}
       </div>
     </>
   );
 }
 
-function ChannelGroup({ title, onAdd, children }: { title: string; onAdd?: () => void; children: ReactNode }) {
+type DropWhere = 'before' | 'after' | 'into';
+export interface DndProps {
+  draggable?: boolean;
+  onDragStart?: (e: DragEvent) => void;
+  onDragEnd?: () => void;
+  onDragOver?: (e: DragEvent) => void;
+  onDragLeave?: (e: DragEvent) => void;
+  onDrop?: (e: DragEvent) => void;
+  'data-drop'?: DropWhere;
+}
+
+/**
+ * Arrastar e soltar na lista de canais (só para quem pode gerenciar canais):
+ * - canal sobre canal: vai para antes/depois dele, na mesma categoria;
+ * - canal sobre o título de uma categoria: entra no fim dela;
+ * - categoria sobre categoria: troca a ordem das categorias.
+ */
+function useChannelDnd(details: ServerDetails, enabled: boolean) {
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; where: DropWhere } | null>(null);
+  const byId = new Map(details.channels.map((c) => [c.id, c]));
+
+  function whereFor(e: DragEvent, target: Channel): DropWhere | null {
+    const dragged = dragId ? byId.get(dragId) : undefined;
+    if (!dragged || dragged.id === target.id) return null;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const upper = e.clientY < rect.top + rect.height / 2;
+    if (dragged.type === 'category') return target.type === 'category' ? (upper ? 'before' : 'after') : null;
+    if (target.type === 'category') return 'into';
+    return upper ? 'before' : 'after';
+  }
+
+  function drop(target: Channel, where: DropWhere) {
+    const dragged = dragId ? byId.get(dragId) : undefined;
+    if (!dragged) return;
+    if (dragged.type === 'category') {
+      const cats = details.channels
+        .filter((c) => c.type === 'category' && c.id !== dragged.id)
+        .sort((a, b) => a.position - b.position);
+      const at = cats.findIndex((c) => c.id === target.id) + (where === 'after' ? 1 : 0);
+      cats.splice(at, 0, dragged);
+      void reorderChannels(
+        details.server.id,
+        cats.map((c, position) => ({ id: c.id, position, parentId: null })),
+      );
+      return;
+    }
+    const parentId = where === 'into' ? target.id : target.parentId && byId.has(target.parentId) ? target.parentId : null;
+    const siblings = sortChannels(
+      details.channels.filter(
+        (c) => c.type !== 'category' && c.id !== dragged.id && (c.parentId && byId.has(c.parentId) ? c.parentId : null) === parentId,
+      ),
+    );
+    const at = where === 'into' ? siblings.length : siblings.findIndex((c) => c.id === target.id) + (where === 'after' ? 1 : 0);
+    siblings.splice(at, 0, { ...dragged, parentId });
+    void reorderChannels(
+      details.server.id,
+      siblings.map((c, position) => ({ id: c.id, position, parentId })),
+    );
+  }
+
+  function bind(channel: Channel): DndProps {
+    if (!enabled) return {};
+    return {
+      draggable: true,
+      onDragStart: (e) => {
+        e.stopPropagation();
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', channel.name);
+        setDragId(channel.id);
+      },
+      onDragEnd: () => {
+        setDragId(null);
+        setOver(null);
+      },
+      onDragOver: (e) => {
+        const where = whereFor(e, channel);
+        if (!where) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        if (over?.id !== channel.id || over.where !== where) setOver({ id: channel.id, where });
+      },
+      onDragLeave: (e) => {
+        if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) {
+          setOver((o) => (o?.id === channel.id ? null : o));
+        }
+      },
+      onDrop: (e) => {
+        const where = whereFor(e, channel);
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(null);
+        setDragId(null);
+        if (where) drop(channel, where);
+      },
+      'data-drop': over?.id === channel.id ? over.where : undefined,
+    };
+  }
+
+  return { bind };
+}
+
+const TYPE_ORDER: Record<Channel['type'], number> = { text: 0, voice: 1, category: 2, dm: 3 };
+
+/** Como no app de referência: texto antes de voz e, dentro de cada tipo, pela posição. */
+export function sortChannels(list: Channel[]): Channel[] {
+  return [...list].sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.position - b.position || a.id.localeCompare(b.id));
+}
+
+const COLLAPSED_KEY = 'opendiscord.collapsedCategories';
+
+function useCollapsedCategories() {
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(readLocal(COLLAPSED_KEY) ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (id: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      writeLocal(COLLAPSED_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  return [collapsed, toggle] as const;
+}
+
+function CategoryGroup({
+  category,
+  collapsed,
+  onToggle,
+  canManage,
+  dnd,
+  children,
+}: {
+  category: Channel;
+  collapsed: boolean;
+  onToggle: () => void;
+  canManage: boolean;
+  dnd: DndProps;
+  children: ReactNode;
+}) {
   return (
-    <section className="channel-group">
-      <div className="channel-group-title">
-        <span>{title}</span>
-        {onAdd && (
-          <button className="icon-btn xs" onClick={onAdd} title="Criar canal" aria-label={`Criar canal em ${title}`}>
-            <Plus size={15} />
-          </button>
+    <section className={cls('channel-group', collapsed && 'collapsed')}>
+      <div className="channel-group-title" {...dnd} {...contextMenuProps(() => channelMenu(category), category.name)}>
+        <button className="category-toggle" onClick={onToggle} aria-expanded={!collapsed} title={collapsed ? 'Expandir' : 'Recolher'}>
+          <ChevronDown size={12} className="category-chevron" />
+          <span className="truncate">{category.name}</span>
+        </button>
+        {canManage && (
+          <span className="category-actions">
+            <button
+              className="icon-btn xs"
+              onClick={() => openModal({ type: 'editChannel', channelId: category.id, serverId: category.serverId })}
+              title="Editar categoria"
+              aria-label={`Editar categoria ${category.name}`}
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              className="icon-btn xs"
+              onClick={() => confirmDeleteChannel(category)}
+              title="Excluir categoria"
+              aria-label={`Excluir categoria ${category.name}`}
+            >
+              <Trash size={13} />
+            </button>
+            <button
+              className="icon-btn xs"
+              onClick={() =>
+                openModal({ type: 'createChannel', serverId: category.serverId, channelType: 'text', parentId: category.id })
+              }
+              title="Criar canal"
+              aria-label={`Criar canal em ${category.name}`}
+            >
+              <Plus size={15} />
+            </button>
+          </span>
         )}
       </div>
       {children}
@@ -173,23 +415,54 @@ function TextChannelItem({
   channel,
   active,
   unread,
+  muted,
+  mentions,
   canManage,
+  isPrivate,
+  dnd,
 }: {
   channel: Channel;
   active: boolean;
   unread: boolean;
+  muted: boolean;
+  mentions: number;
   canManage: boolean;
+  isPrivate: boolean;
+  dnd: DndProps;
 }) {
   return (
     <div
-      className={cls('channel', active && 'active', unread && 'unread')}
+      {...dnd}
+      {...contextMenuProps(() => channelMenu(channel), `#${channel.name}`)}
+      className={cls('channel', active && 'active', unread && 'unread', muted && 'muted')}
       onClick={() => selectChannel(channel.serverId, channel.id)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && selectChannel(channel.serverId, channel.id)}
     >
-      <Hash size={18} className="channel-icon" />
+      <span className="channel-icon-wrap" title={isPrivate ? 'Canal privado' : undefined}>
+        <Hash size={18} className="channel-icon" />
+        {isPrivate && <Lock size={9} className="channel-lock" aria-label="Canal privado" />}
+      </span>
       <span className="channel-name">{channel.name}</span>
+      {mentions > 0 && (
+        <span className="mention-badge" aria-label={`${mentions} menções`}>
+          {mentions > 99 ? '99+' : mentions}
+        </span>
+      )}
+      {canManage && (
+        <button
+          className="channel-action"
+          title="Editar canal"
+          aria-label={`Editar #${channel.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            openModal({ type: 'editChannel', channelId: channel.id, serverId: channel.serverId });
+          }}
+        >
+          <Pencil size={14} />
+        </button>
+      )}
       {canManage && (
         <button
           className="channel-action"
@@ -213,12 +486,21 @@ function VoiceChannelItem({
   participants,
   members,
   canManage,
+  isPrivate,
+  dnd,
+  unread,
+  mentions,
 }: {
   channel: Channel;
   active: boolean;
   participants: VoiceParticipant[];
   members: Map<string, Member>;
+  /** V6: mensagens novas na conversa do canal de voz */
+  unread: boolean;
+  mentions: number;
   canManage: boolean;
+  isPrivate: boolean;
+  dnd: DndProps;
 }) {
   const { connectedHere, speaking } = useVoice(
     useShallow((s) => ({ connectedHere: s.status !== 'idle' && s.channelId === channel.id, speaking: s.speaking })),
@@ -228,16 +510,45 @@ function VoiceChannelItem({
   return (
     <div className="voice-channel">
       <div
-        className={cls('channel', active && 'active', connectedHere && 'connected')}
+        {...dnd}
+        {...contextMenuProps(() => channelMenu(channel), channel.name)}
+        className={cls('channel', active && 'active', connectedHere && 'connected', unread && 'unread')}
         onClick={open}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => e.key === 'Enter' && open()}
         title={connectedHere ? 'Você está neste canal' : 'Entrar no canal de voz'}
       >
-        <Volume2 size={18} className="channel-icon" />
+        <span className="channel-icon-wrap" title={isPrivate ? 'Canal privado' : undefined}>
+          <Volume2 size={18} className="channel-icon" />
+          {isPrivate && <Lock size={9} className="channel-lock" aria-label="Canal privado" />}
+        </span>
         <span className="channel-name">{channel.name}</span>
-        {participants.length > 0 && <span className="channel-count">{participants.length}</span>}
+        {mentions > 0 && (
+          <span className="mention-badge" aria-label={`${mentions} menções`}>
+            {mentions > 99 ? '99+' : mentions}
+          </span>
+        )}
+        {channel.userLimit ? (
+          <span className={cls('channel-count', 'limit', participants.length >= channel.userLimit && 'full')} title={`Limite de ${channel.userLimit} pessoas`}>
+            {String(participants.length).padStart(2, '0')}/{String(channel.userLimit).padStart(2, '0')}
+          </span>
+        ) : (
+          participants.length > 0 && <span className="channel-count">{participants.length}</span>
+        )}
+        {canManage && (
+          <button
+            className="channel-action"
+            title="Editar canal"
+            aria-label={`Editar ${channel.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              openModal({ type: 'editChannel', channelId: channel.id, serverId: channel.serverId });
+            }}
+          >
+            <Pencil size={14} />
+          </button>
+        )}
         {canManage && (
           <button
             className="channel-action"
@@ -259,6 +570,7 @@ function VoiceChannelItem({
             return (
               <li
                 key={p.socketId}
+                {...(m ? contextMenuProps(() => memberMenu(m, channel.serverId), m.displayName) : {})}
                 className={cls('voice-user', p.screen && 'streaming')}
                 onClick={() => (p.screen ? watchStream(channel.serverId, channel.id, p.socketId) : open())}
                 title={p.screen ? `Assistir à transmissão de ${m?.displayName ?? 'usuário'}` : undefined}
@@ -268,7 +580,7 @@ function VoiceChannelItem({
                 <span className="voice-user-icons">
                   {p.screen && <span className="badge-live sm">AO VIVO</span>}
                   {p.camera && <Video size={14} />}
-                  {p.deafened ? <HeadphoneOff size={14} /> : p.muted && <MicOff size={14} />}
+                  <VoiceStateIcon p={p} />
                 </span>
               </li>
             );
@@ -288,10 +600,15 @@ function VoicePanel() {
       camera: s.camera,
       screen: s.screen,
       connStates: s.connStates,
+      inputMode: s.inputMode,
+      pttActive: s.pttActive,
+      pttKey: s.pttKey,
+      net: s.net,
     })),
   );
   const details = useApp((s) => (v.serverId ? s.details[v.serverId] : undefined));
-  const access = useAccess(v.serverId);
+  const access = useAccess(v.serverId, v.channelId);
+  const [netOpen, setNetOpen] = useState(false);
   if (v.status === 'idle' || !v.serverId || !v.channelId) return null;
 
   const channel = details?.channels.find((c) => c.id === v.channelId);
@@ -306,22 +623,37 @@ function VoicePanel() {
           : 'Voz conectada';
   const ok = v.status === 'connected' && label === 'Voz conectada';
   const videoAllowed = can(access, Perm.VIDEO);
+  // V5: a cor do status segue a pior conexão da chamada.
+  const levels = Object.values(v.net).map((n) => n.level);
+  const worst: NetLevel = levels.includes('bad') ? 'bad' : levels.includes('ok') ? 'ok' : 'good';
+  const statusClass = !ok ? 'warn' : worst === 'bad' ? 'bad' : worst === 'ok' ? 'warn' : 'ok';
+  const SignalIcon = !ok || worst === 'good' ? Signal : worst === 'ok' ? SignalMedium : SignalLow;
 
   return (
     <div className="voice-panel">
       <div className="voice-panel-row">
         <button className="voice-panel-info" onClick={() => selectChannel(v.serverId!, v.channelId!)}>
-          <span className={cls('voice-panel-status', ok ? 'ok' : 'warn')}>
-            <Signal size={14} /> {label}
+          <span className={cls('voice-panel-status', statusClass)}>
+            <SignalIcon size={14} /> {label}
           </span>
           <span className="voice-panel-where truncate">
             {channel?.name ?? 'Canal'} / {details?.server.name ?? ''}
           </span>
         </button>
+        <button
+          className={cls('icon-btn', netOpen && 'active')}
+          onClick={() => setNetOpen((o) => !o)}
+          title="Qualidade da conexão"
+          aria-label="Qualidade da conexão"
+          aria-expanded={netOpen}
+        >
+          <Activity size={18} />
+        </button>
         <button className="icon-btn" onClick={leaveVoice} title="Desconectar" aria-label="Desconectar da chamada">
           <PhoneOff size={18} />
         </button>
       </div>
+      {netOpen && <NetDetails net={v.net} details={details} channelId={v.channelId} />}
       <div className="voice-panel-actions">
         <button
           className={cls('pill-btn', v.camera && 'on')}
@@ -340,7 +672,66 @@ function VoicePanel() {
           {v.screen ? <ScreenShareOff size={16} /> : <ScreenShare size={16} />} {v.screen ? 'Parar' : 'Transmitir'}
         </button>
       </div>
+      {v.inputMode === 'ptt' && v.status === 'connected' && <PushToTalkBar active={v.pttActive} pttKey={v.pttKey} />}
     </div>
+  );
+}
+
+/** V5: ping, perda e variação de atraso com cada pessoa da chamada. */
+function NetDetails({ net, details, channelId }: { net: Record<string, NetStat>; details?: ServerDetails; channelId: string }) {
+  const selfId = useVoice((s) => s.selfId);
+  const others = (details?.voice[channelId] ?? []).filter((p) => p.socketId !== selfId);
+  const name = (userId: string) => {
+    const m = details?.members.find((x) => x.id === userId);
+    return m?.nickname || m?.displayName || 'Usuário';
+  };
+  const rtts = Object.values(net).map((n) => n.rtt).filter((x): x is number => x !== null);
+  return (
+    <div className="net-details" role="region" aria-label="Qualidade da conexão">
+      {others.length === 0 ? (
+        <span className="dim small">Ninguém mais na chamada.</span>
+      ) : (
+        <>
+          {rtts.length > 0 && (
+            <div className="net-avg small">Ping médio: <strong>{Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length)} ms</strong></div>
+          )}
+          {others.map((p) => {
+            const n = net[p.socketId];
+            return (
+              <div key={p.socketId} className="net-row">
+                <span className={cls('net-dot', n?.level ?? 'wait')} />
+                <span className="truncate">{name(p.userId)}</span>
+                <span className="net-nums">
+                  {n ? `${n.rtt ?? '–'} ms · ${n.loss}% perda · ${n.jitter} ms var.` : 'medindo…'}
+                </span>
+              </div>
+            );
+          })}
+          <p className="net-hint small dim">Perda acima de 2% ou ping acima de 150 ms pode deixar a voz picotada.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** V3: lembra a tecla e oferece um botão de segurar (útil no celular). */
+function PushToTalkBar({ active, pttKey }: { active: boolean; pttKey: string }) {
+  return (
+    <button
+      className={cls('ptt-hold no-swipe', active && 'on')}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setPushToTalk(true);
+      }}
+      onPointerUp={() => setPushToTalk(false)}
+      onPointerCancel={() => setPushToTalk(false, true)}
+      onContextMenu={(e) => e.preventDefault()}
+      aria-pressed={active}
+      aria-label="Segure para falar"
+    >
+      <Mic size={15} />
+      {active ? 'Transmitindo…' : <>Segure <kbd>{keyLabel(pttKey)}</kbd> ou aqui para falar</>}
+    </button>
   );
 }
 
@@ -348,22 +739,105 @@ function UserPanel() {
   const me = useApp((s) => s.me)!;
   const connected = useApp((s) => s.connected);
   const { muted, deafened, speaking } = useVoice(
-    useShallow((s) => ({ muted: s.muted, deafened: s.deafened, speaking: !!(s.selfId && s.speaking[s.selfId]) })),
+    useShallow((s) => ({
+      muted: s.muted || s.serverMuted,
+      deafened: s.deafened || s.serverDeafened,
+      speaking: !!(s.selfId && s.speaking[s.selfId]) })),
   );
   const micOff = muted || deafened;
+  const myStatus = useApp((s) => s.myStatus);
+  const idle = useApp((s) => s.idle);
+  const presence = myPresence(myStatus, idle, connected);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const canInstall = useCanInstall();
 
   return (
     <div className="user-panel">
+      {statusOpen && (
+        <>
+          <div className="menu-backdrop" onClick={() => setStatusOpen(false)} />
+          <div className="menu status-menu" role="menu" aria-label="Status">
+            {STATUS_OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                role="menuitemradio"
+                aria-checked={myStatus === o.value}
+                className={cls('menu-item status-item', myStatus === o.value && 'active')}
+                onClick={() => {
+                  setStatusOpen(false);
+                  void setMyStatus(o.value).catch((err) => toast(errorMessage(err)));
+                }}
+              >
+                <span className={cls('status-dot', o.value)} />
+                <span className="status-text">
+                  <span>{o.label}</span>
+                  {o.detail && <span className="dim small">{o.detail}</span>}
+                </span>
+              </button>
+            ))}
+            <div className="menu-sep" />
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
+                openModal({ type: 'profile' });
+              }}
+            >
+              Editar perfil <Pencil size={16} />
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
+                openModal({ type: 'customStatus' });
+              }}
+            >
+              {liveStatus(me) ? 'Editar status personalizado' : 'Definir status personalizado'} <Smile size={16} />
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
+                openModal({ type: 'account' });
+              }}
+            >
+              Conta e segurança <KeyRound size={16} />
+            </button>
+            {canInstall && (
+              <button
+                className="menu-item"
+                onClick={() => {
+                  setStatusOpen(false);
+                  void installApp();
+                }}
+              >
+                Instalar app <Download size={16} />
+              </button>
+            )}
+          </div>
+        </>
+      )}
       <button
         className="user-identity"
-        onClick={() => openModal({ type: 'profile' })}
-        title="Meu perfil: foto e nome"
-        aria-label="Abrir meu perfil"
+        onClick={() => setStatusOpen((o) => !o)}
+        title="Status e perfil"
+        aria-label="Mudar status ou abrir meu perfil"
+        aria-haspopup="menu"
       >
-        <Avatar user={me} size={34} status={connected ? 'online' : 'offline'} speaking={speaking} />
+        <Avatar user={me} size={34} status={presence} speaking={speaking} />
         <span className="user-names">
           <span className="truncate strong">{me.displayName}</span>
-          <span className="truncate dim small">{connected ? `@${me.username}` : 'Reconectando…'}</span>
+          <span className="truncate dim small">
+            {!connected
+              ? 'Reconectando…'
+              : liveStatus(me)
+                ? `${liveStatus(me)!.emoji ?? ''} ${liveStatus(me)!.text}`.trim()
+                : presence === 'online'
+                  ? `@${me.username}`
+                  : presence === 'invisible'
+                    ? 'Invisível'
+                    : PRESENCE_LABEL[presence]}
+          </span>
         </span>
       </button>
       <button
@@ -392,4 +866,13 @@ function UserPanel() {
       </button>
     </div>
   );
+}
+
+/** Ensurdecido/silenciado; em vermelho quando foi um moderador. */
+export function VoiceStateIcon({ p, size = 14 }: { p: VoiceParticipant; size?: number }) {
+  if (p.serverDeafened) return <HeadphoneOff size={size} className="mod-state" aria-label="Ensurdecido por um moderador" />;
+  if (p.deafened) return <HeadphoneOff size={size} aria-label="Ensurdecido" />;
+  if (p.serverMuted) return <MicOff size={size} className="mod-state" aria-label="Silenciado por um moderador" />;
+  if (p.muted) return <MicOff size={size} aria-label="Silenciado" />;
+  return null;
 }

@@ -27,7 +27,9 @@ RUN npm ci --omit=dev --workspace=server && npm cache clean --force
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
 
-# Sem estado local: dados, fotos e o segredo JWT ficam no Postgres (DATABASE_URL).
+# Dados, fotos e o segredo JWT ficam no Postgres (DATABASE_URL). Os anexos das
+# mensagens ficam em /app/server/data/uploads (monte um volume aí).
+RUN mkdir -p /app/server/data/uploads && chown -R node:node /app/server/data
 USER node
 WORKDIR /app/server
 EXPOSE 3001

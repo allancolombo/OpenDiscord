@@ -15,6 +15,10 @@ const portArg = process.argv.find((a) => a.startsWith('--port='))?.slice('--port
 export const PORT = Number(portArg ?? process.env.PORT ?? 3001);
 export const WEB_DIST = path.resolve(SERVER_ROOT, process.env.WEB_DIST ?? '../web/dist');
 export const MAX_VOICE_PARTICIPANTS = Number(process.env.MAX_VOICE_PARTICIPANTS ?? 8);
+/** Pasta dos anexos das mensagens (relativa a server/ se não for absoluta). */
+export const UPLOADS_DIR = path.resolve(SERVER_ROOT, process.env.UPLOADS_DIR ?? 'data/uploads');
+/** Tamanho máximo de cada anexo, em MB. */
+export const MAX_UPLOAD_MB = Math.max(1, Number(process.env.MAX_UPLOAD_MB ?? 25) || 25);
 
 /**
  * Conexão com o Postgres, nesta ordem:
@@ -48,6 +52,8 @@ export const JWT_SECRET_ENV = process.env.JWT_SECRET || null;
 
 /** Tamanho máximo de imagem enviada (foto de perfil, ícone de servidor). */
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+/** U7: foto de perfil em GIF vai como veio (sem recorte), então pode ser maior. */
+export const MAX_GIF_AVATAR_BYTES = 8 * 1024 * 1024;
 
 export interface IceServer {
   urls: string | string[];
@@ -69,3 +75,20 @@ function loadIceServers(): IceServer[] {
 }
 
 export const ICE_SERVERS = loadIceServers();
+
+/**
+ * E-mail (A1). SMTP_URL no formato smtp://usuario:senha@host:587 (ou smtps:// na porta 465).
+ * Sem SMTP_URL, os e-mails não saem: o conteúdo vai para o log do servidor (bom para desenvolvimento).
+ */
+export const SMTP_URL = process.env.SMTP_URL || null;
+export const MAIL_FROM = process.env.MAIL_FROM || 'OpenDiscord <no-reply@localhost>';
+/** Endereço público do app, usado nos links dos e-mails (ex.: https://chat.exemplo.com). */
+export const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${process.env.PORT ?? 3001}`).replace(/\/+$/, '');
+
+/** Prévia de links (M7): "off" desliga a busca das páginas. */
+export const LINK_PREVIEWS = process.env.LINK_PREVIEWS !== 'off';
+/**
+ * Só para testes locais: deixa a prévia buscar endereços da rede interna. NUNCA ligue em produção:
+ * qualquer pessoa poderia fazer o servidor acessar serviços internos.
+ */
+export const LINK_PREVIEW_ALLOW_PRIVATE = process.env.LINK_PREVIEW_ALLOW_PRIVATE === '1';

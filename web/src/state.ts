@@ -1,16 +1,33 @@
 import { create } from 'zustand';
-import type { ChannelType, Message, ServerDetails, ServerSummary, User, VoiceParticipant } from './types';
+import { readLocal } from './util';
+import type { MobilePane } from './mobile';
+import type { SearchParams } from './actions';
+import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
 
-export type ServerSettingsTab = 'overview' | 'roles' | 'members' | 'bans';
+/**
+ * As conversas privadas (D1) vivem num "servidor" local com este id: assim o chat,
+ * as lidas e as menções funcionam igual aos canais. Ele nunca vai para a API.
+ */
+export const DM_SERVER = '@me';
+
+export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'members' | 'bans' | 'invites' | 'automod' | 'audit';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }
-  | { type: 'createChannel'; serverId: string; channelType: ChannelType }
+  | { type: 'createChannel'; serverId: string; channelType: ChannelType; parentId?: string | null }
+  | { type: 'editChannel'; channelId: string; serverId: string }
+  | { type: 'channelTopic'; channelId: string; serverId: string }
+  | { type: 'notifications'; serverId: string; channelId?: string }
   | { type: 'invite'; serverId: string }
   | { type: 'serverSettings'; serverId: string; tab?: ServerSettingsTab }
   | { type: 'member'; serverId: string; userId: string }
   | { type: 'profile' }
+  | { type: 'account' }
   | { type: 'voiceSettings' }
+  | { type: 'customStatus' }
+  /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
+  | { type: 'group'; channelId?: string; preselect?: string[] }
+  | { type: 'folder'; folderId: string }
   | {
       type: 'confirm';
       title: string;
@@ -19,6 +36,13 @@ export type ModalState =
       danger?: boolean;
       onConfirm: () => Promise<unknown> | unknown;
     };
+
+export interface PendingFile {
+  key: string;
+  file: File;
+  /** URL local para a miniatura de imagens */
+  preview: string | null;
+}
 
 export interface ChannelMessages {
   items: Message[];
@@ -32,7 +56,15 @@ export interface AppState {
   bootError: string | null;
   connected: boolean;
   me: User | null;
+  /** status que escolhi (U1) */
+  myStatus: ChosenStatus;
+  /** e-mail da conta (A1) */
+  account: AccountEmail;
+  /** app sem uso há alguns minutos (ausente automático) */
+  idle: boolean;
   servers: ServerSummary[];
+  /** S7: pastas da barra de servidores */
+  folders: ServerFolder[];
   details: Record<string, ServerDetails>;
   activeServerId: string | null;
   activeChannelByServer: Record<string, string>;
@@ -41,7 +73,33 @@ export interface AppState {
   typing: Record<string, Record<string, number>>;
   /** channelId -> serverId, para canais com mensagens não lidas */
   unread: Record<string, string>;
+  /** channelId -> menções a mim ainda não vistas */
+  mentions: Record<string, { serverId: string; count: number }>;
+  /** channelId -> arquivos escolhidos e ainda não enviados */
+  pendingFiles: Record<string, PendingFile[]>;
+  /** channelId -> resposta sendo escrita na caixa de mensagem */
+  replying: Record<string, { message: Message; mention: boolean }>;
+  /** userId -> relação comigo (amigos, pedidos) */
+  relationships: Record<string, Relationship>;
+  /** conversas privadas abertas, da mais recente para a mais antiga */
+  dms: DirectMessage[];
+  /** chamada privada tocando para mim (D5) */
+  incomingCall: { channelId: string; callerId: string } | null;
   showMembers: boolean;
+  /** V6: conversa de texto aberta ao lado da chamada nos canais de voz */
+  voiceChat: boolean;
+  /** canal -> última mensagem lida quando a pessoa abriu o canal (linha "Novas", M11) */
+  newMarker: Record<string, number>;
+  /** canais marcados como não lidos à mão: não marcam como lidos sozinhos até sair e voltar (M11) */
+  heldUnread: Record<string, true>;
+  /** busca aberta (M9): no lugar da lista de membros */
+  search: { serverId: string; params: SearchParams; page: number } | null;
+  /** mensagem para onde a lista deve rolar e destacar (M10) */
+  jumpTarget: { channelId: string; messageId: number; nonce: number } | null;
+  /** canal -> versão da lista de fixadas (M8); muda quando alguém fixa ou desafixa */
+  pinsRev: Record<string, number>;
+  /** painel visível no celular (I1) */
+  mobilePane: MobilePane;
   modal: ModalState | null;
   toast: string | null;
 }
@@ -51,14 +109,31 @@ export const initialAppState = (): AppState => ({
   bootError: null,
   connected: false,
   me: null,
+  myStatus: 'online',
+  account: { email: null, emailVerified: false, emailEnabled: false },
+  idle: false,
   servers: [],
+  folders: [],
   details: {},
   activeServerId: null,
   activeChannelByServer: {},
   messages: {},
   typing: {},
   unread: {},
+  mentions: {},
+  replying: {},
+  pendingFiles: {},
+  relationships: {},
+  dms: [],
+  incomingCall: null,
   showMembers: true,
+  voiceChat: readLocal('opendiscord.voiceChat') === '1',
+  mobilePane: 'nav',
+  pinsRev: {},
+  jumpTarget: null,
+  search: null,
+  newMarker: {},
+  heldUnread: {},
   modal: null,
   toast: null,
 });
@@ -90,4 +165,23 @@ export function findParticipant(socketId: string): VoiceParticipant | undefined 
     }
   }
   return undefined;
+}
+
+export function setReplying(channelId: string, reply: { message: Message; mention: boolean } | null) {
+  useApp.setState((s) => {
+    const replying = { ...s.replying };
+    if (reply) replying[channelId] = reply;
+    else delete replying[channelId];
+    return { replying };
+  });
+}
+
+/** V6: num canal de voz, a conversa só conta como vista com o painel de texto aberto. */
+export function chatVisible(s: AppState, channelId: string): boolean {
+  if (s.voiceChat) return true;
+  for (const d of Object.values(s.details)) {
+    const c = d.channels.find((x) => x.id === channelId);
+    if (c) return c.type !== 'voice';
+  }
+  return true;
 }

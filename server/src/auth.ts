@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET_ENV } from './config.js';
-import { getOrCreateSetting } from './db.js';
+import { getOrCreateSetting, q } from './db.js';
 import { HttpError } from './http.js';
 import { getUser } from './repo.js';
 
@@ -12,6 +12,8 @@ declare global {
   namespace Express {
     interface Request {
       userId?: string;
+      /** sessão do token (A2); null em tokens antigos, de antes das sessões */
+      sessionId?: string | null;
     }
   }
 }
@@ -44,27 +46,91 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export function signToken(userId: string): string {
-  return jwt.sign({ sub: userId }, secret(), { expiresIn: '30d' });
+// --- Sessões (A2) -------------------------------------------------------------
+
+const SESSION_DAYS = 30;
+
+/** Cria a sessão (um aparelho/navegador) e devolve o token dela. */
+export async function createSession(userId: string, req: Request): Promise<string> {
+  const id = randomBytes(16).toString('hex');
+  const now = Date.now();
+  await q.run(
+    'INSERT INTO sessions (id, user_id, created_at, last_seen_at, user_agent, ip) VALUES ($1, $2, $3, $3, $4, $5)',
+    id,
+    userId,
+    now,
+    (req.headers['user-agent'] ?? '').slice(0, 300) || null,
+    clientIp(req),
+  );
+  return jwt.sign({ sub: userId, sid: id }, secret(), { expiresIn: `${SESSION_DAYS}d` });
 }
 
-export function verifyToken(token: string): string | null {
+export function clientIp(req: Request): string | null {
+  return (req.ip ?? req.socket.remoteAddress ?? '').replace(/^::ffff:/, '') || null;
+}
+
+interface TokenInfo {
+  userId: string;
+  sessionId: string | null;
+  /** emitido em (ms) */
+  issuedAt: number;
+}
+
+function decode(token: string): TokenInfo | null {
   try {
     const payload = jwt.verify(token, secret());
-    return typeof payload === 'object' && typeof payload.sub === 'string' ? payload.sub : null;
+    if (typeof payload !== 'object' || typeof payload.sub !== 'string') return null;
+    return { userId: payload.sub, sessionId: typeof payload.sid === 'string' ? payload.sid : null, issuedAt: (payload.iat ?? 0) * 1000 };
   } catch {
     return null;
   }
 }
 
+/** Sessões válidas, lembradas por alguns segundos para não ir ao banco em toda requisição. */
+const sessionCache = new Map<string, { userId: string; until: number }>();
+const lastSeenWrite = new Map<string, number>();
+
+export function forgetSession(sessionId: string) {
+  sessionCache.delete(sessionId);
+}
+
+/** Confere o token: assinatura, sessão ainda aberta (ou token antigo ainda aceito). */
+export async function verifyToken(token: string): Promise<TokenInfo | null> {
+  const info = decode(token);
+  if (!info) return null;
+  if (info.sessionId) {
+    const cached = sessionCache.get(info.sessionId);
+    if (!cached || cached.until < Date.now()) {
+      const row = await q.one<{ user_id: string }>('SELECT user_id FROM sessions WHERE id = $1', info.sessionId);
+      if (!row || row.user_id !== info.userId) {
+        sessionCache.delete(info.sessionId);
+        return null;
+      }
+      sessionCache.set(info.sessionId, { userId: row.user_id, until: Date.now() + 30_000 });
+    }
+    // "Visto por último": no máximo uma escrita a cada 5 minutos por sessão.
+    const last = lastSeenWrite.get(info.sessionId) ?? 0;
+    if (Date.now() - last > 5 * 60_000) {
+      lastSeenWrite.set(info.sessionId, Date.now());
+      void q.run('UPDATE sessions SET last_seen_at = $2 WHERE id = $1', info.sessionId, Date.now()).catch(() => {});
+    }
+    return info;
+  }
+  // Token antigo, sem sessão: vale até a pessoa trocar a senha ou encerrar as outras sessões.
+  const user = await getUser(info.userId);
+  if (!user || info.issuedAt < Number(user.sessions_reset_at)) return null;
+  return info;
+}
+
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  const userId = token ? verifyToken(token) : null;
-  if (!userId || !(await getUser(userId))) {
+  const info = token ? await verifyToken(token) : null;
+  if (!info || !(await getUser(info.userId))) {
     next(new HttpError(401, 'Sessão inválida ou expirada'));
     return;
   }
-  req.userId = userId;
+  req.userId = info.userId;
+  req.sessionId = info.sessionId;
   next();
 }

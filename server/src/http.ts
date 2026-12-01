@@ -3,9 +3,12 @@ import type { z } from 'zod';
 
 export class HttpError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** Campos extras no corpo da resposta (ex.: `retryAfter` do modo lento). */
+  readonly extra?: Record<string, unknown>;
+  constructor(status: number, message: string, extra?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.extra = extra;
   }
 }
 
@@ -28,11 +31,12 @@ export const param = (req: Request, name: string): string => String(req.params[n
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message });
+    res.status(err.status).json({ error: err.message, ...err.extra });
     return;
   }
   if (err?.type === 'entity.too.large') {
-    res.status(413).json({ error: 'Arquivo grande demais (máximo de 2 MB).' });
+    const mb = typeof err.limit === 'number' ? Math.round(err.limit / (1024 * 1024)) : 2;
+    res.status(413).json({ error: `Arquivo grande demais (máximo de ${mb} MB).` });
     return;
   }
   const status = typeof err?.status === 'number' ? err.status : 500;

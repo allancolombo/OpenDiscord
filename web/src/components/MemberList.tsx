@@ -1,9 +1,13 @@
-import { Crown } from 'lucide-react';
-import { roleColor } from '../permissions';
+import { Clock, Crown } from 'lucide-react';
+import { StatusLine } from './CustomStatus';
+import { isTimedOut, roleColor } from '../permissions';
 import { openModal } from '../state';
 import type { Member, ServerDetails } from '../types';
-import { cls } from '../util';
+import { cls, formatUntil } from '../util';
 import { Avatar } from './Avatar';
+import { contextMenuProps } from './ContextMenu';
+import { memberMenu } from './menus';
+import { presenceOf } from '../presence';
 
 /**
  * Online agrupados pelo cargo "em destaque" mais alto de cada um (como no Discord);
@@ -48,11 +52,20 @@ function MemberGroup({ title, members, details }: { title: string; members: Memb
           key={m.id}
           className={cls('member', !m.online && 'offline')}
           onClick={() => openModal({ type: 'member', serverId: details.server.id, userId: m.id })}
+          {...contextMenuProps(() => memberMenu(m, details.server.id), m.displayName)}
         >
-          <Avatar user={m} size={32} status={m.online ? 'online' : 'offline'} />
-          <span className="member-name truncate" style={{ color: roleColor(details, m) }}>
-            {m.displayName}
+          <Avatar user={m} size={32} status={presenceOf(m)} />
+          <span className="member-names">
+            <span className="member-name truncate" style={{ color: roleColor(details, m) }}>
+              {m.displayName}
+            </span>
+            <StatusLine user={m} />
           </span>
+          {isTimedOut(m) && (
+            <span className="member-timeout" title={`De castigo até ${formatUntil(m.timeoutUntil!)}`} aria-label="De castigo">
+              <Clock size={14} />
+            </span>
+          )}
           {m.id === details.server.ownerId && (
             <span className="member-owner" title="Dono do servidor">
               <Crown size={14} />

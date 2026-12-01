@@ -4,12 +4,44 @@ export interface User {
   displayName: string;
   avatarColor: string;
   avatarUrl: string | null;
+  /** U4 */
+  customStatus?: CustomStatus | null;
+  /** A5: conta excluída */
+  deleted?: boolean;
 }
 
+export interface CustomStatus {
+  text: string;
+  emoji: string | null;
+  /** null = não some */
+  expiresAt: number | null;
+}
+
+/** E-mail da própria conta (A1): só o dono vê. */
+export interface AccountEmail {
+  email: string | null;
+  emailVerified: boolean;
+  /** o servidor tem SMTP configurado (sem ele, os e-mails só vão para o log) */
+  emailEnabled: boolean;
+}
+
+/** Dentro de um servidor, `displayName` já vem com o apelido aplicado. */
+/** O que os outros veem (U1). */
+export type Presence = 'online' | 'idle' | 'dnd' | 'offline';
+/** O que a pessoa escolhe. */
+export type ChosenStatus = 'online' | 'idle' | 'dnd' | 'invisible';
+
 export interface Member extends User {
+  /** apelido neste servidor */
+  nickname: string | null;
+  /** nome de exibição da conta (sem apelido) */
+  globalName: string;
   online: boolean;
+  status?: Presence;
   joinedAt: number;
   roleIds: string[];
+  /** fim do castigo (ms); null = sem castigo */
+  timeoutUntil?: number | null;
 }
 
 export interface ServerSummary {
@@ -18,9 +50,16 @@ export interface ServerSummary {
   ownerId: string;
   iconUrl: string | null;
   createdAt: number;
+  /** canal dos avisos automáticos (M12); null = desligado */
+  systemChannelId?: string | null;
+  /** avisar quando alguém entra */
+  systemJoin?: boolean;
+  /** S6: canal de ausentes e segundos sem falar até ir para ele */
+  afkChannelId?: string | null;
+  afkTimeout?: number;
 }
 
-export type ChannelType = 'text' | 'voice';
+export type ChannelType = 'text' | 'voice' | 'category' | 'dm';
 
 export interface Channel {
   id: string;
@@ -28,6 +67,24 @@ export interface Channel {
   name: string;
   type: ChannelType;
   position: number;
+  /** só canais de texto */
+  topic: string | null;
+  /** MD4: segundos entre mensagens de cada pessoa (0 = desligado) */
+  slowmode?: number;
+  /** S6 (só canais de voz): limite de pessoas (0 = sem limite próprio) e qualidade do áudio em bits/s */
+  userLimit?: number;
+  bitrate?: number;
+  /** categoria onde o canal está (null = sem categoria) */
+  parentId: string | null;
+  /** exceções de permissão deste canal */
+  overwrites: Overwrite[];
+}
+
+export interface Overwrite {
+  type: 'role' | 'member';
+  id: string;
+  allow: number;
+  deny: number;
 }
 
 export interface Role {
@@ -40,8 +97,15 @@ export interface Role {
   permissions: number;
   /** mostrar separado na lista de membros */
   hoist: boolean;
+  /** qualquer pessoa pode mencionar com @ */
+  mentionable: boolean;
   isDefault: boolean;
 }
+
+/** Mensagem citada numa resposta. */
+export type MessageReply =
+  | { id: number; deleted: true }
+  | { id: number; deleted: false; content: string; author: User };
 
 export interface Message {
   id: number;
@@ -51,6 +115,44 @@ export interface Message {
   createdAt: number;
   editedAt: number | null;
   author: User;
+  replyTo: MessageReply | null;
+  /** a resposta avisa o autor da original */
+  replyMention: boolean;
+  /** quem foi mencionado de verdade (o servidor confere permissões) */
+  mentions: { users: string[]; roles: string[]; everyone: boolean };
+  /** na ordem em que cada emoji apareceu */
+  reactions: Reaction[];
+  attachments: Attachment[];
+  /** prévias de links (M7) */
+  embeds?: Embed[];
+  /** 'default' = mensagem comum; 'pin' e outros = avisos automáticos (M8, M12) */
+  type?: string;
+  pinned?: boolean;
+  pinnedAt?: number | null;
+}
+
+export interface Embed {
+  url: string;
+  siteName: string | null;
+  title: string | null;
+  description: string | null;
+  image: string | null;
+  largeImage: boolean;
+  color: string | null;
+}
+
+export interface Attachment {
+  id: string;
+  filename: string;
+  mime: string;
+  size: number;
+  /** endereço público (id aleatório) */
+  url: string;
+}
+
+export interface Reaction {
+  emoji: string;
+  userIds: string[];
 }
 
 export interface VoiceParticipant {
@@ -62,6 +164,8 @@ export interface VoiceParticipant {
   deafened: boolean;
   camera: boolean;
   screen: boolean;
+  serverMuted: boolean;
+  serverDeafened: boolean;
   userStreamId: string | null;
   screenStreamId: string | null;
   joinedAt: number;
@@ -75,10 +179,124 @@ export interface ServerDetails {
   members: Member[];
   /** channelId -> participantes */
   voice: Record<string, VoiceParticipant[]>;
+  /** emojis personalizados (M13); não existe nas conversas privadas */
+  emojis?: CustomEmoji[];
+}
+
+export interface CustomEmoji {
+  id: string;
+  serverId: string;
+  name: string;
+  animated: boolean;
+  createdBy: string | null;
+  createdAt: number;
 }
 
 export interface Ban {
   user: User;
   reason: string | null;
   createdAt: number;
+}
+
+/** Uma linha do registro de auditoria (MD2). */
+export interface AuditEntry {
+  id: string;
+  action: string;
+  actorId: string | null;
+  target: { type: string | null; id: string | null; name: string | null };
+  changes: { key: string; old?: unknown; new?: unknown }[];
+  reason: string | null;
+  createdAt: number;
+}
+
+export interface AuditPage {
+  entries: AuditEntry[];
+  users: User[];
+  hasMore: boolean;
+}
+
+export type RelationshipKind = 'friend' | 'outgoing' | 'incoming' | 'blocked';
+
+/** Relação com outra pessoa, do meu ponto de vista (D2). */
+export interface Relationship {
+  user: User & { online: boolean; status?: Presence };
+  kind: RelationshipKind;
+  since: number;
+}
+
+/** Conversa privada (D1), como aparece na lista do início. */
+export type DmUser = User & { online: boolean; status?: Presence };
+
+export interface DirectMessage {
+  id: string;
+  /** a outra pessoa (no grupo, a primeira das outras) */
+  recipient: DmUser;
+  lastMessageId: number;
+  lastActivityAt: number;
+  /** D6: solicitação de mensagem de alguém que não é amigo, esperando aceitar */
+  request?: boolean;
+  /** grupo privado (D4); null na conversa a dois */
+  group?: {
+    name: string | null;
+    iconUrl: string | null;
+    ownerId: string | null;
+    /** todos menos eu */
+    recipients: DmUser[];
+  } | null;
+}
+
+/** D6: quem pode falar comigo. */
+export interface Privacy {
+  dmPolicy: 'servers' | 'friends';
+  dmRequests: boolean;
+  friendRequests: { everyone: boolean; friendsOfFriends: boolean; serverMembers: boolean };
+}
+
+/** Cartão de perfil (U3). */
+export interface UserProfile {
+  user: User;
+  bio: string;
+  pronouns: string;
+  bannerColor: string | null;
+  bannerUrl: string | null;
+  createdAt: number;
+  mutualServers: { id: string; name: string; iconUrl: string | null }[];
+  mutualFriends: User[];
+}
+
+/** MD6: regra do filtro automático. */
+export type AutomodKind = 'keyword' | 'mentions' | 'links' | 'spam';
+export interface AutomodRule {
+  id: string;
+  name: string;
+  kind: AutomodKind;
+  enabled: boolean;
+  config: { words?: string[]; allow?: string[]; limit?: number; allowDomains?: string[]; count?: number; seconds?: number };
+  block: boolean;
+  alertChannelId: string | null;
+  timeoutSeconds: number;
+  exemptRoles: string[];
+  exemptChannels: string[];
+  createdAt?: number;
+}
+
+/** S5: convite de servidor. */
+export interface Invite {
+  code: string;
+  serverId: string;
+  creator: User | null;
+  createdAt: number;
+  expiresAt: number | null;
+  maxUses: number;
+  uses: number;
+  temporary: boolean;
+  isDefault: boolean;
+}
+
+/** S7: pasta na barra de servidores (de cada pessoa). */
+export interface ServerFolder {
+  id: string;
+  name: string;
+  color: string | null;
+  serverIds: string[];
 }

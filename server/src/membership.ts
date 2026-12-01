@@ -2,12 +2,13 @@ import { q } from './db.js';
 import * as rt from './realtime.js';
 import { getServer, serverIdsForUser, toPublicUser, type UserRow } from './repo.js';
 
-export type LeaveReason = 'leave' | 'kick' | 'ban';
+export type LeaveReason = 'leave' | 'kick' | 'ban' | 'temporary';
 
 const VOICE_REASON: Record<LeaveReason, string> = {
   leave: 'Você saiu do servidor.',
   kick: 'Você foi expulso do servidor.',
   ban: 'Você foi banido do servidor.',
+  temporary: 'Seu acesso temporário ao servidor terminou.',
 };
 
 /** Tira alguém do servidor (saída, expulsão ou banimento) e avisa todo mundo. */
@@ -25,4 +26,7 @@ export async function broadcastUserUpdate(user: UserRow) {
   const payload = toPublicUser(user);
   for (const serverId of await serverIdsForUser(user.id)) rt.emitToServer(serverId, 'user:update', payload);
   rt.emitToUser(user.id, 'user:update', payload);
+  // Amigos também veem o nome e a foto novos (D2).
+  const friends = await q.all<{ target_id: string }>('SELECT target_id FROM relationships WHERE user_id = $1', user.id);
+  for (const f of friends) rt.emitToUser(f.target_id, 'user:update', payload);
 }
