@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   HeadphoneOff,
@@ -19,6 +19,8 @@ import {
   SignalLow,
   MessageSquare,
   ChevronDown,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
@@ -30,6 +32,7 @@ import {
   setStreamQuality,
   joinVoice,
   leaveVoice,
+  setWatching,
   toggleCamera,
   toggleDeafen,
   toggleMute,
@@ -42,6 +45,7 @@ import { Avatar } from './Avatar';
 import { VoiceStateIcon } from './ChannelSidebar';
 import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
+import { VoiceUserPopover } from './VoiceUserPopover';
 import { MobileMenuButton } from './MobileMenuButton';
 
 interface TileData {
@@ -211,11 +215,17 @@ function Tile({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const { participant: p, kind, stream, isSelf, member } = tile;
+  // Live dos outros só abre quando eu escolho assistir; a minha prévia aparece sempre.
+  const watching = useVoice((s) => !!s.watching[p.socketId]);
+  const closedLive = kind === 'screen' && !isSelf && !watching;
   const videoTrack = stream?.getVideoTracks()[0];
   const hasAudio = !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
   const wantsVideo = kind === 'screen' ? p.screen : p.camera;
-  const showVideo = wantsVideo && !!videoTrack && videoTrack.readyState === 'live';
+  const showVideo = wantsVideo && !closedLive && !!videoTrack && videoTrack.readyState === 'live';
   const name = member?.displayName ?? 'Usuário';
+  /** Balão de volume aberto pelo nome do quadro. */
+  const [popAnchor, setPopAnchor] = useState<HTMLElement | null>(null);
+  const closePop = useCallback(() => setPopAnchor(null), []);
 
   function fullscreen(e: MouseEvent) {
     e.stopPropagation();
@@ -232,6 +242,21 @@ function Tile({
     >
       {showVideo ? (
         <VideoView stream={stream!} mirror={isSelf && kind === 'user'} fit={kind === 'screen' ? 'contain' : 'cover'} />
+      ) : closedLive ? (
+        <div className="tile-placeholder live-closed">
+          <Avatar user={member} size={focused ? 72 : 44} />
+          <span className="truncate">{name} está ao vivo</span>
+          <button
+            type="button"
+            className="btn primary sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              setWatching(p.socketId, true);
+            }}
+          >
+            <Eye size={16} /> Assistir transmissão
+          </button>
+        </div>
       ) : kind === 'screen' ? (
         <div className="tile-placeholder">
           <LoaderCircle size={22} className="spin" />
@@ -251,15 +276,48 @@ function Tile({
           ) : (
             showVideo && videoTrack && <StreamStats socketId={p.socketId} track={videoTrack} />
           )}
+          {!isSelf && watching && (
+            <button
+              type="button"
+              className="tile-unwatch"
+              onClick={(e) => {
+                e.stopPropagation();
+                setWatching(p.socketId, false);
+              }}
+              title="Parar de assistir"
+              aria-label={`Parar de assistir a transmissão de ${name}`}
+            >
+              <EyeOff size={14} />
+              <span>Parar de assistir</span>
+            </button>
+          )}
         </div>
       )}
 
       <div className="tile-name">
         {kind === 'user' && <VoiceStateIcon p={p} />}
-        <span className="truncate">
-          {kind === 'screen' ? `Tela de ${name}` : name}
-          {isSelf && kind === 'user' ? ' (você)' : ''}
-        </span>
+        {isSelf ? (
+          <span className="truncate">
+            {kind === 'screen' ? `Tela de ${name}` : name}
+            {kind === 'user' ? ' (você)' : ''}
+          </span>
+        ) : (
+          // Clicar no nome abre o volume da pessoa (e da live dela).
+          <button
+            type="button"
+            className="tile-name-btn truncate"
+            onClick={(e) => {
+              e.stopPropagation();
+              const el = e.currentTarget;
+              setPopAnchor((cur) => (cur ? null : el));
+            }}
+            title={`Volume e opções de ${name}`}
+            aria-haspopup="dialog"
+            aria-expanded={!!popAnchor}
+          >
+            {kind === 'screen' ? `Tela de ${name}` : name}
+          </button>
+        )}
         {!isSelf && kind === 'user' && <TileNetBadge socketId={p.socketId} />}
         {!isSelf && <UserVolumeBadge userId={p.userId} kind={kind === 'screen' ? 'stream' : 'voice'} />}
       </div>
@@ -271,6 +329,17 @@ function Tile({
       <button className="tile-fs" onClick={fullscreen} title="Tela cheia" aria-label="Tela cheia">
         {document.fullscreenElement === ref.current && ref.current ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
       </button>
+
+      {popAnchor && (
+        <VoiceUserPopover
+          anchor={popAnchor}
+          participant={p}
+          member={member}
+          serverId={p.serverId}
+          channelId={p.channelId}
+          onClose={closePop}
+        />
+      )}
     </div>
   );
 }

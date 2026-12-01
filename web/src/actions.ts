@@ -39,7 +39,7 @@ import { toPlainText as plainText } from './markdown';
 import { applyNotifPref, loadNotifPrefs, shouldNotify, type NotifPref } from './notifPrefs';
 import { notifyMessage, setNotificationOpener, setNotificationRule } from './notify';
 import { errorMessage, readLocal, writeLocal } from './util';
-import { attachVoiceSocket, joinVoice, leaveVoice } from './voice/engine';
+import { attachVoiceSocket, joinVoice, leaveVoice, setWatching } from './voice/engine';
 import { useVoice } from './voice/store';
 import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 
@@ -528,9 +528,12 @@ export async function openVoiceChannel(serverId: string, channelId: string) {
   await joinVoice(serverId, channelId);
 }
 
+/** Abre o canal (entrando na chamada, se preciso) e começa a assistir a live da pessoa. */
 export function watchStream(serverId: string, channelId: string, socketId: string) {
-  useVoice.setState({ focus: `${socketId}:screen` });
+  // joinVoice zera o estado da chamada antes do primeiro await (ou não faz nada se já
+  // estou neste canal), então marcar "assistindo" logo depois não se perde.
   void openVoiceChannel(serverId, channelId);
+  setWatching(socketId, true);
 }
 
 function addServerLocal(server: ServerSummary) {

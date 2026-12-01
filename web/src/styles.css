@@ -2871,6 +2871,108 @@ button.member {
   opacity: 0.8;
 }
 
+/* Balão do nome: volume da pessoa e da live dela */
+.voice-pop {
+  position: fixed;
+  z-index: 290;
+  width: 260px;
+  max-width: calc(100vw - 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-rail);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  cursor: default;
+  color: var(--text);
+  font-size: 14px;
+}
+.voice-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.voice-pop-live {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.voice-pop .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.voice-pop .user-volume {
+  min-width: 0;
+}
+.voice-user.open {
+  background: var(--bg-hover);
+}
+.badge-live.as-btn {
+  cursor: pointer;
+}
+.badge-live.as-btn:hover {
+  filter: brightness(1.15);
+}
+
+/* Live fechada: só abre quando a pessoa escolhe assistir */
+.tile-placeholder.live-closed {
+  padding: 12px;
+  text-align: center;
+  color: var(--text-2);
+}
+.tile-placeholder.live-closed > .truncate {
+  max-width: 100%;
+}
+.tile-placeholder.live-closed .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.stage-strip .tile-placeholder.live-closed > .truncate {
+  display: none;
+}
+.tile-unwatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.tile-unwatch:hover {
+  color: #fff;
+  background: rgba(0, 0, 0, 0.8);
+}
+.stage-strip .tile-unwatch span {
+  display: none;
+}
+.tile-name-btn {
+  all: unset;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.tile-name-btn:hover {
+  text-decoration: underline;
+}
+.tile-name-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
 /* MD3 · moderação de voz */
 .voice-mod {
   display: flex;

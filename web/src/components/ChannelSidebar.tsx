@@ -1,4 +1,4 @@
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   Bell,
@@ -54,6 +54,7 @@ import type { NetLevel, NetStat } from '../voice/netStats';
 import { Avatar } from './Avatar';
 import { contextMenuProps } from './ContextMenu';
 import { channelMenu, memberMenu } from './menus';
+import { VoiceUserPopover } from './VoiceUserPopover';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
@@ -502,10 +503,15 @@ function VoiceChannelItem({
   isPrivate: boolean;
   dnd: DndProps;
 }) {
-  const { connectedHere, speaking } = useVoice(
-    useShallow((s) => ({ connectedHere: s.status !== 'idle' && s.channelId === channel.id, speaking: s.speaking })),
+  const { connectedHere, speaking, selfId } = useVoice(
+    useShallow((s) => ({ connectedHere: s.status !== 'idle' && s.channelId === channel.id, speaking: s.speaking, selfId: s.selfId })),
   );
+  const meId = useApp((s) => s.me?.id);
   const open = () => void openVoiceChannel(channel.serverId, channel.id);
+  /** Balão de volume aberto ao clicar no nome de alguém. */
+  const [pop, setPop] = useState<{ socketId: string; el: HTMLElement } | null>(null);
+  const popFor = pop ? participants.find((p) => p.socketId === pop.socketId) : undefined;
+  const closePop = useCallback(() => setPop(null), []);
 
   return (
     <div className="voice-channel">
@@ -567,18 +573,44 @@ function VoiceChannelItem({
         <ul className="voice-users">
           {participants.map((p) => {
             const m = members.get(p.userId);
+            const isMe = p.socketId === selfId || p.userId === meId;
+            const name = m?.displayName ?? 'Usuário';
             return (
               <li
                 key={p.socketId}
                 {...(m ? contextMenuProps(() => memberMenu(m, channel.serverId), m.displayName) : {})}
-                className={cls('voice-user', p.screen && 'streaming')}
-                onClick={() => (p.screen ? watchStream(channel.serverId, channel.id, p.socketId) : open())}
-                title={p.screen ? `Assistir à transmissão de ${m?.displayName ?? 'usuário'}` : undefined}
+                className={cls('voice-user', p.screen && 'streaming', pop?.socketId === p.socketId && 'open')}
+                // Clicar no nome de outra pessoa abre o volume dela (e "assistir", se estiver ao vivo).
+                onClick={(e) => {
+                  if (isMe) return open();
+                  const el = e.currentTarget;
+                  setPop((cur) => (cur?.socketId === p.socketId ? null : { socketId: p.socketId, el }));
+                }}
+                title={isMe ? undefined : `Volume e opções de ${name}`}
+                aria-haspopup={isMe ? undefined : 'dialog'}
+                aria-expanded={isMe ? undefined : pop?.socketId === p.socketId}
               >
                 <Avatar user={m} size={22} speaking={connectedHere && !!speaking[p.socketId]} />
-                <span className="voice-user-name truncate">{m?.displayName ?? 'Usuário'}</span>
+                <span className="voice-user-name truncate">{name}</span>
                 <span className="voice-user-icons">
-                  {p.screen && <span className="badge-live sm">AO VIVO</span>}
+                  {p.screen &&
+                    (isMe ? (
+                      <span className="badge-live sm">AO VIVO</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="badge-live sm as-btn"
+                        title={`Assistir à transmissão de ${name}`}
+                        aria-label={`Assistir à transmissão de ${name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPop(null);
+                          watchStream(channel.serverId, channel.id, p.socketId);
+                        }}
+                      >
+                        AO VIVO
+                      </button>
+                    ))}
                   {p.camera && <Video size={14} />}
                   <VoiceStateIcon p={p} />
                 </span>
@@ -586,6 +618,16 @@ function VoiceChannelItem({
             );
           })}
         </ul>
+      )}
+      {pop && popFor && (
+        <VoiceUserPopover
+          anchor={pop.el}
+          participant={popFor}
+          member={members.get(popFor.userId)}
+          serverId={channel.serverId}
+          channelId={channel.id}
+          onClose={closePop}
+        />
       )}
     </div>
   );
