@@ -6745,3 +6745,34 @@ img.emoji-footer-big.custom {
 :root[data-zoomed] .app {
   height: 100% !important;
 }
+
+/* Apagar imagem/anexo de uma mensagem */
+.attachment-wrap {
+  position: relative;
+}
+.attachment-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.attachment-wrap:hover .attachment-remove,
+.attachment-remove:focus-visible {
+  opacity: 1;
+}
+.attachment-remove:hover {
+  background: var(--red);
+}
+@media (hover: none) {
+  .attachment-remove {
+    opacity: 1;
+  }
+}

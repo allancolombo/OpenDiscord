@@ -358,6 +358,11 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
       const n = Number(change(e, 'count')?.new ?? 0);
       return { text: <>apagou {n === 1 ? '1 mensagem' : `${n} mensagens`} de uma vez em {b(`#${target.name ?? '?'}`)}</>, lines };
     }
+    case 'message.attachment_delete': {
+      const ch = change(e, 'channel')?.new as { name?: string } | undefined;
+      const file = change(e, 'file')?.new as string | undefined;
+      return { text: <>apagou {file ? b(file) : 'um anexo'} de uma mensagem de {who} em {b(`#${ch?.name ?? '?'}`)}</>, lines };
+    }
     case 'message.delete': {
       const ch = change(e, 'channel')?.new as { name?: string } | undefined;
       return { text: <>apagou uma mensagem de {who} em {b(`#${ch?.name ?? '?'}`)}</>, lines };

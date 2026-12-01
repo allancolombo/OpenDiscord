@@ -272,6 +272,45 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
 });
 
 /**
+ * Apagar uma imagem (ou outro anexo) de uma mensagem sem apagar o resto.
+ * Autor ou quem gerencia mensagens. Se a mensagem ficar vazia (sem texto e sem
+ * anexos), ela é apagada inteira. O arquivo sai do disco na hora.
+ */
+messagesRouter.delete('/messages/:id/attachments/:attachmentId', async (req, res) => {
+  const me = currentUserId(req);
+  const message = await getMessage(Number(param(req, 'id')));
+  const access = message ? await getChannelAccess(message.serverId, message.channelId, me) : null;
+  if (!message || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Mensagem não encontrada');
+  if (message.author.id !== me && !has(access, Perm.MANAGE_MESSAGES)) {
+    throw new HttpError(403, 'Você não tem permissão para apagar anexos de outras pessoas.');
+  }
+  const attachmentId = param(req, 'attachmentId');
+  const att = message.attachments.find((a) => a.id === attachmentId);
+  if (!att) throw new HttpError(404, 'Anexo não encontrado');
+  const remaining = message.attachments.length - 1;
+  const deleteWhole = remaining === 0 && !message.content.trim();
+  if (deleteWhole) await q.run('DELETE FROM messages WHERE id = $1', message.id);
+  else await q.run('DELETE FROM attachments WHERE id = $1 AND message_id = $2', att.id, message.id);
+  await removeFiles([att.id]);
+  if (message.author.id !== me && message.serverId) {
+    const channel = await getChannel(message.channelId);
+    await audit(message.serverId, me, 'message.attachment_delete', await memberTarget(message.serverId!, message.author.id), [
+      { key: 'channel', new: { id: message.channelId, name: channel?.name ?? null } },
+      { key: 'file', new: att.filename },
+    ]);
+  }
+  if (deleteWhole) {
+    await rt.emitToChannel(message.serverId, message.channelId, 'message:delete', { id: message.id, channelId: message.channelId });
+    await emitReplyUpdates(message.serverId, message.id);
+    res.json({ deleted: true });
+    return;
+  }
+  const updated = (await getMessage(message.id))!;
+  await rt.emitToChannel(message.serverId, message.channelId, 'message:update', updated);
+  res.json(updated);
+});
+
+/**
  * MD5: apaga várias mensagens de uma vez (lote selecionado ou limpeza ao banir).
  * Avisa cada canal com um só evento e atualiza as respostas que citavam as apagadas.
  */

@@ -30,6 +30,7 @@ export type AuditAction =
   | 'member.disconnect'
   | 'message.delete'
   | 'message.bulk_delete'
+  | 'message.attachment_delete'
   | 'message.reactions_clear'
   | 'message.pin'
   | 'message.unpin'

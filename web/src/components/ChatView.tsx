@@ -57,6 +57,7 @@ import {
   goToMessage,
   selectChannel,
   setVoiceChat,
+  removeAttachment,
   markUnread,
   releaseUnread,
   messageLink,
@@ -618,6 +619,14 @@ function MessageRow({
             'sep',
             canModerate && message.reactions.length > 0 && { label: 'Limpar reações', icon: <Eraser size={15} />, onClick: () => confirmClearReactions(message), danger: true },
             canModerate && !!message.serverId && { label: 'Selecionar várias', icon: <ListChecks size={15} />, onClick: () => startSelection(message.channelId, message.id) },
+            ...(canDelete && message.attachments.length <= 4
+              ? message.attachments.map((a) => ({
+                  label: `${IMAGE_MIME.test(a.mime) ? 'Apagar imagem' : 'Apagar anexo'}: ${a.filename}`,
+                  icon: <Trash size={15} />,
+                  onClick: () => confirmRemoveAttachment(message, a),
+                  danger: true,
+                }))
+              : []),
             canDelete && { label: 'Apagar mensagem', icon: <Trash size={15} />, onClick: () => confirmDeleteMessage(message), danger: true },
           ],
     'Mensagem',
@@ -681,7 +690,9 @@ function MessageRow({
             <RichText text={message.content} suffix={message.editedAt ? <span className="msg-edited">(editado)</span> : undefined} />
           </div>
         )}
-        {message.attachments.length > 0 && !editing && <Attachments items={message.attachments} />}
+        {message.attachments.length > 0 && !editing && (
+          <Attachments items={message.attachments} onRemove={canDelete && !selecting ? (a) => confirmRemoveAttachment(message, a) : undefined} />
+        )}
         {!!message.embeds?.length && !editing && <LinkPreviews message={message} canRemove={canDelete} />}
         {message.reactions.length > 0 && (
           <Reactions
@@ -827,25 +838,60 @@ function LinkPreviews({ message, canRemove }: { message: Message; canRemove: boo
   );
 }
 
-function Attachments({ items }: { items: Attachment[] }) {
+/** Pede confirmação e apaga um anexo da mensagem (a mensagem fica, a não ser que fique vazia). */
+function confirmRemoveAttachment(message: Message, a: Attachment) {
+  const isImage = IMAGE_MIME.test(a.mime);
+  const empty = message.attachments.length === 1 && !message.content.trim();
+  openModal({
+    type: 'confirm',
+    title: isImage ? 'Apagar imagem' : 'Apagar anexo',
+    message: `Apagar "${a.filename}"? ${empty ? 'Era o único conteúdo, então a mensagem também some.' : 'O resto da mensagem continua.'} Isso não pode ser desfeito.`,
+    confirmLabel: 'Apagar',
+    danger: true,
+    onConfirm: () => removeAttachment(message, a.id),
+  });
+}
+
+function Attachments({ items, onRemove }: { items: Attachment[]; onRemove?: (a: Attachment) => void }) {
   const images = items.filter((a) => IMAGE_MIME.test(a.mime));
   const others = items.filter((a) => !IMAGE_MIME.test(a.mime));
+  const remove = (a: Attachment) =>
+    onRemove && (
+      <button
+        className="attachment-remove"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onRemove(a);
+        }}
+        title={IMAGE_MIME.test(a.mime) ? 'Apagar imagem' : 'Apagar anexo'}
+        aria-label={`Apagar ${a.filename}`}
+      >
+        <Trash size={14} />
+      </button>
+    );
   return (
     <div className="attachments">
       {images.length > 0 && (
         <div className={cls('attachment-images', images.length > 1 && 'grid')}>
           {images.map((a) => (
-            <a key={a.id} className="attachment-image" href={a.url} target="_blank" rel="noopener noreferrer" title={a.filename}>
-              <img src={a.url} alt={a.filename} loading="lazy" />
-            </a>
+            <div key={a.id} className="attachment-wrap">
+              <a className="attachment-image" href={a.url} target="_blank" rel="noopener noreferrer" title={a.filename}>
+                <img src={a.url} alt={a.filename} loading="lazy" />
+              </a>
+              {remove(a)}
+            </div>
           ))}
         </div>
       )}
       {others.map((a) =>
         VIDEO_MIME.test(a.mime) ? (
-          <video key={a.id} className="attachment-video" src={a.url} controls preload="metadata" />
+          <div key={a.id} className="attachment-wrap">
+            <video className="attachment-video" src={a.url} controls preload="metadata" />
+            {remove(a)}
+          </div>
         ) : (
-          <div key={a.id} className={cls('attachment-file', AUDIO_MIME.test(a.mime) && 'audio')}>
+          <div key={a.id} className={cls('attachment-file attachment-wrap', AUDIO_MIME.test(a.mime) && 'audio')}>
             <div className="attachment-file-row">
               <FileIcon size={30} className="attachment-file-icon" />
               <div className="attachment-file-info">
@@ -857,6 +903,11 @@ function Attachments({ items }: { items: Attachment[] }) {
               <a className="icon-btn xs" href={a.url} download={a.filename} title="Baixar" aria-label={`Baixar ${a.filename}`}>
                 <Download size={18} />
               </a>
+              {onRemove && (
+                <button className="icon-btn xs danger-hover" onClick={() => onRemove(a)} title="Apagar anexo" aria-label={`Apagar ${a.filename}`}>
+                  <Trash size={16} />
+                </button>
+              )}
             </div>
             {AUDIO_MIME.test(a.mime) && <audio src={a.url} controls preload="metadata" />}
           </div>
