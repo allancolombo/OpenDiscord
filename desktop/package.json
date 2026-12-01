@@ -1,0 +1,15 @@
+{
+  "name": "opendiscord-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "App desktop (Windows) do OpenDiscord: Tauri 2 em Rust abrindo o servidor publicado.",
+  "scripts": {
+    "build": "tauri build",
+    "build:exe": "tauri build --no-bundle",
+    "dev": "tauri dev",
+    "icon": "tauri icon ../web/public/icon-512.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

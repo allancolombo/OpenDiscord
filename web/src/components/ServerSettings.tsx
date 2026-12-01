@@ -978,7 +978,8 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const member = details?.members.find((m) => m.id === userId);
   const meId = useApp((s) => s.me?.id);
   const relationKind = useApp((s) => s.relationships[userId]?.kind);
-  const inVoice = !!details && Object.values(details.voice).some((list) => list.some((p) => p.userId === userId));
+  const voiceState = details ? Object.values(details.voice).flat().find((p) => p.userId === userId) : undefined;
+  const inVoice = !!voiceState;
 
   if (!details) return null;
   if (!member) {
@@ -1029,6 +1030,12 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
         <div className="field">
           <span>Na chamada</span>
           <UserVolumeControls userId={member.id} />
+        </div>
+      )}
+      {voiceState?.screen && member.id !== meId && (
+        <div className="field">
+          <span>Transmissão ao vivo</span>
+          <UserVolumeControls userId={member.id} kind="stream" />
         </div>
       )}
       <MemberManager details={details} member={member} access={access} quiet />

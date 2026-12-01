@@ -3,3 +3,5 @@ dist/
 server/data/
 .env
 *.log
+target/
+desktop/src-tauri/gen/
