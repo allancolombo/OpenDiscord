@@ -98,7 +98,7 @@ function describeDevice(ua: string | null): string {
           ? 'Chrome'
           : /Safari\//.test(ua)
             ? 'Safari'
-            : /OpenDiscord|Electron/.test(ua)
+            : /Concord|OpenDiscord|Electron/.test(ua)
               ? 'App'
               : 'Navegador';
   const os = /Android/.test(ua)
@@ -355,7 +355,7 @@ async function sendVerification(user: UserRow, email: string) {
   const token = await issueToken(user.id, 'verify', email, VERIFY_TTL);
   await sendMail(
     email,
-    'Confirme seu e-mail no OpenDiscord',
+    'Confirme seu e-mail no Concord',
     `Olá, ${user.display_name}!\n\nPara confirmar este e-mail na conta @${user.username}, abra o link abaixo (vale por 24 horas):\n\n${PUBLIC_URL}/?verify=${token}\n\nSe não foi você, ignore esta mensagem.`,
   );
 }
@@ -423,7 +423,7 @@ authRouter.post('/forgot', async (req, res) => {
     const token = await issueToken(user.id, 'reset', user.email, RESET_TTL);
     await sendMail(
       user.email,
-      'Redefinir sua senha do OpenDiscord',
+      'Redefinir sua senha do Concord',
       `Olá, ${user.display_name}!\n\nRecebemos um pedido para redefinir a senha da conta @${user.username}. Abra o link abaixo para escolher uma nova senha (vale por 30 minutos):\n\n${PUBLIC_URL}/?reset=${token}\n\nSe não foi você, ignore esta mensagem: sua senha continua a mesma.`,
     ).catch((err) => console.error('[e-mail] falha ao enviar redefinição:', err));
   }

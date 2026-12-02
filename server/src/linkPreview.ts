@@ -119,7 +119,7 @@ function requestOnce(url: URL, ip: { address: string; family: number }, deadline
         // Conecta no IP já verificado; o nome continua indo no Host e no SNI.
         lookup: (_h, _o, cb) => (cb as (e: null, a: string, f: number) => void)(null, ip.address, ip.family),
         headers: {
-          'User-Agent': 'OpenDiscordBot/1.0 (prévia de links)',
+          'User-Agent': 'ConcordBot/1.0 (prévia de links)',
           Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
           'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.6',
         },

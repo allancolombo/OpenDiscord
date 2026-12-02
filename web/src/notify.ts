@@ -88,8 +88,8 @@ export function notifyMessage(m: Message, text: string) {
   }
 }
 
-// Título da aba com o total de menções não vistas: "(3) OpenDiscord".
-const BASE_TITLE = document.title || 'OpenDiscord';
+// Título da aba com o total de menções não vistas: "(3) Concord".
+const BASE_TITLE = document.title || 'Concord';
 useApp.subscribe((s, prev) => {
   if (s.mentions === prev.mentions) return;
   const total = Object.values(s.mentions).reduce((n, m) => n + m.count, 0);
