@@ -1,4 +1,4 @@
-# OpenDiscord
+# Concord
 
 Chat em tempo real no estilo Discord: servidores, canais de texto, canais de voz, câmera, **transmissão de tela ao vivo**, cargos com permissões, fotos de perfil e sons.
 
@@ -72,14 +72,14 @@ cd desktop; npm install; npm run build
 
 | Arquivo gerado | O quê |
 |---|---|
-| `desktop/src-tauri/target/release/OpenDiscord.exe` | O app, roda direto (precisa do WebView2, que já vem no Windows 10/11) |
-| `desktop/src-tauri/target/release/bundle/nsis/OpenDiscord_<versão>_x64-setup.exe` | Instalador (por usuário, sem admin; instala o WebView2 se faltar) |
+| `desktop/src-tauri/target/release/Concord.exe` | O app, roda direto (precisa do WebView2, que já vem no Windows 10/11) |
+| `desktop/src-tauri/target/release/bundle/nsis/Concord_<versão>_x64-setup.exe` | Instalador (por usuário, sem admin; instala o WebView2 se faltar) |
 
 `npm run build:exe` gera só o `.exe`, sem o instalador.
 
 - Microfone, câmera e notificações são liberados sem pergunta, **só para o servidor do app**.
 - Links externos, anexos e prévias abrem no navegador padrão.
-- Fechar a janela manda o app para a bandeja (a chamada de voz continua). Para sair: ícone da bandeja > **Sair do OpenDiscord**.
+- Fechar a janela manda o app para a bandeja (a chamada de voz continua). Para sair: ícone da bandeja > **Sair do Concord**.
 - Abrir o app de novo só traz a janela aberta para frente. Tamanho e posição da janela são lembrados.
 - Para apontar para outro servidor sem recompilar, defina `OPENDISCORD_URL` (ex.: `http://localhost:3001`). O padrão fica em `DEFAULT_URL`, em `desktop/src-tauri/src/main.rs`.
 
@@ -113,7 +113,7 @@ Copie `server/.env.example` para `server/.env`:
 | `PUBLIC_URL` | `http://localhost:PORT` | Endereço público do app, usado nos links dos e-mails |
 | `SMTP_URL` | vazio | Servidor de e-mail, ex.: `smtp://usuario:senha@smtp.exemplo.com:587`. Vazio: os e-mails (confirmação e "esqueci a senha") só aparecem no log do servidor |
 | `LINK_PREVIEWS` | ligado | `off` desliga a prévia de links (o servidor deixa de acessar as páginas citadas) |
-| `MAIL_FROM` | `OpenDiscord <no-reply@localhost>` | Remetente dos e-mails |
+| `MAIL_FROM` | `Concord <no-reply@localhost>` | Remetente dos e-mails |
 
 ### "sem resposta do Postgres em …@localhost:5432" no container
 

@@ -2,7 +2,7 @@
   "name": "opendiscord-desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "App desktop (Windows) do OpenDiscord: Tauri 2 em Rust abrindo o servidor publicado.",
+  "description": "App desktop (Windows) do Concord: Tauri 2 em Rust abrindo o servidor publicado.",
   "scripts": {
     "build": "tauri build",
     "build:exe": "tauri build --no-bundle",

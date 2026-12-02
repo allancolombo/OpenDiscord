@@ -67,7 +67,7 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
     let popup_app = app.clone();
 
     let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(server.clone()))
-        .title("OpenDiscord")
+        .title("Concord")
         .inner_size(1280.0, 800.0)
         .min_inner_size(940.0, 560.0)
         .center()
@@ -89,7 +89,7 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
             NewWindowResponse::Deny
         })
         .on_document_title_changed(|window, title| {
-            let _ = window.set_title(if title.trim().is_empty() { "OpenDiscord" } else { &title });
+            let _ = window.set_title(if title.trim().is_empty() { "Concord" } else { &title });
         })
         .build()?;
 
@@ -106,12 +106,12 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
 }
 
 fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Abrir OpenDiscord", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Sair do OpenDiscord", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Abrir Concord", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Sair do Concord", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
 
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("OpenDiscord")
+        .tooltip("Concord")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -165,7 +165,7 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("erro ao iniciar o OpenDiscord");
+        .expect("erro ao iniciar o Concord");
 }
 
 /// Microfone, câmera e notificações: liberados sem pergunta só para o

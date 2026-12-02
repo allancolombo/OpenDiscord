@@ -1,12 +1,12 @@
 [package]
 name = "opendiscord-desktop"
 version = "0.1.0"
-description = "OpenDiscord para Windows"
+description = "Concord para Windows"
 edition = "2021"
 publish = false
 
 [[bin]]
-name = "OpenDiscord"
+name = "Concord"
 path = "src/main.rs"
 
 [build-dependencies]

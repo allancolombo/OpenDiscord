@@ -81,7 +81,7 @@ export const ICE_SERVERS = loadIceServers();
  * Sem SMTP_URL, os e-mails não saem: o conteúdo vai para o log do servidor (bom para desenvolvimento).
  */
 export const SMTP_URL = process.env.SMTP_URL || null;
-export const MAIL_FROM = process.env.MAIL_FROM || 'OpenDiscord <no-reply@localhost>';
+export const MAIL_FROM = process.env.MAIL_FROM || 'Concord <no-reply@localhost>';
 /** Endereço público do app, usado nos links dos e-mails (ex.: https://chat.exemplo.com). */
 export const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${process.env.PORT ?? 3001}`).replace(/\/+$/, '');
 

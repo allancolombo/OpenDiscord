@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OpenDiscord",
+  "productName": "Concord",
   "version": "0.1.0",
   "identifier": "com.opendiscord.desktop",
   "build": {
@@ -21,7 +21,7 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "shortDescription": "OpenDiscord",
+    "shortDescription": "Concord",
     "longDescription": "Chat em tempo real com servidores, canais de texto, voz e transmissão de tela.",
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },

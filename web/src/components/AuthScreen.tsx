@@ -37,7 +37,7 @@ export function AuthScreen() {
             <Logo size={40} />
           </span>
           <div>
-            <h1>OpenDiscord</h1>
+            <h1>Concord</h1>
             <p>Servidores, canais e transmissões ao vivo.</p>
           </div>
         </div>
