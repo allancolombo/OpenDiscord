@@ -14,8 +14,9 @@ import { canPickOutput, deviceLabel, listDevices } from '../voice/devices';
 import { setDevice, setNoiseMode, toggleDeafen } from '../voice/engine';
 import { NOISE_MODES } from '../voice/settings';
 import {
-  BOARD_COOLDOWN_MS,
+  BOARD_BURST,
   BOARD_SOUNDS,
+  boardBudget,
   playBoardSound,
   preloadSounds,
   sendBoardSound,
@@ -103,7 +104,14 @@ function SoundboardPanel() {
     })),
   );
   const details = useApp((s) => (serverId ? s.details[serverId] : undefined));
-  const [cooling, setCooling] = useState(false);
+  // Até 10 sons seguidos: re-desenha ao tocar e a cada som que sai da janela.
+  const [budget, setBudget] = useState(() => boardBudget());
+  useEffect(() => {
+    if (budget.freesInMs <= 0) return;
+    const t = window.setTimeout(() => setBudget(boardBudget()), budget.freesInMs + 50);
+    return () => window.clearTimeout(t);
+  }, [budget]);
+  const spent = budget.left <= 0;
 
   // Sons enviados: os deste canal e os do servidor todo (de canais que vejo).
   const { here, server } = useMemo(() => {
@@ -125,10 +133,10 @@ function SoundboardPanel() {
     inServer && (can(myAccess(serverId, channelId), Perm.MANAGE_SOUNDS) || can(myAccess(serverId), Perm.MANAGE_SOUNDS));
 
   const send = async (id: string) => {
-    if (cooling) return;
-    setCooling(true);
-    const ok = await sendBoardSound(id);
-    window.setTimeout(() => setCooling(false), ok ? BOARD_COOLDOWN_MS : 0);
+    const pending = sendBoardSound(id);
+    setBudget(boardBudget()); // já conta o clique
+    await pending;
+    setBudget(boardBudget()); // e devolve, se o servidor recusou
   };
 
   const grid = (list: PanelSound[]) => (
@@ -137,8 +145,8 @@ function SoundboardPanel() {
         <button
           key={s.id}
           type="button"
-          className={cls('board-btn', cooling && 'cooling')}
-          disabled={blocked}
+          className={cls('board-btn', spent && 'cooling')}
+          disabled={blocked || spent}
           onClick={() => void send(s.id)}
           // Botão direito: ouvir só você, sem tocar para a chamada.
           onContextMenu={(e) => {
@@ -186,7 +194,11 @@ function SoundboardPanel() {
           <Upload size={15} /> Adicionar ou gerenciar sons
         </button>
       )}
-      <p className="menu-note">Clique para todos da chamada ouvirem. Botão direito: ouvir só você.</p>
+      <p className="menu-note">
+        {spent
+          ? `Você tocou ${BOARD_BURST} sons seguidos. Libera de novo em ${Math.ceil(budget.freesInMs / 1000)} s.`
+          : `Clique para todos da chamada ouvirem (até ${BOARD_BURST} seguidos${budget.left < BOARD_BURST ? `, restam ${budget.left}` : ''}). Botão direito: ouvir só você.`}
+      </p>
       <label className="board-volume" title="Volume dos sons que você ouve">
         <Volume2 size={15} aria-hidden />
         <input

@@ -6041,6 +6041,139 @@ img.emoji-footer-big.custom {
   align-items: center;
   gap: 6px;
 }
+/* Ajuste do servidor: duração máxima de cada som */
+.sound-max {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  font-weight: 600;
+  font-size: 14px;
+}
+.sound-max .select {
+  width: auto;
+  min-width: 150px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--bg-rail);
+  color: var(--text);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+.sound-max .select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* Recorte do trecho: forma de onda com a janela selecionada */
+.trim {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.trim-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.trim-head .dim {
+  margin-left: auto;
+}
+.trim-hint {
+  margin: -2px 0 0;
+}
+.trim-wave {
+  position: relative;
+  border-radius: 8px;
+  background: var(--bg-input);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.trim-wave:active {
+  cursor: grabbing;
+}
+.trim-wave canvas {
+  display: block;
+}
+.trim-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.trim-sel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+.trim-handle {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 30px;
+  margin-top: -15px;
+  border-radius: 4px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-input);
+}
+.trim-handle.start {
+  left: -5px;
+}
+.trim-handle.end {
+  right: -5px;
+}
+.trim-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  pointer-events: none;
+}
+.trim-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.trim-controls .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.trim-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.trim-num input {
+  width: 72px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text);
+}
 .board-emoji {
   font-size: 24px;
   line-height: 1;

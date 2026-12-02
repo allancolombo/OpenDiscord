@@ -174,6 +174,7 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
           lines.push(<>Canal de ausentes: {name(c.old)} → {name(c.new)}</>);
         }
         if (c.key === 'afk_timeout') lines.push(<>Tempo até ausente: {Number(c.old) / 60} min → {Number(c.new) / 60} min</>);
+        if (c.key === 'sound_max') lines.push(<>Duração máxima dos sons: {Number(c.old) / 1000} s → {Number(c.new) / 1000} s</>);
       }
       const renamed = e.changes.some((c) => c.key === 'name');
       return { text: renamed && e.changes.length === 1 ? 'renomeou o servidor' : 'mudou as configurações do servidor', lines };

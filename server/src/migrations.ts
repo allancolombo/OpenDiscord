@@ -618,4 +618,12 @@ CREATE TABLE notification_prefs (
       UPDATE roles SET permissions = permissions | 33554432 WHERE permissions & 2 <> 0;
     `,
   },
+  {
+    version: 39,
+    name: 'duração máxima dos sons por servidor',
+    sql: `
+      -- Até quantos milissegundos cada som enviado pode ter (ajuste do servidor, 1 a 30 s).
+      ALTER TABLE servers ADD COLUMN sound_max_ms INTEGER NOT NULL DEFAULT 10000;
+    `,
+  },
 ];
