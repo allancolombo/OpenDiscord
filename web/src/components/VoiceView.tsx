@@ -13,6 +13,7 @@ import {
   ScreenShare,
   ScreenShareOff,
   Sparkles,
+  TvMinimalPlay,
   Video,
   VideoOff,
   Volume2,
@@ -36,6 +37,7 @@ import {
   toggleCamera,
   toggleMute,
   toggleScreen,
+  YOUTUBE_TILE,
 } from '../voice/engine';
 import { presetById, STREAM_PRESETS } from '../voice/settings';
 import { NET_LABEL } from '../voice/netStats';
@@ -48,11 +50,13 @@ import { VoiceUserPopover } from './VoiceUserPopover';
 import { contextMenuProps } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
+import { openYoutubeMenu, YoutubeTile } from './Youtube';
 import { MobileMenuButton } from './MobileMenuButton';
 
 interface TileData {
   id: string;
-  kind: 'user' | 'screen';
+  /** youtube: o vídeo do Assistir juntos (participant = quem passou) */
+  kind: 'user' | 'screen' | 'youtube';
   participant: VoiceParticipant;
   member?: Member;
   isSelf: boolean;
@@ -84,6 +88,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
       speaking: s.speaking,
       focus: s.focus,
       version: s.version,
+      youtube: s.youtube,
     })),
   );
   const joined = v.status !== 'idle' && v.channelId === channel.id;
@@ -128,6 +133,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
                   <div key={p.socketId} className="lobby-avatar" title={members.get(p.userId)?.displayName}>
                     <Avatar user={members.get(p.userId)} size={52} />
                     {p.screen && <span className="badge-live sm">AO VIVO</span>}
+                    {p.youtube && !p.screen && <span className="badge-yt sm">YOUTUBE</span>}
                   </div>
                 ))}
               </div>
@@ -154,11 +160,30 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
     if (p.screen) tiles.push({ id: `${p.socketId}:screen`, kind: 'screen', participant: p, member, isSelf, stream: streams.screen });
     tiles.push({ id: `${p.socketId}:user`, kind: 'user', participant: p, member, isSelf, stream: streams.user });
   }
-  // Transmissões primeiro, depois as pessoas.
-  tiles.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'screen' ? -1 : 1));
+  // Assistir juntos: o vídeo do canal vira um quadro (de quem passou).
+  const ytOwner = v.youtube ? participants.find((p) => p.socketId === v.youtube!.ownerSocketId) : undefined;
+  if (v.youtube && ytOwner) {
+    tiles.push({
+      id: YOUTUBE_TILE,
+      kind: 'youtube',
+      participant: ytOwner,
+      member: members.get(ytOwner.userId),
+      isSelf: ytOwner.socketId === v.selfId,
+      stream: null,
+    });
+  }
+  // Vídeo do YouTube primeiro, depois as transmissões, depois as pessoas.
+  const RANK = { youtube: 0, screen: 1, user: 2 } as const;
+  tiles.sort((a, b) => RANK[a.kind] - RANK[b.kind]);
 
   const focused = tiles.find((t) => t.id === v.focus);
   const toggleFocus = (id: string) => useVoice.setState({ focus: v.focus === id ? null : id });
+  const renderTile = (t: TileData, isFocused = false) =>
+    t.kind === 'youtube' ? (
+      <YoutubeTile key={t.id} session={v.youtube!} owner={t.member} focused={isFocused} onToggleFocus={() => toggleFocus(t.id)} />
+    ) : (
+      <Tile key={t.id} tile={t} speaking={!!v.speaking[t.participant.socketId]} focused={isFocused} onClick={() => toggleFocus(t.id)} />
+    );
   const cols = Math.max(1, Math.ceil(Math.sqrt(tiles.length)));
   const rows = Math.max(1, Math.ceil(tiles.length / cols));
 
@@ -178,24 +203,14 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
         )}
         {focused ? (
           <>
-            <div className="stage-focus">
-              <Tile tile={focused} speaking={!!v.speaking[focused.participant.socketId]} focused onClick={() => toggleFocus(focused.id)} />
-            </div>
+            <div className="stage-focus">{renderTile(focused, true)}</div>
             {tiles.length > 1 && (
-              <div className="stage-strip">
-                {tiles
-                  .filter((t) => t.id !== focused.id)
-                  .map((t) => (
-                    <Tile key={t.id} tile={t} speaking={!!v.speaking[t.participant.socketId]} onClick={() => toggleFocus(t.id)} />
-                  ))}
-              </div>
+              <div className="stage-strip">{tiles.filter((t) => t.id !== focused.id).map((t) => renderTile(t))}</div>
             )}
           </>
         ) : (
           <div className="stage" style={{ '--cols': cols, '--rows': rows } as CSSProperties}>
-            {tiles.map((t) => (
-              <Tile key={t.id} tile={t} speaking={!!v.speaking[t.participant.socketId]} onClick={() => toggleFocus(t.id)} />
-            ))}
+            {tiles.map((t) => renderTile(t))}
           </div>
         )}
       </div>
@@ -358,12 +373,18 @@ function Tile({
 
 /** O que está chegando de verdade: ajuda a saber se a lentidão é rede/CPU de quem transmite. */
 function StreamStats({ socketId, track }: { socketId: string; track: MediaStreamTrack }) {
-  const [stats, setStats] = useState<{ width: number; height: number; fps: number; codec: string } | null>(null);
+  const [stats, setStats] = useState<{ width: number; height: number; fps: number; codec: string; mbps: number | null } | null>(null);
   useEffect(() => {
     let alive = true;
+    let prev: { bytes: number; at: number } | null = null;
     const poll = async () => {
       const s = await inboundVideoStats(socketId, track);
-      if (alive) setStats(s);
+      if (!alive) return;
+      // Bitrate que está chegando: bytes recebidos entre duas leituras.
+      let mbps: number | null = null;
+      if (s && prev && s.at > prev.at && s.bytes >= prev.bytes) mbps = ((s.bytes - prev.bytes) * 8) / ((s.at - prev.at) / 1000) / 1e6;
+      prev = s ? { bytes: s.bytes, at: s.at } : null;
+      setStats(s ? { width: s.width, height: s.height, fps: s.fps, codec: s.codec, mbps } : null);
     };
     void poll();
     const t = window.setInterval(poll, 1000);
@@ -373,9 +394,11 @@ function StreamStats({ socketId, track }: { socketId: string; track: MediaStream
     };
   }, [socketId, track]);
   if (!stats || !stats.height) return null;
+  const rate = stats.mbps === null ? '' : stats.mbps >= 1 ? ` · ${stats.mbps.toFixed(1).replace('.', ',')} Mbps` : ` · ${Math.round(stats.mbps * 1000)} kbps`;
   return (
-    <span className={cls('stream-stats', stats.fps > 0 && stats.fps < 12 && 'low')}>
-      {stats.height}p · {stats.fps} fps{stats.codec ? ` · ${stats.codec}` : ''}
+    <span className={cls('stream-stats', stats.fps > 0 && stats.fps < 12 && 'low')} title="O que está chegando agora: resolução, quadros por segundo, bitrate e codec">
+      {stats.height}p · {stats.fps} fps{rate}
+      {stats.codec ? ` · ${stats.codec}` : ''}
     </span>
   );
 }
@@ -444,6 +467,7 @@ function CallControls() {
       deafened: s.deafened || s.serverDeafened,
       camera: s.camera,
       screen: s.screen,
+      youtube: !!s.youtube,
     })),
   );
   const videoAllowed = can(useAccess(v.serverId, v.channelId), Perm.VIDEO);
@@ -489,6 +513,16 @@ function CallControls() {
           aria-label={v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
         >
           {v.screen ? <ScreenShareOff size={22} /> : <ScreenShare size={22} />}
+        </button>
+        <button
+          className={cls('call-btn', v.youtube && 'on-soft')}
+          onClick={(e) => openYoutubeMenu(e.currentTarget)}
+          disabled={v.status !== 'connected'}
+          title={v.youtube ? 'Vídeo do YouTube no canal' : 'Assistir juntos: passar um vídeo do YouTube'}
+          aria-label="Assistir juntos (YouTube)"
+          aria-haspopup="menu"
+        >
+          <TvMinimalPlay size={22} />
         </button>
         <button
           className="call-btn"

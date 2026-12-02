@@ -39,6 +39,8 @@ import {
 import { idleVoice, useVoice } from './store';
 import { useUserAudio, userAudioOf } from './userAudio';
 import { boardSound, isCustomSound, playBoardSound, useBoard } from './soundboard';
+import { fromServer, parseYoutube } from './youtube';
+import { tuneRemoteDescription } from './sdp';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
@@ -160,6 +162,8 @@ export async function joinVoice(serverId: string, channelId: string) {
     canSpeak?: boolean;
     serverMuted?: boolean;
     serverDeafened?: boolean;
+    youtube?: Parameters<typeof fromServer>[0];
+    serverNow?: number;
   };
   try {
     res = await socket.timeout(10_000).emitWithAck('voice:join', {
@@ -188,6 +192,9 @@ export async function joinVoice(serverId: string, channelId: string) {
     selfId: socket.id ?? null,
     serverMuted: res.serverMuted === true,
     serverDeafened: res.serverDeafened === true,
+    // Vídeo que já estava passando: aparece no canal, mas só abre se eu escolher.
+    youtube: fromServer(res.youtube ?? null, res.serverNow ?? Date.now()),
+    watchingYoutube: false,
   });
   applyMicEnabled();
   // Mutar/desmutar durante o "conectando" não chegou ao servidor (o voice:join já tinha
@@ -1035,7 +1042,8 @@ function handleSignal(from: string, data: SignalData) {
         if (peer.ignoreOffer) return;
 
         peer.settingRemoteAnswer = description.type === 'answer';
-        await pc.setRemoteDescription(description);
+        // Bitrate inicial alto no vídeo: sem isso a transmissão fica presa em ~2,5 Mbps e 540p.
+        await pc.setRemoteDescription(tuneRemoteDescription(description));
         peer.settingRemoteAnswer = false;
 
         if (description.type === 'offer') {
@@ -1055,11 +1063,14 @@ function handleSignal(from: string, data: SignalData) {
   });
 }
 
-/** Resolução e FPS que estão chegando de verdade de uma faixa de vídeo remota. */
+/**
+ * Resolução, FPS e codec que estão chegando de verdade de uma faixa de vídeo remota,
+ * mais os bytes recebidos até agora (o quadro tira o bitrate da diferença entre leituras).
+ */
 export async function inboundVideoStats(
   socketId: string,
   track: MediaStreamTrack,
-): Promise<{ width: number; height: number; fps: number; codec: string } | null> {
+): Promise<{ width: number; height: number; fps: number; codec: string; bytes: number; at: number } | null> {
   const peer = peers.get(socketId);
   if (!peer) return null;
   try {
@@ -1079,6 +1090,8 @@ export async function inboundVideoStats(
       height: Number(inbound.frameHeight ?? 0),
       fps: Math.round(Number(inbound.framesPerSecond ?? 0)),
       codec,
+      bytes: Number(inbound.bytesReceived ?? 0),
+      at: Number(inbound.timestamp ?? performance.now()),
     };
   } catch {
     return null;
@@ -1168,6 +1181,53 @@ function tickSpeaking() {
 // Eventos do socket
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Assistir juntos (YouTube)
+// ---------------------------------------------------------------------------
+
+/** Tile do vídeo no palco da chamada. */
+export const YOUTUBE_TILE = 'youtube';
+
+/** Passa um vídeo do YouTube para o canal (link ou id). Volta false se não deu (o motivo vira aviso). */
+export async function startYoutube(input: string): Promise<boolean> {
+  const parsed = parseYoutube(input);
+  if (!parsed) {
+    toast('Não reconheci esse link. Cole o endereço de um vídeo do YouTube.');
+    return false;
+  }
+  const socket = getSocket();
+  if (state().status !== 'connected' || !socket?.connected) {
+    toast('Entre numa chamada para passar um vídeo.');
+    return false;
+  }
+  if (!requireVideoPermission()) return false;
+  try {
+    const res = (await socket.timeout(8000).emitWithAck('yt:start', parsed)) as { ok?: boolean; error?: string };
+    if (res.ok) return true;
+    toast(res.error ?? 'Não foi possível passar o vídeo.');
+  } catch {
+    toast('O servidor não respondeu. Tente de novo.');
+  }
+  return false;
+}
+
+/** Só quem passou o vídeo: tocar/pausar, pular para um segundo, informar o título. */
+export function youtubeControl(patch: { playing?: boolean; position?: number; title?: string }) {
+  getSocket()?.emit('yt:control', patch);
+}
+
+export function stopYoutube() {
+  getSocket()?.emit('yt:stop');
+}
+
+/** Abrir ou fechar o vídeo para mim (os outros não são afetados). Ao abrir, fica em destaque. */
+export function setWatchingYoutube(on: boolean) {
+  useVoice.setState((s) => ({
+    watchingYoutube: on && !!s.youtube,
+    focus: on ? YOUTUBE_TILE : s.focus === YOUTUBE_TILE ? null : s.focus,
+  }));
+}
+
 /** Mostra por uns segundos o emoji do som em quem tocou (quadro e lista do canal). */
 let effectSeq = 0;
 function showEffect(socketId: string, emoji: string) {
@@ -1253,6 +1313,25 @@ export function attachVoiceSocket(socket: Socket) {
       if (state().channelId === channelId) toast(`Um moderador moveu você para ${name ?? 'outro canal'}.`);
     });
   });
+  // Assistir juntos: o vídeo do canal começou, mudou (tocar/pausar/pular) ou acabou.
+  socket.on(
+    'yt:state',
+    ({ channelId, session, serverNow }: { channelId: string; session: Parameters<typeof fromServer>[0]; serverNow: number }) => {
+      if (state().status === 'idle' || state().channelId !== channelId) return;
+      const next = fromServer(session, serverNow);
+      const prev = state().youtube;
+      const sameSession = !!next && !!prev && prev.ownerSocketId === next.ownerSocketId;
+      const mine = !!next && next.ownerSocketId === state().selfId;
+      // Quem passou começa vendo; os outros escolhem. Trocar de vídeo mantém quem já via.
+      const watching = !next ? false : sameSession ? state().watchingYoutube : mine;
+      useVoice.setState((s) => ({
+        youtube: next,
+        watchingYoutube: watching,
+        focus: watching && !s.watchingYoutube ? YOUTUBE_TILE : !next && s.focus === YOUTUBE_TILE ? null : s.focus,
+      }));
+      if (!prev && next && !mine) playSound('streamStart');
+    },
+  );
   // Painel de sons: alguém da chamada (ou eu) tocou um efeito.
   socket.on('voice:sound', ({ socketId, userId, soundId }: { socketId: string; userId: string; soundId: string }) => {
     if (state().status !== 'connected' || typeof soundId !== 'string') return;
