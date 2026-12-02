@@ -35,8 +35,26 @@ export const BOARD_SOUNDS: BoardSound[] = [
 
 export const boardSound = (id: string) => BOARD_SOUNDS.find((s) => s.id === id);
 
-/** Igual ao servidor: espera mínima entre dois sons da mesma pessoa. */
-export const BOARD_COOLDOWN_MS = 1500;
+/** Igual ao servidor: até BOARD_BURST sons seguidos a cada BOARD_WINDOW_MS. */
+export const BOARD_BURST = 10;
+export const BOARD_WINDOW_MS = 10_000;
+
+/** Quando eu toquei os últimos sons (para avisar antes de o servidor recusar). */
+const sentAt: number[] = [];
+
+function pruneSent(now: number) {
+  while (sentAt.length && now - sentAt[0]! >= BOARD_WINDOW_MS) sentAt.shift();
+}
+
+/**
+ * Quantos sons ainda dá para tocar agora e em quantos ms o mais antigo sai da janela
+ * (0 = nenhum na janela). Com o limite zerado, é quando libera o próximo.
+ */
+export function boardBudget(now = Date.now()): { left: number; freesInMs: number } {
+  pruneSent(now);
+  const left = BOARD_BURST - sentAt.length;
+  return { left, freesInMs: sentAt.length ? BOARD_WINDOW_MS - (now - sentAt[0]!) : 0 };
+}
 
 // ---------------------------------------------------------------------------
 // Preferência: volume do painel (só o que eu ouço)
@@ -71,11 +89,25 @@ export async function sendBoardSound(id: string): Promise<boolean> {
     toast('Entre numa chamada para usar o painel de sons.');
     return false;
   }
+  const now = Date.now();
+  const budget = boardBudget(now);
+  if (budget.left <= 0) {
+    toast(`Calma! Você já tocou ${BOARD_BURST} sons seguidos. Espere ${Math.ceil(budget.freesInMs / 1000)} s.`);
+    return false;
+  }
+  // Conta já no clique: cliques rápidos não passam do limite enquanto o servidor responde.
+  sentAt.push(now);
+  const undo = () => {
+    const i = sentAt.indexOf(now);
+    if (i >= 0) sentAt.splice(i, 1);
+  };
   try {
     const res = (await socket.timeout(5000).emitWithAck('voice:sound', { soundId: id })) as { ok?: boolean; error?: string };
     if (res.ok) return true;
+    undo();
     toast(res.error ?? 'Não foi possível tocar o som.');
   } catch {
+    undo();
     toast('O servidor não respondeu. Tente de novo.');
   }
   return false;
@@ -334,14 +366,33 @@ const SYNTH: Record<string, (v: Voice) => number> = {
   },
 };
 
-/** Saída de um efeito: volume + compressor leve (efeitos diferentes saem parecidos e sem estourar). */
+/**
+ * Limitador único na saída do painel: com vários sons tocando juntos (até 10 seguidos),
+ * a soma não estoura.
+ */
+let bus: { ac: AudioContext; node: DynamicsCompressorNode } | null = null;
+function limiter(ac: AudioContext): AudioNode {
+  if (bus?.ac !== ac) {
+    const node = ac.createDynamicsCompressor();
+    node.threshold.value = -6;
+    node.knee.value = 0;
+    node.ratio.value = 20;
+    node.attack.value = 0.002;
+    node.release.value = 0.15;
+    node.connect(ac.destination);
+    bus = { ac, node };
+  }
+  return bus.node;
+}
+
+/** Saída de um efeito: volume + compressor leve (efeitos diferentes saem parecidos) → limitador. */
 function output(ac: AudioContext, gain: number, scale: number) {
   const master = ac.createGain();
   master.gain.value = Math.min(2, gain) * scale;
   const comp = ac.createDynamicsCompressor();
   comp.threshold.value = -18;
   comp.ratio.value = 4;
-  master.connect(comp).connect(ac.destination);
+  master.connect(comp).connect(limiter(ac));
   return {
     master,
     release: (afterSec: number) =>
@@ -377,9 +428,14 @@ export function playBoardSound(id: string, gain = 1) {
 /** Os padrão têm id curto; os enviados usam o id da mídia (32 hex). */
 export const isCustomSound = (id: string) => /^[a-f0-9]{32}$/.test(id);
 
-/** Limites do envio (o servidor confere tamanho e formato; a duração é medida aqui). */
-export const MAX_SOUND_BYTES = 1024 * 1024;
-export const MAX_SOUND_MS = 10_000;
+/**
+ * Limites do envio (o servidor confere tamanho e formato; a duração é medida aqui).
+ * A duração máxima é ajuste de cada servidor (server.soundMaxMs), de 1 a 30 s.
+ */
+export const MAX_SOUND_BYTES = 2 * 1024 * 1024;
+export const SOUND_MAX_MS_MIN = 1000;
+export const SOUND_MAX_MS_LIMIT = 30_000;
+export const DEFAULT_SOUND_MAX_MS = 10_000;
 export const MAX_SOUNDS = 60;
 
 export const soundUrl = (id: string) => `/api/media/${id}`;
@@ -426,24 +482,126 @@ async function playCustomSound(id: string, gain: number) {
   const src = ac.createBufferSource();
   src.buffer = buf;
   src.connect(out.master);
-  const dur = Math.min(buf.duration, MAX_SOUND_MS / 1000);
+  // Teto de segurança: nenhum som do painel passa do limite máximo permitido.
+  const dur = Math.min(buf.duration, SOUND_MAX_MS_LIMIT / 1000);
   src.start(ac.currentTime + 0.01, 0, dur);
   out.release(dur);
 }
 
-/** Toca um arquivo escolhido (antes de enviar) e devolve a duração em ms. */
-export async function measureAndPreview(file: Blob, opts: { play: boolean; volume?: number }): Promise<number> {
+// ---------------------------------------------------------------------------
+// Antes de enviar: abrir o arquivo, ouvir um trecho e recortar
+// ---------------------------------------------------------------------------
+
+/** Decodifica o arquivo escolhido (qualquer formato que o navegador toque). */
+export async function decodeAudioFile(file: Blob): Promise<AudioBuffer> {
   const ac = audio();
   if (!ac) throw new Error('Este navegador não toca áudio.');
-  const buf = await ac.decodeAudioData(await file.arrayBuffer());
-  if (opts.play) {
-    const out = output(ac, (opts.volume ?? 1) * useBoard.getState().volume, 0.9);
-    const src = ac.createBufferSource();
-    src.buffer = buf;
-    src.connect(out.master);
-    const dur = Math.min(buf.duration, MAX_SOUND_MS / 1000);
-    src.start(ac.currentTime + 0.01, 0, dur);
-    out.release(dur);
+  return ac.decodeAudioData(await file.arrayBuffer());
+}
+
+/** Relógio do áudio (s), para desenhar a posição de quem está tocando. */
+export const audioClock = () => audio()?.currentTime ?? 0;
+
+export interface SegmentPlayback {
+  /** no relógio do áudio: quando o trecho começa a sair */
+  startsAt: number;
+  stop(): void;
+}
+
+/** Toca só o trecho [start, end] (segundos) do arquivo, com o volume do painel e o do som. */
+export function playSegment(buf: AudioBuffer, start: number, end: number, volume = 1, onEnd?: () => void): SegmentPlayback | null {
+  const ac = audio();
+  if (!ac) return null;
+  const out = output(ac, volume * useBoard.getState().volume, 0.9);
+  const src = ac.createBufferSource();
+  src.buffer = buf;
+  src.connect(out.master);
+  const startsAt = ac.currentTime + 0.02;
+  const dur = Math.max(0.01, end - start);
+  src.start(startsAt, start, dur);
+  src.onended = () => onEnd?.();
+  out.release(dur);
+  return {
+    startsAt,
+    stop() {
+      try {
+        src.stop();
+      } catch {
+        /* já tinha acabado */
+      }
+    },
+  };
+}
+
+/** Taxa do trecho recortado: 24 kHz mono basta para efeitos e deixa 30 s em ~1,4 MB. */
+const CUT_RATE = 24_000;
+
+/**
+ * Recorta [start, end] (segundos) e devolve um WAV mono de 24 kHz, com 10 ms de rampa
+ * nas pontas (corte seco estala).
+ */
+export async function cutSegment(buf: AudioBuffer, start: number, end: number): Promise<Blob> {
+  const dur = Math.max(0.05, end - start);
+  const off = new OfflineAudioContext(1, Math.ceil(dur * CUT_RATE), CUT_RATE);
+  const src = off.createBufferSource();
+  src.buffer = buf;
+  const env = off.createGain();
+  const fade = Math.min(0.01, dur / 4);
+  env.gain.setValueAtTime(0, 0);
+  env.gain.linearRampToValueAtTime(1, fade);
+  env.gain.setValueAtTime(1, dur - fade);
+  env.gain.linearRampToValueAtTime(0, dur);
+  src.connect(env).connect(off.destination);
+  src.start(0, start, dur);
+  return wavBlob(await off.startRendering());
+}
+
+/** PCM 16 bits mono em WAV. */
+function wavBlob(buf: AudioBuffer): Blob {
+  const pcm = buf.getChannelData(0);
+  const out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF');
+  out.setUint32(4, 36 + pcm.length * 2, true);
+  text(8, 'WAVE');
+  text(12, 'fmt ');
+  out.setUint32(16, 16, true);
+  out.setUint16(20, 1, true); // PCM
+  out.setUint16(22, 1, true); // mono
+  out.setUint32(24, buf.sampleRate, true);
+  out.setUint32(28, buf.sampleRate * 2, true);
+  out.setUint16(32, 2, true);
+  out.setUint16(34, 16, true);
+  text(36, 'data');
+  out.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) {
+    const s = Math.max(-1, Math.min(1, pcm[i]!));
+    out.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
   }
-  return buf.duration * 1000;
+  return new Blob([out.buffer], { type: 'audio/wav' });
+}
+
+/** Picos da forma de onda: `columns` pares [mín, máx] entre -1 e 1 (mistura dos canais). */
+export function waveformPeaks(buf: AudioBuffer, columns: number): Float32Array {
+  const peaks = new Float32Array(columns * 2);
+  const channels = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i));
+  const per = buf.length / columns;
+  for (let c = 0; c < columns; c++) {
+    let min = 0;
+    let max = 0;
+    const from = Math.floor(c * per);
+    const to = Math.min(buf.length, Math.floor((c + 1) * per));
+    // Amostra no máximo ~400 pontos por coluna: rápido mesmo em arquivos longos.
+    const step = Math.max(1, Math.floor((to - from) / 400));
+    for (let i = from; i < to; i += step) {
+      let v = 0;
+      for (const ch of channels) v += ch[i]!;
+      v /= channels.length;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    peaks[c * 2] = min;
+    peaks[c * 2 + 1] = max;
+  }
+  return peaks;
 }

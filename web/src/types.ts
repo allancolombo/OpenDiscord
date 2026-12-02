@@ -57,6 +57,8 @@ export interface ServerSummary {
   /** S6: canal de ausentes e segundos sem falar até ir para ele */
   afkChannelId?: string | null;
   afkTimeout?: number;
+  /** painel de sons: duração máxima de cada som enviado (ms) */
+  soundMaxMs?: number;
 }
 
 export type ChannelType = 'text' | 'voice' | 'category' | 'dm';

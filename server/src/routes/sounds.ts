@@ -20,9 +20,14 @@ import { audit, type AuditChange } from '../audit.js';
 export const soundsRouter = Router();
 
 export const MAX_SOUNDS = 60;
-export const MAX_SOUND_BYTES = 1024 * 1024;
-/** O app mede a duração ao enviar (o servidor não decodifica áudio). */
-export const MAX_SOUND_MS = 10_000;
+/** Cabe um trecho de 30 s recortado pelo app (WAV mono 24 kHz ≈ 1,4 MB). */
+export const MAX_SOUND_BYTES = 2 * 1024 * 1024;
+/**
+ * Duração máxima de cada som: ajuste do servidor (servers.sound_max_ms), entre estes
+ * limites. O app mede a duração ao enviar (o servidor não decodifica áudio).
+ */
+export const SOUND_MAX_MS_MIN = 1000;
+export const SOUND_MAX_MS_LIMIT = 30_000;
 
 interface SoundRow {
   id: string;
@@ -124,12 +129,17 @@ soundsRouter.post('/servers/:id/sounds', rawAudio, async (req, res) => {
       emoji: soundEmoji.optional().default(''),
       channelId: channelRef.optional().default(null),
       volume: soundVolume.optional().default(1),
-      durationMs: z.coerce.number().int().min(0).max(MAX_SOUND_MS + 500, `O som pode ter até ${MAX_SOUND_MS / 1000} segundos.`).optional().default(0),
+      durationMs: z.coerce.number('Informe a duração do som.').int().min(1, 'Informe a duração do som.'),
     }),
     req.query,
   );
   if (meta.channelId) await requireVoiceChannel(serverId, meta.channelId);
   await requireManage(serverId, meta.channelId, me);
+  const limit = (await q.one<{ sound_max_ms: number }>('SELECT sound_max_ms FROM servers WHERE id = $1', serverId))?.sound_max_ms ?? 10000;
+  // Folga de 0,3 s para arredondamentos de quem mede (decodificadores variam um pouco).
+  if (meta.durationMs > limit + 300) {
+    throw new HttpError(400, `Neste servidor cada som pode ter até ${limit / 1000} segundos. Recorte um trecho menor.`);
+  }
 
   const id = await tx(async (t) => {
     const count = await t.one<{ n: string }>('SELECT count(*) AS n FROM sounds WHERE server_id = $1', serverId);

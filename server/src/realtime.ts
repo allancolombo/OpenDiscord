@@ -31,12 +31,13 @@ export interface VoiceParticipant {
   joinedAt: number;
   /** S6: está no canal de ausentes (ninguém fala lá) */
   afk?: boolean;
-  /** Painel de sons: quando tocou o último efeito (limita a repetição) */
-  lastSoundAt?: number;
+  /** Painel de sons: quando tocou os últimos efeitos (limita a repetição) */
+  soundTimes?: number[];
 }
 
-/** Intervalo mínimo entre dois efeitos do painel de sons da mesma pessoa. */
-const SOUND_COOLDOWN_MS = 1500;
+/** Painel de sons: até SOUND_BURST efeitos seguidos por pessoa a cada SOUND_WINDOW_MS. */
+const SOUND_BURST = 10;
+const SOUND_WINDOW_MS = 10_000;
 
 let io: Server | undefined;
 
@@ -641,10 +642,16 @@ async function handleConnection(socket: Socket) {
       if (!soundId || !/^[a-z0-9-]+$/.test(soundId)) return reply({ error: 'Som desconhecido.' });
       if (p.serverMuted || p.serverDeafened) return reply({ error: 'Um moderador silenciou você neste servidor.' });
       if (p.afk) return reply({ error: 'No canal de ausentes ninguém fala.' });
+      // Dá para "espamar" até SOUND_BURST sons seguidos; depois, espera o mais antigo sair da janela.
       const now = Date.now();
-      if (p.lastSoundAt && now - p.lastSoundAt < SOUND_COOLDOWN_MS) return reply({ error: 'Espere um instante para tocar outro som.' });
-      // Marca antes do await: dois cliques seguidos não passam juntos pela checagem.
-      p.lastSoundAt = now;
+      const recent = (p.soundTimes ?? []).filter((t) => now - t < SOUND_WINDOW_MS);
+      if (recent.length >= SOUND_BURST) {
+        const wait = Math.ceil((SOUND_WINDOW_MS - (now - recent[0]!)) / 1000);
+        p.soundTimes = recent;
+        return reply({ error: `Calma! Você já tocou ${SOUND_BURST} sons seguidos. Espere ${wait} s.` });
+      }
+      // Marca antes do await: cliques seguidos não passam juntos pela checagem.
+      p.soundTimes = [...recent, now];
       const access = await getChannelAccess(p.serverId === DM_VOICE ? null : p.serverId, p.channelId, userId);
       if (voice.get(socket.id) !== p) return;
       if (!has(access, Perm.SPEAK)) return reply({ error: 'Seu cargo não permite falar neste canal.' });

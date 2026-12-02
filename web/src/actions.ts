@@ -1810,7 +1810,7 @@ export async function markServerRead(serverId: string) {
 /** Avisos do sistema (M12): canal e o que avisar. */
 export async function updateSystemSettings(
   serverId: string,
-  patch: { systemChannelId?: string | null; systemJoin?: boolean; afkChannelId?: string | null; afkTimeout?: number },
+  patch: { systemChannelId?: string | null; systemJoin?: boolean; afkChannelId?: string | null; afkTimeout?: number; soundMaxMs?: number },
 ) {
   applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}`, { method: 'PATCH', body: patch }));
 }

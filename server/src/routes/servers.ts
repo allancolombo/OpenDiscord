@@ -27,7 +27,7 @@ import { markServerRead } from './reads.js';
 import { rawImage } from './profile.js';
 import { verifyPassword } from '../auth.js';
 import { listEmojis } from './emojis.js';
-import { broadcastSounds, listSounds } from './sounds.js';
+import { broadcastSounds, listSounds, SOUND_MAX_MS_LIMIT, SOUND_MAX_MS_MIN } from './sounds.js';
 import { consumeInvite, defaultInvite, newInviteCode, regenerateDefault, resolveInvite } from './invites.js';
 
 export const serversRouter = Router();
@@ -249,10 +249,21 @@ serversRouter.patch('/servers/:id', async (req, res) => {
         .int()
         .refine((n) => AFK_TIMEOUTS.includes(n), 'Tempo de ausência inválido.')
         .optional(),
+      // Painel de sons: duração máxima de cada som enviado (1 a 30 s).
+      soundMaxMs: z
+        .number()
+        .int()
+        .min(SOUND_MAX_MS_MIN, `O mínimo é ${SOUND_MAX_MS_MIN / 1000} segundo.`)
+        .max(SOUND_MAX_MS_LIMIT, `O máximo é ${SOUND_MAX_MS_LIMIT / 1000} segundos.`)
+        .optional(),
     }),
     req.body,
   );
   const old = (await getServer(serverId))!;
+  const soundMaxMs = body.soundMaxMs ?? old.sound_max_ms ?? 10000;
+  if (soundMaxMs !== (old.sound_max_ms ?? 10000)) {
+    await q.run('UPDATE servers SET sound_max_ms = $2 WHERE id = $1', serverId, soundMaxMs);
+  }
   if (body.afkChannelId) {
     const ch = await getChannel(body.afkChannelId);
     if (!ch || ch.server_id !== serverId || ch.type !== 'voice') throw new HttpError(400, 'Escolha um canal de voz deste servidor.');
@@ -282,6 +293,7 @@ serversRouter.patch('/servers/:id', async (req, res) => {
     ...(old.system_join !== systemJoin ? [{ key: 'system_join', old: old.system_join, new: systemJoin }] : []),
     ...((old.afk_channel_id ?? null) !== afkChannelId ? [{ key: 'afk_channel', old: old.afk_channel_id ?? null, new: afkChannelId }] : []),
     ...((old.afk_timeout ?? 300) !== afkTimeout ? [{ key: 'afk_timeout', old: old.afk_timeout ?? 300, new: afkTimeout }] : []),
+    ...((old.sound_max_ms ?? 10000) !== soundMaxMs ? [{ key: 'sound_max', old: old.sound_max_ms ?? 10000, new: soundMaxMs }] : []),
   ];
   if (changes.length) {
     await audit(serverId, currentUserId(req), 'server.update', { type: 'server', id: serverId, name }, changes);

@@ -46,6 +46,8 @@ export interface ServerRow {
   /** S6: canal de ausentes e minutos sem falar até ir para ele */
   afk_channel_id?: string | null;
   afk_timeout?: number;
+  /** duração máxima de cada som do painel de sons (ms) */
+  sound_max_ms?: number;
 }
 
 export interface ChannelRow {
@@ -179,6 +181,7 @@ export const toServer = (s: ServerRow) => ({
   systemJoin: s.system_join,
   afkChannelId: s.afk_channel_id ?? null,
   afkTimeout: s.afk_timeout ?? 300,
+  soundMaxMs: s.sound_max_ms ?? 10000,
 });
 
 export const toChannel = (c: ChannelRow, overwrites: Overwrite[] = []) => ({
