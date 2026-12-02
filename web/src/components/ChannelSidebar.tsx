@@ -24,6 +24,7 @@ import {
   SignalMedium,
   AudioWaveform,
   Sparkles,
+  TvMinimalPlay,
   Trash,
   UserPlus,
   Video,
@@ -48,7 +49,7 @@ import { accessOf, can, isPrivateChannel, Perm, useAccess } from '../permissions
 import { openModal, toast, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls, errorMessage, readLocal, writeLocal } from '../util';
-import { leaveVoice, setPushToTalk, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
+import { leaveVoice, setPushToTalk, setWatchingYoutube, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
 import { keyLabel, NOISE_MODES } from '../voice/settings';
 import { useVoice } from '../voice/store';
 import type { NetLevel, NetStat } from '../voice/netStats';
@@ -57,6 +58,7 @@ import { contextMenuProps } from './ContextMenu';
 import { channelMenu, voiceMemberMenu } from './menus';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { openNoiseMenu, openSoundboard } from './voiceMenus';
+import { openYoutubeMenu } from './Youtube';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
@@ -624,6 +626,23 @@ function VoiceChannelItem({
                         AO VIVO
                       </button>
                     ))}
+                  {p.youtube && (
+                    <button
+                      type="button"
+                      className="badge-yt sm as-btn"
+                      title={connectedHere ? `Assistir ao vídeo de ${name}` : `${name} está passando um vídeo do YouTube`}
+                      aria-label={connectedHere ? `Assistir ao vídeo de ${name}` : `${name} está passando um vídeo do YouTube`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPop(null);
+                        if (!connectedHere) return open();
+                        selectChannel(channel.serverId, channel.id);
+                        setWatchingYoutube(true);
+                      }}
+                    >
+                      YOUTUBE
+                    </button>
+                  )}
                   {p.camera && <Video size={14} />}
                   <VoiceStateIcon p={p} />
                 </span>
@@ -660,6 +679,7 @@ function VoicePanel() {
       pttKey: s.pttKey,
       net: s.net,
       noise: s.noise,
+      youtube: !!s.youtube,
     })),
   );
   const details = useApp((s) => (v.serverId ? s.details[v.serverId] : undefined));
@@ -733,6 +753,16 @@ function VoicePanel() {
           aria-label={v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
         >
           {v.screen ? <ScreenShareOff size={18} /> : <ScreenShare size={18} />}
+        </button>
+        <button
+          className={cls('pill-btn', v.youtube && 'on-soft')}
+          onClick={(e) => openYoutubeMenu(e.currentTarget)}
+          disabled={v.status !== 'connected'}
+          title={v.youtube ? 'Vídeo do YouTube no canal' : 'Assistir juntos: passar um vídeo do YouTube'}
+          aria-label="Assistir juntos (YouTube)"
+          aria-haspopup="menu"
+        >
+          <TvMinimalPlay size={18} />
         </button>
         <button
           className="pill-btn"

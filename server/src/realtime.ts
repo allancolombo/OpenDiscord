@@ -31,13 +31,33 @@ export interface VoiceParticipant {
   joinedAt: number;
   /** S6: está no canal de ausentes (ninguém fala lá) */
   afk?: boolean;
-  /** Painel de sons: quando tocou os últimos efeitos (limita a repetição) */
-  soundTimes?: number[];
+  /** está passando um vídeo do YouTube para o canal (Assistir juntos) */
+  youtube?: boolean;
 }
 
 /** Painel de sons: até SOUND_BURST efeitos seguidos por pessoa a cada SOUND_WINDOW_MS. */
 const SOUND_BURST = 10;
 const SOUND_WINDOW_MS = 10_000;
+/** socketId -> quando tocou os últimos efeitos (fora do participante: não vai para os clientes) */
+const soundTimes = new Map<string, number[]>();
+
+/**
+ * Assistir juntos (YouTube): um vídeo por canal de voz. O servidor só guarda o estado
+ * (qual vídeo, tocando ou pausado, em que segundo e quando); cada app toca o vídeo
+ * no próprio player e se acerta por esse estado. Só quem passou o vídeo controla.
+ */
+interface YoutubeSession {
+  videoId: string;
+  title: string | null;
+  ownerSocketId: string;
+  ownerUserId: string;
+  playing: boolean;
+  /** segundo do vídeo no instante `at` */
+  position: number;
+  /** relógio do servidor (ms) em que `position` valia */
+  at: number;
+}
+const youtube = new Map<string, YoutubeSession>(); // chave: channelId
 
 let io: Server | undefined;
 
@@ -321,6 +341,9 @@ function leaveVoice(socketId: string, reason?: string) {
   const p = voice.get(socketId);
   if (!p || !io) return;
   voice.delete(socketId);
+  soundTimes.delete(socketId);
+  // Quem passava o vídeo saiu: o vídeo acaba para todos.
+  if (youtube.get(p.channelId)?.ownerSocketId === socketId) endYoutube(p.channelId);
   const socket = io.sockets.sockets.get(socketId);
   void socket?.leave(voiceRoom(p.channelId));
   io.to(voiceRoom(p.channelId)).emit('voice:peer-left', { socketId });
@@ -328,6 +351,30 @@ function leaveVoice(socketId: string, reason?: string) {
   broadcastVoice(p.serverId, p.channelId);
   if (p.serverId === DM_VOICE) stopRingIfEmpty(p.channelId);
 }
+
+/** Estado do vídeo como os apps recebem (serverNow: para cada um acertar o próprio relógio). */
+const youtubeView = (s: YoutubeSession | undefined) =>
+  s ? { videoId: s.videoId, title: s.title, ownerSocketId: s.ownerSocketId, ownerUserId: s.ownerUserId, playing: s.playing, position: s.position, at: s.at } : null;
+
+function emitYoutube(channelId: string) {
+  io?.to(voiceRoom(channelId)).emit('yt:state', { channelId, session: youtubeView(youtube.get(channelId)), serverNow: Date.now() });
+}
+
+/** Encerra o vídeo do canal (dono saiu, encerrou ou perdeu a permissão de vídeo). */
+function endYoutube(channelId: string) {
+  const s = youtube.get(channelId);
+  if (!s) return;
+  youtube.delete(channelId);
+  const owner = voice.get(s.ownerSocketId);
+  if (owner) {
+    owner.youtube = false;
+    broadcastVoice(owner.serverId, owner.channelId);
+  }
+  emitYoutube(channelId);
+}
+
+/** Segundo em que o vídeo está agora, pelo relógio do servidor. */
+const youtubeNow = (s: YoutubeSession) => s.position + (s.playing ? (Date.now() - s.at) / 1000 : 0);
 
 export function kickVoiceChannel(channelId: string, reason: string) {
   for (const p of [...voice.values()]) if (p.channelId === channelId) leaveVoice(p.socketId, reason);
@@ -366,9 +413,10 @@ export async function enforceVoicePermissions(serverId: string) {
       p.muted = true;
       revoke.speak = true;
     }
-    if (!has(access, Perm.VIDEO) && (p.camera || p.screen)) {
+    if (!has(access, Perm.VIDEO) && (p.camera || p.screen || p.youtube)) {
       p.camera = false;
       p.screen = false;
+      if (p.youtube) endYoutube(p.channelId);
       revoke.video = true;
     }
     if (revoke.speak || revoke.video) {
@@ -573,6 +621,9 @@ async function handleConnection(socket: Socket) {
         canVideo: has(access, Perm.VIDEO),
         serverMuted,
         serverDeafened,
+        // Vídeo do YouTube que já está passando no canal (quem entra pode assistir junto).
+        youtube: youtubeView(youtube.get(channel.id)),
+        serverNow: Date.now(),
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
       broadcastVoice(scope, channel.id);
@@ -591,6 +642,77 @@ async function handleConnection(socket: Socket) {
   );
 
   socket.on('voice:leave', () => leaveVoice(socket.id));
+
+  // --- Assistir juntos (YouTube) ----------------------------------------------
+  // Passar um vídeo: quem pode transmitir no canal (permissão de vídeo). Um por canal.
+  socket.on(
+    'yt:start',
+    safe(async (payload: unknown, ack: unknown) => {
+      const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
+      const p = voice.get(socket.id);
+      if (!p) return reply({ error: 'Entre numa chamada para passar um vídeo.' });
+      const videoId = str(field(payload, 'videoId'), 16);
+      if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return reply({ error: 'Link do YouTube inválido.' });
+      const startAt = Number(field(payload, 'start'));
+      const access = await getChannelAccess(p.serverId === DM_VOICE ? null : p.serverId, p.channelId, userId);
+      if (voice.get(socket.id) !== p) return;
+      if (!has(access, Perm.VIDEO)) return reply({ error: 'Seu cargo não permite transmitir neste canal.' });
+      const current = youtube.get(p.channelId);
+      if (current && current.ownerSocketId !== socket.id && voice.has(current.ownerSocketId)) {
+        return reply({ error: 'Já tem um vídeo passando neste canal. Espere acabar ou peça para encerrarem.' });
+      }
+      youtube.set(p.channelId, {
+        videoId,
+        title: null,
+        ownerSocketId: socket.id,
+        ownerUserId: userId,
+        playing: true,
+        position: Number.isFinite(startAt) ? Math.min(Math.max(0, startAt), 24 * 3600) : 0,
+        at: Date.now(),
+      });
+      p.youtube = true;
+      broadcastVoice(p.serverId, p.channelId);
+      emitYoutube(p.channelId);
+      reply({ ok: true });
+    }),
+  );
+
+  // Só quem passou o vídeo controla: tocar/pausar, pular para um segundo e o título.
+  socket.on('yt:control', (payload: unknown) => {
+    const p = voice.get(socket.id);
+    const s = p ? youtube.get(p.channelId) : undefined;
+    if (!p || !s || s.ownerSocketId !== socket.id) return;
+    const playing = field(payload, 'playing');
+    const position = Number(field(payload, 'position'));
+    const title = str(field(payload, 'title'), 200);
+    let changed = false;
+    if (typeof playing === 'boolean' || Number.isFinite(position)) {
+      s.position = Number.isFinite(position) ? Math.min(Math.max(0, position), 24 * 3600) : youtubeNow(s);
+      if (typeof playing === 'boolean') s.playing = playing;
+      s.at = Date.now();
+      changed = true;
+    }
+    if (title && !s.title) {
+      s.title = title;
+      changed = true;
+    }
+    if (changed) emitYoutube(p.channelId);
+  });
+
+  // Encerrar: quem passou o vídeo ou quem modera a voz do canal (mover membros).
+  socket.on(
+    'yt:stop',
+    safe(async () => {
+      const p = voice.get(socket.id);
+      const s = p ? youtube.get(p.channelId) : undefined;
+      if (!p || !s) return;
+      if (s.ownerSocketId !== socket.id) {
+        const access = await getChannelAccess(p.serverId === DM_VOICE ? null : p.serverId, p.channelId, userId);
+        if (!has(access, Perm.MOVE_MEMBERS) || youtube.get(p.channelId) !== s) return;
+      }
+      endYoutube(p.channelId);
+    }),
+  );
 
   // Recusar uma chamada de conversa privada: para de tocar e avisa quem ligou.
   socket.on(
@@ -644,14 +766,14 @@ async function handleConnection(socket: Socket) {
       if (p.afk) return reply({ error: 'No canal de ausentes ninguém fala.' });
       // Dá para "espamar" até SOUND_BURST sons seguidos; depois, espera o mais antigo sair da janela.
       const now = Date.now();
-      const recent = (p.soundTimes ?? []).filter((t) => now - t < SOUND_WINDOW_MS);
+      const recent = (soundTimes.get(socket.id) ?? []).filter((t) => now - t < SOUND_WINDOW_MS);
       if (recent.length >= SOUND_BURST) {
         const wait = Math.ceil((SOUND_WINDOW_MS - (now - recent[0]!)) / 1000);
-        p.soundTimes = recent;
+        soundTimes.set(socket.id, recent);
         return reply({ error: `Calma! Você já tocou ${SOUND_BURST} sons seguidos. Espere ${wait} s.` });
       }
       // Marca antes do await: cliques seguidos não passam juntos pela checagem.
-      p.soundTimes = [...recent, now];
+      soundTimes.set(socket.id, [...recent, now]);
       const access = await getChannelAccess(p.serverId === DM_VOICE ? null : p.serverId, p.channelId, userId);
       if (voice.get(socket.id) !== p) return;
       if (!has(access, Perm.SPEAK)) return reply({ error: 'Seu cargo não permite falar neste canal.' });

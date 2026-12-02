@@ -171,6 +171,8 @@ export interface VoiceParticipant {
   userStreamId: string | null;
   screenStreamId: string | null;
   joinedAt: number;
+  /** está passando um vídeo do YouTube para o canal (Assistir juntos) */
+  youtube?: boolean;
 }
 
 export interface ServerDetails {

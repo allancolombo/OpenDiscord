@@ -12,6 +12,7 @@ import {
 } from './settings';
 import { loadVadAuto, loadVadThreshold } from './vad';
 import type { NetStat } from './netStats';
+import type { YoutubeState } from './youtube';
 
 export interface RemoteView {
   streams: MediaStream[];
@@ -45,6 +46,10 @@ export interface VoiceState {
   watching: Record<string, boolean>;
   /** Painel de sons: emoji do efeito que a pessoa (socketId) acabou de tocar. */
   effects: Record<string, { emoji: string; key: number }>;
+  /** Assistir juntos: vídeo do YouTube passando no canal da chamada (null = nenhum) */
+  youtube: YoutubeState | null;
+  /** escolhi ver o vídeo (cada um decide; quem passou começa vendo) */
+  watchingYoutube: boolean;
   /** incrementa quando faixas mudam dentro de um MediaStream (o objeto continua o mesmo) */
   version: number;
   /** preferências (salvas no navegador) */
@@ -88,6 +93,8 @@ export const idleVoice = {
   focus: null,
   watching: {},
   effects: {},
+  youtube: null,
+  watchingYoutube: false,
   activeNoise: null,
   serverMuted: false,
   serverDeafened: false,
