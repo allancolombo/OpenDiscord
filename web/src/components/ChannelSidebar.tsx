@@ -25,7 +25,6 @@ import {
   AudioWaveform,
   Sparkles,
   TvMinimalPlay,
-  Activity,
   Palette,
   Trash,
   UserPlus,
