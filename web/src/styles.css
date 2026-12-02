@@ -1,4 +1,6 @@
 :root {
+  /* Moldura das fotos de perfil: quadrada com cantos arredondados. */
+  --avatar-radius: 28%;
   --bg-rail: #0c0e13;
   --bg-side: #12151c;
   --bg-main: #181c25;
@@ -830,7 +832,7 @@ p {
 .avatar {
   position: relative;
   flex-shrink: 0;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   display: inline-grid;
   place-items: center;
   color: #fff;
@@ -1893,9 +1895,12 @@ p {
   overflow: visible;
 }
 .avatar > img {
+  /* Preenche a moldura e recorta o excesso: imagens que não são quadradas não vazam. */
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   object-fit: cover;
   display: block;
 }
@@ -1943,7 +1948,7 @@ p {
 .profile-photo-busy {
   position: absolute;
   inset: 0;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   display: grid;
   place-items: center;
   background: rgba(0, 0, 0, 0.55);
@@ -1980,7 +1985,7 @@ p {
 }
 .msg-avatar {
   display: block;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
 }
 .msg-avatar:disabled,
 .msg-author:disabled {
@@ -3820,7 +3825,7 @@ button.channel {
   min-width: 340px;
 }
 .incoming-ring {
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   animation: ring-pulse 1.2s ease-out infinite;
 }
 @keyframes ring-pulse {
@@ -4999,7 +5004,7 @@ img.emoji-footer-big.custom {
 .group-avatar {
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   overflow: hidden;
   background: var(--accent-fill);
   color: #fff;
@@ -5533,7 +5538,7 @@ img.emoji-footer-big.custom {
 .invite-avatar-empty {
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   background: var(--bg-input);
 }
 
