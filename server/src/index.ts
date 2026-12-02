@@ -25,6 +25,7 @@ import { friendsRouter } from './routes/friends.js';
 import { dmsRouter } from './routes/dms.js';
 import { searchRouter } from './routes/search.js';
 import { serversRouter } from './routes/servers.js';
+import { webhooksRouter, webhookPublicRouter } from './routes/webhooks.js';
 
 await waitForDatabase();
 await migrate();
@@ -47,7 +48,8 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api/media', mediaPublicRouter);
 app.use('/api/attachments', attachmentsPublicRouter);
 app.use('/api/auth', authRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter);
+app.use('/api', webhookPublicRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

@@ -6523,3 +6523,12 @@ img.emoji-footer-big.custom {
   font-size: 11px;
   color: var(--text-3);
 }
+/* B1: integrações por canal. */
+.webhooks-tab { display: grid; gap: 16px; }
+.webhook-form { display: grid; gap: 12px; }
+.webhook-form input, .webhook-form select, .webhook-secret input { width: 100%; min-width: 0; }
+.webhook-secret { padding: 16px; border: 1px solid var(--accent, #7c5cff); border-radius: 8px; display: grid; gap: 12px; }
+.webhook-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.webhook-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.webhook-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border, #343440); }
+.webhook-badge { font-size: 9px; font-weight: 700; padding: 2px 4px; border-radius: 3px; background: #5b8cff; color: #fff; }

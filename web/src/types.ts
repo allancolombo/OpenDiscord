@@ -110,6 +110,7 @@ export type MessageReply =
   | { id: number; deleted: false; content: string; author: User };
 
 export interface Message {
+  webhookId?: string | null;
   id: number;
   channelId: string;
   serverId: string;
