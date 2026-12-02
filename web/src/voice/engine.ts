@@ -214,6 +214,98 @@ export async function joinVoice(serverId: string, channelId: string) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Voltar para a chamada depois de atualizar a página (F5)
+// ---------------------------------------------------------------------------
+
+/** Guardado só na aba (sessionStorage): fechar a aba não traz a chamada de volta. */
+const RESUME_KEY = 'opendiscord.resumeVoice';
+/** Recarregar depois disso já não conta como "atualizar no meio da chamada". */
+const RESUME_MAX_MS = 2 * 60_000;
+
+interface ResumeEntry {
+  serverId: string;
+  channelId: string;
+  muted: boolean;
+  deafened: boolean;
+  at: number;
+}
+
+window.addEventListener('pagehide', () => {
+  const v = state();
+  if (v.status !== 'connected' || !v.serverId || !v.channelId) return;
+  const entry: ResumeEntry = { serverId: v.serverId, channelId: v.channelId, muted: v.muted, deafened: v.deafened, at: Date.now() };
+  try {
+    sessionStorage.setItem(RESUME_KEY, JSON.stringify(entry));
+  } catch {
+    /* armazenamento bloqueado: só não volta sozinho */
+  }
+});
+
+function takeResumeEntry(): ResumeEntry | null {
+  let raw: string | null = null;
+  try {
+    raw = sessionStorage.getItem(RESUME_KEY);
+    sessionStorage.removeItem(RESUME_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  // Só ao recarregar a mesma aba: "duplicar aba" copia o sessionStorage e não deve roubar a chamada.
+  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  if (nav && nav.type !== 'reload') return null;
+  try {
+    const e = JSON.parse(raw) as ResumeEntry;
+    if (!e.serverId || !e.channelId || Date.now() - e.at > RESUME_MAX_MS) return null;
+    return e;
+  } catch {
+    return null;
+  }
+}
+
+function waitForSocket(timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const check = () => {
+      if (getSocket()?.connected) return resolve(true);
+      if (Date.now() - started > timeoutMs) return resolve(false);
+      window.setTimeout(check, 200);
+    };
+    check();
+  });
+}
+
+/** Navegadores só liberam o áudio depois de um clique: retoma tudo no primeiro toque. */
+function unlockAudioOnGesture() {
+  const ctx = audioCtx;
+  if (!ctx || ctx.state !== 'suspended') return;
+  toast('Você voltou para a chamada. Clique em qualquer lugar para ativar o áudio.');
+  const resume = () => {
+    window.removeEventListener('pointerdown', resume, true);
+    window.removeEventListener('keydown', resume, true);
+    void audioCtx?.resume();
+    window.dispatchEvent(new Event('od:audio-unlock'));
+  };
+  window.addEventListener('pointerdown', resume, true);
+  window.addEventListener('keydown', resume, true);
+}
+
+/**
+ * Depois de atualizar a página no meio de uma chamada, entra de novo no mesmo canal,
+ * com o microfone e o áudio como estavam. Retorna true se voltou.
+ */
+export async function resumeVoiceAfterReload(canJoin: (serverId: string, channelId: string) => boolean | Promise<boolean>): Promise<boolean> {
+  const entry = takeResumeEntry();
+  if (!entry || state().status !== 'idle') return false;
+  if (!(await waitForSocket(15_000))) return false;
+  if (!(await canJoin(entry.serverId, entry.channelId))) return false;
+  useVoice.setState({ muted: entry.muted, deafened: entry.deafened });
+  await joinVoice(entry.serverId, entry.channelId);
+  if (state().status !== 'connected' || state().channelId !== entry.channelId) return false;
+  unlockAudioOnGesture();
+  return true;
+}
+
 export function leaveVoice() {
   if (state().status === 'idle') return;
   getSocket()?.emit('voice:leave');

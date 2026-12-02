@@ -34,6 +34,15 @@ function getPlaybackCtx(): AudioContext {
   return playbackCtx;
 }
 
+// Depois de voltar para a chamada ao atualizar a página, o navegador só libera o som
+// depois de um clique: retoma o contexto e os elementos de áudio que ficaram parados.
+window.addEventListener('od:audio-unlock', () => {
+  if (playbackCtx?.state === 'suspended') void playbackCtx.resume();
+  document.querySelectorAll('audio').forEach((el) => {
+    if (el.paused && el.srcObject) void el.play().catch(() => {});
+  });
+});
+
 const ctxCanPickSink = () => typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
 
 function useCtxSink(sinkId: string) {
