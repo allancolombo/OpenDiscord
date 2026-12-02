@@ -373,12 +373,18 @@ function Tile({
 
 /** O que está chegando de verdade: ajuda a saber se a lentidão é rede/CPU de quem transmite. */
 function StreamStats({ socketId, track }: { socketId: string; track: MediaStreamTrack }) {
-  const [stats, setStats] = useState<{ width: number; height: number; fps: number; codec: string } | null>(null);
+  const [stats, setStats] = useState<{ width: number; height: number; fps: number; codec: string; mbps: number | null } | null>(null);
   useEffect(() => {
     let alive = true;
+    let prev: { bytes: number; at: number } | null = null;
     const poll = async () => {
       const s = await inboundVideoStats(socketId, track);
-      if (alive) setStats(s);
+      if (!alive) return;
+      // Bitrate que está chegando: bytes recebidos entre duas leituras.
+      let mbps: number | null = null;
+      if (s && prev && s.at > prev.at && s.bytes >= prev.bytes) mbps = ((s.bytes - prev.bytes) * 8) / ((s.at - prev.at) / 1000) / 1e6;
+      prev = s ? { bytes: s.bytes, at: s.at } : null;
+      setStats(s ? { width: s.width, height: s.height, fps: s.fps, codec: s.codec, mbps } : null);
     };
     void poll();
     const t = window.setInterval(poll, 1000);
@@ -388,9 +394,11 @@ function StreamStats({ socketId, track }: { socketId: string; track: MediaStream
     };
   }, [socketId, track]);
   if (!stats || !stats.height) return null;
+  const rate = stats.mbps === null ? '' : stats.mbps >= 1 ? ` · ${stats.mbps.toFixed(1).replace('.', ',')} Mbps` : ` · ${Math.round(stats.mbps * 1000)} kbps`;
   return (
-    <span className={cls('stream-stats', stats.fps > 0 && stats.fps < 12 && 'low')}>
-      {stats.height}p · {stats.fps} fps{stats.codec ? ` · ${stats.codec}` : ''}
+    <span className={cls('stream-stats', stats.fps > 0 && stats.fps < 12 && 'low')} title="O que está chegando agora: resolução, quadros por segundo, bitrate e codec">
+      {stats.height}p · {stats.fps} fps{rate}
+      {stats.codec ? ` · ${stats.codec}` : ''}
     </span>
   );
 }

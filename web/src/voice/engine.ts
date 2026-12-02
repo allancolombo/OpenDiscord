@@ -40,6 +40,7 @@ import { idleVoice, useVoice } from './store';
 import { useUserAudio, userAudioOf } from './userAudio';
 import { boardSound, isCustomSound, playBoardSound, useBoard } from './soundboard';
 import { fromServer, parseYoutube } from './youtube';
+import { tuneRemoteDescription } from './sdp';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
@@ -1041,7 +1042,8 @@ function handleSignal(from: string, data: SignalData) {
         if (peer.ignoreOffer) return;
 
         peer.settingRemoteAnswer = description.type === 'answer';
-        await pc.setRemoteDescription(description);
+        // Bitrate inicial alto no vídeo: sem isso a transmissão fica presa em ~2,5 Mbps e 540p.
+        await pc.setRemoteDescription(tuneRemoteDescription(description));
         peer.settingRemoteAnswer = false;
 
         if (description.type === 'offer') {
@@ -1061,11 +1063,14 @@ function handleSignal(from: string, data: SignalData) {
   });
 }
 
-/** Resolução e FPS que estão chegando de verdade de uma faixa de vídeo remota. */
+/**
+ * Resolução, FPS e codec que estão chegando de verdade de uma faixa de vídeo remota,
+ * mais os bytes recebidos até agora (o quadro tira o bitrate da diferença entre leituras).
+ */
 export async function inboundVideoStats(
   socketId: string,
   track: MediaStreamTrack,
-): Promise<{ width: number; height: number; fps: number; codec: string } | null> {
+): Promise<{ width: number; height: number; fps: number; codec: string; bytes: number; at: number } | null> {
   const peer = peers.get(socketId);
   if (!peer) return null;
   try {
@@ -1085,6 +1090,8 @@ export async function inboundVideoStats(
       height: Number(inbound.frameHeight ?? 0),
       fps: Math.round(Number(inbound.framesPerSecond ?? 0)),
       codec,
+      bytes: Number(inbound.bytesReceived ?? 0),
+      at: Number(inbound.timestamp ?? performance.now()),
     };
   } catch {
     return null;
