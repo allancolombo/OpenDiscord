@@ -37,6 +37,8 @@ import {
   type InputMode,
 } from './settings';
 import { idleVoice, useVoice } from './store';
+import { useUserAudio, userAudioOf } from './userAudio';
+import { boardSound, isCustomSound, playBoardSound, useBoard } from './soundboard';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
@@ -58,6 +60,8 @@ interface Peer {
   settingRemoteAnswer: boolean;
   senders: Partial<Record<Slot, RTCRtpSender>>;
   streams: Map<string, MediaStream>;
+  /** Faixas recebidas: transceiver -> id do stream (para achar as da transmissão de tela). */
+  recv: Map<RTCRtpTransceiver, string>;
   queue: Promise<void>;
   iceTimer?: number;
   /** V5: contadores da última leitura de estatísticas */
@@ -78,6 +82,8 @@ const tracks: Partial<Record<Slot, MediaStreamTrack>> = {};
 // Só em desenvolvimento: permite inspecionar as conexões pelo console (window.__voicePeers).
 if (import.meta.env.DEV) (window as unknown as { __voicePeers: Map<string, Peer> }).__voicePeers = peers;
 const meters = new Map<string, Meter>();
+/** Faixas e streams remotos que já têm os ouvintes de mudança. */
+const listened = new WeakSet<MediaStreamTrack | MediaStream>();
 /** Eventos que chegam entre o envio do voice:join e a resposta do servidor. */
 let pending: Array<() => void> = [];
 
@@ -819,6 +825,7 @@ function createPeer(remoteId: string): Peer {
     settingRemoteAnswer: false,
     senders: {},
     streams: new Map(),
+    recv: new Map(),
     queue: Promise.resolve(),
   };
   peers.set(remoteId, peer);
@@ -829,18 +836,28 @@ function createPeer(remoteId: string): Peer {
 
   pc.onnegotiationneeded = () => void negotiate(peer);
 
-  pc.ontrack = ({ track, streams }) => {
+  pc.ontrack = ({ track, streams, transceiver }) => {
     const stream = streams[0] ?? new MediaStream([track]);
     peer.streams.set(stream.id, stream);
+    peer.recv.set(transceiver, stream.id);
     if (track.kind === 'audio' && stream.id !== findParticipant(remoteId)?.screenStreamId) {
       ensureMeter(remoteId, track);
     }
+    // Voltar a assistir uma live dispara ontrack de novo para a mesma faixa: ouvintes uma vez só.
     const refresh = () => publishRemote(peer);
-    track.addEventListener('unmute', refresh);
-    track.addEventListener('mute', refresh);
-    track.addEventListener('ended', refresh);
-    stream.addEventListener('removetrack', refresh);
+    if (!listened.has(track)) {
+      listened.add(track);
+      track.addEventListener('unmute', refresh);
+      track.addEventListener('mute', refresh);
+      track.addEventListener('ended', refresh);
+    }
+    if (!listened.has(stream)) {
+      listened.add(stream);
+      stream.addEventListener('removetrack', refresh);
+    }
     publishRemote(peer);
+    // Live que não estou assistindo: recusa já na resposta desta negociação.
+    syncWatch(peer);
   };
 
   // Cada negociação concluída pode recriar os parâmetros de envio: reaplica os do microfone e da tela.
@@ -907,6 +924,66 @@ function restartIce(peer: Peer) {
   peer.pc.restartIce();
 }
 
+// ---------------------------------------------------------------------------
+// Assistir transmissões
+// ---------------------------------------------------------------------------
+
+/**
+ * Recebe ou não a transmissão de tela de uma pessoa, conforme eu esteja assistindo.
+ * Muda a direção das faixas da live: em "inactive" quem transmite para de enviar
+ * para mim (vídeo e áudio), o que poupa a banda dos dois lados. A mudança gera uma
+ * renegociação, que o perfect negotiation resolve sozinho.
+ */
+function syncWatch(peer: Peer) {
+  const screenId = findParticipant(peer.id)?.screenStreamId;
+  if (!screenId) return;
+  const watch = !!state().watching[peer.id];
+  const mine = new Set(Object.values(peer.senders));
+  for (const [t, streamId] of peer.recv) {
+    if (streamId !== screenId) continue;
+    if (t.currentDirection === 'stopped' || t.direction === 'stopped') {
+      peer.recv.delete(t);
+      continue;
+    }
+    // O navegador pode reaproveitar o transceiver para enviar o meu microfone: não corta o envio.
+    const sending = mine.has(t.sender);
+    const want: RTCRtpTransceiverDirection = sending ? (watch ? 'sendrecv' : 'sendonly') : watch ? 'recvonly' : 'inactive';
+    if (t.direction === want) continue;
+    try {
+      t.direction = want;
+    } catch (err) {
+      console.warn('[voz] direção da transmissão', err);
+    }
+  }
+}
+
+/** Começa ou para de assistir a transmissão de alguém da chamada. Ao começar, a live fica em destaque. */
+export function setWatching(socketId: string, on: boolean) {
+  useVoice.setState((s) => {
+    const watching = { ...s.watching };
+    if (on) watching[socketId] = true;
+    else delete watching[socketId];
+    const tile = `${socketId}:screen`;
+    return { watching, focus: on ? tile : s.focus === tile ? null : s.focus };
+  });
+  const peer = peers.get(socketId);
+  if (peer) syncWatch(peer);
+}
+
+// A live acabou: deixa de "assistir" (a próxima começa fechada de novo). E aplica a
+// escolha em faixas que chegaram antes de o app saber de quem era a transmissão.
+useApp.subscribe(() => {
+  if (state().status === 'idle') return;
+  const { watching, focus } = state();
+  const ended = Object.keys(watching).filter((id) => !findParticipant(id)?.screen);
+  if (ended.length) {
+    const next = { ...watching };
+    for (const id of ended) delete next[id];
+    useVoice.setState({ watching: next, focus: ended.some((id) => focus === `${id}:screen`) ? null : focus });
+  }
+  for (const peer of peers.values()) syncWatch(peer);
+});
+
 function publishRemote(peer: Peer) {
   if (!peers.has(peer.id)) return;
   useVoice.setState((s) => ({
@@ -932,12 +1009,14 @@ function closePeer(remoteId: string) {
     const connStates = { ...s.connStates };
     const speaking = { ...s.speaking };
     const net = { ...s.net };
+    const watching = { ...s.watching };
+    delete watching[remoteId];
     delete net[remoteId];
     delete remotes[remoteId];
     delete connStates[remoteId];
     delete speaking[remoteId];
     const focus = s.focus?.startsWith(`${remoteId}:`) ? null : s.focus;
-    return { remotes, connStates, speaking, net, focus, version: s.version + 1 };
+    return { remotes, connStates, speaking, net, watching, focus, version: s.version + 1 };
   });
 }
 
@@ -1043,9 +1122,24 @@ function ensureMeter(owner: string, track: MediaStreamTrack) {
   meters.set(key, { owner, track, source, analyser, data: new Uint8Array(analyser.fftSize), lastLoud: 0 });
 }
 
+/**
+ * Só acende como "falando" quem eu de fato ouço: nada de verde para quem aparece
+ * mutado/ensurdecido na chamada, nem para quem eu silenciei ou deixei com volume 0.
+ * (A própria pessoa já não acende mutada: a faixa dela fica desligada.)
+ */
+function audibleToMe(socketId: string, selfId: string | undefined) {
+  if (socketId === selfId) return true;
+  const p = findParticipant(socketId);
+  if (!p) return true;
+  if (p.muted || p.deafened || p.serverMuted || p.serverDeafened) return false;
+  const ua = userAudioOf(useUserAudio.getState(), p.userId);
+  return !ua.muted && ua.volume > 0;
+}
+
 function tickSpeaking() {
   const now = performance.now();
   const loud: Record<string, boolean> = {};
+  const selfId = getSocket()?.id;
   for (const [key, m] of meters) {
     if (m.track.readyState === 'ended') {
       m.source.disconnect();
@@ -1060,9 +1154,8 @@ function tickSpeaking() {
     }
     const rms = Math.sqrt(sum / m.data.length);
     if (rms > 0.03 && m.track.enabled) m.lastLoud = now;
-    if (now - m.lastLoud < 300) loud[m.owner] = true;
+    if (now - m.lastLoud < 300 && audibleToMe(m.owner, selfId)) loud[m.owner] = true;
   }
-  const selfId = getSocket()?.id;
   if (selfId && loud[selfId]) lastVoiceActivity = Date.now();
   checkAfk();
   const prev = state().speaking;
@@ -1074,6 +1167,21 @@ function tickSpeaking() {
 // ---------------------------------------------------------------------------
 // Eventos do socket
 // ---------------------------------------------------------------------------
+
+/** Mostra por uns segundos o emoji do som em quem tocou (quadro e lista do canal). */
+let effectSeq = 0;
+function showEffect(socketId: string, emoji: string) {
+  const key = ++effectSeq;
+  useVoice.setState((s) => ({ effects: { ...s.effects, [socketId]: { emoji, key } } }));
+  window.setTimeout(() => {
+    useVoice.setState((s) => {
+      if (s.effects[socketId]?.key !== key) return s;
+      const effects = { ...s.effects };
+      delete effects[socketId];
+      return { effects };
+    });
+  }, 2600);
+}
 
 function whenConnected(fn: () => void) {
   const { status } = state();
@@ -1144,6 +1252,23 @@ export function attachVoiceSocket(socket: Socket) {
       const name = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId)?.name;
       if (state().channelId === channelId) toast(`Um moderador moveu você para ${name ?? 'outro canal'}.`);
     });
+  });
+  // Painel de sons: alguém da chamada (ou eu) tocou um efeito.
+  socket.on('voice:sound', ({ socketId, userId, soundId }: { socketId: string; userId: string; soundId: string }) => {
+    if (state().status !== 'connected' || typeof soundId !== 'string') return;
+    // Padrão (sintetizado) ou enviado ao servidor (tem emoji e volume próprios).
+    const custom = isCustomSound(soundId)
+      ? useApp.getState().details[state().serverId ?? '']?.sounds?.find((s) => s.id === soundId)
+      : undefined;
+    const builtin = custom ? undefined : boardSound(soundId);
+    if (!builtin && !isCustomSound(soundId)) return;
+    const ua = userAudioOf(useUserAudio.getState(), userId);
+    // Silenciei essa pessoa: nem o som nem o efeito.
+    if (ua.muted) return;
+    if (!state().deafened && !state().serverDeafened) {
+      playBoardSound(soundId, useBoard.getState().volume * ua.volume * (custom?.volume ?? 1));
+    }
+    showEffect(socketId, builtin?.emoji ?? custom?.emoji ?? '🔊');
   });
   socket.on('voice:signal', ({ from, data }: { from: string; data: SignalData }) => {
     if (!from || !data) return;

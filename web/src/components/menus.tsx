@@ -2,7 +2,7 @@
  * I2: o que cada menu de contexto oferece (pessoa, canal, servidor).
  * Cada função roda na hora de abrir, então lê permissões e estado atuais.
  */
-import { AtSign, Bell, BellOff, CheckCheck, Copy, LogOut, MessageSquare, Pencil, Phone, Settings, Trash, User as UserIcon, UserPlus } from 'lucide-react';
+import { AtSign, Bell, BellOff, CheckCheck, Copy, Eye, EyeOff, LogOut, MessageSquare, Pencil, Phone, Settings, Trash, User as UserIcon, UserPlus } from 'lucide-react';
 import {
   confirmDeleteChannel,
   confirmDeleteServer,
@@ -12,11 +12,15 @@ import {
   openVoiceChannel,
   setVoiceChat,
   startDm,
+  watchStream,
 } from '../actions';
+import { setWatching } from '../voice/engine';
+import { useVoice } from '../voice/store';
+import { UserVolumeControls } from './UserVolume';
 import { isMutedPref, prefOf, saveNotifPref, useNotifPrefs } from '../notifPrefs';
 import { can, myAccess, Perm } from '../permissions';
 import { DM_SERVER, openModal, toast, useApp } from '../state';
-import type { Channel, ServerSummary } from '../types';
+import type { Channel, ServerSummary, VoiceParticipant } from '../types';
 import { errorMessage } from '../util';
 import type { MenuEntry } from './ContextMenu';
 
@@ -43,6 +47,30 @@ export function memberMenu(user: { id: string; username: string; displayName: st
     inServer && { label: 'Mencionar', icon: <AtSign size={15} />, onClick: () => insertInComposer(`@${user.username} `) },
     'sep',
     { label: 'Copiar nome de usuário', icon: <Copy size={15} />, onClick: () => copy(user.username, 'Nome de usuário copiado.') },
+  ];
+}
+
+/**
+ * Pessoa numa chamada (lista do canal ou quadro): o volume dela no topo, assistir à
+ * live se estiver transmitindo, e depois as ações de sempre da pessoa.
+ */
+export function voiceMemberMenu(
+  user: { id: string; username: string; displayName: string },
+  p: VoiceParticipant,
+): MenuEntry[] {
+  const isMe = user.id === useApp.getState().me?.id || p.socketId === useVoice.getState().selfId;
+  const watching = !!useVoice.getState().watching[p.socketId];
+  const live = !isMe && p.screen;
+  return [
+    !isMe && { key: 'voice-volume', content: <UserVolumeControls userId={user.id} /> },
+    live && 'sep',
+    live &&
+      (watching
+        ? { label: 'Parar de assistir', icon: <EyeOff size={15} />, onClick: () => setWatching(p.socketId, false) }
+        : { label: 'Assistir transmissão', icon: <Eye size={15} />, onClick: () => watchStream(p.serverId, p.channelId, p.socketId) }),
+    live && watching && { key: 'stream-volume', content: <UserVolumeControls userId={user.id} kind="stream" /> },
+    'sep',
+    ...memberMenu(user, p.serverId),
   ];
 }
 

@@ -31,7 +31,12 @@ export interface VoiceParticipant {
   joinedAt: number;
   /** S6: está no canal de ausentes (ninguém fala lá) */
   afk?: boolean;
+  /** Painel de sons: quando tocou o último efeito (limita a repetição) */
+  lastSoundAt?: number;
 }
+
+/** Intervalo mínimo entre dois efeitos do painel de sons da mesma pessoa. */
+const SOUND_COOLDOWN_MS = 1500;
 
 let io: Server | undefined;
 
@@ -167,6 +172,16 @@ async function onlineSnapshot(serverId: string): Promise<{ snap: PermSnapshot; u
   if (!users.length) return null;
   const snap = await loadSnapshot(serverId, users);
   return snap ? { snap, users } : null;
+}
+
+/**
+ * Manda um evento a cada pessoa online do servidor, montado com os canais que ela vê
+ * (ex.: sons de canais privados só para quem vê o canal).
+ */
+export async function emitPerVisibility(serverId: string, event: string, build: (visible: Set<string>) => unknown) {
+  const res = await onlineSnapshot(serverId);
+  if (!res) return;
+  for (const userId of res.users) emitToUser(userId, event, build(visibleChannelIds(res.snap, userId)));
 }
 
 /** Cada pessoa só recebe a situação dos canais de voz que ela vê. */
@@ -611,6 +626,41 @@ async function handleConnection(socket: Socket) {
         p[key] = value;
       }
       broadcastVoice(p.serverId, p.channelId);
+    }),
+  );
+
+  // Painel de sons: um efeito curto para todos do canal. Só o id viaja; cada app
+  // sintetiza e toca o som localmente (nada passa pelo áudio da chamada).
+  socket.on(
+    'voice:sound',
+    safe(async (payload: unknown, ack: unknown) => {
+      const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
+      const p = voice.get(socket.id);
+      const soundId = str(field(payload, 'soundId'), 32);
+      if (!p) return reply({ error: 'Entre numa chamada para usar o painel de sons.' });
+      if (!soundId || !/^[a-z0-9-]+$/.test(soundId)) return reply({ error: 'Som desconhecido.' });
+      if (p.serverMuted || p.serverDeafened) return reply({ error: 'Um moderador silenciou você neste servidor.' });
+      if (p.afk) return reply({ error: 'No canal de ausentes ninguém fala.' });
+      const now = Date.now();
+      if (p.lastSoundAt && now - p.lastSoundAt < SOUND_COOLDOWN_MS) return reply({ error: 'Espere um instante para tocar outro som.' });
+      // Marca antes do await: dois cliques seguidos não passam juntos pela checagem.
+      p.lastSoundAt = now;
+      const access = await getChannelAccess(p.serverId === DM_VOICE ? null : p.serverId, p.channelId, userId);
+      if (voice.get(socket.id) !== p) return;
+      if (!has(access, Perm.SPEAK)) return reply({ error: 'Seu cargo não permite falar neste canal.' });
+      // Som enviado pelo servidor (id da mídia): só deste servidor e, se for de um canal, só nele.
+      if (/^[a-f0-9]{32}$/.test(soundId)) {
+        const sound =
+          p.serverId === DM_VOICE
+            ? undefined
+            : await q.one<{ server_id: string; channel_id: string | null }>('SELECT server_id, channel_id FROM sounds WHERE id = $1', soundId);
+        if (!sound || sound.server_id !== p.serverId || (sound.channel_id && sound.channel_id !== p.channelId)) {
+          return reply({ error: 'Este som não está disponível neste canal.' });
+        }
+        if (voice.get(socket.id) !== p) return;
+      }
+      io?.to(voiceRoom(p.channelId)).emit('voice:sound', { socketId: socket.id, userId, soundId });
+      reply({ ok: true });
     }),
   );
 

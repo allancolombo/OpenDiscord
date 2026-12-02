@@ -11,9 +11,17 @@
   --text: #eef1f7;
   --text-2: #b7bfcf;
   --text-3: #7d8799;
-  --accent: #7c5cff;
-  --accent-hover: #6b4af2;
-  --accent-soft: rgba(124, 92, 255, 0.16);
+  /*
+   * Cor de destaque = verde-azulado do logo. Duas camadas por contraste:
+   * --accent (cor do logo) para links, contornos, sliders e indicadores sobre o fundo
+   * escuro (6,6:1); --accent-fill, um tom mais fechado, para fundos com texto branco
+   * (4,5:1, AA). O verde do logo com texto branco ficaria em 2,6:1.
+   */
+  --accent: #10b4af;
+  --accent-fill: #0c8480;
+  --accent-hover: #0a716e;
+  --accent-soft: rgba(16, 180, 175, 0.16);
+  --logo-bg: #10b4af;
   --green: #3ecf8e;
   --red: #f0545c;
   --red-hover: #dc434b;
@@ -141,7 +149,7 @@ p {
   width: 100%;
 }
 .btn.primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
 }
 .btn.primary:hover:not(:disabled) {
@@ -329,10 +337,10 @@ p {
 .welcome-logo,
 .rail-logo {
   color: #fff;
-  background: linear-gradient(135deg, #8b6dff, #4f7dff);
+  background: var(--logo-bg);
   display: grid;
   place-items: center;
-  --logo-wave: #6a55f5;
+  --logo-bg: #10b4af;
 }
 .splash-logo {
   width: 88px;
@@ -347,8 +355,8 @@ p {
   padding: 16px;
   overflow: auto;
   background:
-    radial-gradient(1100px 600px at 10% -10%, rgba(124, 92, 255, 0.22), transparent 60%),
-    radial-gradient(900px 600px at 110% 110%, rgba(79, 125, 255, 0.18), transparent 60%),
+    radial-gradient(1100px 600px at 10% -10%, rgba(16, 180, 175, 0.2), transparent 60%),
+    radial-gradient(900px 600px at 110% 110%, rgba(14, 116, 144, 0.2), transparent 60%),
     var(--bg-rail);
 }
 .auth-card {
@@ -480,7 +488,7 @@ p {
 .rail-item:hover .rail-icon,
 .rail-item.active .rail-icon {
   border-radius: 16px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
 }
 .rail-item.add .rail-icon {
@@ -591,7 +599,7 @@ p {
   color: var(--text-2);
 }
 .menu-item:hover {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
 }
 .menu-item.accent {
@@ -766,6 +774,10 @@ p {
   gap: 6px;
   font-size: 13.5px;
   font-weight: 700;
+  text-align: left;
+}
+.voice-panel-status:hover {
+  text-decoration: underline;
 }
 .voice-panel-status.ok {
   color: var(--green);
@@ -776,8 +788,10 @@ p {
 .voice-panel-where {
   font-size: 12.5px;
   color: var(--text-3);
+  text-align: left;
+  max-width: 100%;
 }
-.voice-panel-info:hover .voice-panel-where {
+.voice-panel-where:hover {
   color: var(--text-2);
   text-decoration: underline;
 }
@@ -785,6 +799,11 @@ p {
   display: flex;
   gap: 6px;
   margin-top: 8px;
+}
+/* Supressão de ruído desligada: ícone apagado */
+.icon-btn.dim-off {
+  color: var(--text-3);
+  opacity: 0.55;
 }
 
 /* painel do usuário */
@@ -1557,14 +1576,25 @@ p {
   flex-shrink: 0;
   display: flex;
   justify-content: center;
+  align-items: center;
   flex-wrap: wrap;
   gap: 12px;
   padding: 14px 16px 18px;
 }
+/* Barra no padrão do Discord: botões agrupados em "pílulas" escuras */
+.call-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #171b24;
+  border: 1px solid var(--border);
+}
 .call-btn {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
+  width: 48px;
+  height: 44px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1573,16 +1603,38 @@ p {
   color: var(--text);
   transition: background 0.15s, color 0.15s;
 }
+.call-group .call-btn {
+  background: transparent;
+}
+.call-group .call-btn:hover:not(:disabled) {
+  background: var(--bg-active);
+}
+.call-btn.caret {
+  width: 26px;
+  margin-left: -2px;
+  color: var(--text-2);
+}
+.call-btn.hangup {
+  width: 64px;
+  height: 52px;
+  border-radius: 12px;
+}
 .call-btn:hover:not(:disabled) {
   background: #2d3546;
 }
-.call-btn.off {
+.call-btn.off,
+.call-group .call-btn.off {
   background: rgba(240, 84, 92, 0.16);
   color: var(--red);
 }
-.call-btn.on {
+.call-btn.on,
+.call-group .call-btn.on {
   background: var(--text);
   color: #111;
+}
+.call-group .call-btn.live {
+  background: var(--live);
+  color: #fff;
 }
 .call-btn.wide {
   width: auto;
@@ -1592,7 +1644,7 @@ p {
   font-size: 14px;
 }
 .call-btn.accent {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
 }
 .call-btn.accent:hover:not(:disabled) {
@@ -1800,6 +1852,25 @@ p {
   }
 }
 
+/* Celular: a barra da chamada (3 grupos) cabe numa linha só em 360 px */
+@media (max-width: 480px) {
+  .call-controls {
+    gap: 8px;
+    padding: 10px 8px 14px;
+  }
+  .call-btn {
+    width: 42px;
+    height: 42px;
+  }
+  .call-btn.caret {
+    width: 22px;
+  }
+  .call-btn.hangup {
+    width: 52px;
+    height: 46px;
+  }
+}
+
 /* barras de rolagem discretas */
 ::-webkit-scrollbar {
   width: 10px;
@@ -1845,7 +1916,7 @@ p {
   width: 96px;
   height: 96px;
   border-radius: 28px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   font-weight: 800;
   font-size: 30px;
@@ -2869,6 +2940,108 @@ button.member {
 .vol-pct {
   font-size: 11px;
   opacity: 0.8;
+}
+
+/* Balão do nome: volume da pessoa e da live dela */
+.voice-pop {
+  position: fixed;
+  z-index: 290;
+  width: 260px;
+  max-width: calc(100vw - 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-rail);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  cursor: default;
+  color: var(--text);
+  font-size: 14px;
+}
+.voice-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.voice-pop-live {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.voice-pop .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.voice-pop .user-volume {
+  min-width: 0;
+}
+.voice-user.open {
+  background: var(--bg-hover);
+}
+.badge-live.as-btn {
+  cursor: pointer;
+}
+.badge-live.as-btn:hover {
+  filter: brightness(1.15);
+}
+
+/* Live fechada: só abre quando a pessoa escolhe assistir */
+.tile-placeholder.live-closed {
+  padding: 12px;
+  text-align: center;
+  color: var(--text-2);
+}
+.tile-placeholder.live-closed > .truncate {
+  max-width: 100%;
+}
+.tile-placeholder.live-closed .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.stage-strip .tile-placeholder.live-closed > .truncate {
+  display: none;
+}
+.tile-unwatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.tile-unwatch:hover {
+  color: #fff;
+  background: rgba(0, 0, 0, 0.8);
+}
+.stage-strip .tile-unwatch span {
+  display: none;
+}
+.tile-name-btn {
+  all: unset;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.tile-name-btn:hover {
+  text-decoration: underline;
+}
+.tile-name-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 /* MD3 · moderação de voz */
@@ -4393,7 +4566,7 @@ kbd,
   min-width: 14px;
   height: 14px;
   border-radius: 7px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   font-size: 10px;
   font-weight: 700;
@@ -4624,8 +4797,7 @@ kbd,
   margin: 0 16px;
   padding: 6px 12px;
   border-radius: 0 0 8px 8px;
-  background: #5865f2;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   font-size: 13px;
   font-weight: 600;
@@ -4828,7 +5000,7 @@ img.emoji-footer-big.custom {
   place-items: center;
   border-radius: 50%;
   overflow: hidden;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   flex-shrink: 0;
 }
@@ -5121,7 +5293,7 @@ img.emoji-footer-big.custom {
 }
 .msg.selected,
 .msg.selected:hover {
-  background: rgba(124, 92, 255, 0.14);
+  background: rgba(16, 180, 175, 0.12);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 .msg-check {
@@ -5140,8 +5312,8 @@ img.emoji-footer-big.custom {
   top: 4px;
 }
 .msg-check.on {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 .bulk-bar {
   display: flex;
@@ -5151,7 +5323,7 @@ img.emoji-footer-big.custom {
   padding: 8px 12px;
   border-radius: 10px;
   background: var(--bg-input);
-  border: 1px solid rgba(124, 92, 255, 0.45);
+  border: 1px solid rgba(16, 180, 175, 0.45);
   font-size: 14px;
 }
 .bulk-bar .btn.danger {
@@ -5672,6 +5844,290 @@ img.emoji-footer-big.custom {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
   outline: none;
 }
+.context-menu-custom {
+  padding: 6px 10px 8px;
+}
+.context-menu-custom .user-volume {
+  min-width: 0;
+}
+/* Menus da chamada: títulos de seção, marca de escolhido e notas */
+.menu-section {
+  margin: 2px -4px -4px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.menu-check-space {
+  display: inline-block;
+  width: 15px;
+}
+.menu-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-3);
+}
+/* Painel de sons */
+.context-menu:has(.board) {
+  max-width: 340px;
+}
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+  max-width: calc(100vw - 48px);
+}
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.board-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 4px 7px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-2);
+  transition: background 0.12s, transform 0.12s;
+}
+.board-btn:hover:not(:disabled) {
+  background: var(--accent-fill);
+  color: #fff;
+}
+.board-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.board-btn.cooling {
+  opacity: 0.55;
+}
+/* Muitos sons: a grade rola dentro do painel */
+.board-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+  margin-right: -6px;
+  padding-right: 6px;
+}
+.board-scroll .menu-section {
+  margin: 2px 0 -2px;
+}
+.board-manage {
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* Gerenciar sons (aba Sons das configurações e modal do painel) */
+.sound-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sound-group-title {
+  margin: 8px 0 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.sound-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-elev);
+  min-width: 0;
+}
+.sound-row-emoji {
+  font-size: 20px;
+  line-height: 1;
+  width: 24px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.sound-row-name {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.sound-row-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sound-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+.sound-form-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.sound-form-file .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.sound-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 96px;
+  gap: 10px;
+}
+.sound-form-emoji input {
+  text-align: center;
+  font-size: 18px;
+}
+.sound-emoji-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sound-emoji-pick {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  font-size: 17px;
+  line-height: 1;
+}
+.sound-emoji-pick:hover,
+.sound-emoji-pick.active {
+  background: var(--accent-soft);
+}
+.sound-emoji-pick.active {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.sound-form-range {
+  all: revert;
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+  accent-color: var(--accent);
+}
+.sound-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sound-form-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sounds-manager .emojis-head .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.board-emoji {
+  font-size: 24px;
+  line-height: 1;
+}
+.board-name {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.2;
+}
+.board-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+}
+.board-volume input[type='range'] {
+  all: revert;
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+/* Emoji do som tocado: sobe e some no quadro; pula ao lado do nome na lista */
+.tile-effect {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  z-index: 2;
+  font-size: 44px;
+  pointer-events: none;
+  animation: board-float 2.6s ease-out forwards;
+}
+.stage-strip .tile-effect {
+  font-size: 26px;
+}
+@keyframes board-float {
+  0% {
+    transform: translate(-50%, 20px) scale(0.4);
+    opacity: 0;
+  }
+  12% {
+    transform: translate(-50%, 0) scale(1.15);
+    opacity: 1;
+  }
+  22% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -36px) scale(1);
+    opacity: 0;
+  }
+}
+.voice-user-effect {
+  font-size: 15px;
+  line-height: 1;
+  animation: board-pop 2.6s ease-out forwards;
+}
+@keyframes board-pop {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  10% {
+    transform: scale(1.3);
+    opacity: 1;
+  }
+  20% {
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile-effect,
+  .voice-user-effect {
+    animation-duration: 0.01s;
+    animation-fill-mode: none;
+  }
+}
 .context-menu-title {
   padding: 4px 10px 6px;
   font-size: 12px;
@@ -5692,7 +6148,7 @@ img.emoji-footer-big.custom {
 }
 .context-menu-item:hover,
 .context-menu-item:focus-visible {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   outline: none;
 }

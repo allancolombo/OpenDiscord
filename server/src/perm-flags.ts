@@ -40,6 +40,11 @@ export const Perm = {
   PIN_MESSAGES: 1 << 23,
   /** enviar, renomear e apagar os emojis do servidor */
   MANAGE_EMOJIS: 1 << 24,
+  /**
+   * enviar, editar e apagar os sons do painel de sons. No cargo vale para os sons do
+   * servidor todo; numa exceção de canal, só para os sons daquele canal de voz.
+   */
+  MANAGE_SOUNDS: 1 << 25,
 } as const;
 
 /** O que sobra para quem está de castigo: ver os canais e ler. */
@@ -63,4 +68,5 @@ export const CHANNEL_PERMISSIONS =
   Perm.ATTACH_FILES |
   Perm.CONNECT |
   Perm.SPEAK |
-  Perm.VIDEO;
+  Perm.VIDEO |
+  Perm.MANAGE_SOUNDS;

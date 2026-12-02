@@ -38,6 +38,13 @@ export interface VoiceState {
   net: Record<string, NetStat>;
   /** tile em destaque: `${socketId}:user` ou `${socketId}:screen` */
   focus: string | null;
+  /**
+   * socketId -> estou assistindo a transmissão dessa pessoa. Live que ninguém
+   * escolheu assistir não é recebida (nem vídeo nem áudio).
+   */
+  watching: Record<string, boolean>;
+  /** Painel de sons: emoji do efeito que a pessoa (socketId) acabou de tocar. */
+  effects: Record<string, { emoji: string; key: number }>;
   /** incrementa quando faixas mudam dentro de um MediaStream (o objeto continua o mesmo) */
   version: number;
   /** preferências (salvas no navegador) */
@@ -79,6 +86,8 @@ export const idleVoice = {
   connStates: {},
   net: {},
   focus: null,
+  watching: {},
+  effects: {},
   activeNoise: null,
   serverMuted: false,
   serverDeafened: false,

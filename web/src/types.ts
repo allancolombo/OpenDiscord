@@ -181,6 +181,8 @@ export interface ServerDetails {
   voice: Record<string, VoiceParticipant[]>;
   /** emojis personalizados (M13); não existe nas conversas privadas */
   emojis?: CustomEmoji[];
+  /** sons do painel de sons enviados ao servidor (do servidor todo e de cada canal) */
+  sounds?: CustomSound[];
 }
 
 export interface CustomEmoji {
@@ -188,6 +190,20 @@ export interface CustomEmoji {
   serverId: string;
   name: string;
   animated: boolean;
+  createdBy: string | null;
+  createdAt: number;
+}
+
+/** Som do painel de sons enviado ao servidor. channelId null = vale no servidor todo. */
+export interface CustomSound {
+  id: string;
+  serverId: string;
+  channelId: string | null;
+  name: string;
+  emoji: string | null;
+  /** 0,05 a 1: volume do próprio som (sons enviados vêm com volumes bem diferentes) */
+  volume: number;
+  durationMs: number;
   createdBy: string | null;
   createdAt: number;
 }

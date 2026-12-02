@@ -7,7 +7,7 @@
     "build": "tauri build",
     "build:exe": "tauri build --no-bundle",
     "dev": "tauri dev",
-    "icon": "tauri icon ../web/public/icon-512.png"
+    "icon": "tauri icon ../web/public/favicon.svg"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0"

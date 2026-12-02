@@ -14,7 +14,7 @@ const EMPTY: DeviceLists = { input: [], output: [], camera: [], needsPermission:
 /** O navegador deixa escolher a saída de áudio? (Chrome/Edge sim; Safari e Firefox antigos não) */
 export const canPickOutput = () => typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
 
-async function listDevices(): Promise<DeviceLists> {
+export async function listDevices(): Promise<DeviceLists> {
   if (!navigator.mediaDevices?.enumerateDevices) return EMPTY;
   const all = await navigator.mediaDevices.enumerateDevices();
   // Os ids "default"/"communications" são apelidos do padrão: a opção "Padrão do sistema" já cobre.

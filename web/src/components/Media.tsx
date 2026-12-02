@@ -104,11 +104,13 @@ function AudioSink({
 
 /**
  * Toca o áudio de todos os participantes remotos, em qualquer tela do app.
- * A voz segue o volume da pessoa; o áudio da transmissão de tela, o volume da live.
+ * A voz segue o volume da pessoa; o áudio da transmissão de tela, o volume da live,
+ * e só toca enquanto eu estiver assistindo a ela.
  */
 export function VoiceAudioLayer() {
   const remotes = useVoice((s) => s.remotes);
   const deafened = useVoice((s) => s.deafened || s.serverDeafened);
+  const watching = useVoice((s) => s.watching);
   const sinkId = useVoice((s) => s.outputDevice);
   const userAudio = useUserAudio();
   const streamAudio = useStreamAudio();
@@ -121,11 +123,14 @@ export function VoiceAudioLayer() {
         return remote.streams.map((stream) => {
           const isScreen = !!p?.screenStreamId && stream.id === p.screenStreamId;
           const ua = userAudioOf(isScreen ? streamAudio : userAudio, p?.userId);
+          // A rede já deixa de receber a live não assistida; isto garante o silêncio
+          // também no instante antes da renegociação.
+          const closedLive = isScreen && !watching[socketId];
           return (
             <AudioSink
               key={`${socketId}:${stream.id}`}
               stream={stream}
-              muted={deafened || ua.muted}
+              muted={deafened || ua.muted || closedLive}
               volume={ua.volume}
               sinkId={sinkId}
             />

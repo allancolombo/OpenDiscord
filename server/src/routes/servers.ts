@@ -27,6 +27,7 @@ import { markServerRead } from './reads.js';
 import { rawImage } from './profile.js';
 import { verifyPassword } from '../auth.js';
 import { listEmojis } from './emojis.js';
+import { broadcastSounds, listSounds } from './sounds.js';
 import { consumeInvite, defaultInvite, newInviteCode, regenerateDefault, resolveInvite } from './invites.js';
 
 export const serversRouter = Router();
@@ -215,11 +216,12 @@ serversRouter.get('/servers/:id', async (req, res) => {
   const server = (await getServer(serverId))!;
   const snap = (await loadSnapshot(serverId, [me]))!;
   const visible = visibleChannelIds(snap, me);
-  const [channels, roles, members, emojis] = await Promise.all([
+  const [channels, roles, members, emojis, sounds] = await Promise.all([
     listChannels(serverId, visible),
     listRoles(serverId),
     listMembers(serverId, rt.presenceOf),
     listEmojis(serverId),
+    listSounds(serverId),
   ]);
   res.json({
     server: toServer(server),
@@ -227,6 +229,8 @@ serversRouter.get('/servers/:id', async (req, res) => {
     roles,
     members,
     emojis,
+    // Sons de canais que a pessoa não vê ficam de fora.
+    sounds: sounds.filter((s) => !s.channelId || visible.has(s.channelId)),
     voice: rt.voiceStates(serverId, visible),
   });
 });
@@ -363,8 +367,9 @@ serversRouter.delete('/servers/:id', async (req, res) => {
   rt.kickVoiceServer(serverId, 'O servidor foi excluído.');
   const iconId = (await getServer(serverId))?.icon_id ?? null;
   await tx(async (t) => {
-    // As imagens dos emojis levam os emojis junto (ON DELETE CASCADE).
+    // As imagens dos emojis e os áudios dos sons levam as linhas junto (ON DELETE CASCADE).
     await t.run('DELETE FROM media WHERE id IN (SELECT id FROM emojis WHERE server_id = $1)', serverId);
+    await t.run('DELETE FROM media WHERE id IN (SELECT id FROM sounds WHERE server_id = $1)', serverId);
     await t.run('DELETE FROM servers WHERE id = $1', serverId);
     await deleteMedia(t, iconId);
   });
@@ -672,11 +677,17 @@ serversRouter.delete('/channels/:id', async (req, res) => {
   const channel = await requireChannelManager(param(req, 'id'), currentUserId(req));
   rt.kickVoiceChannel(channel.id, 'O canal de voz foi excluído.');
   // Excluir uma categoria não exclui os canais: eles ficam sem categoria (ON DELETE SET NULL).
-  await q.run('DELETE FROM channels WHERE id = $1', channel.id);
+  // Os sons só deste canal vão junto: apagar o áudio (media) apaga o som (ON DELETE CASCADE).
+  const hadSounds = await tx(async (t) => {
+    const n = await t.run('DELETE FROM media WHERE id IN (SELECT id FROM sounds WHERE channel_id = $1)', channel.id);
+    await t.run('DELETE FROM channels WHERE id = $1', channel.id);
+    return n > 0;
+  });
   await audit(channel.server_id, currentUserId(req), 'channel.delete', { type: 'channel', id: channel.id, name: channel.name }, [
     { key: 'type', old: channel.type },
   ]);
   rt.emitToServer(channel.server_id, 'channel:delete', { id: channel.id, serverId: channel.server_id });
+  if (hadSounds) await broadcastSounds(channel.server_id);
   await rt.syncChannels(channel.server_id);
   res.status(204).end();
 });

@@ -8,23 +8,32 @@ import { cls } from '../util';
 
 export type MenuEntry =
   | { label: string; icon?: ReactNode; onClick: () => void; danger?: boolean; hint?: string }
+  /** Conteúdo próprio dentro do menu (ex.: o controle de volume). Não fecha o menu ao usar. */
+  | { key: string; content: ReactNode }
   | 'sep'
   | null
   | false
   | undefined;
 
 interface MenuState {
-  open: { x: number; y: number; title?: string; items: Exclude<MenuEntry, null | false | undefined>[] } | null;
+  open: {
+    x: number;
+    y: number;
+    title?: string;
+    items: Exclude<MenuEntry, null | false | undefined>[];
+    /** aberto por um botão: fica colado nele (acima, se couber) e clicar nele de novo fecha */
+    anchor?: HTMLElement;
+  } | null;
 }
 
 const useMenu = create<MenuState>(() => ({ open: null }));
 
 export const closeContextMenu = () => useMenu.setState({ open: null });
 
-/** Abre o menu na posição do clique. Entradas falsas são ignoradas; separadores repetidos somem. */
-export function openContextMenu(e: { clientX: number; clientY: number; preventDefault?: () => void; stopPropagation?: () => void }, items: MenuEntry[], title?: string) {
-  e.preventDefault?.();
-  e.stopPropagation?.();
+/** Botão que acabou de fechar o próprio menu: o clique que vem logo depois não reabre. */
+let justClosed: { el: HTMLElement; at: number } | null = null;
+
+function cleanItems(items: MenuEntry[]) {
   const clean: Exclude<MenuEntry, null | false | undefined>[] = [];
   for (const it of items) {
     if (!it) continue;
@@ -32,8 +41,31 @@ export function openContextMenu(e: { clientX: number; clientY: number; preventDe
     clean.push(it);
   }
   while (clean[clean.length - 1] === 'sep') clean.pop();
+  return clean;
+}
+
+/** Abre o menu na posição do clique. Entradas falsas são ignoradas; separadores repetidos somem. */
+export function openContextMenu(e: { clientX: number; clientY: number; preventDefault?: () => void; stopPropagation?: () => void }, items: MenuEntry[], title?: string) {
+  e.preventDefault?.();
+  e.stopPropagation?.();
+  const clean = cleanItems(items);
   if (clean.length === 0) return;
   useMenu.setState({ open: { x: e.clientX, y: e.clientY, title, items: clean } });
+}
+
+/**
+ * Abre o menu a partir de um botão (ex.: "▾" do microfone, "…", painel de sons):
+ * acima dele quando couber, senão abaixo. Clicar de novo no botão fecha.
+ */
+export function openMenuAt(anchor: HTMLElement, items: MenuEntry[], title?: string) {
+  if (justClosed?.el === anchor && performance.now() - justClosed.at < 400) {
+    justClosed = null;
+    return;
+  }
+  const clean = cleanItems(items);
+  if (clean.length === 0) return;
+  const r = anchor.getBoundingClientRect();
+  useMenu.setState({ open: { x: r.left, y: r.top, title, items: clean, anchor } });
 }
 
 /**
@@ -81,8 +113,14 @@ export function ContextMenuHost() {
     if (!open || !ref.current) return setPos(null);
     const r = ref.current.getBoundingClientRect();
     const left = Math.max(8, Math.min(open.x, window.innerWidth - r.width - 8));
-    const top = open.y + r.height + 8 > window.innerHeight ? Math.max(8, open.y - r.height) : open.y;
-    setPos({ left, top });
+    let top: number;
+    if (open.anchor) {
+      const a = open.anchor.getBoundingClientRect();
+      top = a.top - r.height - 8 >= 8 ? a.top - r.height - 8 : Math.min(a.bottom + 8, window.innerHeight - r.height - 8);
+    } else {
+      top = open.y + r.height + 8 > window.innerHeight ? Math.max(8, open.y - r.height) : open.y;
+    }
+    setPos({ left, top: Math.max(8, top) });
     setFocus(-1);
     ref.current.focus();
   }, [open]);
@@ -99,25 +137,33 @@ export function ContextMenuHost() {
     };
     window.addEventListener('keydown', onKey, true);
     const onDown = (e: Event) => {
-      if (!ref.current?.contains(e.target as Node)) close();
+      if (ref.current?.contains(e.target as Node)) return;
+      // Clique no próprio botão que abriu: fecha agora e o clique não reabre.
+      if (open.anchor?.contains(e.target as Node)) justClosed = { el: open.anchor, at: performance.now() };
+      close();
     };
     window.addEventListener('mousedown', onDown, true);
     window.addEventListener('touchstart', onDown, true);
     window.addEventListener('resize', close);
     window.addEventListener('blur', close);
-    document.addEventListener('scroll', close, true);
+    // Rolar a página fecha; rolar dentro do próprio menu (ex.: muitos sons) não.
+    const onScroll = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('mousedown', onDown, true);
       window.removeEventListener('touchstart', onDown, true);
       window.removeEventListener('resize', close);
       window.removeEventListener('blur', close);
-      document.removeEventListener('scroll', close, true);
+      document.removeEventListener('scroll', onScroll, true);
     };
   }, [open]);
 
   if (!open) return null;
-  const actions = open.items.map((it, i) => (it === 'sep' ? -1 : i)).filter((i) => i >= 0);
+  // As setas percorrem só os itens clicáveis (o conteúdo próprio usa as setas para si).
+  const actions = open.items.map((it, i) => (it === 'sep' || 'content' in it ? -1 : i)).filter((i) => i >= 0);
   const move = (dir: 1 | -1) => {
     const at = actions.indexOf(focus);
     const next = actions[(at + dir + actions.length) % actions.length] ?? -1;
@@ -151,6 +197,15 @@ export function ContextMenuHost() {
       {open.items.map((it, i) =>
         it === 'sep' ? (
           <div key={i} className="menu-sep" role="separator" />
+        ) : 'content' in it ? (
+          <div
+            key={it.key}
+            className="context-menu-custom"
+            // O slider usa as setas; só o Esc sobe para fechar o menu.
+            onKeyDown={(e) => e.key !== 'Escape' && e.stopPropagation()}
+          >
+            {it.content}
+          </div>
         ) : (
           <button
             key={i}

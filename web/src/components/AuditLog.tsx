@@ -21,6 +21,7 @@ const ACTION_FILTERS: { value: string; label: string }[] = [
   { value: 'member.', label: 'Membros e moderação' },
   { value: 'message.', label: 'Mensagens' },
   { value: 'emoji.', label: 'Emojis' },
+  { value: 'sound.', label: 'Sons' },
   { value: 'invite.', label: 'Convites' },
   { value: 'automod.', label: 'Filtro automático' },
 ];
@@ -203,6 +204,18 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
     }
     case 'emoji.delete':
       return { text: <>apagou o emoji {b(`:${target.name ?? 'emoji'}:`)}</>, lines };
+    case 'sound.create':
+      return { text: <>enviou o som {b(target.name ?? 'som')}</>, lines };
+    case 'sound.update':
+      for (const c of e.changes) {
+        if (c.key === 'name') lines.push(<>Nome: {show(c.old)} → {show(c.new)}</>);
+        if (c.key === 'emoji') lines.push(<>Emoji: {show(c.old)} → {show(c.new)}</>);
+        if (c.key === 'channel') lines.push(<>Onde vale: {c.old ? `canal ${String(c.old)}` : 'servidor todo'} → {c.new ? `canal ${String(c.new)}` : 'servidor todo'}</>);
+        if (c.key === 'volume') lines.push(<>Volume: {Math.round(Number(c.old) * 100)}% → {Math.round(Number(c.new) * 100)}%</>);
+      }
+      return { text: <>editou o som {b(target.name ?? 'som')}</>, lines };
+    case 'sound.delete':
+      return { text: <>apagou o som {b(target.name ?? 'som')}</>, lines };
     case 'automod.create':
       return { text: <>criou a regra do filtro automático {b(target.name ?? '?')}</>, lines };
     case 'automod.update':
