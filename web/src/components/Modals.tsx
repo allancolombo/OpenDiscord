@@ -17,6 +17,7 @@ import { ProfileModal, VoiceSettingsModal } from './SettingsModals';
 import { AccountModal } from './AccountModal';
 import { GroupPickerModal } from './Groups';
 import { CustomStatusModal } from './CustomStatus';
+import { SoundsModal } from './Sounds';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -43,6 +44,8 @@ export function ModalHost() {
       return <ConfirmModal modal={modal} />;
     case 'voiceSettings':
       return <VoiceSettingsModal />;
+    case 'sounds':
+      return <SoundsModal serverId={modal.serverId} channelId={modal.channelId} />;
     case 'profile':
       return <ProfileModal />;
     case 'account':

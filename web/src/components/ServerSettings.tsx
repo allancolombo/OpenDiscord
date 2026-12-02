@@ -45,6 +45,7 @@ import type { Ban, CustomEmoji, Member, Role, ServerDetails, UserProfile } from 
 import { customEmojiUrl } from '../markdown';
 import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
 import { UserVolumeControls } from './UserVolume';
+import { SoundsManager } from './Sounds';
 import { AuditLogTab } from './AuditLog';
 import { StatusLine } from './CustomStatus';
 import { BlockButton, FriendButton, MessageButton } from './Friends';
@@ -81,6 +82,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
   if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'overview', label: 'Visão geral' });
   if (can(access, Perm.MANAGE_ROLES)) tabs.push({ id: 'roles', label: 'Cargos' });
   if (can(access, Perm.MANAGE_EMOJIS)) tabs.push({ id: 'emojis', label: 'Emojis' });
+  if (can(access, Perm.MANAGE_SOUNDS)) tabs.push({ id: 'sounds', label: 'Sons' });
   if (can(access, Perm.MANAGE_ROLES) || can(access, Perm.KICK_MEMBERS) || can(access, Perm.BAN_MEMBERS)) {
     tabs.push({ id: 'members', label: 'Membros' });
   }
@@ -110,6 +112,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
             {tab === 'overview' && <OverviewTab details={details} />}
             {tab === 'roles' && <RolesTab details={details} access={access} />}
             {tab === 'emojis' && <EmojisTab details={details} />}
+            {tab === 'sounds' && <SoundsManager serverId={serverId} />}
             {tab === 'members' && <MembersTab details={details} access={access} />}
             {tab === 'bans' && <BansTab serverId={serverId} />}
             {tab === 'invites' && <InvitesTab serverId={serverId} />}
@@ -436,7 +439,7 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
               <input
                 type="color"
                 className="swatch-picker"
-                value={color ?? '#7c5cff'}
+                value={color ?? '#10b4af'}
                 onChange={(e) => setColor(e.target.value)}
                 disabled={!editable}
                 title="Outra cor"

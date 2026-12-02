@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useShallow } from 'zustand/react/shallow';
 import {
   HeadphoneOff,
-  Headphones,
+  Ellipsis,
   LoaderCircle,
   Maximize2,
   Mic,
@@ -12,7 +12,7 @@ import {
   PhoneOff,
   ScreenShare,
   ScreenShareOff,
-  Settings2,
+  Sparkles,
   Video,
   VideoOff,
   Volume2,
@@ -23,7 +23,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
-import { openModal, useApp } from '../state';
+import { useApp } from '../state';
 import { setVoiceChat } from '../actions';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
@@ -34,7 +34,6 @@ import {
   leaveVoice,
   setWatching,
   toggleCamera,
-  toggleDeafen,
   toggleMute,
   toggleScreen,
 } from '../voice/engine';
@@ -48,6 +47,7 @@ import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { contextMenuProps } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
+import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
 import { MobileMenuButton } from './MobileMenuButton';
 
 interface TileData {
@@ -219,6 +219,8 @@ function Tile({
   const { participant: p, kind, stream, isSelf, member } = tile;
   // Live dos outros só abre quando eu escolho assistir; a minha prévia aparece sempre.
   const watching = useVoice((s) => !!s.watching[p.socketId]);
+  /** Painel de sons: emoji do efeito que a pessoa acabou de tocar. */
+  const effect = useVoice((s) => (kind === 'user' ? s.effects[p.socketId] : undefined));
   const closedLive = kind === 'screen' && !isSelf && !watching;
   const videoTrack = stream?.getVideoTracks()[0];
   const hasAudio = !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
@@ -270,6 +272,12 @@ function Tile({
         <div className="tile-avatar" style={{ '--tile-color': member?.avatarColor ?? '#4b5263' } as CSSProperties}>
           <Avatar user={member} size={focused ? 112 : 76} speaking={speaking} />
         </div>
+      )}
+
+      {effect && (
+        <span key={effect.key} className="tile-effect" aria-hidden>
+          {effect.emoji}
+        </span>
       )}
 
       {kind === 'screen' && (
@@ -441,50 +449,68 @@ function CallControls() {
   const videoAllowed = can(useAccess(v.serverId, v.channelId), Perm.VIDEO);
   const ready = v.status === 'connected' && videoAllowed;
   const micOff = v.muted || v.deafened;
+  // Padrão do Discord: [microfone ▾ | câmera]  [tela | sons | …]  [desconectar]
   return (
     <div className="call-controls">
-      <button
-        className={cls('call-btn', micOff && 'off')}
-        onClick={() => void toggleMute()}
-        title={micOff ? 'Ativar microfone' : 'Silenciar'}
-        aria-label={micOff ? 'Ativar microfone' : 'Silenciar'}
-      >
-        {micOff ? <MicOff size={22} /> : <Mic size={22} />}
-      </button>
-      <button
-        className={cls('call-btn', v.deafened && 'off')}
-        onClick={toggleDeafen}
-        title={v.deafened ? 'Ativar áudio' : 'Ensurdecer'}
-        aria-label={v.deafened ? 'Ativar áudio' : 'Ensurdecer'}
-      >
-        {v.deafened ? <HeadphoneOff size={22} /> : <Headphones size={22} />}
-      </button>
-      <button
-        className={cls('call-btn', v.camera && 'on')}
-        onClick={() => void toggleCamera()}
-        disabled={!ready}
-        title={v.camera ? 'Desligar câmera' : 'Ligar câmera'}
-        aria-label={v.camera ? 'Desligar câmera' : 'Ligar câmera'}
-      >
-        {v.camera ? <Video size={22} /> : <VideoOff size={22} />}
-      </button>
-      <button
-        className={cls('call-btn wide', v.screen ? 'live' : 'accent')}
-        onClick={() => void toggleScreen()}
-        disabled={!ready}
-      >
-        {v.screen ? <ScreenShareOff size={20} /> : <ScreenShare size={20} />}
-        <span>{v.screen ? 'Parar transmissão' : 'Transmitir tela'}</span>
-      </button>
-      <button
-        className="call-btn"
-        onClick={() => openModal({ type: 'voiceSettings' })}
-        title="Voz e vídeo: supressão de ruído e qualidade da transmissão"
-        aria-label="Configurações de voz e vídeo"
-      >
-        <Settings2 size={22} />
-      </button>
-      <button className="call-btn danger" onClick={leaveVoice} title="Sair da chamada" aria-label="Sair da chamada">
+      <div className="call-group">
+        <button
+          className={cls('call-btn', micOff && 'off')}
+          onClick={() => void toggleMute()}
+          title={micOff ? 'Ativar microfone' : 'Silenciar microfone'}
+          aria-label={micOff ? 'Ativar microfone' : 'Silenciar microfone'}
+        >
+          {micOff ? <MicOff size={22} /> : <Mic size={22} />}
+        </button>
+        <button
+          className="call-btn caret"
+          onClick={(e) => void openMicMenu(e.currentTarget)}
+          title="Microfone, saída de áudio e supressão de ruído"
+          aria-label="Opções do microfone"
+          aria-haspopup="menu"
+        >
+          <ChevronDown size={16} />
+        </button>
+        <button
+          className={cls('call-btn', v.camera && 'on')}
+          onClick={() => void toggleCamera()}
+          disabled={!ready}
+          title={v.camera ? 'Desligar câmera' : 'Ligar câmera'}
+          aria-label={v.camera ? 'Desligar câmera' : 'Ligar câmera'}
+        >
+          {v.camera ? <Video size={22} /> : <VideoOff size={22} />}
+        </button>
+      </div>
+      <div className="call-group">
+        <button
+          className={cls('call-btn', v.screen && 'live')}
+          onClick={() => void toggleScreen()}
+          disabled={!ready}
+          title={v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
+          aria-label={v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
+        >
+          {v.screen ? <ScreenShareOff size={22} /> : <ScreenShare size={22} />}
+        </button>
+        <button
+          className="call-btn"
+          onClick={(e) => openSoundboard(e.currentTarget)}
+          disabled={v.status !== 'connected'}
+          title="Painel de sons"
+          aria-label="Painel de sons"
+          aria-haspopup="menu"
+        >
+          <Sparkles size={22} />
+        </button>
+        <button
+          className={cls('call-btn', v.deafened && 'off')}
+          onClick={(e) => openMoreMenu(e.currentTarget)}
+          title="Mais opções"
+          aria-label="Mais opções"
+          aria-haspopup="menu"
+        >
+          {v.deafened ? <HeadphoneOff size={22} /> : <Ellipsis size={22} />}
+        </button>
+      </div>
+      <button className="call-btn danger hangup" onClick={leaveVoice} title="Desconectar" aria-label="Desconectar da chamada">
         <PhoneOff size={22} />
       </button>
     </div>

@@ -33,6 +33,9 @@ export type AuditAction =
   | 'emoji.create'
   | 'emoji.update'
   | 'emoji.delete'
+  | 'sound.create'
+  | 'sound.update'
+  | 'sound.delete'
   | 'automod.create'
   | 'automod.update'
   | 'automod.delete'
@@ -41,7 +44,7 @@ export type AuditAction =
   | 'invite.delete';
 
 export interface AuditTarget {
-  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'rule' | 'invite';
+  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'sound' | 'rule' | 'invite';
   id: string | null;
   name?: string | null;
 }

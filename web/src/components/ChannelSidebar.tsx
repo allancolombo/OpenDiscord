@@ -22,7 +22,8 @@ import {
   Signal,
   SignalLow,
   SignalMedium,
-  Activity,
+  AudioWaveform,
+  Sparkles,
   Trash,
   UserPlus,
   Video,
@@ -48,13 +49,14 @@ import { openModal, toast, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls, errorMessage, readLocal, writeLocal } from '../util';
 import { leaveVoice, setPushToTalk, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
-import { keyLabel } from '../voice/settings';
+import { keyLabel, NOISE_MODES } from '../voice/settings';
 import { useVoice } from '../voice/store';
 import type { NetLevel, NetStat } from '../voice/netStats';
 import { Avatar } from './Avatar';
 import { contextMenuProps } from './ContextMenu';
 import { channelMenu, voiceMemberMenu } from './menus';
 import { VoiceUserPopover } from './VoiceUserPopover';
+import { openNoiseMenu, openSoundboard } from './voiceMenus';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
@@ -503,8 +505,13 @@ function VoiceChannelItem({
   isPrivate: boolean;
   dnd: DndProps;
 }) {
-  const { connectedHere, speaking, selfId } = useVoice(
-    useShallow((s) => ({ connectedHere: s.status !== 'idle' && s.channelId === channel.id, speaking: s.speaking, selfId: s.selfId })),
+  const { connectedHere, speaking, selfId, effects } = useVoice(
+    useShallow((s) => ({
+      connectedHere: s.status !== 'idle' && s.channelId === channel.id,
+      speaking: s.speaking,
+      selfId: s.selfId,
+      effects: s.effects,
+    })),
   );
   const meId = useApp((s) => s.me?.id);
   const open = () => void openVoiceChannel(channel.serverId, channel.id);
@@ -593,6 +600,11 @@ function VoiceChannelItem({
               >
                 <Avatar user={m} size={22} speaking={connectedHere && !!speaking[p.socketId]} />
                 <span className="voice-user-name truncate">{name}</span>
+                {connectedHere && effects[p.socketId] && (
+                  <span key={effects[p.socketId]!.key} className="voice-user-effect" aria-hidden>
+                    {effects[p.socketId]!.emoji}
+                  </span>
+                )}
                 <span className="voice-user-icons">
                   {p.screen &&
                     (isMe ? (
@@ -647,6 +659,7 @@ function VoicePanel() {
       pttActive: s.pttActive,
       pttKey: s.pttKey,
       net: s.net,
+      noise: s.noise,
     })),
   );
   const details = useApp((s) => (v.serverId ? s.details[v.serverId] : undefined));
@@ -675,22 +688,27 @@ function VoicePanel() {
   return (
     <div className="voice-panel">
       <div className="voice-panel-row">
-        <button className="voice-panel-info" onClick={() => selectChannel(v.serverId!, v.channelId!)}>
-          <span className={cls('voice-panel-status', statusClass)}>
+        <div className="voice-panel-info">
+          <button
+            className={cls('voice-panel-status', statusClass)}
+            onClick={() => setNetOpen((o) => !o)}
+            title="Qualidade da conexão"
+            aria-expanded={netOpen}
+          >
             <SignalIcon size={14} /> {label}
-          </span>
-          <span className="voice-panel-where truncate">
+          </button>
+          <button className="voice-panel-where truncate" onClick={() => selectChannel(v.serverId!, v.channelId!)} title="Abrir o canal">
             {channel?.name ?? 'Canal'} / {details?.server.name ?? ''}
-          </span>
-        </button>
+          </button>
+        </div>
         <button
-          className={cls('icon-btn', netOpen && 'active')}
-          onClick={() => setNetOpen((o) => !o)}
-          title="Qualidade da conexão"
-          aria-label="Qualidade da conexão"
-          aria-expanded={netOpen}
+          className={cls('icon-btn', v.noise === 'off' && 'dim-off')}
+          onClick={(e) => openNoiseMenu(e.currentTarget)}
+          title={`Supressão de ruído: ${NOISE_MODES.find((m) => m.id === v.noise)?.label ?? ''}`}
+          aria-label="Supressão de ruído"
+          aria-haspopup="menu"
         >
-          <Activity size={18} />
+          <AudioWaveform size={18} />
         </button>
         <button className="icon-btn" onClick={leaveVoice} title="Desconectar" aria-label="Desconectar da chamada">
           <PhoneOff size={18} />
@@ -702,17 +720,29 @@ function VoicePanel() {
           className={cls('pill-btn', v.camera && 'on')}
           onClick={() => void toggleCamera()}
           disabled={v.status !== 'connected' || !videoAllowed}
-          title={videoAllowed ? undefined : 'Seu cargo não permite vídeo neste servidor'}
+          title={!videoAllowed ? 'Seu cargo não permite vídeo neste servidor' : v.camera ? 'Desligar câmera' : 'Ligar câmera'}
+          aria-label={v.camera ? 'Desligar câmera' : 'Ligar câmera'}
         >
-          {v.camera ? <Video size={16} /> : <VideoOff size={16} />} Câmera
+          {v.camera ? <Video size={18} /> : <VideoOff size={18} />}
         </button>
         <button
           className={cls('pill-btn', v.screen && 'live')}
           onClick={() => void toggleScreen()}
           disabled={v.status !== 'connected' || !videoAllowed}
-          title={videoAllowed ? undefined : 'Seu cargo não permite transmitir neste servidor'}
+          title={!videoAllowed ? 'Seu cargo não permite transmitir neste servidor' : v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
+          aria-label={v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
         >
-          {v.screen ? <ScreenShareOff size={16} /> : <ScreenShare size={16} />} {v.screen ? 'Parar' : 'Transmitir'}
+          {v.screen ? <ScreenShareOff size={18} /> : <ScreenShare size={18} />}
+        </button>
+        <button
+          className="pill-btn"
+          onClick={(e) => openSoundboard(e.currentTarget)}
+          disabled={v.status !== 'connected'}
+          title="Painel de sons"
+          aria-label="Painel de sons"
+          aria-haspopup="menu"
+        >
+          <Sparkles size={18} />
         </button>
       </div>
       {v.inputMode === 'ptt' && v.status === 'connected' && <PushToTalkBar active={v.pttActive} pttKey={v.pttKey} />}

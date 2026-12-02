@@ -10,7 +10,7 @@ import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, R
  */
 export const DM_SERVER = '@me';
 
-export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'members' | 'bans' | 'invites' | 'automod' | 'audit';
+export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }
@@ -24,6 +24,8 @@ export type ModalState =
   | { type: 'profile' }
   | { type: 'account' }
   | { type: 'voiceSettings' }
+  /** sons do painel de sons do servidor (aberto pelo painel, com o canal da chamada) */
+  | { type: 'sounds'; serverId: string; channelId?: string | null }
   | { type: 'customStatus' }
   /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
   | { type: 'group'; channelId?: string; preselect?: string[] }

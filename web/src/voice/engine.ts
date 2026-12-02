@@ -38,6 +38,7 @@ import {
 } from './settings';
 import { idleVoice, useVoice } from './store';
 import { useUserAudio, userAudioOf } from './userAudio';
+import { boardSound, isCustomSound, playBoardSound, useBoard } from './soundboard';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
@@ -1167,6 +1168,21 @@ function tickSpeaking() {
 // Eventos do socket
 // ---------------------------------------------------------------------------
 
+/** Mostra por uns segundos o emoji do som em quem tocou (quadro e lista do canal). */
+let effectSeq = 0;
+function showEffect(socketId: string, emoji: string) {
+  const key = ++effectSeq;
+  useVoice.setState((s) => ({ effects: { ...s.effects, [socketId]: { emoji, key } } }));
+  window.setTimeout(() => {
+    useVoice.setState((s) => {
+      if (s.effects[socketId]?.key !== key) return s;
+      const effects = { ...s.effects };
+      delete effects[socketId];
+      return { effects };
+    });
+  }, 2600);
+}
+
 function whenConnected(fn: () => void) {
   const { status } = state();
   if (status === 'connected') fn();
@@ -1236,6 +1252,23 @@ export function attachVoiceSocket(socket: Socket) {
       const name = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId)?.name;
       if (state().channelId === channelId) toast(`Um moderador moveu você para ${name ?? 'outro canal'}.`);
     });
+  });
+  // Painel de sons: alguém da chamada (ou eu) tocou um efeito.
+  socket.on('voice:sound', ({ socketId, userId, soundId }: { socketId: string; userId: string; soundId: string }) => {
+    if (state().status !== 'connected' || typeof soundId !== 'string') return;
+    // Padrão (sintetizado) ou enviado ao servidor (tem emoji e volume próprios).
+    const custom = isCustomSound(soundId)
+      ? useApp.getState().details[state().serverId ?? '']?.sounds?.find((s) => s.id === soundId)
+      : undefined;
+    const builtin = custom ? undefined : boardSound(soundId);
+    if (!builtin && !isCustomSound(soundId)) return;
+    const ua = userAudioOf(useUserAudio.getState(), userId);
+    // Silenciei essa pessoa: nem o som nem o efeito.
+    if (ua.muted) return;
+    if (!state().deafened && !state().serverDeafened) {
+      playBoardSound(soundId, useBoard.getState().volume * ua.volume * (custom?.volume ?? 1));
+    }
+    showEffect(socketId, builtin?.emoji ?? custom?.emoji ?? '🔊');
   });
   socket.on('voice:signal', ({ from, data }: { from: string; data: SignalData }) => {
     if (!from || !data) return;

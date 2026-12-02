@@ -32,6 +32,7 @@ export const Perm = {
   VIEW_AUDIT_LOG: 1 << 22,
   PIN_MESSAGES: 1 << 23,
   MANAGE_EMOJIS: 1 << 24,
+  MANAGE_SOUNDS: 1 << 25,
 } as const;
 
 /** O que sobra para quem está de castigo: só ver os canais (espelho do servidor). */
@@ -54,7 +55,8 @@ export const CHANNEL_PERMISSIONS =
   Perm.ATTACH_FILES |
   Perm.CONNECT |
   Perm.SPEAK |
-  Perm.VIDEO;
+  Perm.VIDEO |
+  Perm.MANAGE_SOUNDS;
 
 export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: string; detail: string }[] }[] = [
   {
@@ -148,6 +150,11 @@ export const PERMISSION_GROUPS: { title: string; items: { flag: number; label: s
       { flag: Perm.CONNECT, label: 'Conectar', detail: 'Entrar nos canais de voz.' },
       { flag: Perm.SPEAK, label: 'Falar', detail: 'Usar o microfone nas chamadas.' },
       { flag: Perm.VIDEO, label: 'Vídeo e transmissão', detail: 'Ligar a câmera e transmitir a tela.' },
+      {
+        flag: Perm.MANAGE_SOUNDS,
+        label: 'Gerenciar sons',
+        detail: 'Enviar, editar e apagar sons do painel de sons. No cargo vale para o servidor todo; liberado num canal, só para os sons daquele canal.',
+      },
     ],
   },
 ];

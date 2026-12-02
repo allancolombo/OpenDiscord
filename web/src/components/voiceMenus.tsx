@@ -1,0 +1,205 @@
+/**
+ * Menus da chamada que abrem a partir de botões (padrão do Discord): "▾" do
+ * microfone, supressão de ruído, "…" e o painel de sons. Usam o menu de contexto
+ * do app (posição, Esc, clique fora), com conteúdo próprio onde precisa.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { Check, Headphones, HeadphoneOff, Settings2, Upload, Volume2 } from 'lucide-react';
+import { can, myAccess, Perm } from '../permissions';
+import { DM_SERVER, openModal, useApp } from '../state';
+import type { CustomSound } from '../types';
+import { cls } from '../util';
+import { canPickOutput, deviceLabel, listDevices } from '../voice/devices';
+import { setDevice, setNoiseMode, toggleDeafen } from '../voice/engine';
+import { NOISE_MODES } from '../voice/settings';
+import {
+  BOARD_COOLDOWN_MS,
+  BOARD_SOUNDS,
+  playBoardSound,
+  preloadSounds,
+  sendBoardSound,
+  setBoardVolume,
+  useBoard,
+} from '../voice/soundboard';
+import { useVoice } from '../voice/store';
+import { closeContextMenu, openMenuAt, type MenuEntry } from './ContextMenu';
+
+const section = (key: string, text: string): MenuEntry => ({ key, content: <div className="menu-section">{text}</div> });
+const mark = (on: boolean) => (on ? <Check size={15} /> : <span className="menu-check-space" />);
+
+function noiseEntries(): MenuEntry[] {
+  const { noise } = useVoice.getState();
+  return NOISE_MODES.map((m) => ({ label: m.label, icon: mark(noise === m.id), onClick: () => void setNoiseMode(m.id) }));
+}
+
+/** Supressão de ruído (botão de ondas no painel "Voz conectada"). */
+export function openNoiseMenu(anchor: HTMLElement) {
+  const current = NOISE_MODES.find((m) => m.id === useVoice.getState().noise);
+  openMenuAt(
+    anchor,
+    [...noiseEntries(), 'sep', { key: 'noise-detail', content: <p className="menu-note">{current?.detail}</p> }],
+    'Supressão de ruído',
+  );
+}
+
+/** "▾" do microfone: entrada, saída, supressão de ruído e as configurações. */
+export async function openMicMenu(anchor: HTMLElement) {
+  const lists = await listDevices().catch(() => null);
+  const { inputDevice, outputDevice } = useVoice.getState();
+  const devices = (kind: 'input' | 'output', list: MediaDeviceInfo[], current: string, fallback: string): MenuEntry[] => [
+    { label: 'Padrão do sistema', icon: mark(!current), onClick: () => void setDevice(kind, '') },
+    ...list.map((d, i) => ({ label: deviceLabel(d, i, fallback), icon: mark(current === d.deviceId), onClick: () => void setDevice(kind, d.deviceId) })),
+  ];
+  openMenuAt(
+    anchor,
+    [
+      section('in', 'Dispositivo de entrada'),
+      ...devices('input', lists?.input ?? [], inputDevice, 'Microfone'),
+      canPickOutput() && 'sep',
+      canPickOutput() && section('out', 'Dispositivo de saída'),
+      ...(canPickOutput() ? devices('output', lists?.output ?? [], outputDevice, 'Saída') : []),
+      'sep',
+      section('noise', 'Supressão de ruído'),
+      ...noiseEntries(),
+      'sep',
+      { label: 'Configurações de voz', icon: <Settings2 size={15} />, onClick: () => openModal({ type: 'voiceSettings' }) },
+    ],
+    'Microfone',
+  );
+}
+
+/** "…" da barra da chamada: o que não cabe nos botões. */
+export function openMoreMenu(anchor: HTMLElement) {
+  const { deafened, serverDeafened } = useVoice.getState();
+  const deaf = deafened || serverDeafened;
+  openMenuAt(anchor, [
+    { label: deaf ? 'Ativar áudio' : 'Ensurdecer', icon: deaf ? <Headphones size={15} /> : <HeadphoneOff size={15} />, onClick: toggleDeafen },
+    'sep',
+    { label: 'Configurações de voz e vídeo', icon: <Settings2 size={15} />, onClick: () => openModal({ type: 'voiceSettings' }) },
+  ]);
+}
+
+/** Painel de sons (efeitos para todos da chamada). */
+export function openSoundboard(anchor: HTMLElement) {
+  openMenuAt(anchor, [{ key: 'board', content: <SoundboardPanel /> }], 'Painel de sons');
+}
+
+interface PanelSound {
+  id: string;
+  name: string;
+  emoji: string;
+  /** volume do próprio som (os enviados têm ajuste) */
+  volume: number;
+}
+
+function SoundboardPanel() {
+  const volume = useBoard((s) => s.volume);
+  const { serverId, channelId, blocked } = useVoice(
+    useShallow((s) => ({
+      serverId: s.serverId,
+      channelId: s.channelId,
+      blocked: s.status !== 'connected' || s.serverMuted || s.serverDeafened,
+    })),
+  );
+  const details = useApp((s) => (serverId ? s.details[serverId] : undefined));
+  const [cooling, setCooling] = useState(false);
+
+  // Sons enviados: os deste canal e os do servidor todo (de canais que vejo).
+  const { here, server } = useMemo(() => {
+    const visible = new Set(details?.channels.map((c) => c.id));
+    const toPanel = (s: CustomSound): PanelSound => ({ id: s.id, name: s.name, emoji: s.emoji ?? '🔊', volume: s.volume });
+    const list = (details?.sounds ?? []).filter((s) => !s.channelId || visible.has(s.channelId));
+    return {
+      here: list.filter((s) => s.channelId && s.channelId === channelId).map(toPanel),
+      server: list.filter((s) => !s.channelId).map(toPanel),
+    };
+  }, [details, channelId]);
+  const builtins: PanelSound[] = BOARD_SOUNDS.map((s) => ({ ...s, volume: 1 }));
+
+  useEffect(() => preloadSounds([...here, ...server].map((s) => s.id)), [here, server]);
+
+  // Adicionar som: quem gerencia os sons deste canal (ou do servidor todo).
+  const inServer = !!serverId && serverId !== DM_SERVER;
+  const canManage =
+    inServer && (can(myAccess(serverId, channelId), Perm.MANAGE_SOUNDS) || can(myAccess(serverId), Perm.MANAGE_SOUNDS));
+
+  const send = async (id: string) => {
+    if (cooling) return;
+    setCooling(true);
+    const ok = await sendBoardSound(id);
+    window.setTimeout(() => setCooling(false), ok ? BOARD_COOLDOWN_MS : 0);
+  };
+
+  const grid = (list: PanelSound[]) => (
+    <div className="board-grid">
+      {list.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          className={cls('board-btn', cooling && 'cooling')}
+          disabled={blocked}
+          onClick={() => void send(s.id)}
+          // Botão direito: ouvir só você, sem tocar para a chamada.
+          onContextMenu={(e) => {
+            e.preventDefault();
+            playBoardSound(s.id, useBoard.getState().volume * s.volume);
+          }}
+          title={`${s.name}: clique para todos ouvirem, botão direito para ouvir só você`}
+        >
+          <span className="board-emoji" aria-hidden>
+            {s.emoji}
+          </span>
+          <span className="board-name">{s.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="board">
+      <div className="board-scroll">
+        {here.length > 0 && (
+          <>
+            <div className="menu-section">Deste canal</div>
+            {grid(here)}
+          </>
+        )}
+        {server.length > 0 && (
+          <>
+            <div className="menu-section">Do servidor</div>
+            {grid(server)}
+          </>
+        )}
+        {(here.length > 0 || server.length > 0) && <div className="menu-section">Padrão</div>}
+        {grid(builtins)}
+      </div>
+      {canManage && (
+        <button
+          type="button"
+          className="btn ghost sm board-manage"
+          onClick={() => {
+            closeContextMenu();
+            openModal({ type: 'sounds', serverId: serverId!, channelId });
+          }}
+        >
+          <Upload size={15} /> Adicionar ou gerenciar sons
+        </button>
+      )}
+      <p className="menu-note">Clique para todos da chamada ouvirem. Botão direito: ouvir só você.</p>
+      <label className="board-volume" title="Volume dos sons que você ouve">
+        <Volume2 size={15} aria-hidden />
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={Math.round(volume * 100)}
+          aria-label="Volume do painel de sons"
+          onChange={(e) => setBoardVolume(Number(e.target.value) / 100)}
+        />
+        <span className="dim small">{Math.round(volume * 100)}%</span>
+      </label>
+    </div>
+  );
+}

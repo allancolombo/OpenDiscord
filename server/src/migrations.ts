@@ -596,4 +596,26 @@ CREATE TABLE notification_prefs (
       ALTER TABLE users ADD COLUMN deleted_at BIGINT;
     `,
   },
+  {
+    version: 38,
+    name: 'sons do painel por servidor e canal',
+    sql: `
+      -- Sons enviados para o painel de sons. O id é o da mídia (o áudio fica em media).
+      -- channel_id NULL = vale no servidor todo; senão, só naquele canal de voz.
+      CREATE TABLE sounds (
+        id          TEXT PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,
+        server_id   TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        channel_id  TEXT REFERENCES channels(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        emoji       TEXT,
+        volume      REAL NOT NULL DEFAULT 1,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at  BIGINT NOT NULL
+      );
+      CREATE INDEX sounds_server_idx ON sounds (server_id, created_at);
+      -- Gerenciar sons (1 << 25) vai para quem já gerencia o servidor.
+      UPDATE roles SET permissions = permissions | 33554432 WHERE permissions & 2 <> 0;
+    `,
+  },
 ];

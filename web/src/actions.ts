@@ -13,6 +13,7 @@ import type {
   ChosenStatus,
   CustomStatus,
   CustomEmoji,
+  CustomSound,
   Privacy,
   UserProfile,
   Presence,
@@ -392,6 +393,9 @@ function wireSocket(socket: Socket) {
 
   socket.on('server:added', (s: ServerSummary) => addServerLocal(s));
   socket.on('server:update', (s: ServerSummary) => applyServerUpdate(s));
+  socket.on('sounds:update', ({ serverId, sounds }: { serverId: string; sounds: CustomSound[] }) =>
+    updateDetails(serverId, (d) => ({ ...d, sounds })),
+  );
   socket.on('emojis:update', ({ serverId, emojis }: { serverId: string; emojis: CustomEmoji[] }) =>
     updateDetails(serverId, (d) => ({ ...d, emojis })),
   );
@@ -1842,6 +1846,46 @@ export async function renameEmoji(emoji: CustomEmoji, name: string) {
 export async function deleteEmoji(emoji: CustomEmoji) {
   await api(`/emojis/${emoji.id}`, { method: 'DELETE' });
   updateDetails(emoji.serverId, (d) => ({ ...d, emojis: (d.emojis ?? []).filter((e) => e.id !== emoji.id) }));
+}
+
+// ---------------------------------------------------------------------------
+// Sons do painel de sons (por servidor e por canal)
+// ---------------------------------------------------------------------------
+
+export interface SoundMeta {
+  name: string;
+  emoji: string | null;
+  /** null = servidor todo */
+  channelId: string | null;
+  volume: number;
+}
+
+const putSound = (sound: CustomSound) =>
+  updateDetails(sound.serverId, (d) => ({ ...d, sounds: [...(d.sounds ?? []).filter((s) => s.id !== sound.id), sound] }));
+
+/** Envia o áudio (bytes crus) com os dados do som na URL, como os emojis. */
+export async function uploadSound(serverId: string, file: Blob, meta: SoundMeta, durationMs: number) {
+  const qs = new URLSearchParams({
+    name: meta.name,
+    emoji: meta.emoji ?? '',
+    channelId: meta.channelId ?? '',
+    volume: String(meta.volume),
+    durationMs: String(Math.round(durationMs)),
+  });
+  const sound = await api<CustomSound>(`/servers/${serverId}/sounds?${qs}`, { method: 'POST', file });
+  putSound(sound);
+  return sound;
+}
+
+export async function updateSound(sound: CustomSound, patch: Partial<SoundMeta>) {
+  const updated = await api<CustomSound>(`/sounds/${sound.id}`, { method: 'PATCH', body: patch });
+  putSound(updated);
+  return updated;
+}
+
+export async function deleteSound(sound: CustomSound) {
+  await api(`/sounds/${sound.id}`, { method: 'DELETE' });
+  updateDetails(sound.serverId, (d) => ({ ...d, sounds: (d.sounds ?? []).filter((s) => s.id !== sound.id) }));
 }
 
 // ---------------------------------------------------------------------------
