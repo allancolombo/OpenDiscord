@@ -10,7 +10,7 @@ import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, R
  */
 export const DM_SERVER = '@me';
 
-export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit';
+export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit' | 'webhooks';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }
@@ -30,6 +30,11 @@ export type ModalState =
   /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
   | { type: 'group'; channelId?: string; preselect?: string[] }
   | { type: 'folder'; folderId: string }
+  /** I3: troca rápida (Ctrl+K) e lista de atalhos (Ctrl+/) */
+  | { type: 'quickSwitcher' }
+  | { type: 'shortcuts' }
+  /** I4/I5 */
+  | { type: 'appearance' }
   | {
       type: 'confirm';
       title: string;

@@ -626,4 +626,28 @@ CREATE TABLE notification_prefs (
       ALTER TABLE servers ADD COLUMN sound_max_ms INTEGER NOT NULL DEFAULT 10000;
     `,
   },
+  {
+    version: 40,
+    name: 'webhooks de entrada',
+    sql: `
+      CREATE TABLE webhooks (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        avatar_url TEXT,
+        token_hash TEXT NOT NULL,
+        created_at BIGINT NOT NULL,
+        window_at BIGINT NOT NULL DEFAULT 0,
+        window_count INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX webhooks_channel_idx ON webhooks (channel_id);
+      ALTER TABLE messages ALTER COLUMN author_id DROP NOT NULL;
+      ALTER TABLE messages ADD COLUMN webhook_id TEXT;
+      ALTER TABLE messages ADD COLUMN webhook_name TEXT;
+      ALTER TABLE messages ADD COLUMN webhook_avatar_url TEXT;
+      ALTER TABLE messages ADD CONSTRAINT message_author_check CHECK (
+        author_id IS NOT NULL OR (webhook_id IS NOT NULL AND webhook_name IS NOT NULL)
+      );
+    `,
+  },
 ];

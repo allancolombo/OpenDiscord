@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { create } from 'zustand';
 import { cls } from '../util';
+import { uiZoom } from '../appearance';
 
 export type MenuEntry =
   | { label: string; icon?: ReactNode; onClick: () => void; danger?: boolean; hint?: string }
@@ -111,14 +112,24 @@ export function ContextMenuHost() {
   // Mantém o menu dentro da tela.
   useLayoutEffect(() => {
     if (!open || !ref.current) return setPos(null);
+    // Com a escala da interface (I4), as coordenadas do mouse estão em pixels da tela.
+    const z = uiZoom();
     const r = ref.current.getBoundingClientRect();
-    const left = Math.max(8, Math.min(open.x, window.innerWidth - r.width - 8));
+    const x = open.x / z;
+    const y = open.y / z;
+    const w = r.width / z;
+    const h = r.height / z;
+    const vw = window.innerWidth / z;
+    const vh = window.innerHeight / z;
+    const left = Math.max(8, Math.min(x, vw - w - 8));
     let top: number;
     if (open.anchor) {
       const a = open.anchor.getBoundingClientRect();
-      top = a.top - r.height - 8 >= 8 ? a.top - r.height - 8 : Math.min(a.bottom + 8, window.innerHeight - r.height - 8);
+      const at = a.top / z;
+      const ab = a.bottom / z;
+      top = at - h - 8 >= 8 ? at - h - 8 : Math.min(ab + 8, vh - h - 8);
     } else {
-      top = open.y + r.height + 8 > window.innerHeight ? Math.max(8, open.y - r.height) : open.y;
+      top = y + h + 8 > vh ? Math.max(8, y - h) : y;
     }
     setPos({ left, top: Math.max(8, top) });
     setFocus(-1);
@@ -178,7 +189,7 @@ export function ContextMenuHost() {
       role="menu"
       aria-label={open.title ?? 'Ações'}
       tabIndex={-1}
-      style={pos ? { left: pos.left, top: pos.top } : { left: open.x, top: open.y, visibility: 'hidden' }}
+      style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {

@@ -6,6 +6,9 @@
 import { newId, q } from './db.js';
 
 export type AuditAction =
+  | 'webhook.create'
+  | 'webhook.rotate'
+  | 'webhook.delete'
   | 'server.update'
   | 'server.icon'
   | 'server.invite'
@@ -27,6 +30,7 @@ export type AuditAction =
   | 'member.disconnect'
   | 'message.delete'
   | 'message.bulk_delete'
+  | 'message.attachment_delete'
   | 'message.reactions_clear'
   | 'message.pin'
   | 'message.unpin'
@@ -44,7 +48,7 @@ export type AuditAction =
   | 'invite.delete';
 
 export interface AuditTarget {
-  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'sound' | 'rule' | 'invite';
+  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'sound' | 'rule' | 'invite' | 'webhook';
   id: string | null;
   name?: string | null;
 }

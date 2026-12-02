@@ -1,4 +1,6 @@
 :root {
+  /* Moldura das fotos de perfil: quadrada com cantos arredondados. */
+  --avatar-radius: 28%;
   --bg-rail: #0c0e13;
   --bg-side: #12151c;
   --bg-main: #181c25;
@@ -830,7 +832,7 @@ p {
 .avatar {
   position: relative;
   flex-shrink: 0;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   display: inline-grid;
   place-items: center;
   color: #fff;
@@ -961,7 +963,8 @@ p {
   color: var(--text-3);
 }
 .msg-content {
-  color: #dfe3ec;
+  color: var(--msg-text, #dfe3ec);
+  font-size: var(--chat-font, 15px);
   overflow-wrap: anywhere;
 }
 .msg-text {
@@ -1892,9 +1895,12 @@ p {
   overflow: visible;
 }
 .avatar > img {
+  /* Preenche a moldura e recorta o excesso: imagens que não são quadradas não vazam. */
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   object-fit: cover;
   display: block;
 }
@@ -1942,7 +1948,7 @@ p {
 .profile-photo-busy {
   position: absolute;
   inset: 0;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   display: grid;
   place-items: center;
   background: rgba(0, 0, 0, 0.55);
@@ -1979,7 +1985,7 @@ p {
 }
 .msg-avatar {
   display: block;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
 }
 .msg-avatar:disabled,
 .msg-author:disabled {
@@ -3819,7 +3825,7 @@ button.channel {
   min-width: 340px;
 }
 .incoming-ring {
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   animation: ring-pulse 1.2s ease-out infinite;
 }
 @keyframes ring-pulse {
@@ -4998,7 +5004,7 @@ img.emoji-footer-big.custom {
 .group-avatar {
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   overflow: hidden;
   background: var(--accent-fill);
   color: #fff;
@@ -5532,7 +5538,7 @@ img.emoji-footer-big.custom {
 .invite-avatar-empty {
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--avatar-radius);
   background: var(--bg-input);
 }
 
@@ -6522,4 +6528,256 @@ img.emoji-footer-big.custom {
   margin-left: auto;
   font-size: 11px;
   color: var(--text-3);
+}
+/* B1: integrações por canal. */
+.webhooks-tab { display: grid; gap: 16px; }
+.webhook-form { display: grid; gap: 12px; }
+.webhook-form input, .webhook-form select, .webhook-secret input { width: 100%; min-width: 0; }
+.webhook-secret { padding: 16px; border: 1px solid var(--accent, #7c5cff); border-radius: 8px; display: grid; gap: 12px; }
+.webhook-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.webhook-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.webhook-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border, #343440); }
+.webhook-badge { font-size: 9px; font-weight: 700; padding: 2px 4px; border-radius: 3px; background: #5b8cff; color: #fff; }
+
+/* I3: troca rápida e atalhos */
+.qs-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 16px;
+}
+.qs-list {
+  margin-top: 10px;
+  max-height: 340px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.qs-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--text-2);
+  text-align: left;
+}
+.qs-item.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.qs-item.unread .qs-label {
+  color: var(--text);
+  font-weight: 700;
+}
+.qs-label {
+  min-width: 0;
+}
+.qs-where {
+  margin-left: auto;
+  max-width: 45%;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.qs-empty {
+  padding: 12px 4px;
+}
+.qs-hint kbd,
+.shortcuts-table kbd {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-input);
+  font-size: 12px;
+}
+.shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.shortcuts-table td {
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+}
+.shortcuts-table td:first-child {
+  white-space: nowrap;
+  width: 1%;
+  padding-right: 16px;
+}
+
+/* ---------------------------------------------------------------------------
+   I4: aparência
+   --------------------------------------------------------------------------- */
+:root[data-theme='light'] {
+  --bg-rail: #e3e6ec;
+  --bg-side: #eef0f4;
+  --bg-main: #ffffff;
+  --bg-elev: #ffffff;
+  --bg-input: #e9ecf1;
+  --bg-hover: rgba(15, 20, 30, 0.05);
+  --bg-active: rgba(15, 20, 30, 0.09);
+  --bg-stage: #dfe2e8;
+  --border: rgba(15, 20, 30, 0.12);
+  --text: #11151c;
+  --text-2: #3d4554;
+  --text-3: #687183;
+  --accent-soft: rgba(124, 92, 255, 0.14);
+  --msg-text: #1d222b;
+  --green: #1f9d68;
+  --yellow: #b7790f;
+  color-scheme: light;
+}
+:root[data-theme='light'] .msg-content code,
+:root[data-theme='light'] .msg-content pre {
+  background: #f2f4f7;
+}
+:root[data-theme='light'] .context-menu,
+:root[data-theme='light'] .menu {
+  box-shadow: 0 12px 32px rgba(15, 20, 30, 0.18);
+}
+
+/* Compacto: menos espaço entre as mensagens */
+:root[data-density='compact'] .msg {
+  margin-top: 4px;
+  padding-top: 1px;
+  padding-bottom: 1px;
+  gap: 10px;
+}
+:root[data-density='compact'] .msg.grouped {
+  margin-top: 0;
+}
+:root[data-density='compact'] .msg-gutter .avatar {
+  width: 24px !important;
+  height: 24px !important;
+  font-size: 10px !important;
+}
+:root[data-density='compact'] .msg-gutter {
+  width: 24px;
+}
+
+/* ---------------------------------------------------------------------------
+   I5: acessibilidade
+   --------------------------------------------------------------------------- */
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+:root[data-reduce-motion] .avatar.gif.animate:not(:hover) .av-anim {
+  display: none;
+}
+:root[data-reduce-motion] .avatar.gif.animate:not(:hover) .av-still {
+  display: block;
+}
+:root[data-high-contrast] {
+  --text-2: var(--text);
+  --text-3: #c3cad8;
+  --border: rgba(255, 255, 255, 0.35);
+  --msg-text: #ffffff;
+}
+:root[data-high-contrast][data-theme='light'] {
+  --text-3: #2a303b;
+  --border: rgba(0, 0, 0, 0.45);
+  --msg-text: #000000;
+}
+:root[data-high-contrast] :focus-visible {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+:root[data-underline-links] .msg-content a {
+  text-decoration: underline;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.appearance-sample {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-input);
+}
+.zoom-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.choice-list.three {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+@media (max-width: 640px) {
+  .choice-list.three {
+    grid-template-columns: 1fr;
+  }
+}
+:root[data-theme='light'] .btn.ghost:hover:not(:disabled),
+:root[data-theme='light'] .pill-btn:hover:not(:disabled) {
+  background: #d9dde5;
+}
+:root[data-theme='light'] .voice-panel,
+:root[data-theme='light'] .user-panel {
+  background: var(--bg-rail);
+}
+:root[data-theme='light'] .toast {
+  background: #2a3040;
+  color: #fff;
+}
+
+/* Escala da interface: o app inteiro cresce ou diminui e continua cabendo na janela. */
+:root[data-zoomed] #root {
+  zoom: var(--zoom);
+  width: calc(100vw / var(--zoom));
+  height: calc(100vh / var(--zoom));
+}
+:root[data-zoomed] {
+  overflow: hidden;
+}
+:root[data-zoomed] .app {
+  height: 100% !important;
+}
+
+/* Apagar imagem/anexo de uma mensagem */
+.attachment-wrap {
+  position: relative;
+}
+.attachment-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.attachment-wrap:hover .attachment-remove,
+.attachment-remove:focus-visible {
+  opacity: 1;
+}
+.attachment-remove:hover {
+  background: var(--red);
+}
+@media (hover: none) {
+  .attachment-remove {
+    opacity: 1;
+  }
 }

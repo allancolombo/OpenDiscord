@@ -1791,6 +1791,13 @@ export function releaseUnread(channelId: string) {
   markRead(channelId);
 }
 
+/** Apaga um anexo (imagem, vídeo, arquivo) de uma mensagem; se ela ficar vazia, some inteira. */
+export async function removeAttachment(message: Message, attachmentId: string) {
+  const res = await api<Message | { deleted: true }>(`/messages/${message.id}/attachments/${attachmentId}`, { method: 'DELETE' });
+  if ('deleted' in res) return;
+  applyMessageUpdate(normalizeMessage(res));
+}
+
 /** I2: marca um canal como lido até a mensagem mais nova (pelo menu de contexto). */
 export async function markChannelRead(channelId: string) {
   useApp.setState((s) => {
