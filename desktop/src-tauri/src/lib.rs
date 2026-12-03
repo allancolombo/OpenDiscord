@@ -10,6 +10,8 @@ mod exe_icon;
 mod hotkeys;
 #[cfg(windows)]
 mod overlay;
+#[cfg(windows)]
+mod titlebar;
 #[cfg(desktop)]
 mod updater;
 
@@ -53,10 +55,11 @@ const PAGE_FLAG: &str = "window.__CONCORD_DESKTOP__ = true; window.__CONCORD_OAU
 const PAGE_FLAG: &str = "window.__CONCORD_ANDROID__ = true;";
 
 /// Tamanho, posição e maximizado são lembrados; a visibilidade não
-/// (senão quem saiu pela bandeja abriria com a janela escondida).
+/// (senão quem saiu pela bandeja abriria com a janela escondida), nem a moldura
+/// (no Windows quem decide é a barra de título da página, ver titlebar.rs).
 #[cfg(desktop)]
 fn window_state_flags() -> StateFlags {
-    StateFlags::all() - StateFlags::VISIBLE
+    StateFlags::all() - StateFlags::VISIBLE - StateFlags::DECORATIONS
 }
 
 pub(crate) fn server_url() -> Url {
@@ -128,6 +131,14 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(if title.trim().is_empty() { "Concord" } else { &title });
         });
+    // Sem a moldura branca do Windows: a página desenha a barra de título escura (titlebar.rs).
+    // Redimensionar pelas bordas continua funcionando (o Tauri cuida disso em janelas sem moldura).
+    #[cfg(windows)]
+    let builder = builder
+        .decorations(false)
+        .shadow(true)
+        .initialization_script(titlebar::PAGE_FLAG)
+        .on_page_load(|window, payload| titlebar::on_page_load(&window, payload.event()));
     let window = builder
         // A página sabe que está no app (e não mostra o convite "baixe o app para Windows").
         .initialization_script(PAGE_FLAG)
@@ -152,6 +163,9 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
         let origin = server.origin();
         let _ = window.with_webview(move |webview| windows_permissions::install(webview, origin));
     }
+
+    #[cfg(windows)]
+    titlebar::style(&window);
 
     #[cfg(desktop)]
     {
@@ -229,7 +243,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -253,7 +267,14 @@ pub fn run() {
                     .permission("allow-idle-state")
                     .permission("allow-capture-sources")
                     .permission("allow-capture-start")
-                    .permission("allow-capture-stop"),
+                    .permission("allow-capture-stop")
+                    // Barra de título própria: arrastar, clique duplo para maximizar e os botões da janela.
+                    .permission("allow-titlebar-ready")
+                    .permission("core:window:allow-start-dragging")
+                    .permission("core:window:allow-minimize")
+                    .permission("core:window:allow-toggle-maximize")
+                    .permission("core:window:allow-is-maximized")
+                    .permission("core:window:allow-close"),
             )?;
             #[cfg(windows)]
             overlay::load_setting(handle);
