@@ -9,13 +9,16 @@ publish = false
 name = "Concord"
 path = "src/main.rs"
 
+# O Android carrega o app como biblioteca (libconcord_lib.so); o Windows usa o executável acima.
+[lib]
+name = "concord_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
-tauri-plugin-single-instance = "2"
-tauri-plugin-window-state = "2"
 tauri-plugin-opener = "2"
 url = "2"
 serde = { version = "1", features = ["derive"] }
@@ -25,8 +28,12 @@ base64 = "0.22"
 # Transmissão de tela nativa: quadros em JPEG por um WebSocket local.
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
-tauri-plugin-updater = "2"
 
+# Só no computador: uma instância, lembrar a janela e atualização automática.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"

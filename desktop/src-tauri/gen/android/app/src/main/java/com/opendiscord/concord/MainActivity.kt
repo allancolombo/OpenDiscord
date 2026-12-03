@@ -1,0 +1,53 @@
+package com.opendiscord.concord
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import androidx.activity.enableEdgeToEdge
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+
+class MainActivity : TauriActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    // Sons de entrar/sair e de mensagem nova tocam sem precisar de um toque antes (como no desktop).
+    webView.settings.mediaPlaybackRequiresUserGesture = false
+    // A página avisa quando entra e sai de uma chamada (window.ConcordAndroid.setInCall).
+    webView.addJavascriptInterface(Bridge(), "ConcordAndroid")
+  }
+
+  override fun onDestroy() {
+    CallService.stop(this)
+    super.onDestroy()
+  }
+
+  /** Chamado pela página do servidor (a janela só navega nele). */
+  inner class Bridge {
+    @JavascriptInterface
+    fun setInCall(inCall: Boolean, title: String?) {
+      runOnUiThread {
+        if (inCall) {
+          askNotificationPermission()
+          CallService.start(this@MainActivity, title)
+        } else {
+          CallService.stop(this@MainActivity)
+        }
+      }
+    }
+  }
+
+  /** Android 13+: sem esta permissão o aviso "Em chamada" não aparece (a chamada segue mesmo assim). */
+  private fun askNotificationPermission() {
+    if (Build.VERSION.SDK_INT < 33) return
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+  }
+}

@@ -4,4 +4,4 @@ server/data/
 .env
 *.log
 target/
-desktop/src-tauri/gen/
+desktop/src-tauri/gen/schemas/
