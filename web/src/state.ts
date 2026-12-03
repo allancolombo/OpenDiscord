@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { readLocal } from './util';
 import type { MobilePane } from './mobile';
 import type { SearchParams } from './actions';
-import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
+import type { AccountEmail, Attachment, ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
 
 /**
  * As conversas privadas (D1) vivem num "servidor" local com este id: assim o chat,
@@ -11,6 +11,9 @@ import type { AccountEmail, ChannelType, ChosenStatus, DirectMessage, Message, R
 export const DM_SERVER = '@me';
 
 export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit' | 'webhooks';
+
+/** Abas das configurações de voz, vídeo, sons e notificações. */
+export type VoiceSettingsTab = 'voice' | 'video' | 'sounds' | 'notifications' | 'desktop';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }
@@ -23,7 +26,7 @@ export type ModalState =
   | { type: 'member'; serverId: string; userId: string }
   | { type: 'profile' }
   | { type: 'account' }
-  | { type: 'voiceSettings' }
+  | { type: 'voiceSettings'; tab?: VoiceSettingsTab }
   /** sons do painel de sons do servidor (aberto pelo painel, com o canal da chamada) */
   | { type: 'sounds'; serverId: string; channelId?: string | null }
   | { type: 'customStatus' }
@@ -35,6 +38,8 @@ export type ModalState =
   | { type: 'shortcuts' }
   /** I4/I5 */
   | { type: 'appearance' }
+  /** Visualizador de anexos (imagem, texto, PDF): os da mensagem, abrindo no `index`. */
+  | { type: 'attachment'; items: Attachment[]; index: number }
   | {
       type: 'confirm';
       title: string;

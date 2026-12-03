@@ -4,6 +4,7 @@ import { clearResetParam, forgotPassword, login, register, resetPassword } from 
 import { toast } from '../state';
 import { cls, errorMessage } from '../util';
 import { Logo } from './Logo';
+import { DesktopAppLink } from './DesktopApp';
 
 export function AuthScreen() {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
@@ -108,6 +109,7 @@ export function AuthScreen() {
           </>
         )}
       </form>
+      <DesktopAppLink />
     </div>
   );
 }

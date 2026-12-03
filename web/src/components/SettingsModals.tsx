@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Check, Headphones, ImagePlus, KeyRound, LoaderCircle, LogOut, Mic, Play, Trash } from 'lucide-react';
+import { Bell, Check, Headphones, ImagePlus, KeyRound, LoaderCircle, LogOut, Mic, Monitor, Play, Trash, Video, Volume2 } from 'lucide-react';
 import { loadProfile, logout, removeAvatar, removeBanner, saveProfileDetails, updateProfile, uploadAvatar, uploadBanner } from '../actions';
 import type { UserProfile } from '../types';
 import { pickImageFile } from '../image';
 import { playSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
 import { setDesktopNotifications, useNotify } from '../notify';
-import { closeModal, openModal, toast, useApp } from '../state';
+import { closeModal, openModal, toast, useApp, type VoiceSettingsTab } from '../state';
 import { cls, errorMessage } from '../util';
 import { canPickOutput, deviceLabel, startMicTest, useDevices, type MicTest } from '../voice/devices';
 import { setDevice, setInputMode, setNoiseMode, setPttDelay, setPttKey, setStreamQuality, setVadAuto, setVadThreshold } from '../voice/engine';
@@ -15,6 +15,8 @@ import { setCapturingKey } from '../voice/ptt';
 import { keyLabel, NOISE_MODES, STREAM_PRESETS } from '../voice/settings';
 import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
+import { desktopOverlay, isDesktopApp, OVERLAY_POSITIONS, OVERLAY_SIZES, type OverlaySettings } from './DesktopApp';
+import { Logo } from './Logo';
 import { Modal, useSubmit } from './Modals';
 
 // ---------------------------------------------------------------------------
@@ -217,136 +219,277 @@ export function ProfileModal() {
 // Voz, vídeo e sons
 // ---------------------------------------------------------------------------
 
-export function VoiceSettingsModal() {
-  const { noise, activeNoise, quality, status, screen } = useVoice(
-    useShallow((s) => ({
-      noise: s.noise,
-      activeNoise: s.activeNoise,
-      quality: s.quality,
-      status: s.status,
-      screen: s.screen,
-    })),
-  );
-  const sounds = useSounds();
-  const inCall = status !== 'idle';
+const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode }[] = [
+  { id: 'voice', label: 'Voz', icon: <Mic size={16} /> },
+  { id: 'video', label: 'Vídeo e tela', icon: <Video size={16} /> },
+  { id: 'sounds', label: 'Sons', icon: <Volume2 size={16} /> },
+  { id: 'notifications', label: 'Notificações', icon: <Bell size={16} /> },
+  // Só dentro do app para Windows.
+  { id: 'desktop', label: 'App desktop', icon: <Monitor size={16} /> },
+];
 
+export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: VoiceSettingsTab }) {
+  const tabs = VOICE_TABS.filter((t) => t.id !== 'desktop' || isDesktopApp());
+  const [tab, setTab] = useState<VoiceSettingsTab>(tabs.some((t) => t.id === initialTab) ? initialTab : 'voice');
   return (
-    <Modal title="Voz, vídeo, sons e notificações" subtitle="As mudanças valem na hora, inclusive no meio da chamada.">
-      <DeviceSettings />
-      <InputModeSettings />
-
-      <div className="field">
-        <span>Supressão de ruído do microfone</span>
-        <div className="choice-list">
-          {NOISE_MODES.map((m) => (
+    <Modal title="Configurações" subtitle="As mudanças valem na hora, inclusive no meio da chamada." wide className="tabbed">
+      <div className="settings-layout">
+        <nav className="settings-nav" role="tablist" aria-label="Seções das configurações">
+          {tabs.map((t) => (
             <button
-              key={m.id}
+              key={t.id}
               type="button"
-              className={cls('choice', noise === m.id && 'active')}
-              onClick={() => void setNoiseMode(m.id)}
+              role="tab"
+              aria-selected={tab === t.id}
+              className={cls('settings-tab with-icon', tab === t.id && 'active')}
+              onClick={() => setTab(t.id)}
             >
-              <span>
-                <strong>{m.label}</strong>
-                <small>{m.detail}</small>
-              </span>
-              {noise === m.id && <Check size={18} className="choice-check" />}
+              {t.icon}
+              {t.label}
             </button>
           ))}
+        </nav>
+        <div className="settings-body" role="tabpanel">
+          {tab === 'voice' && (
+            <>
+              <DeviceSettings kinds={['input', 'output']} />
+              <InputModeSettings />
+              <NoiseSettings />
+            </>
+          )}
+          {tab === 'video' && (
+            <>
+              <DeviceSettings kinds={['camera']} />
+              <StreamQualitySettings />
+            </>
+          )}
+          {tab === 'sounds' && <SoundSettings />}
+          {tab === 'notifications' && <DesktopNotificationSettings />}
+          {tab === 'desktop' && <OverlaySettingsPanel />}
         </div>
-        {inCall && noise === 'ai' && activeNoise && activeNoise !== 'ai' && (
-          <div className="form-error">A IA não carregou neste navegador; o filtro padrão está em uso.</div>
-        )}
-      </div>
-
-      <div className="field">
-        <span>Qualidade da transmissão de tela</span>
-        <div className="choice-list">
-          {STREAM_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={cls('choice', quality === p.id && 'active')}
-              onClick={() => void setStreamQuality(p.id)}
-            >
-              <span>
-                <strong>{p.label}</strong>
-                <small>{p.detail}</small>
-              </span>
-              {quality === p.id && <Check size={18} className="choice-check" />}
-            </button>
-          ))}
-        </div>
-        <p className="field-note">
-          {screen ? 'Aplicado na transmissão em andamento. ' : ''}A mídia vai direto do seu PC para cada pessoa
-          assistindo: com muita gente ou upload fraco, escolha uma qualidade menor.
-        </p>
-      </div>
-
-      <div className="field">
-        <span>Sons</span>
-        <label className="switch-row">
-          <input
-            type="checkbox"
-            checked={sounds.enabled}
-            onChange={(e) => updateSoundSettings({ enabled: e.target.checked })}
-          />
-          <span>
-            <strong>Tocar sons do app</strong>
-            <small>Avisos curtos ao entrar e sair de chamadas, mutar, transmitir e receber mensagens.</small>
-          </span>
-        </label>
-        <div className={cls('sound-settings', !sounds.enabled && 'disabled')}>
-          <label className="volume-row">
-            <span>Volume</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={sounds.volume}
-              disabled={!sounds.enabled}
-              onChange={(e) => updateSoundSettings({ volume: Number(e.target.value) })}
-              onPointerUp={() => playSound('peerJoin')}
-              onKeyUp={() => playSound('peerJoin')}
-            />
-            <span className="volume-value">{Math.round(sounds.volume * 100)}%</span>
-          </label>
-          {SOUND_CATEGORIES.map((c) => (
-            <div key={c.id} className="switch-row">
-              <input
-                id={`sound-${c.id}`}
-                type="checkbox"
-                checked={sounds.categories[c.id]}
-                disabled={!sounds.enabled}
-                onChange={(e) => updateSoundSettings({ categories: { ...sounds.categories, [c.id]: e.target.checked } })}
-              />
-              <label htmlFor={`sound-${c.id}`}>
-                <strong>{c.label}</strong>
-                <small>{c.detail}</small>
-              </label>
-              <button
-                type="button"
-                className="icon-btn xs"
-                title="Ouvir"
-                aria-label={`Ouvir o som de ${c.label}`}
-                disabled={!sounds.enabled}
-                onClick={() => playSound(c.sample, { force: true })}
-              >
-                <Play size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <DesktopNotificationSettings />
-
-      <div className="modal-actions">
-        <button className="btn primary" onClick={closeModal}>
-          Pronto
-        </button>
       </div>
     </Modal>
+  );
+}
+
+/** Ícone flutuante nos jogos (app desktop): liga/desliga e tamanho, gravados no próprio app. */
+function OverlaySettingsPanel() {
+  const [settings, setSettings] = useState<OverlaySettings | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    desktopOverlay.get().then(setSettings, () => setFailed(true));
+  }, []);
+
+  const change = (next: Partial<OverlaySettings>) => {
+    if (!settings) return;
+    const wanted = { ...settings, ...next };
+    setSettings(wanted);
+    desktopOverlay.set(wanted).then(setSettings, (err) => {
+      setSettings(settings);
+      toast(errorMessage(err));
+    });
+  };
+
+  if (failed) {
+    return (
+      <div className="field">
+        <span>Ícone flutuante nos jogos</span>
+        <p className="field-note">Esta versão do app não tem o ícone flutuante. Baixe a versão nova do Concord para Windows.</p>
+      </div>
+    );
+  }
+  if (!settings) {
+    return (
+      <div className="field">
+        <LoaderCircle size={18} className="spin dim" />
+      </div>
+    );
+  }
+  return (
+    <div className="field">
+      <span>Ícone flutuante nos jogos</span>
+      <label className="switch-row">
+        <input type="checkbox" checked={settings.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
+        <span>
+          <strong>Mostrar o ícone do Concord nos jogos</strong>
+          <small>
+            Aparece quando um jogo está em tela cheia, sem tirar o foco do jogo. Clique nele para abrir o Concord.
+            Navegador, vídeo e programas de trabalho não contam como jogo.
+          </small>
+        </span>
+      </label>
+      <div className={cls('overlay-options', !settings.enabled && 'disabled')}>
+        <div className="overlay-option">
+          <span className="overlay-option-title">Posição na tela do jogo</span>
+          <div className="overlay-screen" role="radiogroup" aria-label="Posição do ícone na tela do jogo">
+            <span className="overlay-screen-label" aria-hidden>
+              tela do jogo
+            </span>
+            {OVERLAY_POSITIONS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={settings.position === p.id}
+                aria-label={p.label}
+                title={p.label}
+                className={cls('overlay-spot', `at-${p.id}`, settings.position === p.id && 'active')}
+                disabled={!settings.enabled}
+                onClick={() => change({ position: p.id })}
+              >
+                {settings.position === p.id && <Logo size={11} />}
+              </button>
+            ))}
+          </div>
+          <small className="overlay-option-note">{OVERLAY_POSITIONS.find((p) => p.id === settings.position)?.label}</small>
+        </div>
+        <div className="overlay-option">
+          <span className="overlay-option-title">Tamanho</span>
+          <div className="overlay-sizes" role="radiogroup" aria-label="Tamanho do ícone">
+            {OVERLAY_SIZES.map((size) => (
+              <button
+                key={size}
+                type="button"
+                role="radio"
+                aria-checked={settings.size === size}
+                className={cls('overlay-size', settings.size === size && 'active')}
+                disabled={!settings.enabled}
+                onClick={() => change({ size })}
+              >
+                <span className="overlay-size-stage">
+                  <span className="overlay-preview" style={{ width: size, height: size }}>
+                    <Logo size={Math.round(size * 0.62)} />
+                  </span>
+                </span>
+                <span className="overlay-size-label">{size} px</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <p className="field-note">Também liga e desliga pelo ícone do Concord na bandeja.</p>
+    </div>
+  );
+}
+
+function NoiseSettings() {
+  const { noise, activeNoise, inCall } = useVoice(
+    useShallow((s) => ({ noise: s.noise, activeNoise: s.activeNoise, inCall: s.status !== 'idle' })),
+  );
+  return (
+    <div className="field">
+      <span>Supressão de ruído do microfone</span>
+      <div className="choice-list">
+        {NOISE_MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            className={cls('choice', noise === m.id && 'active')}
+            onClick={() => void setNoiseMode(m.id)}
+          >
+            <span>
+              <strong>{m.label}</strong>
+              <small>{m.detail}</small>
+            </span>
+            {noise === m.id && <Check size={18} className="choice-check" />}
+          </button>
+        ))}
+      </div>
+      {inCall && noise === 'ai' && activeNoise && activeNoise !== 'ai' && (
+        <div className="form-error">A IA não carregou neste navegador; o filtro padrão está em uso.</div>
+      )}
+    </div>
+  );
+}
+
+function StreamQualitySettings() {
+  const { quality, screen } = useVoice(useShallow((s) => ({ quality: s.quality, screen: s.screen })));
+  return (
+    <div className="field">
+      <span>Qualidade da transmissão de tela</span>
+      <div className="choice-list">
+        {STREAM_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className={cls('choice', quality === p.id && 'active')}
+            onClick={() => void setStreamQuality(p.id)}
+          >
+            <span>
+              <strong>{p.label}</strong>
+              <small>{p.detail}</small>
+            </span>
+            {quality === p.id && <Check size={18} className="choice-check" />}
+          </button>
+        ))}
+      </div>
+      <p className="field-note">
+        {screen ? 'Aplicado na transmissão em andamento. ' : ''}A mídia vai direto do seu PC para cada pessoa
+        assistindo: com muita gente ou upload fraco, escolha uma qualidade menor.
+      </p>
+    </div>
+  );
+}
+
+function SoundSettings() {
+  const sounds = useSounds();
+  return (
+    <div className="field">
+      <span>Sons</span>
+      <label className="switch-row">
+        <input
+          type="checkbox"
+          checked={sounds.enabled}
+          onChange={(e) => updateSoundSettings({ enabled: e.target.checked })}
+        />
+        <span>
+          <strong>Tocar sons do app</strong>
+          <small>Avisos curtos ao entrar e sair de chamadas, mutar, transmitir e receber mensagens.</small>
+        </span>
+      </label>
+      <div className={cls('sound-settings', !sounds.enabled && 'disabled')}>
+        <label className="volume-row">
+          <span>Volume</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={sounds.volume}
+            disabled={!sounds.enabled}
+            onChange={(e) => updateSoundSettings({ volume: Number(e.target.value) })}
+            onPointerUp={() => playSound('peerJoin')}
+            onKeyUp={() => playSound('peerJoin')}
+          />
+          <span className="volume-value">{Math.round(sounds.volume * 100)}%</span>
+        </label>
+        {SOUND_CATEGORIES.map((c) => (
+          <div key={c.id} className="switch-row">
+            <input
+              id={`sound-${c.id}`}
+              type="checkbox"
+              checked={sounds.categories[c.id]}
+              disabled={!sounds.enabled}
+              onChange={(e) => updateSoundSettings({ categories: { ...sounds.categories, [c.id]: e.target.checked } })}
+            />
+            <label htmlFor={`sound-${c.id}`}>
+              <strong>{c.label}</strong>
+              <small>{c.detail}</small>
+            </label>
+            <button
+              type="button"
+              className="icon-btn xs"
+              title="Ouvir"
+              aria-label={`Ouvir o som de ${c.label}`}
+              disabled={!sounds.enabled}
+              onClick={() => playSound(c.sample, { force: true })}
+            >
+              <Play size={14} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -377,16 +520,19 @@ function DesktopNotificationSettings() {
   );
 }
 
-function DeviceSettings() {
+type DeviceKind = 'input' | 'output' | 'camera';
+
+/** Escolha de dispositivos: a aba Voz mostra microfone e saída (com o teste), a aba Vídeo a câmera. */
+function DeviceSettings({ kinds }: { kinds: DeviceKind[] }) {
   const devices = useDevices();
   const { inputDevice, outputDevice, cameraDevice } = useVoice(
     useShallow((s) => ({ inputDevice: s.inputDevice, outputDevice: s.outputDevice, cameraDevice: s.cameraDevice })),
   );
-  const showOutput = canPickOutput();
+  const showOutput = kinds.includes('output') && canPickOutput();
 
   const select = (
     label: string,
-    kind: 'input' | 'output' | 'camera',
+    kind: DeviceKind,
     value: string,
     list: MediaDeviceInfo[],
     fallback: string,
@@ -416,11 +562,11 @@ function DeviceSettings() {
         </div>
       )}
       <div className="device-grid">
-        {select('Microfone', 'input', inputDevice, devices.input, 'Microfone')}
+        {kinds.includes('input') && select('Microfone', 'input', inputDevice, devices.input, 'Microfone')}
         {showOutput && select('Saída de áudio', 'output', outputDevice, devices.output, 'Saída')}
-        {select('Câmera', 'camera', cameraDevice, devices.camera, 'Câmera')}
+        {kinds.includes('camera') && select('Câmera', 'camera', cameraDevice, devices.camera, 'Câmera')}
       </div>
-      <MicTestPanel inputId={inputDevice} outputId={outputDevice} />
+      {kinds.includes('input') && <MicTestPanel inputId={inputDevice} outputId={outputDevice} />}
     </div>
   );
 }

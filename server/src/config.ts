@@ -21,6 +21,22 @@ export const UPLOADS_DIR = path.resolve(SERVER_ROOT, process.env.UPLOADS_DIR ?? 
 export const MAX_UPLOAD_MB = Math.max(1, Number(process.env.MAX_UPLOAD_MB ?? 25) || 25);
 
 /**
+ * App desktop para Windows (convite "baixe o app" no navegador). Ou um endereço https onde o
+ * instalador está publicado (ex.: release do GitHub), ou o instalador mais novo (*setup.exe)
+ * dentro de DOWNLOADS_DIR. Sem nenhum dos dois, o convite não aparece.
+ */
+export const DESKTOP_DOWNLOAD_URL = (() => {
+  const raw = process.env.DESKTOP_DOWNLOAD_URL?.trim();
+  if (!raw) return null;
+  try {
+    return new URL(raw).protocol === 'https:' ? raw : null;
+  } catch {
+    return null;
+  }
+})();
+export const DOWNLOADS_DIR = path.resolve(SERVER_ROOT, process.env.DOWNLOADS_DIR ?? 'data/downloads');
+
+/**
  * Conexão com o Postgres, nesta ordem:
  * 1. DATABASE_URL (postgres://usuario:senha@host:5432/banco)
  * 2. variáveis padrão do Postgres (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE)

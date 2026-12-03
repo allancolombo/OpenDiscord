@@ -19,6 +19,7 @@ import { showPane, useMobileNavigation } from './mobile';
 import { cls } from './util';
 import { installShortcuts } from './shortcuts';
 import { ScreenReaderAnnouncer } from './components/AppearanceModal';
+import { DesktopAppBar } from './components/DesktopApp';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -117,6 +118,7 @@ function Shell() {
             <WifiOff size={14} /> Sem conexão com o servidor. Tentando reconectar…
           </div>
         )}
+        <DesktopAppBar />
         {main}
       </main>
       {searching && details ? (

@@ -1,3 +1,9 @@
 fn main() {
-    tauri_build::build()
+    // Comandos do app que a página do servidor pode chamar (liberados em main.rs, na capability
+    // "pagina-do-servidor"): o Tauri gera as permissões allow-<comando>.
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(&["overlay_settings", "set_overlay_settings"])),
+    )
+    .expect("erro no build do Tauri");
 }

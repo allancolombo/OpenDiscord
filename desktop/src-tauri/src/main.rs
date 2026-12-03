@@ -1,8 +1,12 @@
 // Sem janela de console no build de release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod overlay;
+
 use tauri::{
-    menu::{Menu, MenuItem},
+    ipc::CapabilityBuilder,
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::NewWindowResponse,
     AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -74,6 +78,8 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
         .visible(false)
         .background_color(tauri::window::Color(0x0d, 0x0f, 0x14, 0xff))
         .additional_browser_args(BROWSER_ARGS)
+        // A página sabe que está no app (e não mostra o convite "baixe o app para Windows").
+        .initialization_script("window.__CONCORD_DESKTOP__ = true;")
         // Navegar para fora do servidor abre o navegador em vez de trocar o app.
         .on_navigation(move |url| {
             if same_origin(url, &nav_server) || matches!(url.scheme(), "about" | "blob" | "data") {
@@ -107,15 +113,29 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
 
 fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Abrir Concord", true, None::<&str>)?;
+    #[cfg(windows)]
+    let overlay_on = overlay::enabled();
+    #[cfg(not(windows))]
+    let overlay_on = false;
+    let overlay_item = CheckMenuItem::with_id(app, "overlay", "Ícone flutuante nos jogos", cfg!(windows), overlay_on, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Sair do Concord", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &overlay_item, &separator, &quit])?;
 
+    // As configurações (aba App desktop) também ligam/desligam: o item acompanha.
+    #[cfg(windows)]
+    app.manage(overlay::TrayItem(overlay_item.clone()));
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Concord")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
+        .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show_main(app),
+            #[cfg(windows)]
+            "overlay" => {
+                let now = overlay::settings();
+                overlay::apply(app, overlay::Settings { enabled: !now.enabled, ..now });
+            }
             "quit" => app.exit(0),
             _ => {}
         })
@@ -137,20 +157,47 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Abrir o atalho de novo só traz a janela existente para frente.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
                 .skip_initial_state(MAIN)
+                // A bolinha dos jogos se posiciona sozinha no monitor do jogo.
+                .with_denylist(&["overlay"])
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    // Página da bolinha dos jogos, servida de dentro do app.
+    #[cfg(windows)]
+    let builder = builder
+        .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings]);
+
+    builder
         .setup(|app| {
             let handle = app.handle();
+            // A página vem do servidor (remota): só ela, e só na janela principal, pode chamar os
+            // comandos do app (ler/gravar a configuração do ícone flutuante).
+            let origin = server_url().origin().ascii_serialization();
+            app.add_capability(
+                CapabilityBuilder::new("pagina-do-servidor")
+                    .remote(format!("{origin}/*"))
+                    .local(false)
+                    .window(MAIN)
+                    .permission("allow-overlay-settings")
+                    .permission("allow-set-overlay-settings"),
+            )?;
+            #[cfg(windows)]
+            overlay::load_setting(handle);
             build_tray(handle)?;
             build_main_window(handle)?;
+            // Se a bolinha falhar, o app continua normal.
+            #[cfg(windows)]
+            if let Err(err) = overlay::start(handle, BROWSER_ARGS) {
+                eprintln!("ícone flutuante desativado: {err}");
+            }
             Ok(())
         })
         // Fechar a janela manda para a bandeja (como o Discord); a chamada de
