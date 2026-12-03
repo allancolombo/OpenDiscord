@@ -45,6 +45,10 @@ pub(super) fn start(target: Target, stop: Arc<AtomicBool>) -> Result<String, Str
         if let Err(error) = result {
             let _ = ready_tx.try_send(Err(error.clone()));
             eprintln!("[captura/áudio] {error}");
+            // Fechar a transmissão derruba o WebSocket do áudio; isso não é falha.
+            if !stop.load(Ordering::SeqCst) {
+                crate::log_failure(&format!("áudio da captura: {error}"));
+            }
         }
     });
     ready_rx

@@ -91,6 +91,7 @@ pub fn capture_start(args: StartArgs) -> Result<Started, String> {
         let result = serve(listener, &path, screen, w, h, fps, &stop);
         if let Err(e) = result {
             eprintln!("[captura] {e}");
+            crate::log_failure(&format!("captura: {e}"));
         }
         stop.store(true, Ordering::SeqCst);
         let mut running = RUNNING.lock().unwrap();
