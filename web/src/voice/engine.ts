@@ -14,6 +14,7 @@
  * H.264 (normalmente com aceleração por hardware) e o "contentHint" decide se,
  * sob aperto, o navegador sacrifica resolução (fluido) ou FPS (texto nítido).
  */
+import { nativeSources, pickSource, startNativeScreen, type NativeScreen } from './nativeScreen';
 import type { Socket } from 'socket.io-client';
 import { can, myAccess, Perm } from '../permissions';
 import { playSound } from '../sounds';
@@ -673,6 +674,12 @@ export async function toggleScreen() {
     return;
   }
   if (!requireVideoPermission()) return;
+  // App desktop: captura nativa (sem a barra "está compartilhando sua tela").
+  const sources = await nativeSources();
+  if (sources) {
+    await startNative(sources);
+    return;
+  }
   if (!navigator.mediaDevices.getDisplayMedia) {
     toast('Este navegador não suporta transmissão de tela.');
     return;
@@ -714,7 +721,41 @@ export async function toggleScreen() {
   }
 }
 
+let native: NativeScreen | null = null;
+
+async function startNative(sources: Awaited<ReturnType<typeof nativeSources>> & object) {
+  const source = await pickSource(sources);
+  if (!source || state().status !== 'connected' || state().screen) return;
+  const preset = presetById(state().quality);
+  try {
+    const cap = await startNativeScreen(source, { maxWidth: preset.width, maxHeight: preset.height, fps: preset.fps }, () => {
+      if (native === cap) stopScreen();
+    });
+    if (state().status !== 'connected') {
+      cap.stop();
+      return;
+    }
+    native = cap;
+    const video = cap.track;
+    video.contentHint = preset.hint;
+    setSlot('screenVideo', video);
+    setSlot('screenAudio', null);
+    applyEncodingToAll('screenVideo', screenEncoding(preset));
+    useVoice.setState({ screen: true, localScreen: new MediaStream([video]) });
+    sendUpdate();
+    playSound('streamStart');
+  } catch (err) {
+    console.warn('[voz] captura nativa', err);
+    toast('Não foi possível iniciar a transmissão.');
+  }
+}
+
 function stopScreen() {
+  if (native) {
+    const cap = native;
+    native = null;
+    cap.stop();
+  }
   const wasStreaming = state().screen;
   setSlot('screenVideo', null);
   setSlot('screenAudio', null);

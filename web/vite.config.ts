@@ -3,6 +3,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+// @ts-expect-error script em JS puro, sem tipos
+import { appVersion } from '../scripts/version.mjs';
+
+const VERSION = appVersion() as { version: string; commit: string; dirty: boolean; builtAt: string };
 
 const API = 'http://127.0.0.1:3001';
 
@@ -44,6 +48,9 @@ function pdfjsAssets(): Plugin {
 
 export default defineConfig({
   plugins: [react(), pdfjsAssets()],
+  define: {
+    __APP_VERSION__: JSON.stringify(VERSION),
+  },
   server: {
     port: 5173,
     host: true,

@@ -17,8 +17,8 @@ export const WEB_DIST = path.resolve(SERVER_ROOT, process.env.WEB_DIST ?? '../we
 export const MAX_VOICE_PARTICIPANTS = Number(process.env.MAX_VOICE_PARTICIPANTS ?? 8);
 /** Pasta dos anexos das mensagens (relativa a server/ se não for absoluta). */
 export const UPLOADS_DIR = path.resolve(SERVER_ROOT, process.env.UPLOADS_DIR ?? 'data/uploads');
-/** Tamanho máximo de cada anexo, em MB. */
-export const MAX_UPLOAD_MB = Math.max(1, Number(process.env.MAX_UPLOAD_MB ?? 25) || 25);
+/** Tamanho máximo de cada anexo, em MB (guardado no banco, então no máximo 30 por enquanto). */
+export const MAX_UPLOAD_MB = Math.min(30, Math.max(1, Number(process.env.MAX_UPLOAD_MB ?? 30) || 30));
 
 /**
  * App desktop para Windows (convite "baixe o app" no navegador). Ou um endereço https onde o
@@ -34,7 +34,8 @@ export const DESKTOP_DOWNLOAD_URL = (() => {
     return null;
   }
 })();
-export const DOWNLOADS_DIR = path.resolve(SERVER_ROOT, process.env.DOWNLOADS_DIR ?? 'data/downloads');
+/** Instalador e versão do app desktop: releases/windows do repositório (vai junto na imagem Docker). */
+export const DOWNLOADS_DIR = path.resolve(SERVER_ROOT, process.env.DOWNLOADS_DIR ?? '../releases/windows');
 
 /**
  * Conexão com o Postgres, nesta ordem:
@@ -108,3 +109,14 @@ export const LINK_PREVIEWS = process.env.LINK_PREVIEWS !== 'off';
  * qualquer pessoa poderia fazer o servidor acessar serviços internos.
  */
 export const LINK_PREVIEW_ALLOW_PRIVATE = process.env.LINK_PREVIEW_ALLOW_PRIVATE === '1';
+
+/**
+ * Nomes de usuário exclusivos do dono do Concord (superadmins). Ninguém consegue se cadastrar nem
+ * trocar o nome para eles; as contas são criadas com `npm run admin -w server -- <usuario>`.
+ */
+export const RESERVED_USERNAMES = new Set(
+  (process.env.ADMIN_USERNAMES ?? 'admin,allan')
+    .split(',')
+    .map((u) => u.trim().toLowerCase())
+    .filter(Boolean),
+);

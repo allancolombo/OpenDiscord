@@ -212,7 +212,8 @@ export function QuickSwitcher() {
   );
 }
 
-export function ShortcutsModal() {
+/** Lista de atalhos com troca de tecla (na janela do Ctrl+/ e na aba Atalhos das configurações). */
+export function ShortcutsTable() {
   useShortcutBindings((st) => st.custom); // redesenha quando um atalho muda
   const [editing, setEditing] = useState<ShortcutId | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -258,7 +259,7 @@ export function ShortcutsModal() {
   useEffect(() => setProblem(null), [editing]);
 
   return (
-    <Modal title="Atalhos de teclado" subtitle="Clique num atalho para trocar a tecla. No navegador, funcionam com a janela do app em foco.">
+    <>
       <table className="shortcuts-table">
         <tbody>
           {SHORTCUT_DEFS.map((d) => {
@@ -310,6 +311,14 @@ export function ShortcutsModal() {
           </button>
         </p>
       )}
+    </>
+  );
+}
+
+export function ShortcutsModal() {
+  return (
+    <Modal title="Atalhos de teclado" subtitle="Clique num atalho para trocar a tecla. No navegador, funcionam com a janela do app em foco.">
+      <ShortcutsTable />
     </Modal>
   );
 }

@@ -20,7 +20,7 @@ export function detectImage(buf: Buffer): string | null {
 }
 
 /** Valida e grava uma imagem; retorna o id da mídia. */
-export async function storeImage(t: Queries, body: unknown, ownerId: string): Promise<string> {
+export async function storeImage(t: Queries, body: unknown, ownerId: string | null): Promise<string> {
   if (!Buffer.isBuffer(body) || body.length === 0) throw new HttpError(400, 'Envie uma imagem.');
   const mime = detectImage(body);
   if (!mime) throw new HttpError(400, 'Formato não suportado. Use PNG, JPG, WEBP ou GIF.');

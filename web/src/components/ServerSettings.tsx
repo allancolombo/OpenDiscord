@@ -1,3 +1,4 @@
+import { GameHistory } from './GameActivity';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Ban as BanIcon, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MicOff, PhoneOff, Plus, Search, Trash, UserMinus } from 'lucide-react';
 import {
@@ -47,6 +48,7 @@ import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../uti
 import { UserVolumeControls } from './UserVolume';
 import { SoundsManager } from './Sounds';
 import { AuditLogTab } from './AuditLog';
+import { ServerInsightsTab } from './ServerInsights';
 import { StatusLine } from './CustomStatus';
 import { BlockButton, FriendButton, MessageButton } from './Friends';
 import { Avatar } from './Avatar';
@@ -91,6 +93,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
   if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'invites', label: 'Convites' });
   if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'webhooks', label: 'Webhooks' });
   if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'automod', label: 'Filtro automático' });
+  if (can(access, Perm.VIEW_AUDIT_LOG)) tabs.push({ id: 'insights', label: 'Painel' });
   if (can(access, Perm.VIEW_AUDIT_LOG)) tabs.push({ id: 'audit', label: 'Registro de auditoria' });
   const [tab, setTab] = useState<ServerSettingsTab | undefined>(
     tabs.some((t) => t.id === initialTab) ? initialTab : tabs[0]?.id,
@@ -120,6 +123,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
             {tab === 'invites' && <InvitesTab serverId={serverId} />}
             {tab === 'webhooks' && <WebhooksTab details={details} />}
             {tab === 'automod' && <AutomodTab details={details} />}
+            {tab === 'insights' && <ServerInsightsTab details={details} />}
             {tab === 'audit' && <AuditLogTab details={details} />}
           </div>
         </div>
@@ -1024,6 +1028,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
         </div>
       </div>
       <ProfileDetails userId={member.id} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />
+      <GameHistory user={member} />
       {!isDm && (
         <div className="field">
           <span>Cargos</span>

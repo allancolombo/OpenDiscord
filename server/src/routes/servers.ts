@@ -1,3 +1,4 @@
+import { ensureMemberships } from '../superadmin.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -160,6 +161,7 @@ serversRouter.post('/servers', async (req, res) => {
   rt.addUserToServerRoom(me, id);
   const server = toServer((await getServer(id))!);
   rt.emitToUser(me, 'server:added', server);
+  await ensureMemberships(id);
   res.status(201).json(server);
 });
 
@@ -192,6 +194,7 @@ serversRouter.post('/servers/join', async (req, res) => {
         invite.temporary,
       );
   if (inserted) {
+    await audit(server.id, me, 'member.join', await memberTarget(server.id, me), [{ key: 'invite', new: invite.code }]);
     await markServerRead(server.id, me);
     rt.addUserToServerRoom(me, server.id);
     rt.emitToServer(server.id, 'member:join', {
@@ -397,7 +400,9 @@ serversRouter.post('/servers/:id/leave', async (req, res) => {
   if (access.isOwner) {
     throw new HttpError(400, 'O dono não pode sair do próprio servidor. Exclua o servidor se quiser encerrá-lo.');
   }
+  const who = await memberTarget(serverId, me);
   await removeMember(serverId, me, 'leave');
+  await audit(serverId, me, 'member.leave', who);
   res.status(204).end();
 });
 

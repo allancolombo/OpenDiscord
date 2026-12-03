@@ -7,6 +7,8 @@ import { deleteMedia, detectImage, storeImage } from '../media.js';
 import { broadcastUserUpdate } from '../membership.js';
 import { getUser, mediaUrl, toPublicUser, type UserRow } from '../repo.js';
 import * as rt from '../realtime.js';
+import { gameHistory } from '../games.js';
+import { isSuperadmin } from '../superadmin.js';
 
 export const profileRouter = Router();
 
@@ -197,4 +199,121 @@ profileRouter.patch('/me/status', async (req, res) => {
   await q.run('UPDATE users SET status = $2 WHERE id = $1', me, status);
   await rt.setChosenStatus(me, status);
   res.json({ status });
+});
+
+/** Histórico de jogos (app desktop): mesma regra de quem pode ver o perfil. */
+profileRouter.get('/users/:id/games', async (req, res) => {
+  const me = currentUserId(req);
+  const id = param(req, 'id');
+  if (!(await getUser(id))) throw new HttpError(404, 'Pessoa não encontrada');
+  if (id !== me && !isSuperadmin(me)) {
+    const linked = await q.one(
+      `SELECT 1 WHERE (EXISTS (SELECT 1 FROM members a JOIN members b ON b.server_id = a.server_id WHERE a.user_id = $1 AND b.user_id = $2)
+          OR EXISTS (SELECT 1 FROM dm_participants a JOIN dm_participants b ON b.channel_id = a.channel_id WHERE a.user_id = $1 AND b.user_id = $2)
+          OR EXISTS (SELECT 1 FROM relationships r WHERE r.user_id = $1 AND r.target_id = $2 AND r.kind <> 'blocked'))
+        AND NOT EXISTS (SELECT 1 FROM relationships WHERE user_id = $2 AND target_id = $1 AND kind = 'blocked')`,
+      me,
+      id,
+    );
+    if (!linked) throw new HttpError(404, 'Pessoa não encontrada');
+  }
+  res.json(await gameHistory(id));
+});
+
+/**
+ * Início → Comunidades: meus servidores (membros, online, quem joga o quê agora) e os jogos que
+ * joguei desde `since` (começo da semana, no fuso de quem pede).
+ */
+profileRouter.get('/me/overview', async (req, res) => {
+  const me = currentUserId(req);
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  const sinceRaw = Number(req.query.since);
+  const since = Number.isFinite(sinceRaw) && sinceRaw >= weekAgo - 86_400_000 ? sinceRaw : weekAgo;
+  const servers = await q.all<{ id: string; name: string; icon_id: string | null }>(
+    `SELECT s.id, s.name, s.icon_id FROM servers s JOIN members m ON m.server_id = s.id
+      WHERE m.user_id = $1 ORDER BY s.name`,
+    me,
+  );
+  const members = await q.all<{ server_id: string; user_id: string }>(
+    'SELECT server_id, user_id FROM members WHERE server_id = ANY($1)',
+    servers.map((s) => s.id),
+  );
+  const byServer = new Map<string, string[]>();
+  for (const m of members) byServer.set(m.server_id, [...(byServer.get(m.server_id) ?? []), m.user_id]);
+  // Quem está jogando agora, por jogo e por servidor (sem contar eu mesmo).
+  const playingNow = new Map<string, Map<string, Set<string>>>();
+  const list = servers.map((s) => {
+    const ids = byServer.get(s.id) ?? [];
+    const games = new Map<string, { name: string; icon: string | null; color: string | null; players: number }>();
+    let online = 0;
+    for (const id of ids) {
+      if (!rt.isOnline(id)) continue;
+      online++;
+      const a = rt.activityOf(id);
+      if (!a) continue;
+      if (id !== me) {
+        const per = playingNow.get(a.name) ?? new Map<string, Set<string>>();
+        per.set(s.id, (per.get(s.id) ?? new Set()).add(id));
+        playingNow.set(a.name, per);
+      }
+      const g = games.get(a.name) ?? { name: a.name, icon: a.icon, color: a.color, players: 0 };
+      g.players++;
+      games.set(a.name, g);
+    }
+    return {
+      id: s.id,
+      name: s.name,
+      iconUrl: mediaUrl(s.icon_id),
+      members: ids.length,
+      online,
+      games: [...games.values()].sort((a, b) => b.players - a.players),
+    };
+  });
+  const now = Date.now();
+  const week = await q.all<{ exe: string; name: string; icon_id: string | null; color: string | null; total: string; days: string; rank: string | null; players: string | null }>(
+    `WITH totals AS (
+       SELECT user_id, exe, SUM(COALESCE(ended_at, $3) - started_at) AS t FROM game_sessions GROUP BY user_id, exe
+     ), ranked AS (
+       SELECT user_id, exe, RANK() OVER (PARTITION BY exe ORDER BY t DESC) AS rank, COUNT(*) OVER (PARTITION BY exe) AS players
+         FROM totals
+     )
+     SELECT g.exe, g.name, g.icon_id, g.color,
+            (SELECT r.rank FROM ranked r WHERE r.exe = g.exe AND r.user_id = $1) AS rank,
+            (SELECT r.players FROM ranked r WHERE r.exe = g.exe AND r.user_id = $1) AS players,
+            SUM(COALESCE(s.ended_at, $3) - GREATEST(s.started_at, $2)) AS total,
+            COUNT(DISTINCT (GREATEST(s.started_at, $2) / 86400000)) AS days
+       FROM game_sessions s JOIN games g ON g.exe = s.exe
+      WHERE s.user_id = $1 AND g.status = 'approved' AND COALESCE(s.ended_at, $3) > $2
+      GROUP BY g.exe, g.name, g.icon_id, g.color
+      ORDER BY total DESC`,
+    me,
+    since,
+    now,
+  );
+  const playerIds = [...new Set([...playingNow.values()].flatMap((per) => [...per.values()].flatMap((set) => [...set])))];
+  const people = new Map(
+    (await q.all<UserRow>('SELECT * FROM users WHERE id = ANY($1)', playerIds)).map((u) => [u.id, toPublicUser(u)]),
+  );
+  const serverName = new Map(servers.map((s) => [s.id, s.name]));
+  const nowFor = (name: string) => {
+    const per = playingNow.get(name);
+    if (!per) return { online: 0, byServer: [] };
+    const all = new Set<string>();
+    const byServer = [...per.entries()].map(([sid, ids]) => {
+      ids.forEach((id) => all.add(id));
+      return {
+        serverId: sid,
+        serverName: serverName.get(sid) ?? '',
+        users: [...ids].flatMap((id) => {
+          const u = people.get(id);
+          return u ? [{ id: u.id, displayName: u.displayName, avatarUrl: u.avatarUrl, avatarColor: u.avatarColor }] : [];
+        }),
+      };
+    });
+    return { online: all.size, byServer };
+  };
+  res.json({
+    servers: list,
+    week: week.map((r) => ({ exe: r.exe, name: r.name, icon: mediaUrl(r.icon_id), color: r.color, totalMs: Number(r.total), days: Number(r.days), rank: Number(r.rank ?? 0), players: Number(r.players ?? 0), now: nowFor(r.name) })),
+  });
 });

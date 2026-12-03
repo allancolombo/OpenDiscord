@@ -7,7 +7,8 @@ import { PORT, WEB_DIST } from './config.js';
 import { migrate, pool, waitForDatabase } from './db.js';
 import { errorHandler } from './http.js';
 import { initRealtime } from './realtime.js';
-import { ensureUploadsDir, sweepAttachments } from './attachments.js';
+import * as rt from './realtime.js';
+import { ensureUploadsDir, importDiskAttachments, sweepAttachments } from './attachments.js';
 import { attachmentsPublicRouter, attachmentsRouter } from './routes/attachments.js';
 import { authRouter } from './routes/auth.js';
 import { mediaPublicRouter } from './routes/media.js';
@@ -27,11 +28,22 @@ import { searchRouter } from './routes/search.js';
 import { serversRouter } from './routes/servers.js';
 import { webhooksRouter, webhookPublicRouter } from './routes/webhooks.js';
 import { downloadRouter } from './routes/download.js';
+import { adminRouter } from './routes/admin.js';
+import { closeStaleSessions, loadGames } from './games.js';
+import { lookupPending, onGameLookupChange } from './gameLookup.js';
+import { refreshSuperadmins, startSuperadmins } from './superadmin.js';
 
 await waitForDatabase();
 await migrate();
 await initJwtSecret();
+await loadGames();
+onGameLookupChange((exe) => void rt.gameChanged(exe).catch(() => undefined));
+void lookupPending();
+await closeStaleSessions();
+await refreshSuperadmins();
+startSuperadmins();
 await ensureUploadsDir();
+void importDiskAttachments().catch((err) => console.error("[anexos] falha ao levar arquivos para o banco", err));
 
 // Limpa anexos órfãos ao subir e de hora em hora.
 const runSweep = () => sweepAttachments().catch((err) => console.error('[anexos] falha na limpeza', err));
@@ -51,7 +63,7 @@ app.use('/api/attachments', attachmentsPublicRouter);
 app.use('/api/auth', authRouter);
 app.use('/api', webhookPublicRouter);
 app.use('/api', downloadRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

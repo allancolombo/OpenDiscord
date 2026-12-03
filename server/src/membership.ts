@@ -1,3 +1,5 @@
+import { isSuperadmin } from './superadmin.js';
+import { HttpError } from './http.js';
 import { q } from './db.js';
 import * as rt from './realtime.js';
 import { getServer, serverIdsForUser, toPublicUser, type UserRow } from './repo.js';
@@ -13,6 +15,7 @@ const VOICE_REASON: Record<LeaveReason, string> = {
 
 /** Tira alguém do servidor (saída, expulsão ou banimento) e avisa todo mundo. */
 export async function removeMember(serverId: string, userId: string, reason: LeaveReason) {
+  if (reason !== 'leave' && isSuperadmin(userId)) throw new HttpError(403, 'Essa conta não pode ser removida do servidor.');
   // member_roles sai junto (ON DELETE CASCADE).
   await q.run('DELETE FROM members WHERE server_id = $1 AND user_id = $2', serverId, userId);
   rt.kickVoiceUser(serverId, userId, VOICE_REASON[reason]);

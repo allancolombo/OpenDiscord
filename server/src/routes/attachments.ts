@@ -6,11 +6,11 @@ import {
   cleanMime,
   isInline,
   newAttachmentId,
+  readUpload,
   removeFiles,
-  saveUpload,
   toAttachment,
 } from '../attachments.js';
-import { q } from '../db.js';
+import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param } from '../http.js';
 import { getChannelAccess } from '../channel-perms.js';
 import { has, Perm } from '../permissions.js';
@@ -45,9 +45,10 @@ attachmentsRouter.post('/channels/:id/attachments', async (req, res) => {
   const filename = cleanFilename(String(req.headers['x-filename'] ?? 'arquivo'));
   const mime = cleanMime(req.headers['x-file-type'] as string | undefined);
   const id = newAttachmentId();
-  const size = await saveUpload(req, id);
-  try {
-    await q.run(
+  const data = await readUpload(req);
+  const size = data.length;
+  await tx(async (t) => {
+    await t.run(
       `INSERT INTO attachments (id, channel_id, uploader_id, filename, mime, size, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       id,
@@ -58,10 +59,8 @@ attachmentsRouter.post('/channels/:id/attachments', async (req, res) => {
       size,
       Date.now(),
     );
-  } catch (err) {
-    await removeFiles([id]);
-    throw err;
-  }
+    await t.run('INSERT INTO attachment_data (id, data) VALUES ($1, $2)', id, data);
+  });
   res.status(201).json(toAttachment({ id, filename, mime, size }));
 });
 
@@ -101,9 +100,38 @@ attachmentsPublicRouter.get('/:id/:filename', async (req, res) => {
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Cross-Origin-Resource-Policy': 'same-origin',
   });
-  // sendFile cuida de Range (necessário para pular em vídeos e áudios).
+  res.set('Accept-Ranges', 'bytes');
+  // Range (pular em vídeos e áudios): lê só o pedaço pedido do banco.
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+  let start = 0;
+  let end = row.size - 1;
+  if (range && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(end, Number(range[2]));
+    } else {
+      start = Math.max(0, row.size - Number(range[2]));
+    }
+    if (start > end || start >= row.size) {
+      res.status(416).set('Content-Range', `bytes */${row.size}`).end();
+      return;
+    }
+    res.status(206).set('Content-Range', `bytes ${start}-${end}/${row.size}`);
+  }
+  const part = await q.one<{ data: Buffer }>(
+    'SELECT substring(data FROM $2 FOR $3) AS data FROM attachment_data WHERE id = $1',
+    id,
+    start + 1,
+    end - start + 1,
+  );
+  if (part) {
+    res.set('Content-Length', String(part.data.length));
+    res.end(req.method === 'HEAD' ? undefined : part.data);
+    return;
+  }
+  // Anexo antigo que ainda não foi levado para o banco: serve do disco.
+  res.status(200);
   res.sendFile(attachmentFile(id), { dotfiles: 'deny', headers: {}, acceptRanges: true, lastModified: false }, (err) => {
     if (err && !res.headersSent) res.status(404).end();
   });
 });
-

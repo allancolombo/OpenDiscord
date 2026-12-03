@@ -5,7 +5,9 @@ import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
 import { has, Perm } from './permissions.js';
 import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelIds, type PermSnapshot } from './channel-perms.js';
 import { q } from './db.js';
+import { audit, memberTarget } from './audit.js';
 import { getChannel, getMessage, getUser, insertSystemMessage, listChannels, serverIdsForUser } from './repo.js';
+import { approvedGame, cleanColor, cleanExe, closeSession, iconFromApp, openSession, seenGame } from './games.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -29,6 +31,8 @@ export interface VoiceParticipant {
   /** id do MediaStream da transmissão de tela */
   screenStreamId: string | null;
   joinedAt: number;
+  /** desde quando o canal tem gente (igual para todos nele; zera quando o canal esvazia) */
+  channelSince: number;
   /** S6: está no canal de ausentes (ninguém fala lá) */
   afk?: boolean;
   /** está passando um vídeo do YouTube para o canal (Assistir juntos) */
@@ -118,11 +122,105 @@ async function refreshPresence(userId: string) {
   await broadcastPresence(userId, now, await serverIdsForUser(userId));
 }
 
+// --- Jogando agora (app desktop) ----------------------------------------------
+
+/** socketId → executável do jogo que o app desktop daquela conexão está vendo. */
+const gameBySocket = new Map<string, string>();
+/** socketId → quando o jogo atual daquela conexão começou (ms). */
+const gameSinceBySocket = new Map<string, number>();
+/** socketId → sessão aberta no histórico. */
+const sessionBySocket = new Map<string, Promise<string | null>>();
+/**
+ * socketId → desde quando a pessoa está ausente (sem teclado/mouse) com o jogo aberto. Nesse
+ * tempo o contador fica parado e a sessão do histórico fica fechada; ao voltar, o início
+ * (gameSinceBySocket) anda para frente o tanto que ficou parado.
+ */
+const idleSinceBySocket = new Map<string, number>();
+
+/** Fecha a sessão de histórico da conexão (parou de jogar, trocou de jogo, ficou ausente ou desconectou). */
+function endSession(socketId: string, at = Date.now()) {
+  const pending = sessionBySocket.get(socketId);
+  sessionBySocket.delete(socketId);
+  void pending
+    ?.then((id) => (id ? closeSession(id, at) : undefined))
+    .catch((err) => console.error('[jogos] fechar sessão', err));
+}
+/** Último "jogando" avisado de cada pessoa (para só avisar quando muda). */
+/** since: início descontando o tempo ausente; pausedAt: ausente desde (contador parado). */
+type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt: number | null };
+const lastActivity = new Map<string, Activity>();
+
+/** Jogo que os outros veem (só aprovado, e nunca para quem está invisível). */
+export function activityOf(userId: string): Activity | null {
+  if (presenceOf(userId) === 'offline') return null;
+  for (const id of socketsByUser.get(userId) ?? []) {
+    const exe = gameBySocket.get(id);
+    const game = exe ? approvedGame(exe) : null;
+    if (game) return { ...game, since: gameSinceBySocket.get(id) ?? Date.now(), pausedAt: idleSinceBySocket.get(id) ?? null };
+  }
+  return null;
+}
+
+async function refreshActivity(userId: string) {
+  const game = activityOf(userId);
+  const before = lastActivity.get(userId) ?? null;
+  if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt) return;
+  if (game) lastActivity.set(userId, game);
+  else lastActivity.delete(userId);
+  const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null };
+  for (const id of await serverIdsForUser(userId)) emitToServer(id, 'activity', payload);
+  const friends = await q.all<{ target_id: string }>(
+    `SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`,
+    userId,
+  );
+  for (const f of friends) emitToUser(f.target_id, 'activity', payload);
+}
+
+/** O admin aprovou/renomeou/rejeitou um jogo: atualiza quem está jogando ele agora. */
+export async function gameChanged(exe: string) {
+  const users = new Set<string>();
+  for (const [socketId, e] of gameBySocket) {
+    if (e !== exe) continue;
+    for (const [userId, set] of socketsByUser) if (set.has(socketId)) users.add(userId);
+  }
+  for (const userId of users) await refreshActivity(userId);
+}
+
+/** Quem está jogando o quê agora (para o painel de admin), por executável. */
+export function playersByGame(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [userId, set] of socketsByUser) {
+    for (const id of set) {
+      const exe = gameBySocket.get(id);
+      if (exe && !(out[exe] ??= []).includes(userId)) out[exe].push(userId);
+    }
+  }
+  return out;
+}
+
+/** "Jogando" de quem divide servidor ou é amigo (enviado ao conectar). */
+type ActivityView = { userId: string; game: string; icon: string | null; color: string | null; since: number; pausedAt: number | null };
+async function activitiesFor(userId: string): Promise<ActivityView[]> {
+  const mine = new Set(await serverIdsForUser(userId));
+  const friends = new Set(
+    (await q.all<{ target_id: string }>(`SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`, userId)).map(
+      (f) => f.target_id,
+    ),
+  );
+  const out: ActivityView[] = [];
+  for (const [other, game] of lastActivity) {
+    if (other === userId) continue;
+    if (friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt });
+  }
+  return out;
+}
+
 /** A pessoa trocou o status (rota PATCH /me/status). */
 export async function setChosenStatus(userId: string, status: ChosenStatus) {
   chosenStatus.set(userId, status);
   emitToUser(userId, 'status:self', { status });
   await refreshPresence(userId);
+  await refreshActivity(userId);
 }
 
 /**
@@ -337,11 +435,48 @@ export async function syncChannels(serverId: string, onlyUsers?: string[]) {
   }
 }
 
+/** Auditoria: entrou/saiu de um canal de voz (nunca atrasa a chamada). */
+function logVoice(serverId: string, userId: string, action: 'voice.join' | 'voice.leave', channelId: string, duration?: number) {
+  void (async () => {
+    const ch = await getChannel(channelId);
+    const changes = [{ key: 'channel', new: { id: channelId, name: ch?.name ?? null } }];
+    if (duration !== undefined) changes.push({ key: 'duration', new: duration } as never);
+    await audit(serverId, userId, action, await memberTarget(serverId, userId), changes);
+  })().catch((err) => console.error('[audit] voz', err));
+}
+
+/** Estatísticas (painel do servidor): a cada 5 min guarda quantos estavam online e em chamada. */
+export const STATS_EVERY_MS = 5 * 60 * 1000;
+async function sampleStats() {
+  if (!io) return;
+  const at = Math.floor(Date.now() / STATS_EVERY_MS) * STATS_EVERY_MS;
+  for (const room of io.sockets.adapter.rooms.keys()) {
+    if (!room.startsWith('server:')) continue;
+    const serverId = room.slice('server:'.length);
+    const online = onlineUserIds(serverId).length;
+    const inVoice = new Set([...voice.values()].filter((p) => p.serverId === serverId).map((p) => p.userId)).size;
+    await q.run(
+      'INSERT INTO server_stats (server_id, at, online, in_voice) VALUES ($1, $2, $3, $4) ON CONFLICT (server_id, at) DO UPDATE SET online = GREATEST(server_stats.online, $3), in_voice = GREATEST(server_stats.in_voice, $4)',
+      serverId, at, online, inVoice,
+    ).catch(() => undefined); // servidor recém-excluído: ignora
+  }
+  await q.run('DELETE FROM server_stats WHERE at < $1', Date.now() - 90 * 24 * 60 * 60 * 1000);
+}
+
+/** Agora: online e em chamada (para o painel). */
+export function liveStats(serverId: string) {
+  return {
+    online: onlineUserIds(serverId).length,
+    inVoice: new Set([...voice.values()].filter((p) => p.serverId === serverId).map((p) => p.userId)).size,
+  };
+}
+
 function leaveVoice(socketId: string, reason?: string) {
   const p = voice.get(socketId);
   if (!p || !io) return;
   voice.delete(socketId);
   soundTimes.delete(socketId);
+  if (p.serverId !== DM_VOICE) logVoice(p.serverId, p.userId, 'voice.leave', p.channelId, Date.now() - p.joinedAt);
   // Quem passava o vídeo saiu: o vídeo acaba para todos.
   if (youtube.get(p.channelId)?.ownerSocketId === socketId) endYoutube(p.channelId);
   const socket = io.sockets.sockets.get(socketId);
@@ -460,6 +595,7 @@ export const voiceCount = (channelId: string) => [...voice.values()].filter((p) 
 
 export function initRealtime(httpServer: HttpServer) {
   io = new Server(httpServer, { serveClient: false, maxHttpBufferSize: 512 * 1024 });
+  setInterval(() => void sampleStats().catch((err) => console.error('[stats]', err)), STATS_EVERY_MS).unref();
 
   io.use(async (socket, next) => {
     try {
@@ -511,6 +647,68 @@ async function handleConnection(socket: Socket) {
     if (idle) idleSockets.add(socket.id);
     else idleSockets.delete(socket.id);
     void refreshPresence(userId).catch((err) => console.error('[socket] ausente', err));
+  });
+
+  // App desktop: jogo em tela cheia que ele está vendo (null = parou de jogar).
+  socket.on('activity:set', (payload: unknown) => {
+    const exe = cleanExe(field(payload, 'exe'));
+    const rawTitle = field(payload, 'title');
+    const title = typeof rawTitle === 'string' ? rawTitle.trim().slice(0, 120) || null : null;
+    const before = gameBySocket.get(socket.id);
+    if (exe) {
+      if (exe !== before) gameSinceBySocket.set(socket.id, Date.now());
+      gameBySocket.set(socket.id, exe);
+    } else {
+      gameBySocket.delete(socket.id);
+      gameSinceBySocket.delete(socket.id);
+    }
+    if (exe !== before) {
+      endSession(socket.id, idleSinceBySocket.get(socket.id));
+      idleSinceBySocket.delete(socket.id);
+    }
+    void (async () => {
+      if (exe && exe !== before) {
+        await seenGame(exe, title, userId, iconFromApp(field(payload, 'icon')), cleanColor(field(payload, 'color')));
+        // Histórico: a sessão abre depois que o jogo existe na tabela.
+        const at = gameSinceBySocket.get(socket.id) ?? Date.now();
+        const session = openSession(userId, exe, at).catch((err) => {
+          console.error('[jogos] abrir sessão', err);
+          return null;
+        });
+        sessionBySocket.set(socket.id, session);
+        // Desconectou enquanto abria: fecha na hora.
+        if (!socket.connected) endSession(socket.id);
+      }
+      await refreshActivity(userId);
+    })().catch((err) => console.error('[socket] jogo', err));
+  });
+
+  // App desktop: a pessoa parou de mexer no teclado/mouse (idle) ou voltou. `at` = último uso.
+  socket.on('activity:idle', (payload: unknown) => {
+    const exe = gameBySocket.get(socket.id);
+    if (!exe) return;
+    const idle = field(payload, 'idle') === true;
+    const now = Date.now();
+    const since = gameSinceBySocket.get(socket.id) ?? now;
+    if (idle) {
+      if (idleSinceBySocket.has(socket.id)) return;
+      const raw = Number(field(payload, 'at'));
+      const at = Number.isFinite(raw) ? Math.min(now, Math.max(since, raw)) : now;
+      idleSinceBySocket.set(socket.id, at);
+      endSession(socket.id, at);
+    } else {
+      const pausedAt = idleSinceBySocket.get(socket.id);
+      if (pausedAt === undefined) return;
+      idleSinceBySocket.delete(socket.id);
+      gameSinceBySocket.set(socket.id, since + (now - pausedAt));
+      const session = openSession(userId, exe, now).catch((err) => {
+        console.error('[jogos] abrir sessão', err);
+        return null;
+      });
+      sessionBySocket.set(socket.id, session);
+      if (!socket.connected) endSession(socket.id);
+    }
+    void refreshActivity(userId).catch((err) => console.error('[socket] ausente', err));
   });
 
   socket.on('typing', (payload: unknown) => {
@@ -595,6 +793,9 @@ async function handleConnection(socket: Socket) {
       const serverMuted = mod?.voice_muted === true;
       const serverDeafened = mod?.voice_deafened === true;
       if (!socket.connected) return;
+      // Cronômetro do canal: continua de quem já está lá; canal vazio começa agora.
+      const inChannel = [...voice.values()].filter((p) => p.channelId === channel.id && p.socketId !== socket.id);
+      const channelSince = inChannel.length ? Math.min(...inChannel.map((p) => p.channelSince)) : Date.now();
       voice.set(socket.id, {
         socketId: socket.id,
         userId,
@@ -609,9 +810,11 @@ async function handleConnection(socket: Socket) {
         userStreamId: str(field(payload, 'userStreamId')),
         screenStreamId: str(field(payload, 'screenStreamId')),
         joinedAt: Date.now(),
+        channelSince,
         afk: !!afk && afk.afk_channel_id === channel.id,
       });
       void socket.join(voiceRoom(channel.id));
+      if (!isDm) logVoice(scope, userId, 'voice.join', channel.id);
 
       reply({
         ok: true,
@@ -812,7 +1015,13 @@ async function handleConnection(socket: Socket) {
         socketsByUser.delete(userId);
       }
       idleSockets.delete(socket.id);
+      gameBySocket.delete(socket.id);
+      gameSinceBySocket.delete(socket.id);
+      // Ausente quando caiu: a sessão já foi fechada lá atrás (endSession não faz nada).
+      endSession(socket.id);
+      idleSinceBySocket.delete(socket.id);
       await refreshPresence(userId);
+      await refreshActivity(userId);
       if (!socketsByUser.has(userId)) {
         chosenStatus.delete(userId);
         for (const hook of offlineHooks) hook(userId);
@@ -826,6 +1035,7 @@ async function handleConnection(socket: Socket) {
   if (!socket.connected) return;
   for (const id of serverIds) void socket.join(serverRoom(id));
   if (cameOnline || !lastPresence.has(userId)) await refreshPresence(userId);
+  socket.emit('activity:all', await activitiesFor(userId));
 }
 
 /** Avisos de "a pessoa ficou sem nenhuma conexão" (S5: acesso temporário). */

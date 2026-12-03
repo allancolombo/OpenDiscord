@@ -27,7 +27,7 @@ interface MenuState {
   } | null;
 }
 
-const useMenu = create<MenuState>(() => ({ open: null }));
+export const useMenu = create<MenuState>(() => ({ open: null }));
 
 export const closeContextMenu = () => useMenu.setState({ open: null });
 

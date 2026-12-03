@@ -1,10 +1,10 @@
 import { Clock, Crown } from 'lucide-react';
 import { StatusLine } from './CustomStatus';
+import { GameAvatar, gameRowStyle, useActivity, WithGameCard } from './GameActivity';
 import { isTimedOut, roleColor } from '../permissions';
 import { openModal } from '../state';
 import type { Member, ServerDetails } from '../types';
 import { cls, formatUntil } from '../util';
-import { Avatar } from './Avatar';
 import { contextMenuProps } from './ContextMenu';
 import { memberMenu } from './menus';
 import { presenceOf } from '../presence';
@@ -48,13 +48,23 @@ function MemberGroup({ title, members, details }: { title: string; members: Memb
     <section className="member-group">
       <h3 className="truncate">{title}</h3>
       {members.map((m) => (
+        <MemberRow key={m.id} m={m} details={details} />
+      ))}
+    </section>
+  );
+}
+
+function MemberRow({ m, details }: { m: Member; details: ServerDetails }) {
+  const activity = useActivity(m.id);
+  return (
+    <WithGameCard activity={activity} userId={m.id} side="left">
         <button
-          key={m.id}
-          className={cls('member', !m.online && 'offline')}
+          className={cls('member', !m.online && 'offline', activity && 'in-game')}
+          style={gameRowStyle(activity)}
           onClick={() => openModal({ type: 'member', serverId: details.server.id, userId: m.id })}
           {...contextMenuProps(() => memberMenu(m, details.server.id), m.displayName)}
         >
-          <Avatar user={m} size={32} status={presenceOf(m)} />
+          <GameAvatar user={m} activity={activity} size={32} status={presenceOf(m)} />
           <span className="member-names">
             <span className="member-name truncate" style={{ color: roleColor(details, m) }}>
               {m.displayName}
@@ -72,7 +82,6 @@ function MemberGroup({ title, members, details }: { title: string; members: Memb
             </span>
           )}
         </button>
-      ))}
-    </section>
+    </WithGameCard>
   );
 }

@@ -3,7 +3,7 @@ fn main() {
     // "pagina-do-servidor"): o Tauri gera as permissões allow-<comando>.
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["overlay_settings", "set_overlay_settings", "set_overlay_call"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["overlay_settings", "set_overlay_settings", "set_overlay_call", "set_global_keys", "current_game", "idle_ms", "capture_sources", "capture_start", "capture_stop"])),
     )
     .expect("erro no build do Tauri");
 }
