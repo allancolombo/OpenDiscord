@@ -174,6 +174,8 @@ async function refreshActivity(userId: string) {
     userId,
   );
   for (const f of friends) emitToUser(f.target_id, 'activity', payload);
+  // A própria pessoa também vê o seu contador (mesmo sem servidor/amigo em comum).
+  emitToUser(userId, 'activity', payload);
 }
 
 /** O admin aprovou/renomeou/rejeitou um jogo: atualiza quem está jogando ele agora. */
@@ -209,8 +211,7 @@ async function activitiesFor(userId: string): Promise<ActivityView[]> {
   );
   const out: ActivityView[] = [];
   for (const [other, game] of lastActivity) {
-    if (other === userId) continue;
-    if (friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt });
+    if (other === userId || friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt });
   }
   return out;
 }

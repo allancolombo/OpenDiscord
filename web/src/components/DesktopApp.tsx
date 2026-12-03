@@ -268,7 +268,13 @@ export function syncDesktopGame(): () => void {
     getSocket()?.emit('activity:idle', away ? { idle: true, at: idleAt } : { idle: false });
   };
   const idleTimer = window.setInterval(() => void checkIdle(), 5000);
-  const w = window as unknown as { __concordGame?: (g: DesktopGame) => void };
+  const w = window as unknown as { __concordGame?: (g: DesktopGame) => void; __concordIdle?: (away: boolean, at: number) => void };
+  // O app avisa sozinho (laço em Rust, não desacelera com a janela escondida).
+  w.__concordIdle = (away, at) => {
+    if (!game || away === (idleAt !== null)) return;
+    idleAt = away ? at : null;
+    getSocket()?.emit('activity:idle', away ? { idle: true, at } : { idle: false });
+  };
   w.__concordGame = (g) => {
     if (g?.exe !== game?.exe) idleAt = null;
     game = g;
@@ -286,5 +292,6 @@ export function syncDesktopGame(): () => void {
     off();
     window.clearInterval(idleTimer);
     delete w.__concordGame;
+    delete w.__concordIdle;
   };
 }

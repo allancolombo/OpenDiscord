@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-idle-state"
+description = "Enables the idle_state command without any pre-configured scope."
+commands.allow = ["idle_state"]
+
+[[permission]]
+identifier = "deny-idle-state"
+description = "Denies the idle_state command without any pre-configured scope."
+commands.deny = ["idle_state"]
