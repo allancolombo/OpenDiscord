@@ -7632,8 +7632,8 @@ img.emoji-footer-big.custom {
   margin: 0;
 }
 .member-profile .member-card > .avatar {
+  --avatar-radius: 50%;
   margin-top: -48px;
-  border-radius: 50%;
   box-shadow: 0 0 0 6px var(--bg-main);
 }
 .member-profile .member-card-info {
@@ -7663,8 +7663,8 @@ img.emoji-footer-big.custom {
 }
 .profile-mutual-avatars { display: flex; flex: none; padding-left: 4px; }
 .profile-mutual-avatars > .avatar {
+  --avatar-radius: 50%;
   margin-left: -4px;
-  border-radius: 50%;
   box-shadow: 0 0 0 2px var(--bg-main);
 }
 .member-profile .card-status {
