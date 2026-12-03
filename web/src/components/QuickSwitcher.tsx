@@ -6,7 +6,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Hash, MessageSquare, Server, User as UserIcon, Volume2 } from 'lucide-react';
 import { dmTitle, loadDetails, openDm, openVoiceChannel, selectChannel, selectServer, startDm } from '../actions';
-import { SHORTCUTS, orderedChannels } from '../shortcuts';
+import {
+  comboFor,
+  comboFromEvent,
+  comboProblem,
+  FIXED_SHORTCUTS,
+  formatCombo,
+  isDefaultCombo,
+  orderedChannels,
+  resetAllShortcuts,
+  resetShortcut,
+  setRecordingShortcut,
+  setShortcut,
+  SHORTCUT_DEFS,
+  shortcutUsing,
+  useShortcutBindings,
+  type ShortcutId,
+} from '../shortcuts';
 import { closeModal, openModal, toast, useApp } from '../state';
 import { cls, errorMessage } from '../util';
 import { Modal } from './Modals';
@@ -189,7 +205,7 @@ export function QuickSwitcher() {
       <p className="field-note qs-hint">
         Dica: comece com <kbd>#</kbd> canais de texto, <kbd>!</kbd> voz, <kbd>*</kbd> servidores, <kbd>@</kbd> pessoas.{' '}
         <button className="link-btn" onClick={() => openModal({ type: 'shortcuts' })}>
-          Ver todos os atalhos (Ctrl + /)
+          Ver e trocar os atalhos
         </button>
       </p>
     </Modal>
@@ -197,20 +213,103 @@ export function QuickSwitcher() {
 }
 
 export function ShortcutsModal() {
+  useShortcutBindings((st) => st.custom); // redesenha quando um atalho muda
+  const [editing, setEditing] = useState<ShortcutId | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  // Gravando: a próxima combinação vira o atalho (Esc cancela, Backspace desliga).
+  useEffect(() => {
+    if (!editing) return;
+    setRecordingShortcut(true);
+    const onKey = (e: KeyboardEvent) => {
+      const combo = comboFromEvent(e);
+      if (!combo) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (combo === 'Escape') {
+        setEditing(null);
+        return;
+      }
+      if (combo === 'Backspace' || combo === 'Delete') {
+        setShortcut(editing, '');
+        setEditing(null);
+        return;
+      }
+      const bad = comboProblem(combo);
+      if (bad) {
+        setProblem(bad);
+        return;
+      }
+      const other = shortcutUsing(combo, editing);
+      if (other) {
+        setProblem(`${formatCombo(combo)} já é usado em "${SHORTCUT_DEFS.find((d) => d.id === other)!.what}". Troque aquele primeiro ou escolha outra.`);
+        return;
+      }
+      setShortcut(editing, combo);
+      setEditing(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      setRecordingShortcut(false);
+    };
+  }, [editing]);
+
+  useEffect(() => setProblem(null), [editing]);
+
   return (
-    <Modal title="Atalhos de teclado" subtitle="No navegador, funcionam com a janela do app em foco.">
+    <Modal title="Atalhos de teclado" subtitle="Clique num atalho para trocar a tecla. No navegador, funcionam com a janela do app em foco.">
       <table className="shortcuts-table">
         <tbody>
-          {SHORTCUTS.map((s) => (
+          {SHORTCUT_DEFS.map((d) => {
+            const isEditing = editing === d.id;
+            return (
+              <tr key={d.id} className={cls(isEditing && 'editing')}>
+                <td>
+                  <button
+                    className={cls('shortcut-key', isEditing && 'recording')}
+                    aria-label={`Trocar o atalho de ${d.what}`}
+                    onClick={() => setEditing(isEditing ? null : d.id)}
+                  >
+                    {isEditing ? 'Aperte as teclas…' : <kbd>{formatCombo(comboFor(d.id))}</kbd>}
+                  </button>
+                </td>
+                <td>
+                  {d.what}
+                  {isEditing && (
+                    <div className="field-note shortcut-help">
+                      {problem ?? 'Esc cancela, Backspace desliga o atalho.'}
+                    </div>
+                  )}
+                </td>
+                <td className="shortcut-reset">
+                  {!isDefaultCombo(d.id) && (
+                    <button className="link-btn" onClick={() => resetShortcut(d.id)} title={`Voltar para ${formatCombo(d.combo)}`}>
+                      Padrão
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+          {FIXED_SHORTCUTS.map((s) => (
             <tr key={s.keys}>
               <td>
                 <kbd>{s.keys}</kbd>
               </td>
               <td>{s.what}</td>
+              <td />
             </tr>
           ))}
         </tbody>
       </table>
+      {SHORTCUT_DEFS.some((d) => !isDefaultCombo(d.id)) && (
+        <p className="field-note">
+          <button className="link-btn" onClick={() => resetAllShortcuts()}>
+            Voltar todos os atalhos ao padrão
+          </button>
+        </p>
+      )}
     </Modal>
   );
 }

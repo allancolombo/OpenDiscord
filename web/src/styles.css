@@ -6608,6 +6608,28 @@ img.emoji-footer-big.custom {
   width: 1%;
   padding-right: 16px;
 }
+.shortcut-key {
+  padding: 2px;
+  border-radius: 6px;
+  color: inherit;
+}
+.shortcut-key:hover kbd {
+  outline: 1px solid var(--accent);
+}
+.shortcut-key.recording {
+  padding: 2px 8px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+.shortcut-help {
+  margin-top: 4px;
+}
+.shortcuts-table td.shortcut-reset {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
 
 /* ---------------------------------------------------------------------------
    I4: aparência
