@@ -89,8 +89,9 @@ jobs:
           fi
           git commit -m "App desktop $VERSION: release automático"
           # Se alguém subiu algo no master durante o build, encaixa o commit por cima.
+          # --autostash: o build deixa arquivos alterados (ex.: Cargo.lock) que não entram no release.
           for i in 1 2 3; do
-            git pull --rebase origin master && git push origin HEAD:master && exit 0
+            git pull --rebase --autostash origin master && git push origin HEAD:master && exit 0
             sleep 5
           done
           echo "::error::Não consegui enviar o release para o master."
