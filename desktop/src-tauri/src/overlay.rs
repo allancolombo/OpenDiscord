@@ -15,7 +15,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{http, menu::CheckMenuItem, AppHandle, LogicalSize, Manager, Runtime, UriSchemeContext, WebviewUrl, WebviewWindowBuilder};
+use tauri::{http, menu::CheckMenuItem, AppHandle, Manager, Runtime, UriSchemeContext, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 use windows::{
     core::PWSTR,
@@ -26,11 +26,13 @@ use windows::{
             AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
             PROCESS_QUERY_LIMITED_INFORMATION,
         },
+        UI::HiDpi::GetDpiForWindow,
         UI::WindowsAndMessaging::{
             BringWindowToTop, GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowLongW,
             GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SetForegroundWindow,
             SetWindowLongW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WS_CAPTION,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
         },
     },
 };
@@ -253,15 +255,49 @@ fn window_side(size: u32) -> f64 {
     f64::from(size + 2 * MARGIN)
 }
 
-/// Mínimo e máximo iguais ao tamanho: sem eles o Windows alarga a janela para 136 px.
-fn resize<R: Runtime>(app: &AppHandle<R>, size: u32) {
-    let Some(window) = app.get_webview_window(LABEL) else { return };
-    let side = LogicalSize::new(window_side(size), window_side(size));
-    // Abre o máximo antes, para poder crescer; depois trava de novo.
-    let _ = window.set_max_size(Some(LogicalSize::new(200.0, 200.0)));
-    let _ = window.set_min_size(Some(side));
-    let _ = window.set_size(side);
-    let _ = window.set_max_size(Some(side));
+/// Lado da janela em pixels físicos, na escala (DPI) do monitor onde ela está.
+fn side_px(bubble: HWND) -> i32 {
+    let dpi = match unsafe { GetDpiForWindow(bubble) } {
+        0 => 96,
+        dpi => dpi,
+    };
+    physical_side(SIZE.load(Ordering::Relaxed), dpi)
+}
+
+fn physical_side(size: u32, dpi: u32) -> i32 {
+    (window_side(size) * f64::from(dpi) / 96.0).round() as i32
+}
+
+/// Sem barra de título nem borda de redimensionar: com elas o Windows não deixa a janela ter menos
+/// de 136 px de largura (a bolinha ficava um retângulo transparente bem mais largo que o ícone).
+/// O tao põe esses estilos mesmo sem decoração, então tira de novo sempre que for mexer na janela.
+fn make_popup(bubble: HWND) -> bool {
+    unsafe {
+        let style = GetWindowLongW(bubble, GWL_STYLE) as u32;
+        let frame = WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0;
+        let popup = (style & !frame) | WS_POPUP.0;
+        if popup == style {
+            return false;
+        }
+        SetWindowLongW(bubble, GWL_STYLE, popup as i32);
+        true
+    }
+}
+
+/// Novo tamanho escolhido nas configurações.
+fn resize<R: Runtime>(app: &AppHandle<R>, _size: u32) {
+    let Some(Ok(hwnd)) = app.get_webview_window(LABEL).map(|w| w.hwnd()) else { return };
+    fit(hwnd);
+}
+
+/// Ajusta estilo e tamanho (sem mexer na posição nem na ordem das janelas).
+fn fit(bubble: HWND) {
+    let changed = make_popup(bubble);
+    let side = side_px(bubble);
+    let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | if changed { SWP_FRAMECHANGED } else { Default::default() };
+    unsafe {
+        let _ = SetWindowPos(bubble, None, 0, 0, side, side, flags);
+    }
 }
 
 /// Cria a janela da bolinha (escondida) e começa a observar a janela em primeiro plano.
@@ -300,6 +336,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
         SetWindowLongW(hwnd, GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as i32);
     }
+    fit(hwnd);
 
     // O HWND não é Send; o número dele é.
     let raw = hwnd.0 as isize;
@@ -344,12 +381,16 @@ fn watch(bubble: HWND) {
 /// No lugar escolhido do monitor do jogo. Repetido a cada leitura para continuar por cima de jogos
 /// que também ficam "sempre no topo" (e para acompanhar mudança de posição nas configurações).
 fn show(bubble: HWND, monitor: &RECT) {
+    // Tamanho a cada vez: muda nas configurações e com a escala (DPI) do monitor do jogo.
+    let frame_changed = make_popup(bubble);
+    let side = side_px(bubble);
+    let (x, y) = Position::load().place(monitor, side, side);
+    let mut flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS;
+    if frame_changed {
+        flags |= SWP_FRAMECHANGED;
+    }
     unsafe {
-        // O tamanho muda nas configurações: lê o atual.
-        let mut rect = RECT::default();
-        let _ = GetWindowRect(bubble, &mut rect);
-        let (x, y) = Position::load().place(monitor, rect.right - rect.left, rect.bottom - rect.top);
-        let _ = SetWindowPos(bubble, Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
+        let _ = SetWindowPos(bubble, Some(HWND_TOPMOST), x, y, side, side, flags);
     }
 }
 
@@ -535,6 +576,16 @@ mod tests {
         assert_eq!(at(Position::BottomLeft), (1932, 1012));
         assert_eq!(at(Position::Bottom), (2852, 1012));
         assert_eq!(at(Position::BottomRight), (3772, 1012));
+    }
+
+    #[test]
+    fn lado_em_pixels_fisicos() {
+        // ícone + 4 px de folga de cada lado
+        assert_eq!(physical_side(24, 96), 32);
+        assert_eq!(physical_side(48, 96), 56);
+        assert_eq!(physical_side(72, 96), 80);
+        // monitor em 150%
+        assert_eq!(physical_side(48, 144), 84);
     }
 
     #[test]

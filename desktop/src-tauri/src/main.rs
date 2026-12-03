@@ -178,13 +178,14 @@ fn main() {
     builder
         .setup(|app| {
             let handle = app.handle();
-            // A página vem do servidor (remota): só ela, e só na janela principal, pode chamar os
-            // comandos do app (ler/gravar a configuração do ícone flutuante).
+            // Só a janela principal (que só navega no servidor) pode chamar os comandos do app
+            // (ler/gravar a configuração do ícone flutuante). No build de release o Tauri trata o
+            // servidor de frontendDist como página "local" e, apontando para outro servidor
+            // (OPENDISCORD_URL), como "remota": a permissão vale nos dois casos.
             let origin = server_url().origin().ascii_serialization();
             app.add_capability(
                 CapabilityBuilder::new("pagina-do-servidor")
                     .remote(format!("{origin}/*"))
-                    .local(false)
                     .window(MAIN)
                     .permission("allow-overlay-settings")
                     .permission("allow-set-overlay-settings"),
