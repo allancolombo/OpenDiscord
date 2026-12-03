@@ -56,6 +56,8 @@ export interface SfuHooks {
   onLost(removed: boolean): void;
   /** Estou assistindo a transmissão dessa pessoa? */
   watching(socketId: string): boolean;
+  /** Telemetria: etapas e erros da conexão com o servidor de mídia. */
+  log(stage: string, detail?: Record<string, unknown>): void;
 }
 
 export class SfuTransport {
@@ -91,8 +93,21 @@ export class SfuTransport {
     r.on(RoomEvent.TrackPublished, (pub, p) => this.syncSubscription(pub, p));
     r.on(RoomEvent.TrackSubscribed, (track, pub, p) => this.attach(track, pub, p));
     r.on(RoomEvent.TrackUnsubscribed, (track, _pub, p) => this.detach(track, p));
-    r.on(RoomEvent.ConnectionStateChanged, () => this.emitConn());
+    r.on(RoomEvent.ConnectionStateChanged, (st) => {
+      this.hooks.log('estado', { state: st });
+      this.emitConn();
+    });
+    r.on(RoomEvent.SignalConnected, () => this.hooks.log('sinal-conectado'));
+    r.on(RoomEvent.Reconnecting, () => this.hooks.log('reconectando'));
+    r.on(RoomEvent.SignalReconnecting, () => this.hooks.log('sinal-reconectando'));
+    r.on(RoomEvent.Reconnected, () => this.hooks.log('reconectado'));
+    r.on(RoomEvent.MediaDevicesError, (e) => this.hooks.log('dispositivo-erro', { error: e.message, name: e.name }));
+    r.on(RoomEvent.LocalTrackPublished, (pub) => this.hooks.log('publicado', { source: pub.source }));
+    r.on(RoomEvent.TrackSubscriptionFailed, (sid, p, reason) =>
+      this.hooks.log('assinatura-falhou', { sid, from: p?.identity, reason }),
+    );
     r.on(RoomEvent.Disconnected, (reason) => {
+      this.hooks.log('desconectado', { reason, reasonName: reason !== undefined ? DisconnectReason[reason] : undefined });
       if (!this.closed) this.hooks.onLost(reason === DisconnectReason.PARTICIPANT_REMOVED);
     });
   }
@@ -130,6 +145,7 @@ export class SfuTransport {
         }
       } catch (err) {
         console.warn('[voz/sfu] publicar', slot, err);
+          this.hooks.log('publicar-falhou', { slot, error: (err as Error)?.message ?? String(err) });
       }
     });
     return this.queue;

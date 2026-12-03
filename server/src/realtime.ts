@@ -851,6 +851,20 @@ async function handleConnection(socket: Socket) {
 
   socket.on('voice:leave', () => leaveVoice(socket.id));
 
+  // Telemetria da conexão de voz (SFU): o app manda cada etapa e cada erro, e o
+  // servidor só registra no log. Limitado para não virar um canal de spam.
+  let telemetryCount = 0;
+  socket.on('voice:telemetry', (payload: unknown) => {
+    if (++telemetryCount > 300) return;
+    let text: string;
+    try {
+      text = JSON.stringify(payload);
+    } catch {
+      return;
+    }
+    console.log('[voz-telemetria]', socket.data.userId ?? '?', socket.id, text.slice(0, 1500));
+  });
+
   // --- Assistir juntos (YouTube) ----------------------------------------------
   // Passar um vídeo: quem pode transmitir no canal (permissão de vídeo). Um por canal.
   socket.on(

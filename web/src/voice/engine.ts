@@ -118,6 +118,39 @@ let sfu: SfuTransport | null = null;
 /** V5 no SFU: contadores da última leitura de cada pessoa. */
 const sfuCounters = new Map<string, Counters>();
 
+/**
+ * Telemetria da conexão de voz pelo SFU: cada etapa e cada erro vão para o console
+ * e para o log do servidor (evento voice:telemetry), para diagnosticar quem não conecta.
+ */
+const telemetryStart = { at: 0 };
+function sfuLog(stage: string, detail?: Record<string, unknown>) {
+  const entry = { stage, ms: telemetryStart.at ? Math.round(performance.now() - telemetryStart.at) : 0, ...detail };
+  console.info('[voz/sfu]', entry);
+  try {
+    getSocket()?.emit('voice:telemetry', entry);
+  } catch {
+    /* sem socket: fica só no console */
+  }
+}
+
+function errInfo(err: unknown): Record<string, unknown> {
+  if (!(err instanceof Error)) return { error: String(err) };
+  const e = err as Error & { reason?: unknown; status?: unknown; reasonName?: unknown; code?: unknown };
+  return { error: e.message, name: e.name, reason: e.reason, reasonName: e.reasonName, status: e.status, code: e.code };
+}
+
+/** Testa se o endereço do LiveKit responde por HTTPS (o mesmo caminho do WebSocket). */
+async function probeLivekit(url: string) {
+  const http = url.replace(/^ws/, 'http').replace(/\/$/, '') + '/';
+  const t0 = performance.now();
+  try {
+    const res = await fetch(http, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    sfuLog('probe', { url: http, status: res.status, body: (await res.text()).slice(0, 40), took: Math.round(performance.now() - t0) });
+  } catch (err) {
+    sfuLog('probe-falhou', { url: http, took: Math.round(performance.now() - t0), ...errInfo(err) });
+  }
+}
+
 const state = () => useVoice.getState();
 
 // ---------------------------------------------------------------------------
@@ -210,13 +243,26 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   iceServers = res.iceServers ?? [];
   if (res.livekit) {
     let transport: SfuTransport | null = null;
+    telemetryStart.at = performance.now();
+    sfuLog('inicio', {
+      url: res.livekit.url,
+      channelId,
+      recovering,
+      mic: !!tracks.mic,
+      ua: navigator.userAgent,
+      online: navigator.onLine,
+      conn: (navigator as Navigator & { connection?: { effectiveType?: string } }).connection?.effectiveType,
+    });
+    void probeLivekit(res.livekit.url);
     try {
       transport = await createSfu();
       if (state().channelId !== channelId || audioCtx !== ctx) return;
       sfu = transport;
       await transport.connect(res.livekit.url, res.livekit.token);
+      sfuLog('conectado', { remotos: transport.remoteIds().length });
     } catch (err) {
       console.warn('[voz/sfu] conectar', err);
+      sfuLog('conectar-falhou', errInfo(err));
       if (transport && sfu !== transport) return;
       getSocket()?.emit('voice:leave');
       cleanup();
@@ -442,7 +488,8 @@ async function openMic(ctx: AudioContext): Promise<MicPipeline | null> {
     }
     useVoice.setState({ activeNoise: pipe.mode });
     return pipe;
-  } catch {
+  } catch (err) {
+    sfuLog('microfone-falhou', errInfo(err));
     toast('Não foi possível acessar o microfone. Você entrou sem áudio.');
     return null;
   }
@@ -1075,6 +1122,9 @@ function publishOptions(slot: Slot): TrackPublishOptions {
 async function createSfu(): Promise<SfuTransport> {
   const { SfuTransport } = await import('./sfu');
   const transport: SfuTransport = new SfuTransport({
+    log(stage, detail) {
+      sfuLog(stage, detail);
+    },
     onRemote(socketId, remote) {
       if (sfu !== transport) return;
       useVoice.setState((s) => ({
