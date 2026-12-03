@@ -79,6 +79,7 @@ cd desktop; npm install; npm run build
 
 - Microfone, câmera e notificações são liberados sem pergunta, **só para o servidor do app**.
 - Links externos, anexos e prévias abrem no navegador padrão.
+- **Entrar com Google/GitHub:** abre no navegador padrão e volta para o app pelo link `concord://oauth` (o app registra o `concord://` no Windows ao instalar e ao abrir).
 - Fechar a janela manda o app para a bandeja (a chamada de voz continua). Para sair: ícone da bandeja > **Sair do Concord**.
 - Abrir o app de novo só traz a janela aberta para frente. Tamanho e posição da janela são lembrados.
 - **Ícone flutuante nos jogos:** com um jogo em tela cheia (ou janela sem borda) em primeiro plano, aparece o ícone do Concord (quadradinho de cantos arredondados, como o logo) naquele monitor (padrão: meio da lateral esquerda). Ele não tira o foco do jogo; clicar nele abre o Concord. Navegadores, players de vídeo, Office e afins não contam como jogo (lista em `desktop/src-tauri/src/overlay.rs`). Liga/desliga, posição (cantos, meio de cima/de baixo ou meio das laterais) e tamanho (24, 36, 48 ou 72 px) em **Configurações > App desktop** (a aba só aparece no app); liga/desliga também pela bandeja.
@@ -116,6 +117,34 @@ Copie `server/.env.example` para `server/.env`:
 | `SMTP_URL` | vazio | Servidor de e-mail, ex.: `smtp://usuario:senha@smtp.exemplo.com:587`. Vazio: os e-mails (confirmação e "esqueci a senha") só aparecem no log do servidor |
 | `LINK_PREVIEWS` | ligado | `off` desliga a prévia de links (o servidor deixa de acessar as páginas citadas) |
 | `MAIL_FROM` | `Concord <no-reply@localhost>` | Remetente dos e-mails |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o Google** (veja abaixo) |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o GitHub** (veja abaixo) |
+
+### Entrar com Google e GitHub
+
+Os botões só aparecem para os provedores configurados. Nos dois, o endereço de retorno usa o `PUBLIC_URL`, então
+defina `PUBLIC_URL` com o endereço que as pessoas abrem (ex.: `https://chat.seudominio.com`; em `npm run dev`, use
+`http://localhost:5173`).
+
+**Google**
+
+1. No [Google Cloud Console](https://console.cloud.google.com/), crie (ou escolha) um projeto e abra **Google Auth Platform** (o antigo "Tela de consentimento OAuth" em APIs e serviços). Preencha o nome do app e, em **Público-alvo**, publique o app (em "Teste", só os usuários de teste cadastrados conseguem entrar). Os escopos usados (`openid`, `email`, `profile`) não exigem verificação do Google.
+2. Em **Clientes** (ou **Credenciais → Criar credenciais → ID do cliente OAuth**), crie um cliente do tipo **Aplicativo da Web**.
+3. Em **URIs de redirecionamento autorizados**, adicione `PUBLIC_URL/api/auth/oauth/google/callback` (ex.: `https://chat.seudominio.com/api/auth/oauth/google/callback`).
+4. Copie o ID e a chave secreta para `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`.
+
+**GitHub**
+
+1. Em **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**.
+2. **Homepage URL**: o `PUBLIC_URL`. **Authorization callback URL**: `PUBLIC_URL/api/auth/oauth/github/callback`.
+3. Gere um **client secret** e copie os dois para `GITHUB_CLIENT_ID` e `GITHUB_CLIENT_SECRET`.
+
+Como funciona:
+
+- A primeira entrada cria uma conta **sem senha**, com nome, foto e e-mail (já confirmado) do provedor. Se o e-mail já for de outra conta, o Concord pede para entrar nela e conectar o provedor em **Conta e segurança → Contas conectadas** (não junta contas sozinho).
+- Quem tem conta pode conectar o Google e o GitHub em **Conta e segurança** e passar a entrar por eles. Contas sem senha podem definir uma ali.
+- **App desktop:** o login abre no navegador padrão (o Google não deixa entrar de dentro de apps) e volta para o app pelo link `concord://`. Só a versão nova do app faz isso; as antigas não mostram os botões até atualizar.
+- Detalhes e regras de segurança em `docs/specs/A6-entrar-com-google-e-github.md`.
 
 ### "sem resposta do Postgres em …@localhost:5432" no container
 
@@ -132,7 +161,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 
 ## Funcionalidades
 
-- Contas com usuário/senha (scrypt + JWT), **foto de perfil**, nome de exibição e apelido por servidor
+- Contas com usuário/senha (scrypt + JWT) ou **entrando com o Google e o GitHub**, **foto de perfil**, nome de exibição e apelido por servidor
 - Servidores com **ícone** e convite por código ou link (`/?convite=CODIGO`)
 - **Cargos com permissões** (estilo Discord): `@everyone`, cargos com cor, ordem e destaque na lista de membros; expulsar, banir/desbanir e desconectar da chamada
 - Categorias de canal (criar, recolher, mover canais entre elas) e arrastar para reordenar canais, categorias e servidores

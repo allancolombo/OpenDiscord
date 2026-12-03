@@ -853,4 +853,39 @@ CREATE TABLE notification_prefs (
       ALTER TABLE games ADD COLUMN source TEXT;
     `,
   },
+  {
+    version: 50,
+    name: 'entrar com Google e GitHub',
+    sql: `
+      -- Conta do Google/GitHub ligada a um usuário. Uma por provedor em cada usuário.
+      CREATE TABLE oauth_accounts (
+        provider         TEXT NOT NULL,
+        provider_user_id TEXT NOT NULL,
+        user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        -- O que aparece em Conta e segurança: e-mail (Google) ou @login (GitHub).
+        label            TEXT NOT NULL,
+        created_at       BIGINT NOT NULL,
+        PRIMARY KEY (provider, provider_user_id)
+      );
+      CREATE UNIQUE INDEX oauth_accounts_user_provider_idx ON oauth_accounts (user_id, provider);
+      -- Entradas em andamento (10 min). O estado, o segredo da página e o código ficam só como hash:
+      -- quem lê o banco não consegue terminar nenhuma.
+      CREATE TABLE oauth_flows (
+        state_hash        TEXT PRIMARY KEY,
+        provider          TEXT NOT NULL,
+        intent            TEXT NOT NULL CHECK (intent IN ('login', 'link')),
+        client            TEXT NOT NULL CHECK (client IN ('web', 'desktop')),
+        -- Quem pediu para conectar (intent = link).
+        user_id           TEXT REFERENCES users(id) ON DELETE CASCADE,
+        -- sha256 do segredo que ficou com a página que começou: só ela termina a entrada.
+        challenge         TEXT NOT NULL,
+        -- PKCE com o Google/GitHub.
+        provider_verifier TEXT NOT NULL,
+        -- Depois da volta do provedor: quem é a pessoa lá, e o código de uso único entregue à página.
+        identity          JSONB,
+        code_hash         TEXT UNIQUE,
+        expires_at        BIGINT NOT NULL
+      );
+    `,
+  },
 ];

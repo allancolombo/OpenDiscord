@@ -3,7 +3,7 @@ import { dropSelected } from './selection';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
 import { installPushToTalk } from './voice/ptt';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
-import { chatVisible, DM_SERVER, initialAppState, openModal, toast, updateDetails, useApp, type AppState, type PendingFile } from './state';
+import { chatVisible, DM_SERVER, initialAppState, OAUTH_NAMES, openModal, toast, updateDetails, useApp, useOAuth, type AppState, type PendingFile } from './state';
 import type {
   AutomodRule,
   ServerFolder,
@@ -14,6 +14,8 @@ import type {
   CustomStatus,
   CustomEmoji,
   CustomSound,
+  LinkedAccount,
+  OAuthProvider,
   Privacy,
   UserProfile,
   Presence,
@@ -62,7 +64,24 @@ export async function bootstrap() {
   // O StrictMode do React roda efeitos duas vezes em dev: sem isso abriríamos dois sockets.
   if (bootstrapped) return;
   bootstrapped = true;
+  installDesktopOAuth();
   await consumeVerifyParam();
+  // A6: volta do Google/GitHub (/?oauth=código ou /?oauth_error=mensagem).
+  const oauth = takeOAuthRedirect();
+  if (oauth && 'error' in oauth) {
+    reportOAuthError(readPendingOAuth()?.intent ?? 'login', oauth.error);
+    writePendingOAuth(null);
+  }
+  const oauthCode = oauth && 'code' in oauth ? oauth.code : null;
+  if (oauthCode && readPendingOAuth()?.intent !== 'link') {
+    try {
+      await finishOAuth(oauthCode);
+      useApp.setState({ booting: false });
+      return;
+    } catch (err) {
+      reportOAuthError('login', errorMessage(err));
+    }
+  }
   const token = getToken();
   if (!token) {
     useApp.setState({ booting: false });
@@ -73,6 +92,8 @@ export async function bootstrap() {
     try {
       const me = await api<User>('/auth/me');
       await startSession(me, token);
+      // A6: voltou de "Conectar" (Conta e segurança): termina com a sessão já aberta.
+      if (oauthCode) void finishOAuth(oauthCode).catch((err) => reportOAuthError('link', errorMessage(err)));
       break;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -114,16 +135,17 @@ export function logout(opts: { remote?: boolean } = {}) {
   disconnectSocket();
   setToken(null);
   useApp.setState(initialAppState());
+  useOAuth.setState({ linked: null, waiting: null });
 }
 
 type SelfUser = User & { status?: ChosenStatus } & Partial<AccountEmail>;
 
 async function startSession(full: SelfUser, token: string) {
-  const { status, email, emailVerified, emailEnabled, ...me } = full;
+  const { status, email, emailVerified, emailEnabled, hasPassword, ...me } = full;
   useApp.setState({
     me,
     myStatus: status ?? 'online',
-    account: { email: email ?? null, emailVerified: !!emailVerified, emailEnabled: !!emailEnabled },
+    account: { email: email ?? null, emailVerified: !!emailVerified, emailEnabled: !!emailEnabled, hasPassword: hasPassword !== false },
   });
   const socket = connectSocket(token);
   wireSocket(socket);
@@ -1602,11 +1624,18 @@ export async function deleteAccount(password: string) {
   toast('Sua conta foi excluída.');
 }
 
-/** Troca a senha; devolve quantas outras sessões foram encerradas. */
+/**
+ * Troca a senha; devolve quantas outras sessões foram encerradas. Conta sem senha (A6, criada pelo
+ * Google/GitHub) define a primeira sem informar a atual.
+ */
 export async function changePassword(current: string, next: string): Promise<number> {
-  const res = await api<{ endedSessions: number; token?: string }>('/auth/password', { method: 'POST', body: { current, next } });
+  const res = await api<{ endedSessions: number; token?: string }>('/auth/password', {
+    method: 'POST',
+    body: { current: current || undefined, next },
+  });
   // Token antigo (de antes das sessões): o servidor manda um novo para este aparelho.
   if (res.token) setToken(res.token);
+  useApp.setState((s) => ({ account: { ...s.account, hasPassword: true } }));
   return res.endedSessions;
 }
 
@@ -1641,8 +1670,8 @@ export const readResetParam = () => new URLSearchParams(window.location.search).
 export const clearResetParam = () => void takeParam(RESET_PARAM);
 
 export async function setEmail(email: string, password: string) {
-  const res = await api<AccountEmail>('/auth/email', { method: 'PUT', body: { email, password } });
-  useApp.setState({ account: { email: res.email, emailVerified: res.emailVerified, emailEnabled: res.emailEnabled } });
+  const res = await api<AccountEmail>('/auth/email', { method: 'PUT', body: { email, password: password || undefined } });
+  useApp.setState({ account: { email: res.email, emailVerified: res.emailVerified, emailEnabled: res.emailEnabled, hasPassword: res.hasPassword } });
 }
 
 export async function resendVerification() {
@@ -1660,6 +1689,148 @@ export async function resetPassword(token: string, password: string) {
   if (useApp.getState().me) logout({ remote: false });
   setToken(res.token);
   await startSession(res.user, res.token);
+}
+
+// --- Entrar com Google e GitHub (A6) ------------------------------------------------
+//
+// A página pede ao servidor o endereço do provedor e um segredo (verifier), que guarda aqui. Depois do
+// Google/GitHub, o servidor devolve um código de uso único: na web por /?oauth=código; no app desktop,
+// pelo navegador do sistema, que abre o link concord://oauth e o app chama window.__concordOAuth. Só
+// esta página, com o segredo, troca o código pela sessão.
+
+const OAUTH_KEY = 'concord.oauth';
+type OAuthIntent = 'login' | 'link';
+type PendingOAuth = { provider: OAuthProvider; intent: OAuthIntent; verifier: string; at: number };
+/** Cópia em memória, se o sessionStorage não estiver disponível. */
+let pendingOAuth: PendingOAuth | null = null;
+
+function readPendingOAuth(): PendingOAuth | null {
+  let p = pendingOAuth;
+  try {
+    const raw = sessionStorage.getItem(OAUTH_KEY);
+    if (raw) p = JSON.parse(raw) as PendingOAuth;
+  } catch {
+    /* fica com a cópia em memória */
+  }
+  // O servidor descarta a entrada em 10 minutos.
+  return p && Date.now() - p.at < 15 * 60_000 ? p : null;
+}
+
+function writePendingOAuth(p: PendingOAuth | null) {
+  pendingOAuth = p;
+  try {
+    if (p) sessionStorage.setItem(OAUTH_KEY, JSON.stringify(p));
+    else sessionStorage.removeItem(OAUTH_KEY);
+  } catch {
+    /* só em memória */
+  }
+}
+
+/** Dentro de um app (desktop ou Android), e não no navegador. */
+const inNativeApp = () =>
+  '__CONCORD_DESKTOP__' in window || '__CONCORD_ANDROID__' in window || 'ConcordAndroid' in window || '__TAURI_INTERNALS__' in window;
+
+/**
+ * Nos apps, só quem recebe a volta pelo link concord:// (o app desktop novo marca __CONCORD_OAUTH__)
+ * consegue terminar a entrada. O app Android ainda não: o Google também não deixa entrar dentro dele.
+ */
+export const oauthAvailable = () => !inNativeApp() || '__CONCORD_OAUTH__' in window;
+
+/** Erro na entrada: na tela de entrada (login) ou em aviso (conectar, já logado). */
+function reportOAuthError(intent: OAuthIntent, message: string) {
+  if (intent === 'login') useOAuth.setState({ error: message });
+  else toast(message);
+}
+
+/** Quais botões mostrar (Google, GitHub): os que o servidor tem configurados. */
+export async function loadOAuthProviders() {
+  if (useOAuth.getState().providers) return;
+  try {
+    const res = await api<{ providers: OAuthProvider[] }>('/auth/oauth/providers');
+    useOAuth.setState({ providers: res.providers });
+  } catch {
+    useOAuth.setState({ providers: [] });
+  }
+}
+
+/** Vai para o Google/GitHub. No app desktop, abre no navegador padrão e fica esperando a volta. */
+export async function startOAuth(provider: OAuthProvider, intent: OAuthIntent = 'login') {
+  const desktop = inNativeApp();
+  const res = await api<{ url: string; verifier: string }>(`/auth/oauth/${provider}/begin`, {
+    method: 'POST',
+    body: { intent, client: desktop ? 'desktop' : 'web' },
+  });
+  writePendingOAuth({ provider, intent, verifier: res.verifier, at: Date.now() });
+  useOAuth.setState({ error: null, waiting: desktop ? provider : null });
+  // No app, sair do servidor abre o navegador padrão em vez de trocar a página (o Google não deixa
+  // entrar dentro de apps); na web, a página vai para o provedor e volta com /?oauth=.
+  window.location.assign(res.url);
+}
+
+/** App desktop: desiste de esperar o navegador. */
+export function cancelOAuthWait() {
+  writePendingOAuth(null);
+  useOAuth.setState({ waiting: null });
+}
+
+/** Troca o código que voltou do provedor pela sessão (entrar) ou pela conta conectada. */
+async function finishOAuth(code: string) {
+  const pending = readPendingOAuth();
+  writePendingOAuth(null);
+  useOAuth.setState({ waiting: null, error: null });
+  if (!pending) throw new Error('Esta entrada não foi começada nesta janela. Tente de novo.');
+  const name = OAUTH_NAMES[pending.provider];
+  if (pending.intent === 'link') {
+    await api('/auth/oauth/finish', { method: 'POST', body: { code, verifier: pending.verifier } });
+    toast(`${name} conectado. Agora você também pode entrar com ele.`);
+    void loadLinkedAccounts().catch(() => {});
+    return;
+  }
+  const res = await api<{ token: string; user: SelfUser; created?: boolean; reactivated?: boolean }>('/auth/oauth/finish', {
+    method: 'POST',
+    body: { code, verifier: pending.verifier },
+  });
+  if (useApp.getState().me) logout({ remote: false });
+  setToken(res.token);
+  await startSession(res.user, res.token);
+  if (res.created) toast(`Conta criada com o ${name}. Seu nome de usuário é @${res.user.username} (dá para trocar em Conta e segurança).`);
+  else if (res.reactivated) toast('Que bom te ver de volta! Sua conta foi reativada.');
+}
+
+function takeOAuthRedirect(): { code: string } | { error: string } | null {
+  const error = takeParam('oauth_error');
+  const code = takeParam('oauth');
+  if (error) return { error };
+  return code ? { code } : null;
+}
+
+/** App desktop: o navegador devolve pelo link concord://oauth e o app chama esta função. */
+function installDesktopOAuth() {
+  if (!inNativeApp()) return;
+  (window as unknown as { __concordOAuth?: (r: { code?: string | null; error?: string | null }) => void }).__concordOAuth = (r) => {
+    const pending = readPendingOAuth();
+    if (!pending) {
+      if (r.code) toast('Esta entrada não foi começada neste app. Tente de novo.');
+      return;
+    }
+    if (r.error || !r.code) {
+      cancelOAuthWait();
+      reportOAuthError(pending.intent, r.error || 'Não deu para entrar. Tente de novo.');
+      return;
+    }
+    void finishOAuth(r.code).catch((err) => reportOAuthError(pending.intent, errorMessage(err)));
+  };
+}
+
+/** Contas do Google/GitHub conectadas (Conta e segurança). */
+export async function loadLinkedAccounts() {
+  const res = await api<{ providers: OAuthProvider[]; accounts: LinkedAccount[] }>('/auth/oauth/accounts');
+  useOAuth.setState({ providers: res.providers, linked: res.accounts });
+}
+
+export async function unlinkAccount(provider: OAuthProvider) {
+  await api(`/auth/oauth/accounts/${provider}`, { method: 'DELETE' });
+  useOAuth.setState((s) => ({ linked: s.linked?.filter((a) => a.provider !== provider) ?? null }));
 }
 
 /** Tira as prévias de links de uma mensagem (M7); o servidor manda a mensagem atualizada. */
@@ -2083,7 +2254,8 @@ export function liveStatus(u: { customStatus?: CustomStatus | null } | null | un
 
 /** S8: passar o servidor para outro membro. */
 export async function transferServer(serverId: string, userId: string, password: string) {
-  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/owner`, { method: 'PUT', body: { userId, password } }));
+  // A6: conta sem senha (Google/GitHub) não manda senha.
+  applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/owner`, { method: 'PUT', body: { userId, password: password || undefined } }));
 }
 
 // ---------------------------------------------------------------------------

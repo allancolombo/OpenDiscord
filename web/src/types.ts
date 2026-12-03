@@ -23,6 +23,18 @@ export interface AccountEmail {
   emailVerified: boolean;
   /** o servidor tem SMTP configurado (sem ele, os e-mails só vão para o log) */
   emailEnabled: boolean;
+  /** A6: false = conta criada pelo Google/GitHub que ainda não definiu senha */
+  hasPassword: boolean;
+}
+
+/** A6: entrar com Google e GitHub. */
+export type OAuthProvider = 'google' | 'github';
+/** Conta do Google/GitHub conectada (Conta e segurança). */
+export interface LinkedAccount {
+  provider: OAuthProvider;
+  /** e-mail (Google) ou @login (GitHub) */
+  label: string;
+  createdAt: number;
 }
 
 /** Dentro de um servidor, `displayName` já vem com o apelido aplicado. */

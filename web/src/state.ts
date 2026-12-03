@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { readLocal } from './util';
 import type { MobilePane } from './mobile';
 import type { SearchParams } from './actions';
-import type { AccountEmail, Attachment, ChannelType, ChosenStatus, DirectMessage, Message, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
+import type { AccountEmail, Attachment, ChannelType, ChosenStatus, DirectMessage, LinkedAccount, Message, OAuthProvider, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
 
 /**
  * As conversas privadas (D1) vivem num "servidor" local com este id: assim o chat,
@@ -128,7 +128,7 @@ export const initialAppState = (): AppState => ({
   myStatus: 'online',
   activities: {},
   isAdmin: false,
-  account: { email: null, emailVerified: false, emailEnabled: false },
+  account: { email: null, emailVerified: false, emailEnabled: false, hasPassword: true },
   idle: false,
   servers: [],
   folders: [],
@@ -157,6 +157,19 @@ export const initialAppState = (): AppState => ({
 });
 
 export const useApp = create<AppState>(() => ({ ...initialAppState(), booting: true }));
+
+/** A6: entrar com Google e GitHub. */
+export const OAUTH_NAMES: Record<OAuthProvider, string> = { google: 'Google', github: 'GitHub' };
+export const useOAuth = create<{
+  /** ligados neste servidor; null = ainda não perguntou */
+  providers: OAuthProvider[] | null;
+  /** app desktop: esperando o navegador devolver a entrada */
+  waiting: OAuthProvider | null;
+  /** erro para mostrar na tela de entrada */
+  error: string | null;
+  /** contas conectadas (Conta e segurança); null = não carregou */
+  linked: LinkedAccount[] | null;
+}>(() => ({ providers: null, waiting: null, error: null, linked: null }));
 
 let toastTimer: number | undefined;
 export function toast(message: string) {

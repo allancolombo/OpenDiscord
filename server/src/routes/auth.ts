@@ -2,7 +2,7 @@ import { isReservedUsername, isSuperadmin } from '../superadmin.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { createSession, forgetSession, hashPassword, requireAuth, verifyPassword } from '../auth.js';
+import { confirmUserPassword, createSession, forgetSession, hasPassword, hashPassword, requireAuth, verifyPassword } from '../auth.js';
 import * as rt from '../realtime.js';
 import { PUBLIC_URL } from '../config.js';
 import { emailConfigured, sendMail } from '../mail.js';
@@ -15,7 +15,7 @@ import { deleteMedia } from '../media.js';
 
 export const authRouter = Router();
 
-const AVATAR_COLORS = ['#7c5cff', '#5b8cff', '#22b8cf', '#3ecf8e', '#f5b83d', '#ff8a4c', '#f2709c', '#c084fc'];
+export const AVATAR_COLORS = ['#7c5cff', '#5b8cff', '#22b8cf', '#3ecf8e', '#f5b83d', '#ff8a4c', '#f2709c', '#c084fc'];
 
 const registerSchema = z.object({
   username: z
@@ -73,12 +73,14 @@ authRouter.post('/login', async (req, res) => {
 });
 
 /** Dados da própria conta: o perfil público mais o que só o dono vê. */
-const selfView = (user: UserRow) => ({
+export const selfView = (user: UserRow) => ({
   ...toPublicUser(user),
   status: user.status,
   email: user.email,
   emailVerified: user.email_verified,
   emailEnabled: emailConfigured(),
+  /** A6: false = conta criada pelo Google/GitHub que ainda não definiu senha */
+  hasPassword: hasPassword(user),
 });
 
 authRouter.get('/me', requireAuth, async (req, res) => {
@@ -182,12 +184,13 @@ authRouter.post('/username', requireAuth, async (req, res) => {
   const body = parse(
     z.object({
       username: registerSchema.shape.username,
-      password: z.string('Informe a senha').min(1, 'Informe a senha'),
+      // A6: conta sem senha não tem o que confirmar.
+      password: z.string('Informe a senha').max(200).optional(),
     }),
     req.body,
   );
   const user = (await getUser(me))!;
-  if (!(await verifyPassword(body.password, user.password_hash))) throw new HttpError(400, 'A senha não confere.');
+  if (!(await confirmUserPassword(user, body.password))) throw new HttpError(400, hasPassword(user) && !body.password ? 'Informe a senha' : 'A senha não confere.');
   if (body.username === user.username) throw new HttpError(400, 'Esse já é o seu nome de usuário.');
   if (isReservedUsername(body.username) && !isSuperadmin(me)) throw new HttpError(409, 'Esse nome de usuário já está em uso');
   const since = Date.now() - USERNAME_WINDOW;
@@ -230,9 +233,11 @@ async function requireNoOwnedServers(me: string) {
 }
 
 async function confirmPassword(me: string, password: unknown) {
-  const { password: pw } = parse(z.object({ password: z.string('Informe a senha').min(1, 'Informe a senha') }), { password });
+  const { password: pw } = parse(z.object({ password: z.string('Informe a senha').max(200).optional() }), { password });
   const user = (await getUser(me))!;
-  if (!(await verifyPassword(pw, user.password_hash))) throw new HttpError(400, 'A senha não confere.');
+  // A6: conta sem senha (Google/GitHub) confirma só com a sessão aberta.
+  if (hasPassword(user) && !pw) throw new HttpError(400, 'Informe a senha');
+  if (!(await confirmUserPassword(user, pw))) throw new HttpError(400, 'A senha não confere.');
   return user;
 }
 
@@ -266,6 +271,8 @@ authRouter.post('/account/delete', requireAuth, async (req, res) => {
     );
     await deleteMedia(t, user.avatar_id ?? null);
     await deleteMedia(t, user.banner_id ?? null);
+    // A6: o Google/GitHub fica livre para criar ou conectar outra conta.
+    await t.run('DELETE FROM oauth_accounts WHERE user_id = $1', me);
   });
   // Todos que ainda me veem passam a ver "Conta excluída".
   await broadcastUserUpdate((await getUser(me))!);
@@ -287,19 +294,25 @@ authRouter.post('/account/delete', requireAuth, async (req, res) => {
   res.status(204).end();
 });
 
-/** Trocar a senha informando a atual; as outras sessões são encerradas. */
+/**
+ * Trocar a senha informando a atual; as outras sessões são encerradas. Conta sem senha (A6, criada
+ * pelo Google/GitHub) define a primeira sem informar nada: depois disso entra também com usuário e senha.
+ */
 authRouter.post('/password', requireAuth, async (req, res) => {
   const me = currentUserId(req);
   const body = parse(
     z.object({
-      current: z.string('Informe a senha atual').min(1, 'Informe a senha atual'),
+      current: z.string('Informe a senha atual').max(200).optional(),
       next: registerSchema.shape.password,
     }),
     req.body,
   );
   const user = (await getUser(me))!;
-  if (!(await verifyPassword(body.current, user.password_hash))) throw new HttpError(400, 'A senha atual não confere.');
-  if (body.current === body.next) throw new HttpError(400, 'A nova senha precisa ser diferente da atual.');
+  if (hasPassword(user)) {
+    if (!body.current) throw new HttpError(400, 'Informe a senha atual');
+    if (!(await verifyPassword(body.current, user.password_hash))) throw new HttpError(400, 'A senha atual não confere.');
+    if (body.current === body.next) throw new HttpError(400, 'A nova senha precisa ser diferente da atual.');
+  }
   await q.run('UPDATE users SET password_hash = $2 WHERE id = $1', me, await hashPassword(body.next));
   const ended = await endOtherSessions(me, req.sessionId);
   // Token antigo (sem sessão) também caiu: devolve um novo para este aparelho.
@@ -315,7 +328,7 @@ const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 const emailSchema = z.string('Informe o e-mail').trim().max(254, 'E-mail longo demais').email('E-mail inválido');
 
 /** Limite simples em memória: no máximo `max` pedidos por chave a cada `windowMs`. */
-function limiter(max: number, windowMs: number) {
+export function limiter(max: number, windowMs: number) {
   const hits = new Map<string, number[]>();
   return (key: string) => {
     const now = Date.now();
@@ -366,9 +379,10 @@ async function sendVerification(user: UserRow, email: string) {
 /** Define ou troca o e-mail da conta. Pede a senha, porque o e-mail permite redefini-la. */
 authRouter.put('/email', requireAuth, async (req, res) => {
   const me = currentUserId(req);
-  const body = parse(z.object({ email: emailSchema, password: z.string('Informe a senha').min(1, 'Informe a senha') }), req.body);
+  const body = parse(z.object({ email: emailSchema, password: z.string('Informe a senha').max(200).optional() }), req.body);
   const user = (await getUser(me))!;
-  if (!(await verifyPassword(body.password, user.password_hash))) throw new HttpError(400, 'A senha não confere.');
+  if (hasPassword(user) && !body.password) throw new HttpError(400, 'Informe a senha');
+  if (!(await confirmUserPassword(user, body.password))) throw new HttpError(400, 'A senha não confere.');
   mailLimit(`email:${me}`);
   const same = user.email?.toLowerCase() === body.email.toLowerCase();
   if (!same) {

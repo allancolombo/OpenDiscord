@@ -1133,6 +1133,8 @@ function ProfileDetails({ userId, joinedAt, isOwner }: { userId: string; joinedA
 
 /** S8: passar o servidor para este membro, confirmando com a senha. */
 function TransferOwnership({ serverId, member }: { serverId: string; member: Member }) {
+  // A6: conta sem senha (Google/GitHub) confirma só com a caixa marcada.
+  const needsPassword = useApp((s) => s.account.hasPassword);
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [sure, setSure] = useState(false);
@@ -1173,12 +1175,14 @@ function TransferOwnership({ serverId, member }: { serverId: string; member: Mem
           <strong>Entendo que vou deixar de ser o dono</strong>
         </span>
       </label>
-      <input type="password" placeholder="Sua senha" aria-label="Sua senha" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+      {needsPassword && (
+        <input type="password" placeholder="Sua senha" aria-label="Sua senha" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+      )}
       <div className="modal-actions">
         <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
           Cancelar
         </button>
-        <button className="btn danger" disabled={!sure || !password || busy}>
+        <button className="btn danger" disabled={!sure || (needsPassword && !password) || busy}>
           Transferir
         </button>
       </div>

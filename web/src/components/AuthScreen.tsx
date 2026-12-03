@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import { clearResetParam, forgotPassword, login, register, resetPassword } from '../actions';
-import { toast } from '../state';
+import { cancelOAuthWait, clearResetParam, forgotPassword, loadOAuthProviders, login, oauthAvailable, register, resetPassword, startOAuth } from '../actions';
+import { OAUTH_NAMES, toast, useOAuth } from '../state';
+import type { OAuthProvider } from '../types';
 import { cls, errorMessage } from '../util';
 import { Logo } from './Logo';
 import { DesktopAppLink } from './DesktopApp';
+import { OAuthIcon } from './OAuthIcon';
 
 export function AuthScreen() {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
@@ -13,6 +15,8 @@ export function AuthScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A6: erro da entrada pelo Google/GitHub (ex.: e-mail já usado por outra conta).
+  const oauthError = useOAuth((s) => s.error);
 
   const hasInvite = new URLSearchParams(window.location.search).has('convite');
 
@@ -21,6 +25,7 @@ export function AuthScreen() {
     if (mode === 'forgot') return;
     setBusy(true);
     setError(null);
+    useOAuth.setState({ error: null });
     try {
       if (mode === 'login') await login(username, password);
       else await register(username, password, displayName);
@@ -100,17 +105,78 @@ export function AuthScreen() {
           </button>
         )}
 
-        {error && <div className="form-error">{error}</div>}
+        {(error || oauthError) && <div className="form-error">{error || oauthError}</div>}
 
         <button className="btn primary block" disabled={busy}>
           {busy && <LoaderCircle size={16} className="spin" />}
           {mode === 'login' ? 'Entrar' : 'Criar conta'}
         </button>
+        <OAuthButtons mode={mode} />
           </>
         )}
       </form>
       <DesktopAppLink />
     </div>
+  );
+}
+
+/** A6: entrar (ou criar a conta) com Google e GitHub, se o servidor tiver configurado. */
+function OAuthButtons({ mode }: { mode: 'login' | 'register' }) {
+  const providers = useOAuth((s) => s.providers);
+  const waiting = useOAuth((s) => s.waiting);
+  const [busy, setBusy] = useState<OAuthProvider | null>(null);
+
+  useEffect(() => {
+    void loadOAuthProviders();
+    // Voltou com o botão "voltar" do navegador: a página reaparece como estava, com o botão girando.
+    const onShow = (e: PageTransitionEvent) => e.persisted && setBusy(null);
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
+
+  if (!providers?.length || !oauthAvailable()) return null;
+
+  if (waiting) {
+    return (
+      <div className="oauth-wait">
+        <LoaderCircle size={18} className="spin" />
+        <p>
+          Continue no navegador para entrar com o <strong>{OAUTH_NAMES[waiting]}</strong>. Quando terminar, o Concord volta sozinho.
+        </p>
+        <button type="button" className="link-button small" onClick={cancelOAuthWait}>
+          Cancelar
+        </button>
+      </div>
+    );
+  }
+
+  async function go(provider: OAuthProvider) {
+    setBusy(provider);
+    useOAuth.setState({ error: null });
+    try {
+      await startOAuth(provider, 'login');
+      // Na web a página já está indo para o provedor; no app, o aviso de espera assume.
+      if (useOAuth.getState().waiting) setBusy(null);
+    } catch (err) {
+      useOAuth.setState({ error: errorMessage(err) });
+      setBusy(null);
+    }
+  }
+
+  return (
+    <>
+      <div className="auth-divider" role="separator">
+        <span>ou</span>
+      </div>
+      <div className="oauth-buttons">
+        {providers.map((p) => (
+          <button key={p} type="button" className={cls('btn block oauth-btn', p)} disabled={!!busy} onClick={() => void go(p)}>
+            {busy === p ? <LoaderCircle size={18} className="spin" /> : <OAuthIcon provider={p} />}
+            {mode === 'register' ? 'Criar conta com o' : 'Entrar com o'} {OAUTH_NAMES[p]}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 

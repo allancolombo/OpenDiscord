@@ -1,23 +1,44 @@
 /**
- * Conta e segurança: nome de usuário (A3), e-mail da conta (A1), trocar a senha e ver/encerrar as sessões
- * abertas em outros aparelhos e navegadores (A2).
+ * Conta e segurança: nome de usuário (A3), e-mail da conta (A1), trocar a senha, contas do Google/GitHub
+ * conectadas (A6) e ver/encerrar as sessões abertas em outros aparelhos e navegadores (A2).
+ *
+ * Conta criada pelo Google/GitHub (A6) não tem senha até definir uma: os campos "Sua senha" somem.
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { CircleAlert, CircleCheck, LoaderCircle, LogOut, Monitor, Smartphone } from 'lucide-react';
-import { changePassword, changeUsername, deleteAccount, disableAccount, endOtherSessions, endSession, listSessions, loadPrivacy, resendVerification, savePrivacy, setEmail, type SessionInfo } from '../actions';
-import type { Privacy } from '../types';
-import { toast, useApp } from '../state';
+import {
+  changePassword,
+  changeUsername,
+  deleteAccount,
+  disableAccount,
+  endOtherSessions,
+  endSession,
+  listSessions,
+  loadLinkedAccounts,
+  loadPrivacy,
+  oauthAvailable,
+  resendVerification,
+  savePrivacy,
+  setEmail,
+  startOAuth,
+  unlinkAccount,
+  type SessionInfo,
+} from '../actions';
+import type { OAuthProvider, Privacy } from '../types';
+import { OAUTH_NAMES, toast, useApp, useOAuth } from '../state';
 import { cls, errorMessage, formatDateTime } from '../util';
 import { Modal } from './Modals';
+import { OAuthIcon } from './OAuthIcon';
 
 export function AccountModal() {
   // Trocar a senha encerra as outras sessões: a lista recarrega.
   const [rev, setRev] = useState(0);
   return (
-    <Modal title="Conta e segurança" subtitle="Nome de usuário, e-mail, senha e aparelhos conectados à sua conta." wide>
+    <Modal title="Conta e segurança" subtitle="Nome de usuário, e-mail, senha, contas conectadas e aparelhos com a sua conta aberta." wide>
       <UsernameSection />
       <EmailSection />
       <PasswordForm onChanged={() => setRev((r) => r + 1)} />
+      <ConnectionsSection />
       <PrivacySection />
       <Sessions rev={rev} />
       <DangerSection />
@@ -109,6 +130,7 @@ function PrivacySection() {
 /** A3: trocar o nome de usuário (@). Poucas trocas por hora; o nome antigo fica livre. */
 function UsernameSection() {
   const me = useApp((s) => s.me);
+  const needsPassword = useApp((s) => s.account.hasPassword);
   const [editing, setEditing] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -167,10 +189,12 @@ function UsernameSection() {
                 required
               />
             </label>
-            <label className="field">
-              <span>Sua senha</span>
-              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            </label>
+            {needsPassword && (
+              <label className="field">
+                <span>Sua senha</span>
+                <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              </label>
+            )}
           </div>
           {error && <div className="form-error">{error}</div>}
           <div className="modal-actions">
@@ -178,7 +202,7 @@ function UsernameSection() {
             <button type="button" className="btn ghost" onClick={() => setEditing(false)}>
               Cancelar
             </button>
-            <button className="btn primary" disabled={busy || username.trim().length < 3 || !password || username.trim() === me?.username}>
+            <button className="btn primary" disabled={busy || username.trim().length < 3 || (needsPassword && !password) || username.trim() === me?.username}>
               {busy && <LoaderCircle size={16} className="spin" />}
               Salvar
             </button>
@@ -191,6 +215,7 @@ function UsernameSection() {
 
 /** A5: desativar ou excluir a própria conta, confirmando a senha. */
 function DangerSection() {
+  const needsPassword = useApp((s) => s.account.hasPassword);
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [sure, setSure] = useState(false);
@@ -225,10 +250,12 @@ function DangerSection() {
         </div>
       ) : (
         <>
-          <label className="field">
-            <span>Sua senha</span>
-            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          </label>
+          {needsPassword && (
+            <label className="field">
+              <span>Sua senha</span>
+              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+          )}
           <label className="switch-row">
             <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
             <span>
@@ -242,11 +269,11 @@ function DangerSection() {
               Cancelar
             </button>
             <div className="spacer" />
-            <button className="btn ghost" onClick={() => void run('disable')} disabled={!!busy || !password}>
+            <button className="btn ghost" onClick={() => void run('disable')} disabled={!!busy || (needsPassword && !password)}>
               {busy === 'disable' && <LoaderCircle size={16} className="spin" />}
               Desativar conta
             </button>
-            <button className="btn danger" onClick={() => void run('delete')} disabled={!!busy || !password || !sure}>
+            <button className="btn danger" onClick={() => void run('delete')} disabled={!!busy || (needsPassword && !password) || !sure}>
               {busy === 'delete' && <LoaderCircle size={16} className="spin" />}
               Excluir conta
             </button>
@@ -338,10 +365,12 @@ function EmailSection() {
               <span>E-mail</span>
               <input autoFocus type="email" autoComplete="email" value={email} onChange={(e) => setEmailValue(e.target.value)} required />
             </label>
-            <label className="field">
-              <span>Sua senha</span>
-              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            </label>
+            {account.hasPassword && (
+              <label className="field">
+                <span>Sua senha</span>
+                <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              </label>
+            )}
           </div>
           {error && <div className="form-error">{error}</div>}
           <div className="modal-actions">
@@ -349,7 +378,7 @@ function EmailSection() {
             <button type="button" className="btn ghost" onClick={() => setEditing(false)}>
               Cancelar
             </button>
-            <button className="btn primary" disabled={busy || !email || !password}>
+            <button className="btn primary" disabled={busy || !email || (account.hasPassword && !password)}>
               {busy && <LoaderCircle size={16} className="spin" />}
               Salvar e enviar confirmação
             </button>
@@ -361,6 +390,8 @@ function EmailSection() {
 }
 
 function PasswordForm({ onChanged }: { onChanged: () => void }) {
+  // A6: conta criada pelo Google/GitHub define a primeira senha sem informar a atual.
+  const hasPassword = useApp((s) => s.account.hasPassword);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -383,11 +414,8 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
       setCurrent('');
       setNext('');
       setConfirm('');
-      setDone(
-        ended > 0
-          ? `Senha trocada. ${ended === 1 ? '1 outra sessão foi encerrada' : `${ended} outras sessões foram encerradas`}.`
-          : 'Senha trocada.',
-      );
+      const what = hasPassword ? 'Senha trocada.' : 'Senha definida. Agora você também entra com usuário e senha.';
+      setDone(ended > 0 ? `${what} ${ended === 1 ? '1 outra sessão foi encerrada' : `${ended} outras sessões foram encerradas`}.` : what);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -397,12 +425,18 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
 
   return (
     <form className="account-section" onSubmit={(e) => void submit(e)}>
-      <h3>Trocar senha</h3>
-      <p className="dim small">Ao trocar, as outras sessões abertas são encerradas. Esta continua conectada.</p>
-      <label className="field">
-        <span>Senha atual</span>
-        <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-      </label>
+      <h3>{hasPassword ? 'Trocar senha' : 'Definir senha'}</h3>
+      <p className="dim small">
+        {hasPassword
+          ? 'Ao trocar, as outras sessões abertas são encerradas. Esta continua conectada.'
+          : 'Sua conta entra pelo Google ou GitHub e ainda não tem senha. Com uma senha, você também entra com o nome de usuário. As outras sessões abertas são encerradas; esta continua conectada.'}
+      </p>
+      {hasPassword && (
+        <label className="field">
+          <span>Senha atual</span>
+          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+        </label>
+      )}
       <div className="account-row">
         <label className="field">
           <span>Nova senha</span>
@@ -417,12 +451,93 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
       {done && <p className="small account-ok">{done}</p>}
       <div className="modal-actions">
         <div className="spacer" />
-        <button className="btn primary" disabled={busy || !current || next.length < 6}>
+        <button className="btn primary" disabled={busy || (hasPassword && !current) || next.length < 6}>
           {busy && <LoaderCircle size={16} className="spin" />}
-          Trocar senha
+          {hasPassword ? 'Trocar senha' : 'Definir senha'}
         </button>
       </div>
     </form>
+  );
+}
+
+/** A6: contas do Google/GitHub conectadas. Com uma conectada, dá para entrar por ela. */
+function ConnectionsSection() {
+  const providers = useOAuth((s) => s.providers);
+  const linked = useOAuth((s) => s.linked);
+  const waiting = useOAuth((s) => s.waiting);
+  const [busy, setBusy] = useState<OAuthProvider | null>(null);
+
+  useEffect(() => {
+    void loadLinkedAccounts().catch((err) => toast(errorMessage(err)));
+  }, []);
+
+  // Só aparece se o servidor tiver o Google ou o GitHub configurado (ou se já houver conta conectada).
+  const shown = [...new Set([...(providers ?? []), ...(linked ?? []).map((a) => a.provider)])];
+  if (!linked || !shown.length) return null;
+
+  async function connect(p: OAuthProvider) {
+    setBusy(p);
+    try {
+      await startOAuth(p, 'link');
+      if (useOAuth.getState().waiting) setBusy(null);
+    } catch (err) {
+      toast(errorMessage(err));
+      setBusy(null);
+    }
+  }
+
+  async function disconnect(p: OAuthProvider) {
+    setBusy(p);
+    try {
+      await unlinkAccount(p);
+      toast(`${OAUTH_NAMES[p]} desconectado.`);
+    } catch (err) {
+      toast(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="account-section">
+      <h3>Contas conectadas</h3>
+      <p className="dim small">Conecte o Google ou o GitHub para entrar com um clique, sem digitar a senha.</p>
+      {waiting && (
+        <p className="small account-warn">
+          <LoaderCircle size={14} className="spin" /> Continue no navegador para conectar o {OAUTH_NAMES[waiting]}.
+        </p>
+      )}
+      <ul className="oauth-linked">
+        {shown.map((p) => {
+          const account = linked.find((a) => a.provider === p);
+          return (
+            <li key={p}>
+              <span className={cls('oauth-linked-icon', p)}>
+                <OAuthIcon provider={p} size={20} />
+              </span>
+              <span className="oauth-linked-info">
+                <strong>{OAUTH_NAMES[p]}</strong>
+                <span className="dim small">{account ? `${account.label} · conectado em ${formatDateTime(account.createdAt)}` : 'Não conectado'}</span>
+              </span>
+              {account ? (
+                <button className="btn ghost sm" disabled={!!busy} onClick={() => void disconnect(p)}>
+                  {busy === p && <LoaderCircle size={14} className="spin" />}
+                  Desconectar
+                </button>
+              ) : (
+                providers?.includes(p) &&
+                oauthAvailable() && (
+                  <button className="btn sm" disabled={!!busy || !!waiting} onClick={() => void connect(p)}>
+                    {busy === p && <LoaderCircle size={14} className="spin" />}
+                    Conectar
+                  </button>
+                )
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

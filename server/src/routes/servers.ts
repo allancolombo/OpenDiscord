@@ -26,7 +26,7 @@ import {
   type ServerRow, toMember, insertSystemMessage, getMessage } from '../repo.js';
 import { markServerRead } from './reads.js';
 import { rawImage } from './profile.js';
-import { verifyPassword } from '../auth.js';
+import { confirmUserPassword } from '../auth.js';
 import { listEmojis } from './emojis.js';
 import { broadcastSounds, listSounds, SOUND_MAX_MS_LIMIT, SOUND_MAX_MS_MIN } from './sounds.js';
 import { consumeInvite, defaultInvite, newInviteCode, regenerateDefault, resolveInvite } from './invites.js';
@@ -340,13 +340,14 @@ serversRouter.delete('/servers/:id/icon', async (req, res) => {
 serversRouter.put('/servers/:id/owner', async (req, res) => {
   const serverId = param(req, 'id');
   const me = currentUserId(req);
-  const { userId, password } = parse(z.object({ userId: z.string().min(1).max(64), password: z.string().min(1).max(200) }), req.body);
+  const { userId, password } = parse(z.object({ userId: z.string().min(1).max(64), password: z.string().max(200).optional() }), req.body);
   const server = await getServer(serverId);
   if (!server) throw new HttpError(404, 'Servidor não encontrado');
   if (server.owner_id !== me) throw new HttpError(403, 'Só o dono pode passar o servidor adiante.');
   if (userId === me) throw new HttpError(400, 'Você já é o dono.');
   const row = await q.one<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', me);
-  if (!row || !(await verifyPassword(password, row.password_hash))) throw new HttpError(403, 'Senha incorreta.');
+  // A6: conta sem senha (Google/GitHub) confirma só com a sessão aberta.
+  if (!row || !(await confirmUserPassword(row, password))) throw new HttpError(403, 'Senha incorreta.');
   const member = await q.one('SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2', serverId, userId);
   if (!member) throw new HttpError(400, 'Essa pessoa não está no servidor.');
   await q.run('UPDATE servers SET owner_id = $2 WHERE id = $1', serverId, userId);

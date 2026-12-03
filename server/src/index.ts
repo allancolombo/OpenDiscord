@@ -11,6 +11,7 @@ import * as rt from './realtime.js';
 import { ensureUploadsDir, importDiskAttachments, sweepAttachments } from './attachments.js';
 import { attachmentsPublicRouter, attachmentsRouter } from './routes/attachments.js';
 import { authRouter } from './routes/auth.js';
+import { oauthRouter } from './routes/oauth.js';
 import { mediaPublicRouter } from './routes/media.js';
 import { messagesRouter } from './routes/messages.js';
 import { emojisRouter } from './routes/emojis.js';
@@ -60,6 +61,7 @@ app.get('/api/health', async (_req, res) => {
 });
 app.use('/api/media', mediaPublicRouter);
 app.use('/api/attachments', attachmentsPublicRouter);
+app.use('/api/auth/oauth', oauthRouter);
 app.use('/api/auth', authRouter);
 app.use('/api', webhookPublicRouter);
 app.use('/api', downloadRouter);

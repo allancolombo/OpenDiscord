@@ -46,6 +46,21 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+/** Marca de "sem senha" (A6): conta criada pelo Google/GitHub, que nunca definiu uma. */
+export const NO_PASSWORD = '!';
+
+/** A conta tem senha? Contas criadas pelo Google/GitHub não têm até a pessoa definir uma (A6). */
+export const hasPassword = (user: { password_hash: string }) => user.password_hash.includes(':');
+
+/**
+ * Confirmação de senha antes de ações sensíveis. Conta sem senha (A6) não tem o que confirmar:
+ * a sessão aberta já é a prova (a pessoa pode definir uma senha em Conta e segurança).
+ */
+export async function confirmUserPassword(user: { password_hash: string }, password: string | undefined): Promise<boolean> {
+  if (!hasPassword(user)) return true;
+  return !!password && (await verifyPassword(password, user.password_hash));
+}
+
 // --- Sessões (A2) -------------------------------------------------------------
 
 const SESSION_DAYS = 30;
@@ -120,6 +135,14 @@ export async function verifyToken(token: string): Promise<TokenInfo | null> {
   const user = await getUser(info.userId);
   if (!user || info.issuedAt < Number(user.sessions_reset_at)) return null;
   return info;
+}
+
+/** Quem está logado nesta requisição, sem exigir login (null se ninguém ou token inválido). */
+export async function optionalUserId(req: Request): Promise<string | null> {
+  const header = req.headers.authorization ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const info = token ? await verifyToken(token) : null;
+  return info && (await getUser(info.userId)) ? info.userId : null;
 }
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {

@@ -29,11 +29,14 @@ base64 = "0.22"
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
 
-# Só no computador: uma instância, lembrar a janela e atualização automática.
+# Só no computador: uma instância, lembrar a janela, atualização automática e o link concord://.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-single-instance = "2"
+# deep-link: o link concord:// aberto com o app já rodando chega na instância aberta.
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-window-state = "2"
 tauri-plugin-updater = "2"
+# Entrar com Google/GitHub: o navegador devolve o login ao app por concord://oauth.
+tauri-plugin-deep-link = "2"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"

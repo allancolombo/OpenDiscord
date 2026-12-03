@@ -102,6 +102,25 @@ export const MAIL_FROM = process.env.MAIL_FROM || 'Concord <no-reply@localhost>'
 /** Endereço público do app, usado nos links dos e-mails (ex.: https://chat.exemplo.com). */
 export const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${process.env.PORT ?? 3001}`).replace(/\/+$/, '');
 
+/**
+ * Entrar com Google e GitHub (A6). Cada um só aparece na tela de entrada se tiver o id e o segredo.
+ * O endereço de retorno a cadastrar no Google/GitHub é `${PUBLIC_URL}/api/auth/oauth/<google|github>/callback`.
+ */
+export type OAuthProviderId = 'google' | 'github';
+export const OAUTH_CREDENTIALS: Partial<Record<OAuthProviderId, { clientId: string; clientSecret: string }>> = (() => {
+  const out: Partial<Record<OAuthProviderId, { clientId: string; clientSecret: string }>> = {};
+  for (const [id, prefix] of [
+    ['google', 'GOOGLE'],
+    ['github', 'GITHUB'],
+  ] as const) {
+    const clientId = process.env[`${prefix}_CLIENT_ID`]?.trim();
+    const clientSecret = process.env[`${prefix}_CLIENT_SECRET`]?.trim();
+    if (clientId && clientSecret) out[id] = { clientId, clientSecret };
+    else if (clientId || clientSecret) console.warn(`[config] ${prefix}_CLIENT_ID e ${prefix}_CLIENT_SECRET precisam vir juntos: entrar com ${id} desligado.`);
+  }
+  return out;
+})();
+
 /** Prévia de links (M7): "off" desliga a busca das páginas. */
 export const LINK_PREVIEWS = process.env.LINK_PREVIEWS !== 'off';
 /**

@@ -25,6 +25,8 @@ use tauri::{
 };
 use tauri_plugin_opener::OpenerExt;
 #[cfg(desktop)]
+use tauri_plugin_deep_link::DeepLinkExt;
+#[cfg(desktop)]
 use tauri_plugin_window_state::{AppHandleExt, StateFlags, WindowExt};
 use url::Url;
 
@@ -44,8 +46,9 @@ const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreen
     --disable-renderer-backgrounding";
 
 /// Marca que a página lê para saber em qual app está (e não oferecer "baixe o app para Windows").
+/// No computador, avisa também que este app recebe a volta do login pelo Google/GitHub (concord://oauth).
 #[cfg(desktop)]
-const PAGE_FLAG: &str = "window.__CONCORD_DESKTOP__ = true;";
+const PAGE_FLAG: &str = "window.__CONCORD_DESKTOP__ = true; window.__CONCORD_OAUTH__ = true;";
 #[cfg(mobile)]
 const PAGE_FLAG: &str = "window.__CONCORD_ANDROID__ = true;";
 
@@ -83,6 +86,26 @@ fn show_main<R: Runtime>(app: &AppHandle<R>) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+}
+
+/// Entrar com Google/GitHub (A6): o login acontece no navegador padrão (o Google não aceita entrar
+/// dentro de apps) e volta por `concord://oauth?code=...` (ou `?error=...`). O app só repassa o código
+/// para a página, que termina a entrada com o segredo que só ela tem.
+#[cfg(desktop)]
+fn handle_deep_link<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    if url.scheme() != "concord" || url.host_str() != Some("oauth") {
+        return;
+    }
+    let get = |key: &str| {
+        url.query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.chars().take(500).collect::<String>())
+    };
+    let payload = serde_json::json!({ "code": get("code"), "error": get("error") });
+    if let Some(main) = app.get_webview_window(MAIN) {
+        let _ = main.eval(format!("window.__concordOAuth&&window.__concordOAuth({payload})"));
+    }
+    show_main(app);
 }
 
 fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
@@ -192,6 +215,7 @@ pub fn run() {
     let builder = builder
         // Abrir o atalho de novo só traz a janela existente para frente.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
@@ -236,6 +260,21 @@ pub fn run() {
             #[cfg(desktop)]
             build_tray(handle)?;
             build_main_window(handle)?;
+            // Links concord:// (volta do login pelo Google/GitHub). O instalador registra o esquema; isto
+            // registra também para o .exe avulso e para quem atualizou pelo atualizador automático.
+            #[cfg(windows)]
+            if let Err(err) = app.deep_link().register_all() {
+                eprintln!("links concord:// não registrados: {err}");
+            }
+            #[cfg(desktop)]
+            {
+                let link_app = handle.clone();
+                app.deep_link().on_open_url(move |event| {
+                    for url in event.urls() {
+                        handle_deep_link(&link_app, &url);
+                    }
+                });
+            }
             // Se a bolinha falhar, o app continua normal.
             #[cfg(windows)]
             if let Err(err) = overlay::start(handle, BROWSER_ARGS) {
