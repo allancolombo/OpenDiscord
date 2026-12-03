@@ -1526,6 +1526,7 @@ export async function startDm(userId: string) {
   const dm = await api<DirectMessage>('/me/dms', { method: 'POST', body: { userId } });
   upsertDm(dm);
   openDm(dm.id);
+  return dm;
 }
 
 /** Tira a conversa da lista (o histórico continua e ela volta com a próxima mensagem). */
