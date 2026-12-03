@@ -12,7 +12,10 @@ import { InboxButton } from './Inbox';
  * Só aparece quando o app avisa que tirou a moldura (`__CONCORD_TITLEBAR__`): versões antigas do
  * app continuam com a barra do Windows e não ficam com duas barras.
  *
- * Arrastar a barra move a janela e o clique duplo maximiza (data-tauri-drag-region, do próprio Tauri).
+ * Arrastar a barra move a janela e o clique duplo maximiza. Não usa o data-tauri-drag-region do Tauri:
+ * ele pede o arrasto já no clique e, num clique rápido, o botão é solto antes do pedido chegar; o Windows
+ * fica "segurando" a janela até o próximo clique, que maximiza ou restaura (encaixe no topo da tela).
+ * Aqui o arrasto só começa quando o mouse anda com o botão apertado.
  */
 export function hasTitleBar(): boolean {
   return isDesktopApp() && '__CONCORD_TITLEBAR__' in window;
@@ -148,11 +151,45 @@ function useMaximized(): boolean {
   return maximized;
 }
 
+/** Clicou na barra mesmo (não num botão dela)? */
+const onBar = (e: React.MouseEvent) => e.button === 0 && !(e.target as HTMLElement).closest('button, a, input, [role=button], .pins-panel');
+
+function useWindowDrag() {
+  const [start, setStart] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!start) return;
+    const onMove = (e: MouseEvent) => {
+      if (!(e.buttons & 1)) return setStart(null);
+      if (Math.abs(e.screenX - start.x) + Math.abs(e.screenY - start.y) < 4) return;
+      setStart(null);
+      void win('start_dragging');
+    };
+    const onUp = () => setStart(null);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [start]);
+  return {
+    onMouseDown: (e: React.MouseEvent) => {
+      if (!onBar(e)) return;
+      e.preventDefault();
+      setStart({ x: e.screenX, y: e.screenY });
+    },
+    onDoubleClick: (e: React.MouseEvent) => {
+      if (onBar(e)) void win('toggle_maximize');
+    },
+  };
+}
+
 function TitleBarInner() {
   const me = useApp((s) => s.me);
   const { back, forward } = useNavState();
   const { icon, title } = useCurrentTitle();
   const maximized = useMaximized();
+  const drag = useWindowDrag();
 
   useEffect(() => {
     startHistory();
@@ -173,7 +210,7 @@ function TitleBarInner() {
   }, []);
 
   return (
-    <header className="titlebar" data-tauri-drag-region="deep">
+    <header className="titlebar" {...drag}>
       <div className="titlebar-side">
         {me && (
           <>

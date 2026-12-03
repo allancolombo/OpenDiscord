@@ -271,7 +271,6 @@ pub fn run() {
                     // Barra de título própria: arrastar, clique duplo para maximizar e os botões da janela.
                     .permission("allow-titlebar-ready")
                     .permission("core:window:allow-start-dragging")
-                    .permission("core:window:allow-internal-toggle-maximize")
                     .permission("core:window:allow-minimize")
                     .permission("core:window:allow-toggle-maximize")
                     .permission("core:window:allow-is-maximized")
