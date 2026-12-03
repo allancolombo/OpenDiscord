@@ -231,7 +231,7 @@ function rankLabel(rank: number): string {
   return `${rank}º lugar`;
 }
 
-export function GameHistory({ user, separateStatus = false }: { user: Pick<User, 'id'>; separateStatus?: boolean }) {
+export function GameHistory({ user, separateStatus = false, collection = false }: { user: Pick<User, 'id'>; separateStatus?: boolean; collection?: boolean }) {
   const [items, setItems] = useState<HistoryItem[] | null>(null);
   const now = useNow(60_000);
   const live = useActivity(user.id);
@@ -246,7 +246,7 @@ export function GameHistory({ user, separateStatus = false }: { user: Pick<User,
     // Recarrega quando a pessoa começa/para de jogar.
   }, [user.id, live?.name]);
   if (!items || items.length === 0) return null;
-  return (
+  const history = (
     <div className="field game-history">
       <span>Jogos recentes</span>
       <ul>
@@ -269,6 +269,21 @@ export function GameHistory({ user, separateStatus = false }: { user: Pick<User,
         ))}
       </ul>
     </div>
+  );
+  if (!collection) return history;
+  return (
+    <details className="profile-game-collection">
+      <summary>
+        <span>Coleção de jogos</span>
+        <span className="profile-game-previews" aria-hidden>
+          {items.slice(0, 3).map((g) => <span key={g.exe} title={g.name}>
+            {g.icon ? <img src={g.icon} alt="" /> : <Gamepad2 size={18} />}
+          </span>)}
+          {items.length > 3 && <span>+{items.length - 3}</span>}
+        </span>
+      </summary>
+      {history}
+    </details>
   );
 }
 

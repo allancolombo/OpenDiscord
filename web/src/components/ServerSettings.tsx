@@ -1,6 +1,6 @@
 import { GameHistory } from './GameActivity';
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Ban as BanIcon, Check, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MicOff, PhoneOff, Plus, Search, Trash, UserMinus, Users } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowUp, Ban as BanIcon, Check, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MessageCircle, MicOff, PhoneOff, Plus, Search, Trash, UserMinus, MoreHorizontal, Send, Smile } from 'lucide-react';
 import {
   banMember,
   createRole,
@@ -14,6 +14,8 @@ import {
   updateSystemSettings,
   transferServer,
   loadProfile,
+  startDm,
+  sendMessage,
   uploadEmoji,
   renameEmoji,
   deleteEmoji,
@@ -50,13 +52,16 @@ import { SoundsManager } from './Sounds';
 import { AuditLogTab } from './AuditLog';
 import { ServerInsightsTab } from './ServerInsights';
 import { StatusLine } from './CustomStatus';
-import { BlockButton, FriendButton, MessageButton } from './Friends';
+import { BlockButton, FriendButton } from './Friends';
 import { Avatar } from './Avatar';
 import { Modal } from './Modals';
 import { AutomodTab } from './Automod';
 import { InvitesTab } from './Invites';
 import { WebhooksTab } from './Webhooks';
 import { presenceOf } from '../presence';
+import { closeContextMenu, openMenuAt } from './ContextMenu';
+import { memberMenu } from './menus';
+import { EmojiPicker } from '../emoji/EmojiPicker';
 
 const ROLE_COLORS = [
   '#f0545c', '#ff8a4c', '#f5b83d', '#3ecf8e', '#22b8cf', '#5b8cff',
@@ -990,6 +995,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const relationKind = useApp((s) => s.relationships[userId]?.kind);
   const voiceState = details ? Object.values(details.voice).flat().find((p) => p.userId === userId) : undefined;
   const inVoice = !!voiceState;
+  const profile = useProfile(userId);
 
   if (!details) return null;
   if (!member) {
@@ -1006,42 +1012,59 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
 
   return (
     <Modal title={member.displayName} hideTitle className="member-profile">
-      <ProfileBanner userId={member.id} />
+      <div className={cls('profile-banner', !profile && 'loading')}
+        style={{ background: profile?.bannerUrl ? `center / cover no-repeat url(${profile.bannerUrl})` : (profile?.bannerColor ?? '#59406a') }} />
+      <div className="profile-tools">
+        {member.id !== meId && !blocked && (
+          relationKind === 'friend' || relationKind === 'outgoing'
+            ? <span className="profile-friend-badge" title={relationKind === 'friend' ? 'Vocês são amigos' : 'Pedido de amizade enviado'}>
+                {relationKind === 'friend' ? <Check size={17} /> : <Clock size={17} />}
+                <span className="sr-only">{relationKind === 'friend' ? 'Vocês são amigos' : 'Pedido de amizade enviado'}</span>
+              </span>
+            : <FriendButton user={member} />
+        )}
+        <button className="icon-btn" aria-label="Mais ações do perfil" onClick={(e) => openMenuAt(e.currentTarget, [
+          ...memberMenu(member, serverId).filter((item) => !item || typeof item !== 'object' || !('label' in item) || !['Ver perfil', 'Enviar mensagem'].includes(item.label)),
+          member.id !== meId && !blocked && { label: 'Abrir conversa', icon: <MessageCircle size={15} />, onClick: () => void startDm(member.id).then(closeModal).catch((err) => toast(errorMessage(err))) },
+          member.id !== meId && 'sep',
+          member.id !== meId && { key: 'block', content: <div onClick={closeContextMenu}><BlockButton user={member} /></div> },
+        ], member.displayName)}><MoreHorizontal size={18} /></button>
+      </div>
       <div className="member-profile-body">
         <div className="member-card">
           <Avatar user={member} size={88} status={presenceOf(member)} />
           <div className="member-card-info">
-            <div className="member-card-name" style={{ color: roleColor(details, member) }}>
+            <div className="member-card-name">
               {member.displayName} {isOwner && <Crown size={16} className="owner-crown" />}
             </div>
             <div className="dim">
               {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
             </div>
-            <ProfilePronouns userId={member.id} />
+            {profile?.pronouns && <div className="dim small profile-pronouns">{profile.pronouns}</div>}
           </div>
         </div>
-        <StatusLine user={member} className="card-status" />
-        {member.id !== meId && (
-          <>
-            <div className="member-card-actions">
-              {!blocked && <MessageButton userId={member.id} />}
-              <BlockButton user={member} />
-            </div>
-            {!blocked && (
-              <div className="member-profile-friendship">
-                {relationKind === 'friend' && <Check size={16} aria-hidden />}
-                <FriendButton user={member} />
-              </div>
-            )}
-          </>
+        {profile && (profile.mutualFriends.length > 0 || profile.mutualServers.length > 0) && (
+          <div className="profile-mutual-summary">
+            {profile.mutualFriends.length > 0 && <span className="profile-mutual-avatars" aria-hidden>
+              {profile.mutualFriends.slice(0, 3).map((user) => <Avatar key={user.id} user={user} size={18} />)}
+            </span>}
+            <span>{profile.mutualFriends.length > 0 && `${profile.mutualFriends.length} ${profile.mutualFriends.length === 1 ? 'amigo mútuo' : 'amigos mútuos'}`}
+              {profile.mutualFriends.length > 0 && profile.mutualServers.length > 0 && ' · '}
+              {profile.mutualServers.length > 0 && `${profile.mutualServers.length} ${profile.mutualServers.length === 1 ? 'servidor mútuo' : 'servidores mútuos'}`}</span>
+          </div>
         )}
-        <ProfileDetails userId={member.id} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />
-        <GameHistory user={member} separateStatus />
-        {!isDm && (
-          <div className="field">
-            <span>Cargos</span>
+        <StatusLine user={member} className="card-status" />
+        {profile && <ProfileDetails profile={profile} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />}
+        <GameHistory user={member} separateStatus collection />
+        {!isDm && roles.length > 0 && (
+          <div className="field profile-roles">
+            <span className="sr-only">Cargos</span>
             <div className="role-chips wrap">
-              {roles.length ? roles.map((r) => <RoleChip key={r.id} role={r} />) : <span className="dim small">Sem cargos</span>}
+              {roles.slice(0, 2).map((r) => <RoleChip key={r.id} role={r} />)}
+              {roles.length > 2 && <details className="profile-more-roles">
+                <summary aria-label={`Mostrar mais ${roles.length - 2} cargos`}>+{roles.length - 2}</summary>
+                <div className="role-chips wrap">{roles.slice(2).map((r) => <RoleChip key={r.id} role={r} />)}</div>
+              </details>}
             </div>
           </div>
         )}
@@ -1058,6 +1081,8 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           </div>
         )}
         <MemberManager details={details} member={member} access={access} quiet />
+        {member.id !== meId && !blocked && <ProfileMessage key={member.id} user={member} />}
+        {blocked && <div className="profile-blocked"><BlockButton user={member} /></div>}
       </div>
     </Modal>
   );
@@ -1080,67 +1105,67 @@ function useProfile(userId: string) {
   return p;
 }
 
-function ProfileBanner({ userId }: { userId: string }) {
-  const p = useProfile(userId);
-  return (
-    <div
-      className={cls('profile-banner', !p && 'loading')}
-      style={{ background: p?.bannerUrl ? `center / cover no-repeat url(${p.bannerUrl})` : (p?.bannerColor ?? undefined) }}
-    />
-  );
-}
-
-function ProfilePronouns({ userId }: { userId: string }) {
-  const p = useProfile(userId);
-  return p?.pronouns ? <div className="dim small profile-pronouns">{p.pronouns}</div> : null;
-}
-
-function ProfileDetails({ userId, joinedAt, isOwner }: { userId: string; joinedAt: number | null; isOwner: boolean }) {
-  const p = useProfile(userId);
-  if (!p) return null;
+function ProfileDetails({ profile: p, joinedAt, isOwner }: { profile: UserProfile; joinedAt: number | null; isOwner: boolean }) {
   const date = (at: number) => new Date(at).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
   return (
-    <div className="profile-details">
-      {p.bio && (
-        <div className="field">
-          <span>Sobre mim</span>
-          <p className="profile-bio">{p.bio}</p>
-        </div>
-      )}
+    <details className="profile-biography">
+      <summary>{p.bio ? 'Ver biografia completa' : 'Ver informações do perfil'}</summary>
+      {p.bio && <p className="profile-bio">{p.bio}</p>}
       <div className="field">
         <span>Membro desde</span>
         <dl className="profile-dates">
-          <div>
-            <dt>Na plataforma</dt>
-            <dd>{date(p.createdAt)}</dd>
-          </div>
-          {joinedAt !== null && (
-            <div>
-              <dt>Neste servidor</dt>
-              <dd>{date(joinedAt)}{isOwner && ' (dono)'}</dd>
-            </div>
-          )}
+          <div><dt>Na plataforma</dt><dd>{date(p.createdAt)}</dd></div>
+          {joinedAt !== null && <div><dt>Neste servidor</dt><dd>{date(joinedAt)}{isOwner && ' (dono)'}</dd></div>}
         </dl>
       </div>
-      {(p.mutualServers.length > 0 || p.mutualFriends.length > 0) && (
-        <div className="field">
-          <span>Em comum</span>
-          <div className="profile-mutual">
-            {p.mutualServers.length > 0 && (
-              <span className="dim small">
-                <Users size={18} aria-hidden />
-                {p.mutualServers.length} {p.mutualServers.length === 1 ? 'servidor' : 'servidores'}: {p.mutualServers.map((s) => s.name).join(', ')}
-              </span>
-            )}
-            {p.mutualFriends.length > 0 && (
-              <span className="dim small">
-                {p.mutualFriends.length} {p.mutualFriends.length === 1 ? 'amigo' : 'amigos'}: {p.mutualFriends.map((u) => u.displayName).join(', ')}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+      {p.mutualServers.length > 0 && <p className="profile-mutual-names">Servidores em comum: {p.mutualServers.map((s) => s.name).join(', ')}</p>}
+      {p.mutualFriends.length > 0 && <p className="profile-mutual-names">Amigos em comum: {p.mutualFriends.map((u) => u.displayName).join(', ')}</p>}
+    </details>
+  );
+}
+
+/** Envia apenas após Enter ou o botão Enviar, pelas mesmas ações do chat. */
+function ProfileMessage({ user }: { user: Member }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [error, setError] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (sending.current || !text.trim()) return;
+    sending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const dm = await startDm(user.id);
+      await sendMessage(dm.id, text.trim());
+      closeModal();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="profile-message" onSubmit={submit}>
+      <div className="profile-message-input">
+        <input ref={input} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000}
+          disabled={busy} placeholder={`Conversar com @${user.username}`} aria-label={`Mensagem para ${user.displayName}`}
+          aria-describedby={error ? 'profile-message-error' : undefined}
+          onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} />
+        <button type="button" className="icon-btn" disabled={busy} aria-label="Escolher emoji" aria-expanded={picker} onClick={() => setPicker(!picker)}><Smile size={18} /></button>
+        {text.trim() && <button className="icon-btn" disabled={busy} aria-label="Enviar mensagem">{busy ? <LoaderCircle size={18} className="spin" /> : <Send size={18} />}</button>}
+      </div>
+      {picker && <EmojiPicker className="profile-message-picker" onClose={() => setPicker(false)} onPick={(emoji, keepOpen) => {
+        setText((s) => (s + emoji).slice(0, 2000));
+        setPicker(keepOpen);
+        input.current?.focus();
+      }} />}
+      {error && <p id="profile-message-error" className="form-error" role="alert">{error}</p>}
+    </form>
   );
 }
 

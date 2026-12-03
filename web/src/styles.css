@@ -7554,208 +7554,237 @@ img.emoji-footer-big.custom {
 .game-card-now.paused { color: var(--text-2); opacity: 0.8; }
 .game-card-afk { margin-left: 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, #f0b232 25%, transparent); color: #f0b232; }
 
-/* Perfil do membro: composição aprovada no FigCraft. */
+/* Perfil compacto: banner, identidade, informações expansíveis e mensagem. */
 .modal.member-profile {
-  width: min(460px, 100%);
+  --bg-main: #232326;
+  --bg-input: #2b2b30;
+  --text: #f2f3f5;
+  --text-2: #b5b6bd;
+  --border: #38383e;
+  width: min(340px, 100%);
   max-height: 92dvh;
   overflow-y: auto;
   padding: 0;
-  border: 0;
-  border-radius: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-main);
+  scrollbar-width: thin;
+}
+:root[data-theme='light'] .member-profile {
+  --bg-main: #ffffff;
+  --bg-input: #ececf1;
+  --text: #24242b;
+  --text-2: #555561;
+  --border: #dcdce3;
 }
 .member-profile > .profile-banner {
-  height: 96px;
+  height: 105px;
   margin: 0;
-  border-radius: 16px 16px 0 0;
+  border-radius: 11px 11px 0 0;
+}
+.member-profile .modal-close,
+.profile-tools > .icon-btn,
+.profile-tools > .profile-friend-badge,
+.profile-tools > .friend-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: #232326;
+  color: #f2f3f5;
+  border: 0;
 }
 .member-profile .modal-close {
-  z-index: 1;
-  top: 16px;
-  right: 16px;
-  width: 44px;
-  height: 44px;
-  background: var(--bg-side);
-  color: var(--text);
-  border-radius: 10px;
+  z-index: 2;
+  top: 8px;
+  right: 8px;
 }
-.member-profile .modal-close:hover {
-  background: var(--bg-input);
+.profile-tools {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  right: 50px;
+  display: flex;
+  gap: 6px;
+}
+.profile-tools > .friend-btn {
+  font-size: 0;
+  gap: 0;
+  margin: 0;
+}
+.member-profile .modal-close:hover,
+.profile-tools > button:hover {
+  background: #39393e;
 }
 .member-profile-body {
-  padding: 0 24px 24px;
+  padding: 0 16px 16px;
   overflow-wrap: anywhere;
 }
 .member-profile .member-card {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   align-items: start;
-  gap: 24px;
+  gap: 8px;
   margin: 0;
 }
 .member-profile .member-card > .avatar {
-  margin-top: -32px;
+  margin-top: -48px;
   box-shadow: 0 0 0 6px var(--bg-main);
 }
 .member-profile .member-card-info {
   min-width: 0;
-  padding-top: 8px;
+  max-width: 100%;
+  padding: 0;
 }
 .member-profile .member-card-name {
-  font-size: 26px;
+  font-size: 20px;
   line-height: 1.25;
   font-weight: 700;
+  color: var(--text);
   margin-bottom: 4px;
 }
 .member-profile .member-card-info > .dim {
   color: var(--text-2);
-  font-size: 14px;
-}
-.member-profile .profile-pronouns {
-  margin-top: 6px;
   font-size: 13px;
+}
+.member-profile .profile-pronouns { margin-top: 3px; }
+.profile-mutual-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 20px 0 14px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.profile-mutual-avatars { display: flex; flex: none; padding-left: 4px; }
+.profile-mutual-avatars > .avatar {
+  margin-left: -4px;
+  box-shadow: 0 0 0 2px var(--bg-main);
 }
 .member-profile .card-status {
   display: flex;
-  margin-top: 16px;
+  margin: 12px 0;
+  font-size: 14px;
   color: var(--text);
   white-space: normal;
-  overflow-wrap: anywhere;
 }
-.member-profile .member-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 24px;
+.profile-biography { margin: 16px 0; font-size: 13px; }
+.profile-biography > summary {
+  width: fit-content;
+  padding: 4px 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
 }
-.member-profile .member-card-actions > .btn {
-  min-height: 44px;
-  height: auto;
-  padding: 10px 12px;
-  border-radius: 10px;
-  font-size: 14px;
-}
-.member-profile .member-card-actions > .primary {
-  flex: 1 1 160px;
-}
-.member-profile .member-card-actions > .ghost {
-  flex: 0 1 auto;
-  background: var(--bg-input);
-}
-.member-profile .member-profile-friendship {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--green);
-  margin-top: 16px;
-}
-.member-profile-friendship > svg {
-  flex-shrink: 0;
-}
-.member-profile-friendship .friend-state,
-.member-profile-friendship .friend-btn {
-  margin: 0;
-}
-.member-profile-friendship .friend-btn {
-  min-height: 44px;
-  height: auto;
-}
-.member-profile .profile-details {
-  margin-top: 24px;
-  margin-bottom: 24px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-.member-profile .field {
-  gap: 12px;
-  margin-bottom: 24px;
-}
-.member-profile .field:last-child {
-  margin-bottom: 0;
-}
-.member-profile .field > span {
-  font-size: 15px;
+.profile-biography > summary::-webkit-details-marker,
+.profile-game-collection > summary::-webkit-details-marker { display: none; }
+.profile-biography > summary:hover { text-decoration: underline; }
+.member-profile .profile-bio { margin: 12px 0; font-size: 13px; }
+.member-profile .field { gap: 8px; margin: 16px 0; }
+.member-profile .field > span:not(.sr-only) {
+  font-size: 13px;
   font-weight: 600;
   text-transform: none;
   letter-spacing: normal;
   color: var(--text);
 }
-.member-profile .profile-dates {
-  margin: 0;
-  gap: 8px;
-}
+.member-profile .profile-dates { margin: 0; gap: 6px; font-size: 12px; }
 .member-profile .profile-dates > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
-  gap: 12px;
-}
-.member-profile .profile-dates dt {
-  color: var(--text-2);
-}
-.member-profile .profile-dates dd {
-  margin: 0;
-}
-.member-profile .profile-mutual {
   gap: 8px;
 }
-.member-profile .profile-mutual > span {
-  display: flex;
-  align-items: start;
-  gap: 10px;
-  color: var(--text-2);
-  font-size: 14px;
-}
-.member-profile .profile-mutual svg {
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-.member-profile .game-history ul {
-  margin: 0;
-  gap: 8px;
-}
-.member-profile .game-history-item {
-  gap: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  background: transparent;
-}
-.member-profile .game-history-item.live {
-  background: color-mix(in srgb, var(--game-color) 18%, var(--bg-main));
-}
-.member-profile .game-history-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-}
-.member-profile .game-history-info {
-  gap: 4px;
-}
-.member-profile .game-history-meta,
-.member-profile .game-history-when {
-  color: var(--text-2);
-  font-size: 12px;
-}
-.member-profile .game-history-when.live {
+.member-profile .profile-dates dt { color: var(--text-2); }
+.member-profile .profile-dates dd { margin: 0; }
+.profile-mutual-names { font-size: 12px; color: var(--text-2); margin-top: 8px; }
+.profile-game-collection { margin: 16px 0; }
+.profile-game-collection > summary {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--green);
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  list-style: none;
+  cursor: pointer;
+  font-size: 12px;
   font-weight: 600;
 }
-.member-profile .game-history-when.live::before {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
+.profile-game-collection > summary > span:first-child { min-width: 0; }
+.profile-game-previews { display: flex; flex: none; align-items: center; gap: 4px; }
+.profile-game-previews > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  background: var(--bg-main);
+  overflow: hidden;
+  font-size: 11px;
 }
+.profile-game-previews img { width: 100%; height: 100%; object-fit: cover; }
+.member-profile .game-history ul { margin: 0; gap: 6px; }
+.member-profile .game-history-item { padding: 8px; gap: 10px; border-radius: 8px; background: transparent; }
+.member-profile .game-history-item.live { background: color-mix(in srgb, var(--game-color) 18%, var(--bg-main)); }
+.member-profile .game-history-info { gap: 3px; }
+.member-profile .game-history-meta,
+.member-profile .game-history-when { color: var(--text-2); font-size: 12px; }
+.member-profile .game-history-when.live { color: var(--green); font-weight: 600; }
+.member-profile .role-chip {
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  font-size: 12px;
+  max-width: 100%;
+  white-space: normal;
+}
+.profile-more-roles { font-size: 12px; }
+.profile-more-roles > summary { cursor: pointer; padding: 3px 7px; border: 1px solid var(--border); border-radius: 7px; list-style: none; }
+.profile-more-roles[open] { flex-basis: 100%; }
+.profile-more-roles[open] > summary { width: fit-content; margin-bottom: 6px; }
+.profile-message { position: relative; margin-top: 20px; }
+.profile-message-input {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 46px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 2px 4px 2px 12px;
+}
+.profile-message-input:focus-within { border-color: var(--accent); }
+.profile-message input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.profile-message input::placeholder { color: var(--text-2); opacity: 1; }
+.profile-message .icon-btn { flex: none; color: var(--text-2); }
+.profile-message-picker { position: absolute; bottom: calc(100% + 8px); right: 0; width: 100%; max-height: 40dvh; }
+.profile-blocked { margin-top: 16px; }
 @media (max-width: 760px) {
-  .modal.member-profile {
-    border-radius: 16px 16px 0 0;
-  }
-  .member-profile-body {
-    padding-bottom: calc(24px + env(safe-area-inset-bottom));
-  }
+  .modal.member-profile { width: min(340px, calc(100% - 16px)); margin: 0 auto 8px; border-radius: 12px; }
+  .member-profile-body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .profile-message input { font-size: 16px; }
+  .member-profile .modal-close,
+  .profile-tools > .icon-btn,
+  .profile-tools > .profile-friend-badge,
+  .profile-tools > .friend-btn { width: 44px; min-width: 44px; height: 44px; }
+  .profile-tools { right: 58px; }
 }
 
 /* Conteúdo mobile: os painéis já alternam; os controles internos também precisam caber. */
