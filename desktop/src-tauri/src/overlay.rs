@@ -26,12 +26,12 @@ use windows::{
         Foundation::{CloseHandle, HWND, RECT},
         Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
         System::Threading::{
-            AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            AttachThreadInput, GetCurrentThreadId, GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
             PROCESS_QUERY_LIMITED_INFORMATION,
         },
         UI::WindowsAndMessaging::{
             BringWindowToTop, GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowLongW,
-            GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SetForegroundWindow,
+            GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SetForegroundWindow,
             SetWindowLongW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW,
             SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         },
@@ -165,6 +165,79 @@ pub struct Call {
 }
 
 static CALL: Mutex<Option<Call>> = Mutex::new(None);
+
+/// Em chamada agora (a página avisa ao entrar/sair; usado para não atualizar no meio).
+pub fn in_call() -> bool {
+    CALL.lock().map(|c| c.as_ref().is_some_and(|c| !c.members.is_empty())).unwrap_or(false)
+}
+
+/// Jogo aberto agora (o último que ficou em tela cheia, enquanto o processo dele existir).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Game {
+    pub exe: String,
+    pub title: String,
+    /// Ícone do executável (data:image/png;base64,...), quando deu para ler.
+    pub icon: Option<String>,
+    /// Cor predominante do ícone (#rrggbb).
+    pub color: Option<String>,
+    #[serde(skip)]
+    pid: u32,
+}
+
+static GAME: Mutex<Option<Game>> = Mutex::new(None);
+
+/// A página pergunta ao carregar (depois o app avisa a cada troca em `window.__concordGame`).
+#[tauri::command]
+pub fn current_game() -> Option<Game> {
+    GAME.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Há quanto tempo (ms) ninguém mexe no teclado ou no mouse, em qualquer programa. A página usa
+/// para parar o contador do jogo quando a pessoa está ausente.
+#[tauri::command]
+pub fn idle_ms() -> u64 {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    unsafe {
+        let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if !GetLastInputInfo(&mut info).as_bool() {
+            return 0;
+        }
+        GetTickCount().wrapping_sub(info.dwTime) as u64
+    }
+}
+
+type GameNotify = Box<dyn Fn(Option<&Game>) + Send + Sync>;
+static GAME_NOTIFY: std::sync::OnceLock<GameNotify> = std::sync::OnceLock::new();
+
+fn set_game(game: Option<Game>) {
+    let mut cur = GAME.lock().unwrap_or_else(|e| e.into_inner());
+    if *cur == game {
+        return;
+    }
+    *cur = game.clone();
+    drop(cur);
+    if let Some(notify) = GAME_NOTIFY.get() {
+        notify(game.as_ref());
+    }
+}
+
+fn process_alive(pid: u32) -> bool {
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(process, &mut code).is_ok();
+        let _ = CloseHandle(process);
+        // 259 = STILL_ACTIVE
+        ok && code == 259
+    }
+}
+
+pub(crate) fn window_title(hwnd: HWND) -> String {
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize]).trim().to_string()
+}
 /// Linhas da lista que a janela tem agora (para só redimensionar quando muda).
 static ROWS: AtomicU32 = AtomicU32::new(0);
 
@@ -200,12 +273,12 @@ const SHELL_CLASSES: &[&str] = &[
     "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "ApplicationFrameWindow",
 ];
 
-/// O ícone fica no canto de cima (esquerdo ou direito, conforme a posição) e, durante uma
-/// chamada, a lista de quem está nela vem embaixo: foto, nome e o anel verde enquanto a pessoa fala.
-/// O app manda o estado com `render(call, right)` (ver `push`).
+/// Fora de chamada, só o ícone. Durante uma chamada o ícone some e fica só a lista de quem está nela: foto, nome e o anel verde enquanto a pessoa fala.
+/// O app manda o estado com `render(call, right, size)` (ver `push`).
 /// Fundo e fone iguais ao logo do app (web/src/components/Logo.tsx e .rail-logo).
 const PAGE: &str = r##"<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Concord</title><style>
+html{--s:40px}
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;
   font:600 13px/1.2 "Segoe UI",system-ui,sans-serif}
 #icon{position:absolute;top:4px;left:4px;width:var(--s);height:var(--s);display:grid;place-items:center;border-radius:28%;
@@ -217,6 +290,8 @@ body.right #icon{left:auto;right:4px}
 #list{position:absolute;left:4px;top:calc(var(--s) + 8px);display:flex;flex-direction:column;gap:4px;align-items:flex-start;
   text-decoration:none}
 body.right #list{left:auto;right:4px;align-items:flex-end}
+body.call #icon{display:none}
+body.call #list{top:4px}
 .m{display:flex;align-items:center;gap:7px;height:28px;max-width:200px;padding:0 9px 0 2px;border-radius:15px;
   background:rgba(17,18,22,.72);color:#dfe1e5;opacity:.78;transition:opacity .12s}
 body.right .m{flex-direction:row-reverse;padding:0 2px 0 9px}
@@ -241,16 +316,18 @@ function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').jo
 function row(p){
   const d=document.createElement('div');d.className='m'+(p.speaking?' on':'');
   const av=document.createElement('span');av.className='av';
-  if(p.avatar)av.style.backgroundImage='url("'+encodeURI(p.avatar).replace(/"/g,'%22')+'")';else av.textContent=initials(p.name);
+  if(p.avatar&&/^(data:image\/|https?:)/.test(p.avatar))av.style.backgroundImage='url("'+p.avatar.split('"').join('')+'")';else av.textContent=initials(p.name);
   if(p.color)av.style.backgroundColor=p.color;
   const n=document.createElement('span');n.className='n';n.textContent=p.name;
   d.append(av,n);
   if(p.deafened)d.insertAdjacentHTML('beforeend',HEAD);else if(p.muted)d.insertAdjacentHTML('beforeend',MIC);
   return d;
 }
-window.render=function(call,right){
+window.render=function(call,right,size){
+  if(size)document.documentElement.style.setProperty('--s',size+'px');
   document.body.classList.toggle('right',!!right);
   const list=document.getElementById('list');list.replaceChildren();
+  document.body.classList.toggle('call',!!(call&&call.members.length));
   if(!call)return;
   list.title=call.channel?'Chamada em '+call.channel:'';
   const ms=call.members.length>MAX+1?call.members.slice(0,MAX):call.members;
@@ -352,8 +429,9 @@ fn push<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let call = CALL.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let json = serde_json::to_string(&call).unwrap_or_else(|_| "null".into());
+    let size = SIZE.load(Ordering::Relaxed);
     let right = matches!(Position::load(), Position::TopRight | Position::Right | Position::BottomRight);
-    let _ = window.eval(format!("window.render&&window.render({json},{right})"));
+    let _ = window.eval(format!("window.render&&window.render({json},{right},{size})"));
 }
 
 #[tauri::command]
@@ -365,13 +443,14 @@ fn window_side(size: u32) -> f64 {
     f64::from(size + 2 * MARGIN)
 }
 
-/// Janela: só o ícone, ou o ícone com a lista da chamada embaixo (`rows` linhas).
+/// Janela: só o ícone (fora de chamada) ou só a lista da chamada (`rows` linhas).
 fn window_size(size: u32, rows: u32) -> (f64, f64) {
     let side = size + 2 * MARGIN;
     if rows == 0 {
         return (f64::from(side), f64::from(side));
     }
-    (f64::from(side.max(LIST_WIDTH)), f64::from(side + 4 + rows * ROW))
+    // Em chamada o ícone some: a janela é só a lista.
+    (f64::from(LIST_WIDTH), f64::from(2 * MARGIN + rows * ROW))
 }
 
 /// Mínimo e máximo iguais ao tamanho: sem eles o Windows alarga a janela para 136 px.
@@ -390,6 +469,13 @@ fn resize<R: Runtime>(app: &AppHandle<R>) {
 /// Cria a janela da bolinha (escondida) e começa a observar a janela em primeiro plano.
 pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Result<()> {
     let open_app = app.clone();
+    let notify_app = app.clone();
+    let _ = GAME_NOTIFY.set(Box::new(move |game| {
+        if let Some(main) = notify_app.get_webview_window(crate::MAIN) {
+            let json = serde_json::to_string(&game).unwrap_or_else(|_| "null".into());
+            let _ = main.eval(format!("window.__concordGame&&window.__concordGame({json})"));
+        }
+    }));
     let side = window_side(SIZE.load(Ordering::Relaxed));
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::CustomProtocol(Url::parse(&format!("{SCHEME}://localhost/")).expect("url da bolinha")))
         .title("Concord: ícone flutuante")
@@ -449,7 +535,27 @@ fn watch(bubble: HWND) {
     let demo = false;
     loop {
         std::thread::sleep(Duration::from_millis(1500));
-        let game = if demo { monitor_of(unsafe { GetDesktopWindow() }) } else { enabled().then(foreground_game).flatten() };
+        let found = if demo { None } else { foreground_game() };
+        // "Jogando": o jogo continua valendo enquanto o processo existir (mesmo com Alt+Tab).
+        match &found {
+            Some(f) => {
+                if let Some(exe) = &f.exe {
+                    // O ícone só é lido quando o jogo muda (não a cada leitura).
+                    let same = GAME.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|g| g.pid == f.pid && g.title == f.title);
+                    if !same {
+                        let (icon, color) = process_path(f.pid).and_then(|p| crate::exe_icon::icon_of(&p)).map_or((None, None), |(i, c)| (Some(i), c));
+                        set_game(Some(Game { exe: exe.clone(), title: f.title.clone(), icon, color, pid: f.pid }));
+                    }
+                }
+            }
+            None => {
+                let gone = GAME.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|g| !process_alive(g.pid));
+                if gone {
+                    set_game(None);
+                }
+            }
+        }
+        let game = if demo { monitor_of(unsafe { GetDesktopWindow() }) } else { found.filter(|_| enabled()).map(|f| f.monitor) };
         match game {
             Some(monitor) => {
                 // Só depois de ~3 s no jogo (não pisca ao trocar de janela).
@@ -518,9 +624,20 @@ fn bring_to_front(hwnd: HWND) {
     }
 }
 
-/// Se a janela em primeiro plano for um jogo, o retângulo do monitor dela.
-fn foreground_game() -> Option<RECT> {
-    game_monitor(unsafe { GetForegroundWindow() })
+/// Jogo em primeiro plano: monitor, processo, executável (se der para ler) e título da janela.
+struct Found {
+    monitor: RECT,
+    pid: u32,
+    exe: Option<String>,
+    title: String,
+}
+
+fn foreground_game() -> Option<Found> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    let monitor = game_monitor(hwnd)?;
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    Some(Found { monitor, pid, exe: process_name(pid), title: window_title(hwnd) })
 }
 
 /// Se `hwnd` for um jogo (ver o topo do arquivo), o retângulo do monitor dele.
@@ -564,13 +681,18 @@ fn monitor_of(hwnd: HWND) -> Option<RECT> {
     unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() }.then_some(info.rcMonitor)
 }
 
+/// Quantos pixels a janela pode ficar sem cobrir em cada borda e ainda contar como tela cheia.
+const SLACK: i32 = 4;
+
 /// A janela cobre o monitor inteiro (tela cheia ou janela sem borda)?
 fn is_fullscreen(window: &RECT, monitor: &RECT, maximized_with_caption: bool) -> bool {
+    // Folga de alguns pixels: o Valorant em "janela tela cheia" fica com 1079 px num monitor de 1080.
+    // (Maximizada com a barra de tarefas fica ~40 px menor, bem fora da folga.)
     !maximized_with_caption
-        && window.left <= monitor.left
-        && window.top <= monitor.top
-        && window.right >= monitor.right
-        && window.bottom >= monitor.bottom
+        && window.left <= monitor.left + SLACK
+        && window.top <= monitor.top + SLACK
+        && window.right >= monitor.right - SLACK
+        && window.bottom >= monitor.bottom - SLACK
 }
 
 fn is_known_non_game(exe: &str) -> bool {
@@ -581,6 +703,19 @@ fn class_name(hwnd: HWND) -> String {
     let mut buf = [0u16; 256];
     let n = unsafe { GetClassNameW(hwnd, &mut buf) };
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// Caminho completo do executável.
+pub(crate) fn process_path(pid: u32) -> Option<String> {
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let read = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+        let _ = CloseHandle(process);
+        read.ok()?;
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
+    }
 }
 
 /// Nome do executável em minúsculas (ex.: "cs2.exe").
@@ -611,6 +746,8 @@ mod tests {
         assert!(is_fullscreen(&rect(1920, 0, 3840, 1080), &monitor, false));
         // alguns jogos passam um pouco da borda
         assert!(is_fullscreen(&rect(1912, -8, 3848, 1088), &monitor, false));
+        // Valorant: 1 px a menos embaixo
+        assert!(is_fullscreen(&rect(0, 0, 1920, 1079), &rect(0, 0, 1920, 1080), false));
     }
 
     #[test]

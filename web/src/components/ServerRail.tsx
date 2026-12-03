@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../version';
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { Folder, Plus, Volume2 } from 'lucide-react';
 import { goHome, saveServerLayout, selectServer } from '../actions';
@@ -254,6 +255,15 @@ export function ServerRail() {
           </span>
         </button>
       </div>
+      <span
+        className="rail-version"
+        title={`Concord ${APP_VERSION.version}
+commit ${APP_VERSION.commit}${APP_VERSION.dirty ? ' (com alterações locais)' : ''}
+gerado em ${new Date(APP_VERSION.builtAt).toLocaleString('pt-BR')}`}
+      >
+        v{APP_VERSION.version}
+        {APP_VERSION.dirty && <i>*</i>}
+      </span>
     </nav>
   );
 }

@@ -650,4 +650,207 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 41,
+    name: 'jogos detectados pelo app desktop',
+    sql: `
+      -- Executáveis que o app para Windows viu em tela cheia. Só aparecem como "Jogando ..."
+      -- depois que um admin aprova (status 'approved').
+      CREATE TABLE games (
+        exe           TEXT PRIMARY KEY,
+        name          TEXT NOT NULL,
+        status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+        first_seen    BIGINT NOT NULL,
+        last_seen     BIGINT NOT NULL,
+        seen_count    INTEGER NOT NULL DEFAULT 1,
+        last_title    TEXT,
+        first_user_id TEXT REFERENCES users(id) ON DELETE SET NULL
+      );
+    `,
+  },
+  {
+    version: 42,
+    name: 'superadmins',
+    sql: `
+      -- Contas do dono do Concord: todas as permissões em todos os servidores e o painel de admin.
+      -- Só o script "npm run admin -w server" liga isto.
+      ALTER TABLE users ADD COLUMN is_superadmin BOOLEAN NOT NULL DEFAULT FALSE;
+    `,
+  },
+  {
+    version: 43,
+    name: 'ícone dos jogos e lista inicial',
+    sql: `
+      -- Imagem do jogo: a do executável (o app manda) ou uma enviada pelo admin (icon_custom).
+      ALTER TABLE games ADD COLUMN icon_id TEXT REFERENCES media(id) ON DELETE SET NULL;
+      ALTER TABLE games ADD COLUMN icon_custom BOOLEAN NOT NULL DEFAULT FALSE;
+      -- Base inicial: jogos de PC populares, já aprovados (o admin corrige ou exclui no painel).
+      INSERT INTO games (exe, name, status, first_seen, last_seen, seen_count) VALUES
+        ('cs2.exe', 'Counter-Strike 2', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('valorant-win64-shipping.exe', 'VALORANT', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('league of legends.exe', 'League of Legends', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('dota2.exe', 'Dota 2', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('fortniteclient-win64-shipping.exe', 'Fortnite', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('minecraft.windows.exe', 'Minecraft', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('gta5.exe', 'Grand Theft Auto V', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('gta5_enhanced.exe', 'Grand Theft Auto V', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('r5apex.exe', 'Apex Legends', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('r5apex_dx12.exe', 'Apex Legends', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('tslgame.exe', 'PUBG: Battlegrounds', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('rocketleague.exe', 'Rocket League', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('rainbowsix.exe', 'Rainbow Six Siege', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('rainbowsix_vulkan.exe', 'Rainbow Six Siege', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('overwatch.exe', 'Overwatch 2', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('cod.exe', 'Call of Duty', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('robloxplayerbeta.exe', 'Roblox', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('eldenring.exe', 'ELDEN RING', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('rdr2.exe', 'Red Dead Redemption 2', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('cyberpunk2077.exe', 'Cyberpunk 2077', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('witcher3.exe', 'The Witcher 3: Wild Hunt', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('bg3.exe', 'Baldur''s Gate 3', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('bg3_dx11.exe', 'Baldur''s Gate 3', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('rustclient.exe', 'Rust', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('deadbydaylight-win64-shipping.exe', 'Dead by Daylight', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('destiny2.exe', 'Destiny 2', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('warframe.x64.exe', 'Warframe', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('pathofexile_x64.exe', 'Path of Exile', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('tf_win64.exe', 'Team Fortress 2', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('lostark.exe', 'Lost Ark', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('wow.exe', 'World of Warcraft', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('hearthstone.exe', 'Hearthstone', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('diablo iv.exe', 'Diablo IV', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('monsterhunterwilds.exe', 'Monster Hunter Wilds', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('monsterhunterworld.exe', 'Monster Hunter: World', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('helldivers2.exe', 'HELLDIVERS 2', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('palworld-win64-shipping.exe', 'Palworld', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('marvel-win64-shipping.exe', 'Marvel Rivals', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('escapefromtarkov.exe', 'Escape from Tarkov', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('sotgame.exe', 'Sea of Thieves', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('terraria.exe', 'Terraria', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('stardew valley.exe', 'Stardew Valley', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('valheim.exe', 'Valheim', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('ts4_x64.exe', 'The Sims 4', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('fc25.exe', 'EA SPORTS FC 25', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('bf2042.exe', 'Battlefield 2042', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('genshinimpact.exe', 'Genshin Impact', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('starrail.exe', 'Honkai: Star Rail', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('eurotrucks2.exe', 'Euro Truck Simulator 2', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('forzahorizon5.exe', 'Forza Horizon 5', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('hollow_knight.exe', 'Hollow Knight', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('aces.exe', 'War Thunder', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('brawlhalla.exe', 'Brawlhalla', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('phasmophobia.exe', 'Phasmophobia', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('lethal company.exe', 'Lethal Company', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('b1-win64-shipping.exe', 'Black Myth: Wukong', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('fallguys_client_game.exe', 'Fall Guys', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('discovery.exe', 'THE FINALS', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('albion-online.exe', 'Albion Online', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0),
+        ('aoe2de_s.exe', 'Age of Empires II: Definitive Edition', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0)
+      ON CONFLICT (exe) DO NOTHING;
+    `,
+  },
+  {
+    version: 44,
+    name: 'cor dos jogos',
+    sql: `
+      -- Cor predominante da imagem do jogo (#rrggbb), para o degradê do card de quem está jogando.
+      ALTER TABLE games ADD COLUMN color TEXT;
+    `,
+  },
+  {
+    version: 45,
+    name: 'histórico de jogos',
+    sql: `
+      -- Cada vez que alguém jogou algo (o app desktop avisa quando começa e quando para).
+      CREATE TABLE game_sessions (
+        id         TEXT PRIMARY KEY,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        exe        TEXT NOT NULL REFERENCES games(exe) ON DELETE CASCADE ON UPDATE CASCADE,
+        started_at BIGINT NOT NULL,
+        ended_at   BIGINT
+      );
+      CREATE INDEX game_sessions_user_idx ON game_sessions (user_id, started_at DESC);
+    `,
+  },
+  {
+    version: 46,
+    name: 'anexos guardados no banco',
+    sql: `
+      -- Conteúdo dos anexos do chat (antes ficava em disco, UPLOADS_DIR/<id>). Tabela separada
+      -- para as consultas de mensagens nunca carregarem os bytes. EXTERNAL = sem compressão,
+      -- então ler um pedaço (Range de vídeo/áudio) não precisa descompactar o arquivo inteiro.
+      CREATE TABLE attachment_data (
+        id   TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+        data BYTEA NOT NULL
+      );
+      ALTER TABLE attachment_data ALTER COLUMN data SET STORAGE EXTERNAL;
+    `,
+  },
+  {
+    version: 47,
+    name: 'estatísticas do servidor',
+    sql: `
+      -- Painel do servidor: a cada 5 min, quantos estavam online e em chamada (90 dias).
+      CREATE TABLE server_stats (
+        server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        at        BIGINT NOT NULL,
+        online    INT NOT NULL,
+        in_voice  INT NOT NULL,
+        PRIMARY KEY (server_id, at)
+      );
+      CREATE INDEX audit_log_server_action_idx ON audit_log (server_id, action, created_at DESC);
+    `,
+  },
+  {
+    version: 48,
+    name: 'reconhecimento automático dos jogos',
+    sql: `
+      -- Jogo na base externa (Steam/IGDB), ex. "steam:730" ou "igdb:1942". Executáveis com o mesmo id são o mesmo jogo.
+      ALTER TABLE games ADD COLUMN external_id TEXT;
+      -- O admin escreveu o nome: a busca automática não troca mais.
+      ALTER TABLE games ADD COLUMN name_custom BOOLEAN NOT NULL DEFAULT FALSE;
+      -- Melhores resultados da busca ([{id, name, image, score, source}]) e quando foi feita.
+      ALTER TABLE games ADD COLUMN suggestions JSONB;
+      ALTER TABLE games ADD COLUMN looked_up_at BIGINT;
+      ALTER TABLE games ADD COLUMN match_score REAL;
+      CREATE INDEX games_external_idx ON games (external_id);
+      -- Palavras-chave: pedaço do executável/título → nome do jogo para buscar (o admin edita no painel).
+      CREATE TABLE game_aliases (
+        keyword     TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        external_id TEXT,
+        created_at  BIGINT NOT NULL
+      );
+      INSERT INTO game_aliases (keyword, name, created_at) VALUES
+        ('aoe2de', 'Age of Empires II: Definitive Edition', 0),
+        ('aoe4', 'Age of Empires IV', 0),
+        ('tslgame', 'PUBG: BATTLEGROUNDS', 0),
+        ('r5apex', 'Apex Legends', 0),
+        ('fortniteclient', 'Fortnite', 0),
+        ('gta5', 'Grand Theft Auto V', 0),
+        ('rdr2', 'Red Dead Redemption 2', 0),
+        ('cs2', 'Counter-Strike 2', 0),
+        ('valorant', 'VALORANT', 0),
+        ('league of legends', 'League of Legends', 0),
+        ('rocketleague', 'Rocket League', 0),
+        ('dota2', 'Dota 2', 0),
+        ('overwatch', 'Overwatch 2', 0),
+        ('eldenring', 'ELDEN RING', 0),
+        ('bg3', 'Baldur''s Gate 3', 0),
+        ('witcher3', 'The Witcher 3: Wild Hunt', 0),
+        ('cyberpunk2077', 'Cyberpunk 2077', 0),
+        ('deadbydaylight', 'Dead by Daylight', 0),
+        ('rainbowsix', 'Tom Clancy''s Rainbow Six Siege', 0)
+      ON CONFLICT DO NOTHING;
+    `,
+  },
+  {
+    version: 49,
+    name: 'origem dos jogos',
+    sql: `
+      -- De onde veio o cadastro: NULL = detectado pelo app/lista inicial; 'discord' = importado
+      -- (npm run import:games -w server). Importados só aparecem no painel depois que alguém joga.
+      ALTER TABLE games ADD COLUMN source TEXT;
+    `,
+  },
 ];

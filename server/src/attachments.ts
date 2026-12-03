@@ -1,8 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import type { Request } from 'express';
 import { MAX_UPLOAD_MB, UPLOADS_DIR } from './config.js';
 import { q, type Queries } from './db.js';
@@ -55,35 +53,55 @@ export function cleanMime(raw: string | undefined): string {
   return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime) ? mime : 'application/octet-stream';
 }
 
-/** Grava o corpo da requisição em disco, abortando se passar do limite. Devolve o tamanho. */
-export async function saveUpload(req: Request, id: string): Promise<number> {
+/** Lê o corpo da requisição para a memória, abortando se passar do limite. */
+export async function readUpload(req: Request): Promise<Buffer> {
   const declared = Number(req.headers['content-length']);
   if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
     throw new HttpError(413, `Arquivo grande demais (máximo de ${MAX_UPLOAD_MB} MB).`);
   }
+  const chunks: Buffer[] = [];
   let size = 0;
-  const dest = filePath(id);
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > MAX_UPLOAD_BYTES) {
+      req.resume();
+      throw new HttpError(413, `Arquivo grande demais (máximo de ${MAX_UPLOAD_MB} MB).`);
+    }
+    chunks.push(chunk);
+  }
+  if (size === 0) throw new HttpError(400, 'Arquivo vazio.');
+  return Buffer.concat(chunks, size);
+}
+
+/**
+ * Anexos antigos ainda em disco (de antes de irem para o banco): copia para o banco e apaga o
+ * arquivo. Roda na subida do servidor; o que falhar continua sendo servido do disco.
+ */
+export async function importDiskAttachments() {
+  let names: string[];
   try {
-    await pipeline(
-      req,
-      async function* (source) {
-        for await (const chunk of source as AsyncIterable<Buffer>) {
-          size += chunk.length;
-          if (size > MAX_UPLOAD_BYTES) throw new HttpError(413, `Arquivo grande demais (máximo de ${MAX_UPLOAD_MB} MB).`);
-          yield chunk;
-        }
-      },
-      createWriteStream(dest, { flags: 'wx' }),
-    );
-  } catch (err) {
-    await rm(dest, { force: true });
-    throw err;
+    names = (await readdir(UPLOADS_DIR)).filter((n) => ATTACHMENT_ID.test(n));
+  } catch {
+    return;
   }
-  if (size === 0) {
-    await rm(dest, { force: true });
-    throw new HttpError(400, 'Arquivo vazio.');
+  if (!names.length) return;
+  const missing = await q.all<{ id: string }>(
+    `SELECT a.id FROM attachments a WHERE a.id = ANY($1)
+       AND NOT EXISTS (SELECT 1 FROM attachment_data d WHERE d.id = a.id)`,
+    names,
+  );
+  let moved = 0;
+  for (const { id } of missing) {
+    try {
+      const data = await readFile(filePath(id));
+      await q.run('INSERT INTO attachment_data (id, data) VALUES ($1, $2) ON CONFLICT DO NOTHING', id, data);
+      await rm(filePath(id), { force: true });
+      moved++;
+    } catch (err) {
+      console.error(`[anexos] não deu para levar ${id} para o banco`, err);
+    }
   }
-  return size;
+  if (moved) console.log(`[anexos] ${moved} arquivo(s) do disco agora estão no banco.`);
 }
 
 export const newAttachmentId = () => randomBytes(16).toString('hex');

@@ -1,3 +1,4 @@
+import { isReservedUsername, isSuperadmin } from '../superadmin.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -37,6 +38,7 @@ const loginSchema = z.object({
 
 authRouter.post('/register', async (req, res) => {
   const body = parse(registerSchema, req.body);
+  if (isReservedUsername(body.username)) throw new HttpError(409, 'Esse nome de usuário já está em uso');
   const passwordHash = await hashPassword(body.password);
   const id = randomUUID();
   const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]!;
@@ -187,6 +189,7 @@ authRouter.post('/username', requireAuth, async (req, res) => {
   const user = (await getUser(me))!;
   if (!(await verifyPassword(body.password, user.password_hash))) throw new HttpError(400, 'A senha não confere.');
   if (body.username === user.username) throw new HttpError(400, 'Esse já é o seu nome de usuário.');
+  if (isReservedUsername(body.username) && !isSuperadmin(me)) throw new HttpError(409, 'Esse nome de usuário já está em uso');
   const since = Date.now() - USERNAME_WINDOW;
   const recent = await q.all<{ changed_at: string }>(
     'SELECT changed_at FROM username_changes WHERE user_id = $1 AND changed_at > $2 ORDER BY changed_at',

@@ -12,8 +12,11 @@ import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
 import { PRESENCE_LABEL, presenceOf } from '../presence';
 import { MobileMenuButton } from './MobileMenuButton';
+import { CommunitiesView } from './Communities';
 
-type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'add';
+type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'communities' | 'add';
+const TABS: Tab[] = ['online', 'all', 'pending', 'blocked', 'communities', 'add'];
+const HOME_TAB_KEY = 'opendiscord.homeTab';
 
 /** Pedidos recebidos ainda sem resposta (para os marcadores). */
 export function usePendingCount() {
@@ -132,7 +135,15 @@ export function FriendsView() {
   const friends = list.filter((r) => r.kind === 'friend');
   const pending = list.filter((r) => r.kind === 'incoming' || r.kind === 'outgoing');
   const blocked = list.filter((r) => r.kind === 'blocked');
-  const [tab, setTab] = useState<Tab>(() => (friends.length ? 'online' : pending.length ? 'pending' : 'add'));
+  // Abre na última aba usada (padrão: Comunidades, a tela de estatísticas).
+  const [tab, setTabState] = useState<Tab>(() => {
+    const saved = localStorage.getItem(HOME_TAB_KEY) as Tab | null;
+    return saved && TABS.includes(saved) ? saved : 'communities';
+  });
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    localStorage.setItem(HOME_TAB_KEY, t);
+  };
   const [filter, setFilter] = useState('');
 
   const base = tab === 'online' ? friends.filter((r) => r.user.online) : tab === 'all' ? friends : tab === 'blocked' ? blocked : pending;
@@ -163,15 +174,27 @@ export function FriendsView() {
               {!!t.count && <span className="mention-badge">{t.count}</span>}
             </button>
           ))}
-          <button className={cls('friends-tab add', tab === 'add' && 'active')} onClick={() => setTab('add')}>
-            Adicionar amigo
-          </button>
         </nav>
+        <div className="friends-tabs-right">
+          <button className={cls('friends-tab', tab === 'communities' && 'active')} onClick={() => setTab('communities')}>
+            Comunidades
+          </button>
+          <button
+            className={cls('friends-tab add icon-only', tab === 'add' && 'active')}
+            onClick={() => setTab('add')}
+            title="Adicionar amigo"
+            aria-label="Adicionar amigo"
+          >
+            <UserPlus size={18} />
+          </button>
+        </div>
       </header>
 
       <div className="friends-body">
         {tab === 'add' ? (
           <AddFriend />
+        ) : tab === 'communities' ? (
+          <CommunitiesView />
         ) : (
           <>
             <label className="friends-search">
@@ -192,7 +215,7 @@ export function FriendsView() {
             )}
           </>
         )}
-        {!hasServers && (
+        {!hasServers && tab !== 'communities' && (
           <div className="friends-servers-hint">
             <p className="dim">Você ainda não está em nenhum servidor.</p>
             <div className="welcome-actions">

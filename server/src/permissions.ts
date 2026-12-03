@@ -2,6 +2,7 @@ import { q } from './db.js';
 import { HttpError } from './http.js';
 import { ALL_PERMISSIONS, Perm } from './perm-flags.js';
 import type { RoleRow } from './repo.js';
+import { isSuperadmin } from './superadmin.js';
 
 export { Perm, ALL_PERMISSIONS };
 import { TIMEOUT_ALLOWED } from './perm-flags.js';
@@ -15,6 +16,7 @@ export interface Access {
 }
 
 const OWNER_ACCESS: Access = { perms: ALL_PERMISSIONS, top: Number.MAX_SAFE_INTEGER, isOwner: true };
+const SUPERADMIN_ACCESS: Access = { perms: ALL_PERMISSIONS, top: Number.MAX_SAFE_INTEGER - 1, isOwner: false };
 
 /** null = não é membro (ou o servidor não existe). */
 export async function getAccess(serverId: string, userId: string): Promise<Access | null> {
@@ -28,6 +30,8 @@ export async function getAccess(serverId: string, userId: string): Promise<Acces
   );
   if (!row?.is_member) return null;
   if (row.owner_id === userId) return OWNER_ACCESS;
+  // Superadmin: tudo, acima de qualquer cargo (mas não vira dono).
+  if (isSuperadmin(userId)) return SUPERADMIN_ACCESS;
 
   const roles = await q.all<{ permissions: number; position: number }>(
     `SELECT permissions, position FROM roles

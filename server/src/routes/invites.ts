@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { q } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { has, Perm, requireMember, requirePerm } from '../permissions.js';
-import { audit } from '../audit.js';
+import { audit, memberTarget } from '../audit.js';
 import { getUser, toPublicUser } from '../repo.js';
 import { removeMember } from '../membership.js';
 import * as rt from '../realtime.js';
@@ -200,7 +200,11 @@ rt.onUserOffline((userId) => {
       for (const r of rows) {
         // Recebeu um cargo: vira membro normal.
         if (r.has_roles) await q.run('UPDATE members SET temporary = FALSE WHERE server_id = $1 AND user_id = $2', r.server_id, userId);
-        else await removeMember(r.server_id, userId, 'temporary');
+        else {
+          const who = await memberTarget(r.server_id, userId);
+          await removeMember(r.server_id, userId, 'temporary');
+          await audit(r.server_id, userId, 'member.leave', who, [{ key: 'temporary', new: true }]);
+        }
       }
     })().catch((err) => console.error('[convite temporário] falhou:', err));
   }, TEMPORARY_GRACE_MS);

@@ -1,6 +1,7 @@
+import { GameHistory } from './GameActivity';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Bell, Check, Headphones, ImagePlus, KeyRound, LoaderCircle, LogOut, Mic, Monitor, Play, Trash, Video, Volume2 } from 'lucide-react';
+import { Bell, Check, Gamepad2, Headphones, ImagePlus, Keyboard, KeyRound, LoaderCircle, LogOut, Mic, Monitor, Play, Trash, Video, Volume2 } from 'lucide-react';
 import { loadProfile, logout, removeAvatar, removeBanner, saveProfileDetails, updateProfile, uploadAvatar, uploadBanner } from '../actions';
 import type { UserProfile } from '../types';
 import { pickImageFile } from '../image';
@@ -17,6 +18,8 @@ import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
 import { desktopOverlay, isDesktopApp, OVERLAY_POSITIONS, OVERLAY_SIZES, type OverlaySettings } from './DesktopApp';
 import { Logo } from './Logo';
+import { ShortcutsTable } from './QuickSwitcher';
+import { AdminGamesPanel } from './AdminGames';
 import { Modal, useSubmit } from './Modals';
 
 // ---------------------------------------------------------------------------
@@ -194,6 +197,7 @@ export function ProfileModal() {
         </label>
         <p className="field-note">Usuário de login: @{me.username}</p>
         {error && <div className="form-error">{error}</div>}
+        <GameHistory user={me} />
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={() => openModal({ type: 'account' })}>
             <KeyRound size={16} /> Conta e segurança
@@ -223,13 +227,17 @@ const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode }[] = [
   { id: 'voice', label: 'Voz', icon: <Mic size={16} /> },
   { id: 'video', label: 'Vídeo e tela', icon: <Video size={16} /> },
   { id: 'sounds', label: 'Sons', icon: <Volume2 size={16} /> },
+  { id: 'shortcuts', label: 'Atalhos', icon: <Keyboard size={16} /> },
   { id: 'notifications', label: 'Notificações', icon: <Bell size={16} /> },
   // Só dentro do app para Windows.
   { id: 'desktop', label: 'App desktop', icon: <Monitor size={16} /> },
+  // Só para quem está em ADMIN_EMAILS no servidor.
+  { id: 'admin', label: 'Admin: jogos', icon: <Gamepad2 size={16} /> },
 ];
 
 export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: VoiceSettingsTab }) {
-  const tabs = VOICE_TABS.filter((t) => t.id !== 'desktop' || isDesktopApp());
+  const isAdmin = useApp((s) => s.isAdmin);
+  const tabs = VOICE_TABS.filter((t) => (t.id !== 'desktop' || isDesktopApp()) && (t.id !== 'admin' || isAdmin));
   const [tab, setTab] = useState<VoiceSettingsTab>(tabs.some((t) => t.id === initialTab) ? initialTab : 'voice');
   return (
     <Modal title="Configurações" subtitle="As mudanças valem na hora, inclusive no meio da chamada." wide className="tabbed">
@@ -264,11 +272,39 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
             </>
           )}
           {tab === 'sounds' && <SoundSettings />}
+          {tab === 'shortcuts' && <ShortcutSettings />}
           {tab === 'notifications' && <DesktopNotificationSettings />}
           {tab === 'desktop' && <OverlaySettingsPanel />}
+          {tab === 'admin' && isAdmin && <AdminGamesPanel />}
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Aba Atalhos: a mesma lista do Ctrl+/, com a explicação de onde cada um funciona. */
+function ShortcutSettings() {
+  const ptt = useVoice((s) => (s.inputMode === 'ptt' ? s.pttKey : null));
+  return (
+    <div className="field">
+      <span>Atalhos de teclado</span>
+      <p className="field-note">
+        Clique num atalho para trocar a tecla.{' '}
+        {isDesktopApp()
+          ? 'No app para Windows, silenciar, ensurdecer e apertar para falar funcionam também dentro dos jogos e de outros programas; os demais, com o Concord em foco.'
+          : 'No navegador, funcionam com a janela do app em foco. No app para Windows, silenciar, ensurdecer e apertar para falar funcionam também dentro dos jogos.'}
+      </p>
+      <ShortcutsTable />
+      <p className="field-note">
+        {ptt ? (
+          <>
+            Apertar para falar: <kbd>{keyLabel(ptt)}</kbd>. Troque a tecla na aba Voz.
+          </>
+        ) : (
+          'Apertar para falar: escolha o modo e a tecla na aba Voz.'
+        )}
+      </p>
+    </div>
   );
 }
 

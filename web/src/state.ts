@@ -10,10 +10,10 @@ import type { AccountEmail, Attachment, ChannelType, ChosenStatus, DirectMessage
  */
 export const DM_SERVER = '@me';
 
-export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit' | 'webhooks';
+export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit' | 'insights' | 'webhooks';
 
 /** Abas das configurações de voz, vídeo, sons e notificações. */
-export type VoiceSettingsTab = 'voice' | 'video' | 'sounds' | 'notifications' | 'desktop';
+export type VoiceSettingsTab = 'voice' | 'video' | 'sounds' | 'shortcuts' | 'notifications' | 'desktop' | 'admin';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }
@@ -70,6 +70,10 @@ export interface AppState {
   me: User | null;
   /** status que escolhi (U1) */
   myStatus: ChosenStatus;
+  /** userId → jogo que a pessoa está jogando (detectado pelo app desktop e aprovado pelo admin) */
+  activities: Record<string, { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null }>;
+  /** conta com acesso ao painel de admin (ADMIN_EMAILS no servidor) */
+  isAdmin: boolean;
   /** e-mail da conta (A1) */
   account: AccountEmail;
   /** app sem uso há alguns minutos (ausente automático) */
@@ -122,6 +126,8 @@ export const initialAppState = (): AppState => ({
   connected: false,
   me: null,
   myStatus: 'online',
+  activities: {},
+  isAdmin: false,
   account: { email: null, emailVerified: false, emailEnabled: false },
   idle: false,
   servers: [],

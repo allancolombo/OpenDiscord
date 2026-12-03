@@ -13,18 +13,15 @@ import type { AuditEntry, ServerDetails, User } from '../types';
 import { errorMessage, formatDateTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
 
-const ACTION_FILTERS: { value: string; label: string }[] = [
-  { value: '', label: 'Todas as ações' },
-  { value: 'server.', label: 'Servidor e convite' },
-  { value: 'channel.', label: 'Canais e permissões' },
-  { value: 'role.', label: 'Cargos' },
-  { value: 'member.', label: 'Membros e moderação' },
-  { value: 'message.', label: 'Mensagens' },
-  { value: 'emoji.', label: 'Emojis' },
-  { value: 'sound.', label: 'Sons' },
-  { value: 'invite.', label: 'Convites' },
-  { value: 'webhook.', label: 'Webhooks' },
-  { value: 'automod.', label: 'Filtro automático' },
+/** Blocos do registro: cada um junta um tipo de acontecimento. */
+const BLOCKS: { value: string; label: string }[] = [
+  { value: '', label: 'Tudo' },
+  { value: 'member.join,member.leave', label: 'Entradas e saídas' },
+  { value: 'member.kick,member.ban,member.unban,member.timeout,member.voice,member.disconnect,automod.trigger', label: 'Moderação' },
+  { value: 'message.', label: 'Mensagens e arquivos' },
+  { value: 'voice.', label: 'Chamadas' },
+  { value: 'member.roles,member.nickname,role.', label: 'Cargos e apelidos' },
+  { value: 'server.,channel.,emoji.,sound.,invite.,webhook.,automod.create,automod.update,automod.delete', label: 'Configurações' },
 ];
 
 const PERM_LABEL = new Map(PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => [i.flag, i.label] as const)));
@@ -77,19 +74,19 @@ export function AuditLogTab({ details }: { details: ServerDetails }) {
 
   return (
     <div className="audit">
+      <div className="audit-blocks" role="tablist">
+        {BLOCKS.map((f) => (
+          <button key={f.value} type="button" role="tab" aria-selected={action === f.value} className={action === f.value ? 'audit-block active' : 'audit-block'} onClick={() => setAction(f.value)}>
+            {f.label}
+          </button>
+        ))}
+      </div>
       <div className="audit-filters">
         <select aria-label="Filtrar por pessoa" value={actorId} onChange={(e) => setActorId(e.target.value)}>
           <option value="">Todas as pessoas</option>
           {people.map((m) => (
             <option key={m.id} value={m.id}>
               {m.displayName}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Filtrar por ação" value={action} onChange={(e) => setAction(e.target.value)}>
-          {ACTION_FILTERS.map((f) => (
-            <option key={f.value} value={f.value}>
-              {f.label}
             </option>
           ))}
         </select>
@@ -100,7 +97,7 @@ export function AuditLogTab({ details }: { details: ServerDetails }) {
       {entries && entries.length === 0 && (
         <div className="audit-empty dim">
           <ScrollText size={28} />
-          <p>{actorId || action ? 'Nada encontrado com esses filtros.' : 'Nada registrado ainda. As mudanças no servidor aparecem aqui.'}</p>
+          <p>{actorId || action ? 'Nada encontrado neste bloco.' : 'Nada registrado ainda. As mudanças no servidor aparecem aqui.'}</p>
         </div>
       )}
 
@@ -361,11 +358,38 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
     case 'message.attachment_delete': {
       const ch = change(e, 'channel')?.new as { name?: string } | undefined;
       const file = change(e, 'file')?.new as string | undefined;
+      if (e.actorId === target.id) return { text: <>apagou {file ? b(file) : 'um anexo'} que tinha mandado em {b(`#${ch?.name ?? '?'}`)}</>, lines };
       return { text: <>apagou {file ? b(file) : 'um anexo'} de uma mensagem de {who} em {b(`#${ch?.name ?? '?'}`)}</>, lines };
     }
     case 'message.delete': {
       const ch = change(e, 'channel')?.new as { name?: string } | undefined;
-      return { text: <>apagou uma mensagem de {who} em {b(`#${ch?.name ?? '?'}`)}</>, lines };
+      const text = change(e, 'content')?.old;
+      const files = change(e, 'files')?.old;
+      if (text) lines.push(<>Texto: “{String(text)}”</>);
+      if (Array.isArray(files) && files.length) lines.push(<>Arquivos: {files.join(', ')}</>);
+      const own = e.actorId === target.id;
+      return { text: own ? <>apagou a própria mensagem em {b(`#${ch?.name ?? '?'}`)}</> : <>apagou uma mensagem de {who} em {b(`#${ch?.name ?? '?'}`)}</>, lines };
+    }
+    case 'message.edit': {
+      const ch = change(e, 'channel')?.new as { name?: string } | undefined;
+      const c = change(e, 'content');
+      lines.push(<>Antes: “{show(c?.old)}”</>);
+      lines.push(<>Depois: “{show(c?.new)}”</>);
+      return { text: <>editou a própria mensagem em {b(`#${ch?.name ?? '?'}`)}</>, lines };
+    }
+    case 'member.join': {
+      const code = change(e, 'invite')?.new;
+      if (code) lines.push(<>Convite: {String(code)}</>);
+      return { text: 'entrou no servidor', lines };
+    }
+    case 'member.leave':
+      return { text: change(e, 'temporary')?.new ? 'saiu do servidor (o acesso temporário terminou)' : 'saiu do servidor', lines };
+    case 'voice.join':
+    case 'voice.leave': {
+      const ch = change(e, 'channel')?.new as { name?: string } | undefined;
+      const ms = Number(change(e, 'duration')?.new ?? 0);
+      if (ms) lines.push(<>Ficou {durationLabel(ms)}</>);
+      return { text: <>{e.action === 'voice.join' ? 'entrou na chamada' : 'saiu da chamada'} {b(ch?.name ?? '?')}</>, lines };
     }
     case 'message.pin':
     case 'message.unpin': {
@@ -385,6 +409,14 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
     }
   }
   return { text: e.action, lines };
+}
+
+/** 3700000 → "1 h 1 min". */
+export function durationLabel(ms: number) {
+  const min = Math.round(ms / 60000);
+  if (min < 1) return 'menos de 1 min';
+  const h = Math.floor(min / 60);
+  return h ? `${h} h${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`;
 }
 
 function Swatch({ color }: { color: unknown }) {

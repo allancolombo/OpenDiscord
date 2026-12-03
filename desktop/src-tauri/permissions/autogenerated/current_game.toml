@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-current-game"
+description = "Enables the current_game command without any pre-configured scope."
+commands.allow = ["current_game"]
+
+[[permission]]
+identifier = "deny-current-game"
+description = "Denies the current_game command without any pre-configured scope."
+commands.deny = ["current_game"]

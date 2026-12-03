@@ -7,13 +7,16 @@
     "dev": "tsx watch src/index.ts --port=3001",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "admin": "tsx src/scripts/admin.ts",
+    "import:games": "tsx src/scripts/import-games.ts"
   },
   "dependencies": {
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^8.0.11",
     "pg": "^8.23.1",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },

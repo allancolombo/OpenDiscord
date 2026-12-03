@@ -20,17 +20,44 @@ tauri-plugin-opener = "2"
 url = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+png = "0.17"
+base64 = "0.22"
+# Transmissão de tela nativa: quadros em JPEG por um WebSocket local.
+jpeg-encoder = { version = "0.6", features = ["simd"] }
+tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+tauri-plugin-updater = "2"
 
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 # Win32: detectar jogo em tela cheia e mostrar o ícone flutuante sem roubar o foco.
 windows = { version = "0.62", features = [
+    "Foundation",
+    "Graphics",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Graphics_Dwm",
+    "Win32_Storage_Xps",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
     "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[features]
+# Só para testar a atualização contra um servidor local (http). Nunca no release.
+teste-atualizacao = []
 
 [profile.release]
 codegen-units = 1
@@ -38,3 +65,7 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# Codificar e reduzir os quadros da transmissão precisa de velocidade, não de tamanho.
+[profile.release.package.jpeg-encoder]
+opt-level = 3

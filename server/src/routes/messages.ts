@@ -15,7 +15,7 @@ import { resolveMentions } from '../mentions.js';
 import { has, Perm, type Access } from '../permissions.js';
 import * as rt from '../realtime.js';
 import { reopenDm, requireCanDm, applyMessageRequests } from './dms.js';
-import { audit, memberTarget } from '../audit.js';
+import { audit, clip, memberTarget } from '../audit.js';
 import { getChannel, getMessage, isMessageChannel, getReactions, listMessages, listPinned, listReplyIds, type ChannelRow } from '../repo.js';
 import { refreshEmbeds } from '../linkPreview.js';
 import { checkAutomod } from './automod.js';
@@ -243,6 +243,13 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
     mentions.roles,
     mentions.everyone,
   );
+  if (message.serverId && message.content !== content) {
+    const ch = await getChannel(message.channelId);
+    await audit(message.serverId, me, 'message.edit', await memberTarget(message.serverId, me), [
+      { key: 'channel', new: { id: message.channelId, name: ch?.name ?? null } },
+      { key: 'content', old: clip(message.content), new: clip(content) },
+    ]);
+  }
   const updated = (await getMessage(message.id))!;
   await rt.emitToChannel(message.serverId, message.channelId, 'message:update', updated);
   await emitReplyUpdates(message.serverId, message.id);
@@ -259,10 +266,12 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
     throw new HttpError(403, 'Você não tem permissão para apagar mensagens de outras pessoas.');
   }
   await q.run('DELETE FROM messages WHERE id = $1', message.id);
-  if (message.author.id !== me) {
+  if (message.serverId && !message.author.id.startsWith('webhook:')) {
     const channel = await getChannel(message.channelId);
-    await audit(message.serverId!, me, 'message.delete', await memberTarget(message.serverId!, message.author.id), [
+    await audit(message.serverId, me, 'message.delete', await memberTarget(message.serverId, message.author.id), [
       { key: 'channel', new: { id: message.channelId, name: channel?.name ?? null } },
+      { key: 'content', old: clip(message.content) },
+      ...(message.attachments.length ? [{ key: 'files', old: message.attachments.map((a) => a.filename) }] : []),
     ]);
   }
   await removeFiles(message.attachments.map((a) => a.id));
@@ -292,7 +301,7 @@ messagesRouter.delete('/messages/:id/attachments/:attachmentId', async (req, res
   if (deleteWhole) await q.run('DELETE FROM messages WHERE id = $1', message.id);
   else await q.run('DELETE FROM attachments WHERE id = $1 AND message_id = $2', att.id, message.id);
   await removeFiles([att.id]);
-  if (message.author.id !== me && message.serverId) {
+  if (message.serverId) {
     const channel = await getChannel(message.channelId);
     await audit(message.serverId, me, 'message.attachment_delete', await memberTarget(message.serverId!, message.author.id), [
       { key: 'channel', new: { id: message.channelId, name: channel?.name ?? null } },

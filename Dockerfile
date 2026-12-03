@@ -26,6 +26,8 @@ RUN npm ci --omit=dev --workspace=server && npm cache clean --force
 
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
+# Instalador do app desktop (npm run release:desktop): download no site e atualização automática.
+COPY releases releases
 
 # Dados, fotos e o segredo JWT ficam no Postgres (DATABASE_URL). Os anexos das
 # mensagens ficam em /app/server/data/uploads (monte um volume aí).

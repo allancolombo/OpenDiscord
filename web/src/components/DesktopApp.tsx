@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Download, Monitor, X } from 'lucide-react';
 import { readLocal, writeLocal } from '../util';
-import { useApp } from '../state';
+import { toast, useApp } from '../state';
+
+// O app desktop avisa por aqui (ex.: "Atualizando o Concord para a versão …").
+(window as unknown as { __concordToast?: (text: string) => void }).__concordToast = (text) => toast(text);
 import { useVoice } from '../voice/store';
+import { getSocket } from '../socket';
 
 /**
  * Convite para baixar o app desktop: só no navegador do Windows (nunca dentro do próprio app),
@@ -106,7 +110,7 @@ export const OVERLAY_SIZES = [24, 36, 48, 72] as const;
 
 type TauriInternals = { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
 
-function desktopInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+export function desktopInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const tauri = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
   if (typeof tauri?.invoke !== 'function') return Promise.reject(new Error('Fora do app desktop.'));
   return tauri.invoke<T>(cmd, args);
@@ -127,6 +131,40 @@ type OverlayCall = {
   members: { name: string; avatar: string | null; color: string | null; speaking: boolean; muted: boolean; deafened: boolean }[];
 };
 
+/**
+ * O overlay é outra origem e o servidor serve as fotos só para a própria página
+ * (Cross-Origin-Resource-Policy: same-origin): a página baixa e manda uma miniatura pronta.
+ */
+const AVATAR_PX = 48;
+const thumbs = new Map<string, string | null>();
+let onThumb: () => void = () => {};
+
+function thumb(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const abs = new URL(url, location.origin).href;
+  if (thumbs.has(abs)) return thumbs.get(abs)!;
+  thumbs.set(abs, null);
+  void (async () => {
+    try {
+      const blob = await (await fetch(abs)).blob();
+      const bitmap = await createImageBitmap(blob);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = AVATAR_PX;
+      // Recorte quadrado no meio (como o avatar redondo do app).
+      const side = Math.min(bitmap.width, bitmap.height);
+      canvas
+        .getContext('2d')!
+        .drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, AVATAR_PX, AVATAR_PX);
+      bitmap.close();
+      thumbs.set(abs, canvas.toDataURL('image/webp', 0.85));
+      onThumb();
+    } catch {
+      /* fica com as iniciais */
+    }
+  })();
+  return null;
+}
+
 function currentCall(): OverlayCall | null {
   const v = useVoice.getState();
   if (v.status !== 'connected' || !v.serverId || !v.channelId) return null;
@@ -134,14 +172,13 @@ function currentCall(): OverlayCall | null {
   const list = d?.voice[v.channelId] ?? [];
   if (!list.length) return null;
   const members = new Map(d!.members.map((m) => [m.id, m]));
-  const abs = (u: string | null | undefined) => (u ? new URL(u, location.origin).href : null);
   return {
     channel: d!.channels.find((c) => c.id === v.channelId)?.name ?? '',
     members: list.map((p) => {
       const m = members.get(p.userId);
       return {
         name: m?.displayName ?? 'Usuário',
-        avatar: abs(m?.avatarUrl),
+        avatar: thumb(m?.avatarUrl),
         color: m?.avatarColor ?? null,
         speaking: !!v.speaking[p.socketId],
         muted: p.muted || p.serverMuted,
@@ -170,6 +207,7 @@ export function syncOverlayCall(): () => void {
     pending = true;
     queueMicrotask(send);
   };
+  onThumb = schedule;
   const offVoice = useVoice.subscribe(schedule);
   const offApp = useApp.subscribe(schedule);
   schedule();
@@ -177,5 +215,60 @@ export function syncOverlayCall(): () => void {
     offVoice();
     offApp();
     desktopInvoke('set_overlay_call', { call: null }).catch(() => {});
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Jogando agora: o app conta qual jogo está aberto e a página avisa o servidor
+// ---------------------------------------------------------------------------
+
+type DesktopGame = { exe: string; title: string; icon?: string | null; color?: string | null } | null;
+
+/** Só no app desktop. Devolve o "parar". */
+/** Sem mexer no teclado/mouse por este tempo, o contador do jogo para (1 min no dev, 5 min em produção). */
+const AFK_MS = import.meta.env.DEV ? 60_000 : 5 * 60_000;
+
+export function syncDesktopGame(): () => void {
+  if (!isDesktopApp()) return () => {};
+  let game: DesktopGame = null;
+  // Ausente (sem teclado/mouse) desde: o contador do jogo para até a pessoa voltar.
+  let idleAt: number | null = null;
+  const send = () => {
+    const socket = getSocket();
+    if (!socket?.connected) return;
+    socket.emit('activity:set', game ? { exe: game.exe, title: game.title, icon: game.icon ?? null, color: game.color ?? null } : { exe: null });
+    if (game && idleAt !== null) socket.emit('activity:idle', { idle: true, at: idleAt });
+  };
+  const checkIdle = async () => {
+    if (!game) {
+      idleAt = null;
+      return;
+    }
+    const ms = await desktopInvoke<number>('idle_ms').catch(() => null);
+    if (ms === null) return; // app antigo, sem o comando
+    const away = ms >= AFK_MS;
+    if (away === (idleAt !== null)) return;
+    idleAt = away ? Date.now() - ms : null;
+    getSocket()?.emit('activity:idle', away ? { idle: true, at: idleAt } : { idle: false });
+  };
+  const idleTimer = window.setInterval(() => void checkIdle(), 5000);
+  const w = window as unknown as { __concordGame?: (g: DesktopGame) => void };
+  w.__concordGame = (g) => {
+    if (g?.exe !== game?.exe) idleAt = null;
+    game = g;
+    send();
+  };
+  // Versões antigas do app não têm o comando: fica sem "jogando".
+  desktopInvoke<DesktopGame>('current_game')
+    .then((g) => w.__concordGame?.(g ?? null))
+    .catch(() => {});
+  // Reconectou (ou acabou de conectar): manda de novo.
+  const off = useApp.subscribe((s, prev) => {
+    if (s.connected && !prev.connected) send();
+  });
+  return () => {
+    off();
+    window.clearInterval(idleTimer);
+    delete w.__concordGame;
   };
 }

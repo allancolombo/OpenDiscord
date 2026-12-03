@@ -35,7 +35,7 @@ services:
       DATABASE_URL: postgres://opendiscord:${POSTGRES_PASSWORD:-opendiscord}@postgres:5432/opendiscord
       MAX_VOICE_PARTICIPANTS: 8
       # Tamanho máximo de cada anexo, em MB
-      MAX_UPLOAD_MB: 25
+      MAX_UPLOAD_MB: 30
     volumes:
       # Anexos das mensagens (imagens, vídeos, arquivos)
       - uploads-data:/app/server/data/uploads

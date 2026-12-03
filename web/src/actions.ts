@@ -9,7 +9,7 @@ import type {
   ServerFolder,
   Invite,
   AccountEmail,
-  AuditPage,
+  AuditPage, ServerInsights,
   ChosenStatus,
   CustomStatus,
   CustomEmoji,
@@ -130,6 +130,9 @@ async function startSession(full: SelfUser, token: string) {
   watchIdle(socket);
   attachVoiceSocket(socket);
   installPushToTalk();
+  void api<{ admin: boolean }>('/admin/me')
+    .then((r) => useApp.setState({ isAdmin: r.admin }))
+    .catch(() => {});
 
   const servers = await api<ServerSummary[]>('/servers');
   useApp.setState({ servers });
@@ -285,6 +288,21 @@ function wireSocket(socket: Socket) {
     useApp.setState((s) => ({ pinsRev: { ...s.pinsRev, [channelId]: (s.pinsRev[channelId] ?? 0) + 1 } })),
   );
   socket.on('status:self', ({ status }: { status: ChosenStatus }) => useApp.setState({ myStatus: status }));
+  // Jogando agora (app desktop + jogo aprovado pelo admin).
+  type ActivityMsg = { userId: string; game: string | null; icon?: string | null; color?: string | null; since?: number | null; pausedAt?: number | null };
+  const toActivity = (a: ActivityMsg) => ({ name: a.game!, icon: a.icon ?? null, color: a.color ?? null, since: a.since ?? Date.now(), pausedAt: a.pausedAt ?? null });
+  socket.on('activity:all', (list: ActivityMsg[]) =>
+    useApp.setState({ activities: Object.fromEntries(list.map((a) => [a.userId, toActivity(a)])) }),
+  );
+  socket.on('activity', (a: ActivityMsg) =>
+    useApp.setState((s) => {
+      const { userId, game } = a;
+      const activities = { ...s.activities };
+      if (game) activities[userId] = toActivity(a);
+      else delete activities[userId];
+      return { activities };
+    }),
+  );
   socket.on('presence', ({ userId, online, status: st }: { userId: string; online: boolean; status?: Presence }) => {
     const status: Presence = st ?? (online ? 'online' : 'offline');
     useApp.setState((s) => {
@@ -1068,7 +1086,7 @@ export async function sendMessage(
 let limits: { maxUploadBytes: number; maxAttachments: number } | null = null;
 async function getLimits() {
   limits ??= await api<{ maxUploadBytes: number; maxAttachments: number }>('/limits').catch(() => ({
-    maxUploadBytes: 25 * 1024 * 1024,
+    maxUploadBytes: 30 * 1024 * 1024,
     maxAttachments: 10,
   }));
   return limits;
@@ -1298,6 +1316,10 @@ export async function listAuditLog(serverId: string, f: { before?: string; actor
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(f)) if (v) qs.set(k, v);
   return api<AuditPage>(`/servers/${serverId}/audit-log${qs.size ? `?${qs}` : ''}`);
+}
+
+export async function getServerInsights(serverId: string, days: 1 | 7 | 30) {
+  return api<ServerInsights>(`/servers/${serverId}/insights?days=${days}`);
 }
 
 export async function listBans(serverId: string): Promise<Ban[]> {

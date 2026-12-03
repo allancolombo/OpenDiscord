@@ -172,6 +172,8 @@ export interface VoiceParticipant {
   userStreamId: string | null;
   screenStreamId: string | null;
   joinedAt: number;
+  /** desde quando o canal tem gente (zera quando todo mundo sai) */
+  channelSince?: number;
   /** está passando um vídeo do YouTube para o canal (Assistir juntos) */
   youtube?: boolean;
 }
@@ -228,6 +230,20 @@ export interface AuditEntry {
   changes: { key: string; old?: unknown; new?: unknown }[];
   reason: string | null;
   createdAt: number;
+}
+
+export interface ServerInsights {
+  days: number;
+  from: number;
+  bucket: number;
+  now: { online: number; inVoice: number; members: number };
+  peak: { online: number; at: number } | null;
+  online: { at: number; online: number; inVoice: number }[];
+  messages: { at: number; count: number }[];
+  totals: { messages: number; joins: number; leaves: number; kicks: number; bans: number; deleted: number; edited: number; voiceJoins: number };
+  topChatters: { userId: string; count: number }[];
+  topVoice: { userId: string; ms: number }[];
+  users: User[];
 }
 
 export interface AuditPage {

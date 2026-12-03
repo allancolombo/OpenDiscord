@@ -45,7 +45,12 @@ export type AuditAction =
   | 'automod.delete'
   | 'automod.trigger'
   | 'invite.create'
-  | 'invite.delete';
+  | 'invite.delete'
+  | 'member.join'
+  | 'member.leave'
+  | 'message.edit'
+  | 'voice.join'
+  | 'voice.leave';
 
 export interface AuditTarget {
   type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'sound' | 'rule' | 'invite' | 'webhook';
@@ -108,6 +113,9 @@ export function diff<T extends Record<string, unknown>>(before: T, after: Partia
 }
 
 /** Alvo "pessoa", com o nome de exibição de agora (apelido incluído). */
+/** Texto curto para guardar no registro (mensagens editadas/apagadas). */
+export const clip = (s: string | null | undefined, n = 500) => (s ? (s.length > n ? s.slice(0, n) + '…' : s) : '');
+
 export async function memberTarget(serverId: string, userId: string): Promise<AuditTarget> {
   const row = await q.one<{ name: string }>(
     `SELECT COALESCE(m.nickname, u.display_name, u.username) AS name

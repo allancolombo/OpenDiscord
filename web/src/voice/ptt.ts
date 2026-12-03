@@ -16,6 +16,7 @@ function isTyping(e: KeyboardEvent) {
 
 /** Enquanto a tela de configurar a tecla está aberta, os atalhos ficam pausados. */
 let capturing = false;
+export const isCapturingKey = () => capturing;
 export const setCapturingKey = (on: boolean) => {
   capturing = on;
   if (on) setPushToTalk(false, true);

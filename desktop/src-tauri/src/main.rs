@@ -2,7 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod capture;
+mod exe_icon;
+#[cfg(windows)]
+mod hotkeys;
+#[cfg(windows)]
 mod overlay;
+mod updater;
 
 use tauri::{
     ipc::CapabilityBuilder,
@@ -18,7 +24,7 @@ use url::Url;
 /// Servidor que o app abre. Dá para trocar com a variável OPENDISCORD_URL
 /// (ex.: `http://localhost:3001` para testar contra o servidor local).
 const DEFAULT_URL: &str = "https://servidor-opendiscord.ul1ge4.easypanel.host";
-const MAIN: &str = "main";
+pub(crate) const MAIN: &str = "main";
 
 /// Chromium no WebView2: mantém o padrão do wry e libera som sem clique
 /// (sons de entrar/sair, mensagem nova) e evita que o app seja "congelado"
@@ -35,7 +41,7 @@ fn window_state_flags() -> StateFlags {
     StateFlags::all() - StateFlags::VISIBLE
 }
 
-fn server_url() -> Url {
+pub(crate) fn server_url() -> Url {
     std::env::var("OPENDISCORD_URL")
         .ok()
         .and_then(|s| Url::parse(s.trim()).ok())
@@ -168,12 +174,13 @@ fn main() {
                 .with_denylist(&["overlay"])
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
     // Página da bolinha dos jogos, servida de dentro do app.
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, overlay::idle_ms, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop]);
 
     builder
         .setup(|app| {
@@ -184,11 +191,20 @@ fn main() {
             app.add_capability(
                 CapabilityBuilder::new("pagina-do-servidor")
                     .remote(format!("{origin}/*"))
-                    .local(false)
+                    // No build de release o frontendDist (tauri.conf.json) é o próprio servidor, e o
+                    // Tauri trata essa página como "local", não remota: sem isto os comandos são recusados.
+                    // A janela principal só navega no servidor (on_navigation), então não abre mais nada.
+                    .local(true)
                     .window(MAIN)
                     .permission("allow-overlay-settings")
                     .permission("allow-set-overlay-settings")
-                    .permission("allow-set-overlay-call"),
+                    .permission("allow-set-overlay-call")
+                    .permission("allow-set-global-keys")
+                    .permission("allow-current-game")
+                    .permission("allow-idle-ms")
+                    .permission("allow-capture-sources")
+                    .permission("allow-capture-start")
+                    .permission("allow-capture-stop"),
             )?;
             #[cfg(windows)]
             overlay::load_setting(handle);
@@ -199,6 +215,10 @@ fn main() {
             if let Err(err) = overlay::start(handle, BROWSER_ARGS) {
                 eprintln!("ícone flutuante desativado: {err}");
             }
+            // Silenciar, ensurdecer e apertar para falar com o jogo (ou outro programa) em foco.
+            #[cfg(windows)]
+            hotkeys::start(handle);
+            updater::start(handle);
             Ok(())
         })
         // Fechar a janela manda para a bandeja (como o Discord); a chamada de

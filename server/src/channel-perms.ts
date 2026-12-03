@@ -10,6 +10,7 @@
  * Dono e Administrador ignoram as exceções. Sem "Ver canal", o canal some.
  */
 import { q } from './db.js';
+import { isSuperadmin } from './superadmin.js';
 import { ALL_PERMISSIONS, CHANNEL_PERMISSIONS, Perm, TIMEOUT_ALLOWED } from './perm-flags.js';
 import type { Access } from './permissions.js';
 
@@ -93,6 +94,7 @@ export function serverAccess(s: PermSnapshot, userId: string): Access | null {
   const roleIds = s.memberRoles.get(userId);
   if (!roleIds) return null;
   if (userId === s.ownerId) return { perms: ALL_PERMISSIONS, top: Number.MAX_SAFE_INTEGER, isOwner: true };
+  if (isSuperadmin(userId)) return { perms: ALL_PERMISSIONS, top: Number.MAX_SAFE_INTEGER - 1, isOwner: false };
   let perms = s.roles.get(s.everyoneId)?.permissions ?? 0;
   let top = 0;
   for (const id of roleIds) {

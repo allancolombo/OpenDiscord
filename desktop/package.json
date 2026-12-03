@@ -4,8 +4,8 @@
   "private": true,
   "description": "App desktop (Windows) do Concord: Tauri 2 em Rust abrindo o servidor publicado.",
   "scripts": {
-    "build": "tauri build",
-    "build:exe": "tauri build --no-bundle",
+    "build": "node ../scripts/tauri-build.mjs",
+    "build:exe": "node ../scripts/tauri-build.mjs --no-bundle",
     "dev": "tauri dev",
     "icon": "tauri icon ../web/public/favicon.svg"
   },

@@ -16,9 +16,18 @@ const DURATIONS: { value: StatusDuration; label: string }[] = [
   { value: 'never', label: 'Não apagar' },
 ];
 
-/** Emoji e texto do status, se houver (some sozinho quando vence). */
-export function StatusLine({ user, className }: { user: Pick<User, 'customStatus'>; className?: string }) {
+/** "Jogando X" (app desktop) ou, sem jogo, o emoji e texto do status (some sozinho quando vence). */
+export function StatusLine({ user, className }: { user: Pick<User, 'customStatus'> & { id?: string }; className?: string }) {
+  const game = useApp((s) => (user.id ? s.activities[user.id] : undefined));
   const cs = liveStatus(user);
+  if (game) {
+    return (
+      <span className={cls('status-line game-line truncate', className)} title={`Jogando ${game.name}`}>
+        {game.icon && <img className="game-icon" src={game.icon} alt="" />}
+        Jogando <strong>{game.name}</strong>
+      </span>
+    );
+  }
   if (!cs) return null;
   return (
     <span className={cls('status-line truncate', className)} title={`${cs.emoji ?? ''} ${cs.text}`.trim()}>

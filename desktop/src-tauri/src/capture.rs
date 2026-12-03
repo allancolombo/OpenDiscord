@@ -1,0 +1,923 @@
+//! Transmissão de tela nativa (sem a barra "está compartilhando sua tela" do navegador).
+//!
+//! Captura o monitor com a duplicação de tela do DXGI (a mesma que o OBS usa; o Windows não
+//! desenha borda amarela), desenha o cursor, reduz para a qualidade escolhida e manda cada quadro
+//! em JPEG por um WebSocket só local (127.0.0.1, porta aleatória, com senha de uso único).
+//! A página monta uma trilha de vídeo com esses quadros e envia na chamada como antes.
+
+use std::io::ErrorKind;
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    /// "screen:adaptador:saída" ou "window:<hwnd>"
+    id: String,
+    kind: &'static str,
+    name: String,
+    width: u32,
+    height: u32,
+    primary: bool,
+    /// Miniatura JPEG (data URL) e ícone do programa (PNG, só janelas).
+    thumb: Option<String>,
+    icon: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartArgs {
+    source_id: String,
+    max_width: u32,
+    max_height: u32,
+    fps: u32,
+}
+
+#[derive(Serialize)]
+pub struct Started {
+    url: String,
+    width: u32,
+    height: u32,
+}
+
+/// Captura em andamento (só uma por vez).
+struct Running {
+    stop: Arc<AtomicBool>,
+    generation: u64,
+}
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+#[tauri::command]
+pub fn capture_sources() -> Result<Vec<Source>, String> {
+    imp::sources().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn capture_start(args: StartArgs) -> Result<Started, String> {
+    capture_stop();
+    let target = parse_id(&args.source_id).ok_or("Tela inválida")?;
+    let fps = args.fps.clamp(1, 60);
+    let max_w = args.max_width.clamp(320, 3840);
+    let max_h = args.max_height.clamp(180, 2160);
+    // Abre a captura já aqui: se a tela não puder ser capturada, a página fica sabendo na hora.
+    let screen = imp::Capture::open(target).map_err(|e| format!("Não foi possível capturar: {e}"))?;
+    let (sw, sh) = screen.size();
+    let (w, h) = fit(sw, sh, max_w, max_h);
+
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let token = token();
+    let stop = Arc::new(AtomicBool::new(false));
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    *RUNNING.lock().unwrap() = Some(Running { stop: stop.clone(), generation });
+
+    let path = format!("/{token}");
+    std::thread::spawn(move || {
+        let result = serve(listener, &path, screen, w, h, fps, &stop);
+        if let Err(e) = result {
+            eprintln!("[captura] {e}");
+        }
+        let mut running = RUNNING.lock().unwrap();
+        if running.as_ref().is_some_and(|r| r.generation == generation) {
+            *running = None;
+        }
+    });
+    Ok(Started { url: format!("ws://127.0.0.1:{port}/{token}"), width: w, height: h })
+}
+
+#[tauri::command]
+pub fn capture_stop() {
+    if let Some(r) = RUNNING.lock().unwrap().take() {
+        r.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Target {
+    Screen(u32, u32),
+    Window(isize),
+}
+
+fn parse_id(id: &str) -> Option<Target> {
+    if let Some(rest) = id.strip_prefix("window:") {
+        return Some(Target::Window(rest.parse().ok()?));
+    }
+    let rest = id.strip_prefix("screen:").unwrap_or(id);
+    let (a, o) = rest.split_once(':')?;
+    Some(Target::Screen(a.parse().ok()?, o.parse().ok()?))
+}
+
+/// Maior tamanho que cabe em max_w × max_h mantendo a proporção (pares, para o codificador).
+fn fit(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    let scale = (max_w as f64 / w as f64).min(max_h as f64 / h as f64).min(1.0);
+    let even = |v: f64| ((v.round() as u32) & !1).max(2);
+    (even(w as f64 * scale), even(h as f64 * scale))
+}
+
+fn token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    (0..2)
+        .map(|_| {
+            let mut h = RandomState::new().build_hasher();
+            h.write_u128(Instant::now().elapsed().as_nanos());
+            format!("{:016x}", h.finish())
+        })
+        .collect()
+}
+
+/// Espera a página conectar (até 10 s) e manda os quadros até mandarem parar ou ela sair.
+fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h: u32, fps: u32, stop: &AtomicBool) -> Result<(), String> {
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let stream = loop {
+        if stop.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        match listener.accept() {
+            Ok((s, _)) => break s,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                if Instant::now() > deadline {
+                    return Err("a página não conectou".into());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    drop(listener);
+    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+    stream.set_nodelay(true).ok();
+    let expected = path.to_string();
+    let mut ws = tungstenite::accept_hdr(stream, |req: &tungstenite::handshake::server::Request, res| {
+        if req.uri().path() == expected {
+            Ok(res)
+        } else {
+            Err(tungstenite::http::Response::builder().status(403).body(None).unwrap())
+        }
+    })
+    .map_err(|e| e.to_string())?;
+
+    let interval = Duration::from_secs_f64(1.0 / fps as f64);
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    let mut last_sent = Instant::now() - Duration::from_secs(10);
+    let mut have_frame = false;
+    let mut jpeg = Vec::new();
+    while !stop.load(Ordering::SeqCst) {
+        let wait = interval.saturating_sub(last_sent.elapsed());
+        if !wait.is_zero() {
+            std::thread::sleep(wait);
+        }
+        let changed = screen.next_frame(&mut out, w, h, 100)?;
+        // Tela parada: reenvia o último quadro de vez em quando para a trilha não "morrer".
+        if !changed && (!have_frame || last_sent.elapsed() < Duration::from_millis(1000)) {
+            continue;
+        }
+        have_frame = true;
+        jpeg.clear();
+        jpeg_encoder::Encoder::new(&mut jpeg, 82)
+            .encode(&out, w as u16, h as u16, jpeg_encoder::ColorType::Bgra)
+            .map_err(|e| e.to_string())?;
+        last_sent = Instant::now();
+        if ws.send(tungstenite::Message::Binary(jpeg.clone().into())).is_err() {
+            break;
+        }
+    }
+    let _ = ws.close(None);
+    let _ = ws.flush();
+    Ok(())
+}
+
+#[cfg(windows)]
+mod imp {
+    use super::Source;
+    use windows::core::Interface;
+    use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
+    use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+    use windows::Graphics::DirectX::DirectXPixelFormat;
+    use windows::Graphics::SizeInt32;
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, POINT, RECT};
+    use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS, PW_CLIENTONLY};
+    use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
+    use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+    use windows::Win32::Graphics::Direct3D11::*;
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+    use windows::Win32::Graphics::Dxgi::*;
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+
+    fn wide(s: &[u16]) -> String {
+        let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
+        String::from_utf16_lossy(&s[..end])
+    }
+
+    pub fn sources() -> windows::core::Result<Vec<Source>> {
+        let mut list = Vec::new();
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+            let mut a = 0;
+            while let Ok(adapter) = factory.EnumAdapters1(a) {
+                let mut o = 0;
+                while let Ok(output) = adapter.EnumOutputs(o) {
+                    let desc = output.GetDesc()?;
+                    if desc.AttachedToDesktop.as_bool() {
+                        let r = desc.DesktopCoordinates;
+                        let (w, h) = (r.right - r.left, r.bottom - r.top);
+                        list.push(Source {
+                            id: format!("screen:{a}:{o}"),
+                            kind: "screen",
+                            name: wide(&desc.DeviceName).trim_start_matches(r"\\.\").replace("DISPLAY", "Tela "),
+                            width: w as u32,
+                            height: h as u32,
+                            primary: r.left == 0 && r.top == 0,
+                            thumb: screen_thumb(r.left, r.top, w, h),
+                            icon: None,
+                        });
+                    }
+                    o += 1;
+                }
+                a += 1;
+            }
+        }
+        list.sort_by_key(|s| (!s.primary, s.id.clone()));
+        // Nomes na ordem em que aparecem: Tela 1 (principal), Tela 2…
+        for (i, s) in list.iter_mut().enumerate() {
+            s.name = format!("Tela {}", i + 1);
+        }
+        list.extend(windows_list());
+        Ok(list)
+    }
+
+    /// Janelas que dá para transmitir: visíveis, com título, não minimizadas nem escondidas
+    /// (as "fantasmas" do Windows 10/11), fora o próprio Concord.
+    fn windows_list() -> Vec<Source> {
+        unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> BOOL {
+            let list = &mut *(data.0 as *mut Vec<HWND>);
+            list.push(hwnd);
+            true.into()
+        }
+        let mut hwnds: Vec<HWND> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut hwnds as *mut _ as isize));
+        }
+        let me = std::process::id();
+        let mut out = Vec::new();
+        for hwnd in hwnds {
+            unsafe {
+                if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                    continue;
+                }
+                let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                if style & WS_EX_TOOLWINDOW.0 != 0 || !GetWindow(hwnd, GW_OWNER).unwrap_or_default().is_invalid() {
+                    continue;
+                }
+                let mut cloaked = 0u32;
+                let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
+                if cloaked != 0 {
+                    continue;
+                }
+                let title = crate::overlay::window_title(hwnd);
+                if title.is_empty() || title == "Program Manager" {
+                    continue;
+                }
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if pid == me {
+                    continue;
+                }
+                let mut r = RECT::default();
+                if GetClientRect(hwnd, &mut r).is_err() || r.right - r.left < 120 || r.bottom - r.top < 80 {
+                    continue;
+                }
+                let path = crate::overlay::process_path(pid);
+                out.push(Source {
+                    id: format!("window:{}", hwnd.0 as isize),
+                    kind: "window",
+                    name: title,
+                    width: (r.right - r.left) as u32,
+                    height: (r.bottom - r.top) as u32,
+                    primary: false,
+                    thumb: window_thumb(hwnd, r.right - r.left, r.bottom - r.top),
+                    icon: path.as_deref().and_then(crate::exe_icon::icon_of).map(|(icon, _)| icon),
+                });
+            }
+        }
+        out
+    }
+
+    const THUMB_W: i32 = 320;
+    const THUMB_H: i32 = 180;
+
+    /// Desenha com `paint` num DC de memória e devolve a miniatura (já reduzida, com faixas
+    /// pretas se a proporção não for 16:9) em JPEG.
+    unsafe fn thumb_with(w: i32, h: i32, paint: impl FnOnce(HDC) -> bool) -> Option<String> {
+        let screen = GetDC(None);
+        let full_dc = CreateCompatibleDC(Some(screen));
+        let full = CreateCompatibleBitmap(screen, w, h);
+        let old_full = SelectObject(full_dc, full.into());
+        let painted = paint(full_dc);
+
+        let thumb_dc = CreateCompatibleDC(Some(screen));
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: THUMB_W,
+                biHeight: -THUMB_H,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let dib = CreateDIBSection(Some(thumb_dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok();
+        let mut result = None;
+        if let (Some(dib), true) = (dib, painted) {
+            let old = SelectObject(thumb_dc, dib.into());
+            let scale = (THUMB_W as f64 / w as f64).min(THUMB_H as f64 / h as f64);
+            let (tw, th) = ((w as f64 * scale) as i32, (h as f64 * scale) as i32);
+            SetStretchBltMode(thumb_dc, HALFTONE);
+            let _ = StretchBlt(thumb_dc, (THUMB_W - tw) / 2, (THUMB_H - th) / 2, tw, th, Some(full_dc), 0, 0, w, h, SRCCOPY);
+            let px = std::slice::from_raw_parts(bits as *const u8, (THUMB_W * THUMB_H * 4) as usize);
+            let mut jpeg = Vec::new();
+            if jpeg_encoder::Encoder::new(&mut jpeg, 70)
+                .encode(px, THUMB_W as u16, THUMB_H as u16, jpeg_encoder::ColorType::Bgra)
+                .is_ok()
+            {
+                use base64::Engine;
+                result = Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(&jpeg)));
+            }
+            SelectObject(thumb_dc, old);
+            let _ = DeleteObject(dib.into());
+        }
+        let _ = DeleteDC(thumb_dc);
+        SelectObject(full_dc, old_full);
+        let _ = DeleteObject(full.into());
+        let _ = DeleteDC(full_dc);
+        ReleaseDC(None, screen);
+        result
+    }
+
+    fn screen_thumb(left: i32, top: i32, w: i32, h: i32) -> Option<String> {
+        unsafe {
+            thumb_with(w, h, |dc| {
+                let screen = GetDC(None);
+                let ok = BitBlt(dc, 0, 0, w, h, Some(screen), left, top, SRCCOPY).is_ok();
+                ReleaseDC(None, screen);
+                ok
+            })
+        }
+    }
+
+    fn window_thumb(hwnd: HWND, w: i32, h: i32) -> Option<String> {
+        // PW_RENDERFULLCONTENT: pega também janelas com aceleração (navegadores, jogos em janela).
+        unsafe { thumb_with(w, h, |dc| PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(PW_CLIENTONLY.0 | 2)).as_bool()) }
+    }
+
+    /// Tela inteira (DXGI) ou uma janela (Windows Graphics Capture).
+    pub enum Capture {
+        Screen(Screen),
+        Window(WindowCapture),
+    }
+
+    impl Capture {
+        pub fn open(target: super::Target) -> Result<Capture, String> {
+            match target {
+                super::Target::Screen(a, o) => Screen::open(a, o).map(Capture::Screen).map_err(|e| e.to_string()),
+                super::Target::Window(h) => WindowCapture::open(HWND(h as *mut _)).map(Capture::Window).map_err(|e| e.to_string()),
+            }
+        }
+        pub fn size(&self) -> (u32, u32) {
+            match self {
+                Capture::Screen(s) => (s.width, s.height),
+                Capture::Window(w) => (w.width, w.height),
+            }
+        }
+        pub fn next_frame(&mut self, out: &mut [u8], w: u32, h: u32, timeout_ms: u32) -> Result<bool, String> {
+            match self {
+                Capture::Screen(s) => s.next_frame(out, w, h, timeout_ms),
+                Capture::Window(c) => c.next_frame(out, w, h, timeout_ms),
+            }
+        }
+    }
+
+    /// Captura de uma janela pelo Windows Graphics Capture: pega a janela mesmo atrás de outras.
+    /// Sem a borda amarela (Windows 11) e com o cursor desenhado pelo próprio Windows.
+    pub struct WindowCapture {
+        hwnd: HWND,
+        device: ID3D11Device,
+        context: ID3D11DeviceContext,
+        winrt_device: IDirect3DDevice,
+        pool: Direct3D11CaptureFramePool,
+        _session: GraphicsCaptureSession,
+        pool_size: SizeInt32,
+        staging: Option<(ID3D11Texture2D, u32, u32)>,
+        pub width: u32,
+        pub height: u32,
+        frame: Vec<u8>,
+        frame_w: u32,
+        frame_h: u32,
+    }
+
+    unsafe impl Send for WindowCapture {}
+
+    impl WindowCapture {
+        fn open(hwnd: HWND) -> windows::core::Result<WindowCapture> {
+            unsafe {
+                let mut device = None;
+                let mut context = None;
+                D3D11CreateDevice(
+                    None,
+                    D3D_DRIVER_TYPE_HARDWARE,
+                    HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut device),
+                    None,
+                    Some(&mut context),
+                )?;
+                let device = device.unwrap();
+                let dxgi: IDXGIDevice = device.cast()?;
+                let winrt_device: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
+                let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+                let item: GraphicsCaptureItem = interop.CreateForWindow(hwnd)?;
+                let size = item.Size()?;
+                let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt_device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size)?;
+                let session = pool.CreateCaptureSession(&item)?;
+                let _ = session.SetIsBorderRequired(false);
+                let _ = session.SetIsCursorCaptureEnabled(true);
+                session.StartCapture()?;
+                Ok(WindowCapture {
+                    hwnd,
+                    device,
+                    context: context.unwrap(),
+                    winrt_device,
+                    pool,
+                    _session: session,
+                    pool_size: size,
+                    staging: None,
+                    width: size.Width.max(2) as u32,
+                    height: size.Height.max(2) as u32,
+                    frame: Vec::new(),
+                    frame_w: 0,
+                    frame_h: 0,
+                })
+            }
+        }
+
+        fn next_frame(&mut self, out: &mut [u8], w: u32, h: u32, timeout_ms: u32) -> Result<bool, String> {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64);
+            loop {
+                if unsafe { !IsWindow(Some(self.hwnd)).as_bool() } {
+                    return Err("a janela foi fechada".into());
+                }
+                if let Ok(frame) = self.pool.TryGetNextFrame() {
+                    let got = unsafe { self.read(&frame) }.map_err(|e| e.to_string())?;
+                    let _ = frame.Close();
+                    if got {
+                        super::imp::scale_fit(&self.frame, self.frame_w, self.frame_h, out, w, h);
+                        return Ok(true);
+                    }
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Ok(false);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(4));
+            }
+        }
+
+        unsafe fn read(&mut self, frame: &Direct3D11CaptureFrame) -> windows::core::Result<bool> {
+            let content = frame.ContentSize()?;
+            // A janela mudou de tamanho: refaz o pool no tamanho novo (o vídeo mantém o tamanho
+            // e a imagem se ajusta dentro dele).
+            if content.Width != self.pool_size.Width || content.Height != self.pool_size.Height {
+                self.pool.Recreate(&self.winrt_device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, content)?;
+                self.pool_size = content;
+                return Ok(false);
+            }
+            let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
+            let tex: ID3D11Texture2D = access.GetInterface()?;
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            tex.GetDesc(&mut desc);
+            if !matches!(&self.staging, Some((_, sw, sh)) if *sw == desc.Width && *sh == desc.Height) {
+                let mut sd = desc;
+                sd.Usage = D3D11_USAGE_STAGING;
+                sd.BindFlags = 0;
+                sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+                sd.MiscFlags = 0;
+                let mut staging = None;
+                self.device.CreateTexture2D(&sd, None, Some(&mut staging))?;
+                self.staging = Some((staging.unwrap(), desc.Width, desc.Height));
+            }
+            let staging = &self.staging.as_ref().unwrap().0;
+            self.context.CopyResource(staging, &tex);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            self.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let fw = (content.Width as u32).min(desc.Width).max(1);
+            let fh = (content.Height as u32).min(desc.Height).max(1);
+            let row = (fw * 4) as usize;
+            let pitch = mapped.RowPitch as usize;
+            self.frame.resize(row * fh as usize, 0);
+            let src = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * fh as usize);
+            for y in 0..fh as usize {
+                self.frame[y * row..(y + 1) * row].copy_from_slice(&src[y * pitch..y * pitch + row]);
+            }
+            self.context.Unmap(staging, 0);
+            self.frame_w = fw;
+            self.frame_h = fh;
+            Ok(true)
+        }
+    }
+
+    /// Reduz mantendo a proporção, centralizado com faixas pretas (janela redimensionada).
+    pub fn scale_fit(src: &[u8], sw: u32, sh: u32, dst: &mut [u8], dw: u32, dh: u32) {
+        let s = (dw as f64 / sw as f64).min(dh as f64 / sh as f64);
+        let (tw, th) = (((sw as f64 * s) as u32).clamp(1, dw), ((sh as f64 * s) as u32).clamp(1, dh));
+        if tw == dw && th == dh {
+            scale(src, sw, sh, dst, dw, dh);
+            return;
+        }
+        let mut tmp = vec![0u8; (tw * th * 4) as usize];
+        scale(src, sw, sh, &mut tmp, tw, th);
+        for p in dst.chunks_exact_mut(4) {
+            p.copy_from_slice(&[0, 0, 0, 255]);
+        }
+        let (ox, oy) = ((dw - tw) / 2, (dh - th) / 2);
+        for y in 0..th {
+            let d = (((y + oy) * dw + ox) * 4) as usize;
+            let t = (y * tw * 4) as usize;
+            dst[d..d + (tw * 4) as usize].copy_from_slice(&tmp[t..t + (tw * 4) as usize]);
+        }
+    }
+
+    pub struct Screen {
+        adapter: u32,
+        output: u32,
+        device: ID3D11Device,
+        context: ID3D11DeviceContext,
+        dup: IDXGIOutputDuplication,
+        staging: Option<ID3D11Texture2D>,
+        pub width: u32,
+        pub height: u32,
+        left: i32,
+        top: i32,
+        /// Último quadro inteiro (BGRA), para redesenhar o cursor quando só ele se mexe.
+        full: Vec<u8>,
+        cursor: Option<(isize, Vec<u8>, i32, i32)>,
+    }
+
+    // Os objetos COM ficam só na thread da captura.
+    unsafe impl Send for Screen {}
+
+    impl Screen {
+        pub fn open(adapter: u32, output: u32) -> windows::core::Result<Screen> {
+            unsafe {
+                let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+                let dxgi_adapter = factory.EnumAdapters1(adapter)?;
+                let out = dxgi_adapter.EnumOutputs(output)?;
+                let desc = out.GetDesc()?;
+                let mut device = None;
+                let mut context = None;
+                D3D11CreateDevice(
+                    &dxgi_adapter,
+                    D3D_DRIVER_TYPE_UNKNOWN,
+                    HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut device),
+                    None,
+                    Some(&mut context),
+                )?;
+                let device = device.unwrap();
+                let dup = out.cast::<IDXGIOutput1>()?.DuplicateOutput(&device)?;
+                let r = desc.DesktopCoordinates;
+                let (width, height) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
+                Ok(Screen {
+                    adapter,
+                    output,
+                    device,
+                    context: context.unwrap(),
+                    dup,
+                    staging: None,
+                    width,
+                    height,
+                    left: r.left,
+                    top: r.top,
+                    full: vec![0; (width * height * 4) as usize],
+                    cursor: None,
+                })
+            }
+        }
+
+        /// Próximo quadro já reduzido para `w`×`h` em `out`. Devolve se algo mudou.
+        pub fn next_frame(&mut self, out: &mut [u8], w: u32, h: u32, timeout_ms: u32) -> Result<bool, String> {
+            let got = match unsafe { self.acquire(timeout_ms) } {
+                Ok(v) => v,
+                Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST || e.code() == DXGI_ERROR_INVALID_CALL => {
+                    // Troca de resolução, UAC, jogo em tela cheia exclusiva…: reabre a captura.
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    match Screen::open(self.adapter, self.output) {
+                        Ok(s) if s.width == self.width && s.height == self.height => {
+                            *self = s;
+                            return Ok(false);
+                        }
+                        Ok(_) => return Err("a resolução da tela mudou".into()),
+                        Err(_) => return Ok(false),
+                    }
+                }
+                Err(e) => return Err(e.to_string()),
+            };
+            let cursor_moved = self.update_cursor();
+            if !got && !cursor_moved {
+                return Ok(false);
+            }
+            scale(&self.full, self.width, self.height, out, w, h);
+            if let Some((_, pixels, cx, cy)) = &self.cursor {
+                let sx = w as f64 / self.width as f64;
+                let sy = h as f64 / self.height as f64;
+                draw_cursor(out, w, h, pixels, *cx, *cy, sx, sy);
+            }
+            Ok(true)
+        }
+
+        unsafe fn acquire(&mut self, timeout_ms: u32) -> windows::core::Result<bool> {
+            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut resource = None;
+            match self.dup.AcquireNextFrame(timeout_ms, &mut info, &mut resource) {
+                Ok(()) => {}
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(false),
+                Err(e) => return Err(e),
+            }
+            let result = self.copy(resource, info.LastPresentTime != 0);
+            let _ = self.dup.ReleaseFrame();
+            result
+        }
+
+        unsafe fn copy(&mut self, resource: Option<IDXGIResource>, presented: bool) -> windows::core::Result<bool> {
+            if !presented {
+                return Ok(false);
+            }
+            let tex: ID3D11Texture2D = resource.unwrap().cast()?;
+            if self.staging.is_none() {
+                let mut desc = D3D11_TEXTURE2D_DESC::default();
+                tex.GetDesc(&mut desc);
+                desc.Usage = D3D11_USAGE_STAGING;
+                desc.BindFlags = 0;
+                desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+                desc.MiscFlags = 0;
+                desc.MipLevels = 1;
+                desc.ArraySize = 1;
+                desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                let mut staging = None;
+                self.device.CreateTexture2D(&desc, None, Some(&mut staging))?;
+                self.staging = staging;
+            }
+            let staging = self.staging.as_ref().unwrap();
+            self.context.CopyResource(staging, &tex);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            self.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let row = (self.width * 4) as usize;
+            let pitch = mapped.RowPitch as usize;
+            let src = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * self.height as usize);
+            for y in 0..self.height as usize {
+                self.full[y * row..(y + 1) * row].copy_from_slice(&src[y * pitch..y * pitch + row]);
+            }
+            self.context.Unmap(staging, 0);
+            Ok(true)
+        }
+
+        /// Lê o cursor do sistema (posição e desenho). Devolve se mudou.
+        fn update_cursor(&mut self) -> bool {
+            unsafe {
+                let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+                if GetCursorInfo(&mut info).is_err() || info.flags.0 & CURSOR_SHOWING.0 == 0 || info.hCursor.is_invalid() {
+                    let had = self.cursor.is_some();
+                    self.cursor = None;
+                    return had;
+                }
+                let handle = info.hCursor.0 as isize;
+                let mut icon = ICONINFO::default();
+                let (hx, hy) = if GetIconInfo(info.hCursor.into(), &mut icon).is_ok() {
+                    if !icon.hbmColor.is_invalid() {
+                        let _ = DeleteObject(icon.hbmColor.into());
+                    }
+                    if !icon.hbmMask.is_invalid() {
+                        let _ = DeleteObject(icon.hbmMask.into());
+                    }
+                    (icon.xHotspot as i32, icon.yHotspot as i32)
+                } else {
+                    (0, 0)
+                };
+                let POINT { x, y } = info.ptScreenPos;
+                let (cx, cy) = (x - self.left - hx, y - self.top - hy);
+                let pixels = match &self.cursor {
+                    Some((h, p, ..)) if *h == handle => p.clone(),
+                    _ => render_cursor(info.hCursor.into()).unwrap_or_default(),
+                };
+                let changed = !matches!(&self.cursor, Some((h, _, ox, oy)) if *h == handle && *ox == cx && *oy == cy);
+                self.cursor = Some((handle, pixels, cx, cy));
+                changed
+            }
+        }
+    }
+
+    const CURSOR: i32 = 32;
+
+    /// Desenha o cursor num quadrado 32×32 BGRA com transparência.
+    unsafe fn render_cursor(icon: HICON) -> Option<Vec<u8>> {
+        let dc = CreateCompatibleDC(None);
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: CURSOR,
+                biHeight: -CURSOR,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let Ok(bitmap) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
+            let _ = DeleteDC(dc);
+            return None;
+        };
+        let old = SelectObject(dc, bitmap.into());
+        let drawn = DrawIconEx(dc, 0, 0, icon, CURSOR, CURSOR, 0, None, DI_NORMAL).is_ok();
+        let len = (CURSOR * CURSOR * 4) as usize;
+        let mut px = std::slice::from_raw_parts(bits as *const u8, len).to_vec();
+        SelectObject(dc, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(dc);
+        if !drawn {
+            return None;
+        }
+        // Cursores antigos (sem alfa): o que não é preto puro conta como opaco.
+        if !px.chunks_exact(4).any(|p| p[3] != 0) {
+            for p in px.chunks_exact_mut(4) {
+                p[3] = if p[0] | p[1] | p[2] != 0 { 255 } else { 0 };
+            }
+        }
+        Some(px)
+    }
+
+    fn draw_cursor(out: &mut [u8], w: u32, h: u32, px: &[u8], cx: i32, cy: i32, sx: f64, sy: f64) {
+        if px.is_empty() {
+            return;
+        }
+        // O cursor acompanha a escala do quadro, mas nunca fica menor que 60%.
+        let s = sx.min(sy).max(0.6);
+        let size = (CURSOR as f64 * s).round().max(1.0) as i32;
+        let (ox, oy) = ((cx as f64 * sx) as i32, (cy as f64 * sy) as i32);
+        for dy in 0..size {
+            let y = oy + dy;
+            if y < 0 || y >= h as i32 {
+                continue;
+            }
+            let src_y = ((dy as f64 / s) as i32).min(CURSOR - 1);
+            for dx in 0..size {
+                let x = ox + dx;
+                if x < 0 || x >= w as i32 {
+                    continue;
+                }
+                let src_x = ((dx as f64 / s) as i32).min(CURSOR - 1);
+                let si = ((src_y * CURSOR + src_x) * 4) as usize;
+                let a = px[si + 3] as u32;
+                if a == 0 {
+                    continue;
+                }
+                let di = ((y as u32 * w + x as u32) * 4) as usize;
+                for c in 0..3 {
+                    out[di + c] = ((px[si + c] as u32 * a + out[di + c] as u32 * (255 - a)) / 255) as u8;
+                }
+            }
+        }
+    }
+
+    /// Reduz BGRA (média da área de cada pixel de destino: texto continua legível).
+    fn scale(src: &[u8], sw: u32, sh: u32, dst: &mut [u8], dw: u32, dh: u32) {
+        if sw == dw && sh == dh {
+            dst.copy_from_slice(src);
+            return;
+        }
+        let fx = sw as f64 / dw as f64;
+        let fy = sh as f64 / dh as f64;
+        for y in 0..dh {
+            let y0 = (y as f64 * fy) as u32;
+            let y1 = (((y + 1) as f64 * fy) as u32).clamp(y0 + 1, sh);
+            for x in 0..dw {
+                let x0 = (x as f64 * fx) as u32;
+                let x1 = (((x + 1) as f64 * fx) as u32).clamp(x0 + 1, sw);
+                let (mut b, mut g, mut r, mut n) = (0u32, 0u32, 0u32, 0u32);
+                for yy in y0..y1 {
+                    let row = (yy * sw) as usize * 4;
+                    for xx in x0..x1 {
+                        let i = row + xx as usize * 4;
+                        b += src[i] as u32;
+                        g += src[i + 1] as u32;
+                        r += src[i + 2] as u32;
+                        n += 1;
+                    }
+                }
+                let o = ((y * dw + x) * 4) as usize;
+                dst[o] = (b / n) as u8;
+                dst[o + 1] = (g / n) as u8;
+                dst[o + 2] = (r / n) as u8;
+                dst[o + 3] = 255;
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use super::Source;
+    pub fn sources() -> Result<Vec<Source>, String> {
+        Ok(Vec::new())
+    }
+    pub struct Capture {
+        pub width: u32,
+        pub height: u32,
+    }
+    impl Capture {
+        pub fn size(&self) -> (u32, u32) {
+            (self.width, self.height)
+        }
+        pub fn open(_: super::Target) -> Result<Capture, String> {
+            Err("só no Windows".into())
+        }
+        pub fn next_frame(&mut self, _: &mut [u8], _: u32, _: u32, _: u32) -> Result<bool, String> {
+            Ok(false)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cabe_na_qualidade() {
+        assert_eq!(fit(1920, 1080, 1280, 720), (1280, 720));
+        assert_eq!(fit(2560, 1080, 1920, 1080), (1920, 810));
+        assert_eq!(fit(1280, 720, 1920, 1080), (1280, 720));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn captura_um_quadro() {
+        let list = imp::sources().unwrap();
+        assert!(!list.is_empty(), "nenhuma tela encontrada");
+        let screen_src = list.iter().find(|s| s.kind == "screen").unwrap();
+        let mut screen = imp::Capture::open(parse_id(&screen_src.id).unwrap()).unwrap();
+        let (sw, sh) = screen.size();
+        let (w, h) = fit(sw, sh, 1280, 720);
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        let mut got = false;
+        for _ in 0..20 {
+            if screen.next_frame(&mut out, w, h, 100).unwrap() {
+                got = true;
+                break;
+            }
+        }
+        assert!(got, "nenhum quadro em 2 s");
+        let mut jpeg = Vec::new();
+        let t = Instant::now();
+        jpeg_encoder::Encoder::new(&mut jpeg, 82).encode(&out, w as u16, h as u16, jpeg_encoder::ColorType::Bgra).unwrap();
+        eprintln!("{w}x{h}: jpeg {} KB em {:?}", jpeg.len() / 1024, t.elapsed());
+        let windows: Vec<_> = list.iter().filter(|s| s.kind == "window").map(|s| (&s.name, s.thumb.is_some(), s.icon.is_some())).collect();
+        eprintln!("janelas: {windows:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn captura_uma_janela() {
+        let list = imp::sources().unwrap();
+        let Some(win) = list.iter().find(|s| s.kind == "window") else { return };
+        let mut cap = imp::Capture::open(parse_id(&win.id).unwrap()).unwrap();
+        let (cw, ch) = cap.size();
+        let (w, h) = fit(cw, ch, 1280, 720);
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        let mut got = false;
+        for _ in 0..30 {
+            if cap.next_frame(&mut out, w, h, 100).unwrap() {
+                got = true;
+                break;
+            }
+        }
+        eprintln!("janela {} {w}x{h}: quadro={got}", win.name);
+        assert!(got, "nenhum quadro da janela");
+    }
+}

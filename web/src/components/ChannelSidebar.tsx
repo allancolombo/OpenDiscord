@@ -55,6 +55,7 @@ import { keyLabel, NOISE_MODES } from '../voice/settings';
 import { useVoice } from '../voice/store';
 import type { NetLevel, NetStat } from '../voice/netStats';
 import { Avatar } from './Avatar';
+import { GameAvatar, gameRowStyle, VoiceClock, WithGameCard } from './GameActivity';
 import { contextMenuProps } from './ContextMenu';
 import { channelMenu, voiceMemberMenu } from './menus';
 import { VoiceUserPopover } from './VoiceUserPopover';
@@ -517,6 +518,9 @@ function VoiceChannelItem({
     })),
   );
   const meId = useApp((s) => s.me?.id);
+  const activities = useApp((s) => s.activities);
+  // Cronômetro do canal: desde que ele tem gente (zera quando esvazia).
+  const channelSince = participants.length ? Math.min(...participants.map((p) => p.channelSince ?? p.joinedAt)) : null;
   const open = () => void openVoiceChannel(channel.serverId, channel.id);
   /** Balão de volume aberto ao clicar no nome de alguém. */
   const [pop, setPop] = useState<{ socketId: string; el: HTMLElement } | null>(null);
@@ -545,6 +549,7 @@ function VoiceChannelItem({
             {mentions > 99 ? '99+' : mentions}
           </span>
         )}
+        {channelSince !== null && <VoiceClock since={channelSince} className="channel-timer" label="Canal com gente há" />}
         {channel.userLimit ? (
           <span className={cls('channel-count', 'limit', participants.length >= channel.userLimit && 'full')} title={`Limite de ${channel.userLimit} pessoas`}>
             {String(participants.length).padStart(2, '0')}/{String(channel.userLimit).padStart(2, '0')}
@@ -585,12 +590,14 @@ function VoiceChannelItem({
             const m = members.get(p.userId);
             const isMe = p.socketId === selfId || p.userId === meId;
             const name = m?.displayName ?? 'Usuário';
+            const activity = activities[p.userId];
             return (
               <li
                 key={p.socketId}
                 // Botão direito: volume da pessoa (e da live) no topo do menu.
                 {...(m ? contextMenuProps(() => voiceMemberMenu(m, p), m.displayName) : {})}
-                className={cls('voice-user', p.screen && 'streaming', pop?.socketId === p.socketId && 'open')}
+                className={cls('voice-user', p.screen && 'streaming', pop?.socketId === p.socketId && 'open', activity && 'in-game')}
+                style={gameRowStyle(activity)}
                 // Clicar no nome de outra pessoa abre o volume dela (e "assistir", se estiver ao vivo).
                 onClick={(e) => {
                   if (isMe) return open();
@@ -601,8 +608,11 @@ function VoiceChannelItem({
                 aria-haspopup={isMe ? undefined : 'dialog'}
                 aria-expanded={isMe ? undefined : pop?.socketId === p.socketId}
               >
-                <Avatar user={m} size={22} speaking={connectedHere && !!speaking[p.socketId]} />
-                <span className="voice-user-name truncate">{name}</span>
+                <WithGameCard activity={activity} userId={p.userId} side="right">
+                  <GameAvatar user={m} activity={activity} size={22} speaking={connectedHere && !!speaking[p.socketId]} />
+                  <span className="voice-user-name truncate">{name}</span>
+                </WithGameCard>
+                <VoiceClock since={p.joinedAt} className="voice-user-time" label={`${name} está no canal há`} />
                 {connectedHere && effects[p.socketId] && (
                   <span key={effects[p.socketId]!.key} className="voice-user-effect" aria-hidden>
                     {effects[p.socketId]!.emoji}
