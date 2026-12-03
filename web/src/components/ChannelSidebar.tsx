@@ -681,6 +681,7 @@ function VoicePanel() {
   const v = useVoice(
     useShallow((s) => ({
       status: s.status,
+      reconnecting: s.reconnecting,
       serverId: s.serverId,
       channelId: s.channelId,
       camera: s.camera,
@@ -703,7 +704,7 @@ function VoicePanel() {
   const states = Object.values(v.connStates);
   const label =
     v.status === 'connecting'
-      ? 'Conectando…'
+      ? (v.reconnecting ? 'Reconectando…' : 'Conectando…')
       : states.some((s) => s === 'failed')
         ? 'Falha ao conectar com alguém'
         : states.some((s) => s === 'new' || s === 'connecting')
