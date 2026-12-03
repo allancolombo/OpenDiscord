@@ -1,7 +1,11 @@
 //! Ícone flutuante nos jogos: o ícone do Concord (quadradinho de cantos arredondados, como o logo
-//! no app) aparece por cima do jogo em tela cheia, e só nele. Não rouba o foco do jogo; clicar nele
-//! abre o Concord. Liga/desliga e tamanho (24, 36, 48 ou 72 px): Configurações > App desktop, ou a
-//! bandeja.
+//! no app) aparece por cima do jogo em tela cheia, e só nele. Só mostra: a janela é "transparente"
+//! para o mouse (cliques e o botão direito passam direto para o jogo) e nunca rouba o foco. Antes
+//! ela pegava os cliques que caíam na área dela (inclusive na parte transparente em volta da lista
+//! da chamada): o clique não chegava ao jogo, abria o Concord por cima dele, e o jogo em tela cheia
+//! perdia o foco (minimizava), fazendo os cliques seguintes caírem na área de trabalho e abrirem
+//! menus de contexto. Liga/desliga e tamanho (24, 36, 48 ou 72 px): Configurações > App desktop, ou
+//! a bandeja.
 //!
 //! "Jogo" = a janela em primeiro plano é de outro programa, cobre o monitor inteiro (tela cheia
 //! ou janela sem borda) e não é de um programa conhecido que não é jogo (navegador, player de
@@ -26,14 +30,15 @@ use windows::{
         Foundation::{CloseHandle, HWND, RECT},
         Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
         System::Threading::{
-            AttachThreadInput, GetCurrentThreadId, GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
             PROCESS_QUERY_LIMITED_INFORMATION,
         },
         UI::WindowsAndMessaging::{
-            BringWindowToTop, GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowLongW,
-            GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SetForegroundWindow,
-            SetWindowLongW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowLongW, GetWindowRect,
+            GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SetWindowLongW, SetWindowPos,
+            GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_SHOWWINDOW, WINDOW_EX_STYLE, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            WS_EX_TRANSPARENT,
         },
     },
 };
@@ -321,16 +326,13 @@ const SHELL_CLASSES: &[&str] = &[
 const PAGE: &str = r##"<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Concord</title><style>
 html{--s:40px}
-html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;pointer-events:none;
   font:600 13px/1.2 "Segoe UI",system-ui,sans-serif}
 #icon{position:absolute;top:4px;left:4px;width:var(--s);height:var(--s);display:grid;place-items:center;border-radius:28%;
-  background:#10b4af;color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.55);opacity:.72;
-  transition:opacity .15s,transform .15s}
+  background:#10b4af;color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.55);opacity:.72}
 body.right #icon{left:auto;right:4px}
-#icon:hover{opacity:1;transform:scale(1.05)}
 #icon svg{width:62%;height:auto;pointer-events:none}
-#list{position:absolute;left:4px;top:calc(var(--s) + 8px);display:flex;flex-direction:column;gap:4px;align-items:flex-start;
-  text-decoration:none}
+#list{position:absolute;left:4px;top:calc(var(--s) + 8px);display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 body.right #list{left:auto;right:4px;align-items:flex-end}
 body.call #icon{display:none}
 body.call #list{top:4px}
@@ -345,11 +347,11 @@ body.right .m{flex-direction:row-reverse;padding:0 2px 0 9px}
 .x{flex:none;width:14px;height:14px;color:#f23f43}
 .more{padding:0 10px;color:#b5bac1}
 </style></head>
-<body oncontextmenu="return false"><a id="icon" href="/open" title="Abrir o Concord" draggable="false"><svg viewBox="288 396 959 755" aria-hidden="true">
+<body oncontextmenu="return false"><div id="icon"><svg viewBox="288 396 959 755" aria-hidden="true">
 <path d="M456 786a312 312 0 0 1 624 0" fill="none" stroke="currentColor" stroke-width="154"/>
 <rect x="288" y="668" width="335" height="483" rx="140" fill="currentColor"/>
 <rect x="912" y="668" width="335" height="483" rx="140" fill="currentColor"/>
-<circle cx="1079.5" cy="908.5" r="43" fill="#10b4af"/></svg></a><a id="list" href="/open" draggable="false"></a>
+<circle cx="1079.5" cy="908.5" r="43" fill="#10b4af"/></svg></div><div id="list"></div>
 <script>
 const MAX=__MAX__;
 const MIC='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 11.6 5.3M12 18v3M3 3l18 18"/></svg>';
@@ -371,7 +373,6 @@ window.render=function(call,right,size){
   const list=document.getElementById('list');list.replaceChildren();
   document.body.classList.toggle('call',!!(call&&call.members.length));
   if(!call)return;
-  list.title=call.channel?'Chamada em '+call.channel:'';
   const ms=call.members.length>MAX+1?call.members.slice(0,MAX):call.members;
   for(const p of ms)list.append(row(p));
   if(ms.length<call.members.length){const d=document.createElement('div');d.className='m more';d.textContent='+'+(call.members.length-ms.length);list.append(d)}
@@ -510,7 +511,6 @@ fn resize<R: Runtime>(app: &AppHandle<R>) {
 
 /// Cria a janela da bolinha (escondida) e começa a observar a janela em primeiro plano.
 pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Result<()> {
-    let open_app = app.clone();
     let notify_app = app.clone();
     let _ = GAME_NOTIFY.set(Box::new(move |game| {
         if let Some(main) = notify_app.get_webview_window(crate::MAIN) {
@@ -548,21 +548,29 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
                 push(window.app_handle());
             }
         })
-        .on_navigation(move |url| {
-            if url.path() == "/open" {
-                open_main(&open_app);
-                return false;
-            }
+        // A página não tem links; qualquer outra navegação fica bloqueada.
+        .on_navigation(|url| {
             url.scheme() == SCHEME || url.host_str().is_some_and(|h| h == format!("{SCHEME}.localhost"))
         })
         .build()?;
 
+    // Cliques passam direto para o jogo (WS_EX_TRANSPARENT | WS_EX_LAYERED). Pelo Tauri, para ele
+    // não tirar esses estilos quando mexer na janela.
+    window.set_ignore_cursor_events(true)?;
+    // E, se algum clique ainda chegar, o WebView2 não abre o menu dele: o "Imprimir" ficava preso
+    // em cima do jogo (a janela nunca ganha o foco, então o menu não fechava sozinho).
+    let _ = window.with_webview(|webview| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+        use windows::core::Interface;
+        let Ok(settings) = webview.controller().CoreWebView2().and_then(|core| core.Settings()) else { return };
+        let _ = settings.SetAreDefaultContextMenusEnabled(false);
+        let _ = settings.SetIsZoomControlEnabled(false);
+        if let Ok(settings) = settings.cast::<ICoreWebView2Settings3>() {
+            let _ = settings.SetAreBrowserAcceleratorKeysEnabled(false);
+        }
+    });
     let hwnd = window.hwnd()?;
-    // Nunca ativa (não tira o foco do jogo) e fica fora do Alt+Tab.
-    unsafe {
-        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
-        SetWindowLongW(hwnd, GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as i32);
-    }
+    ensure_passive(hwnd);
 
     // O HWND não é Send; o número dele é.
     let raw = hwnd.0 as isize;
@@ -571,6 +579,20 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
         .spawn(move || watch(HWND(raw as *mut _)))
         .map(|_| ())
         .map_err(tauri::Error::Io)
+}
+
+/// Estilos que deixam a janela só "de enfeite": nunca ativa (não tira o foco do jogo), fica fora do
+/// Alt+Tab e não recebe mouse. O Tauri reescreve o estilo estendido inteiro quando muda algo na
+/// janela, então isso é conferido de novo a cada vez que ela aparece.
+const PASSIVE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0);
+
+fn ensure_passive(bubble: HWND) {
+    unsafe {
+        let ex = GetWindowLongW(bubble, GWL_EXSTYLE) as u32;
+        if ex & PASSIVE.0 != PASSIVE.0 {
+            SetWindowLongW(bubble, GWL_EXSTYLE, (ex | PASSIVE.0) as i32);
+        }
+    }
 }
 
 fn watch(bubble: HWND) {
@@ -628,6 +650,7 @@ fn watch(bubble: HWND) {
 /// No lugar escolhido do monitor do jogo. Repetido a cada leitura para continuar por cima de jogos
 /// que também ficam "sempre no topo" (e para acompanhar mudança de posição nas configurações).
 fn show(bubble: HWND, monitor: &RECT) {
+    ensure_passive(bubble);
     unsafe {
         // O tamanho muda nas configurações: lê o atual.
         let mut rect = RECT::default();
@@ -640,36 +663,6 @@ fn show(bubble: HWND, monitor: &RECT) {
 fn hide(bubble: HWND) {
     unsafe {
         let _ = SetWindowPos(bubble, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW | SWP_ASYNCWINDOWPOS);
-    }
-}
-
-/// Clique na bolinha: mostra o Concord por cima do jogo.
-fn open_main<R: Runtime>(app: &AppHandle<R>) {
-    let Some(main) = app.get_webview_window(crate::MAIN) else { return };
-    let _ = main.unminimize();
-    let _ = main.show();
-    if let Ok(hwnd) = main.hwnd() {
-        bring_to_front(hwnd);
-    }
-}
-
-/// Quem recebe o clique é o WebView2 (outro processo), então o Windows não deixa o Concord tomar o
-/// primeiro plano do jogo. Ligando por um instante a fila de entrada da thread da janela principal
-/// à do jogo, ele deixa. (Chamada da thread da janela principal: o on_navigation roda nela.)
-fn bring_to_front(hwnd: HWND) {
-    unsafe {
-        let current = GetForegroundWindow();
-        if current == hwnd {
-            return;
-        }
-        let theirs = GetWindowThreadProcessId(current, None);
-        let ours = GetCurrentThreadId();
-        let attached = theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true).as_bool();
-        let _ = SetForegroundWindow(hwnd);
-        let _ = BringWindowToTop(hwnd);
-        if attached {
-            let _ = AttachThreadInput(ours, theirs, false);
-        }
     }
 }
 
