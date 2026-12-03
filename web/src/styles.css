@@ -7936,3 +7936,120 @@ img.emoji-footer-big.custom {
     overflow-wrap: anywhere;
   }
 }
+
+/* ---------- barra de título do app desktop (janela sem a moldura do Windows) ---------- */
+:root {
+  --titlebar-h: 0px;
+}
+:root[data-titlebar] {
+  --titlebar-h: 32px;
+}
+:root[data-titlebar] #root {
+  margin-top: var(--titlebar-h);
+  height: calc(100% - var(--titlebar-h));
+}
+:root[data-titlebar] .app {
+  height: 100%;
+}
+/* Com a escala da interface o #root é ampliado: a margem e a altura são divididas pelo zoom. */
+:root[data-titlebar][data-zoomed] #root {
+  margin-top: calc(var(--titlebar-h) / var(--zoom));
+  height: calc((100vh - var(--titlebar-h)) / var(--zoom));
+}
+.titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--titlebar-h);
+  z-index: 2000;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: center;
+  background: var(--bg-rail);
+  color: var(--text-2);
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.titlebar-side {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding-left: 8px;
+  min-width: 0;
+}
+.titlebar-side.right {
+  justify-content: flex-end;
+  padding-left: 0;
+}
+.titlebar-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 50vw;
+  padding: 0 12px;
+  font-weight: 600;
+  color: var(--text);
+  pointer-events: none;
+}
+.titlebar-icon {
+  display: inline-grid;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+.titlebar .titlebar-btn,
+.titlebar .titlebar-btn.icon-btn {
+  width: 28px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-2);
+  border: 0;
+  cursor: pointer;
+}
+.titlebar .titlebar-btn:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.titlebar .titlebar-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.titlebar .pins-anchor {
+  height: 100%;
+  align-items: center;
+}
+.titlebar .pins-panel {
+  font-size: 15px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.titlebar-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--border);
+}
+.titlebar-win {
+  width: 46px;
+  height: 100%;
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-2);
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+.titlebar-win:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.titlebar-win.close:hover {
+  background: #e81123;
+  color: #fff;
+}

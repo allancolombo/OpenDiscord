@@ -22,6 +22,7 @@ import { installShortcuts } from './shortcuts';
 import { ScreenReaderAnnouncer } from './components/AppearanceModal';
 import { DesktopAppBar, syncDesktopGame, syncOverlayCall } from './components/DesktopApp';
 import { syncAndroidCall } from './androidApp';
+import { TitleBar } from './components/TitleBar';
 import { syncGlobalKeys } from './voice/globalKeys';
 
 export function App() {
@@ -37,6 +38,8 @@ export function App() {
 
   if (booting) {
     return (
+      <>
+      <TitleBar />
       <div className="splash">
         <span className="splash-logo">
           <Logo size={56} />
@@ -44,11 +47,13 @@ export function App() {
         <LoaderCircle size={22} className="spin dim" />
         {bootError && <p className="dim small">{bootError}</p>}
       </div>
+      </>
     );
   }
 
   return (
     <>
+      <TitleBar />
       {resetToken ? (
         <ResetPasswordScreen token={resetToken} onDone={() => setResetToken(null)} />
       ) : me ? (

@@ -78,6 +78,7 @@ import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate,
 import { Avatar } from './Avatar';
 import { CustomEmoji, MentionContext, RichText } from './Markdown';
 import { InboxButton } from './Inbox';
+import { hasTitleBar } from './TitleBar';
 import { DmAvatar, GroupHeaderButtons, GroupTitle } from './Groups';
 import { reactionKey, toPlainText } from '../markdown';
 import { EmojiPicker } from '../emoji/EmojiPicker';
@@ -215,7 +216,8 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
             </button>
           </>
         )}
-        <InboxButton />
+        {/* No app desktop a caixa de menções fica na barra de título. */}
+        {!hasTitleBar() && <InboxButton />}
       </header>
       )}
       {channel.type === 'dm' && (dmCallActive || inThisCall) && <VoiceView details={details} channel={channel} embedded />}

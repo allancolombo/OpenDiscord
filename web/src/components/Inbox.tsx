@@ -19,7 +19,7 @@ function readFilters(): MentionFilters {
 }
 
 /** Caixa de menções (N4): botão do cabeçalho; Ctrl+I também abre. */
-export function InboxButton() {
+export function InboxButton({ compact = false }: { compact?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -34,13 +34,13 @@ export function InboxButton() {
   return (
     <span className="pins-anchor">
       <button
-        className={cls('icon-btn', open && 'active')}
+        className={cls('icon-btn', compact && 'titlebar-btn', open && 'active')}
         onClick={() => setOpen((o) => !o)}
         title="Menções (Ctrl+I)"
         aria-label="Caixa de menções"
         aria-expanded={open}
       >
-        <Inbox size={20} />
+        <Inbox size={compact ? 16 : 20} />
       </button>
       {open && <InboxPanel onClose={() => setOpen(false)} />}
     </span>
