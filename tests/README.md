@@ -1,5 +1,24 @@
 # Testes
 
+## Áudio da transmissão desktop
+
+```powershell
+node --experimental-vm-modules --test tests/screen-audio.mjs
+cargo test --manifest-path desktop/src-tauri/Cargo.toml loopback_pcm_over_websocket -- --ignored --nocapture
+```
+
+O teste JavaScript verifica áudio estéreo, buffer limitado, recuperação após silêncio,
+encerramento e falhas de inicialização/conexão. O teste Rust requer Windows com serviço
+de áudio e saída disponíveis: reproduz um sinal muito baixo no próprio processo e
+confere PCM não silencioso recebido pelo WebSocket real da captura WASAPI.
+
+Para validar a chamada completa, use dois clientes: compartilhe uma janela com som,
+confirme som e volume independente no receptor, pare e reinicie a transmissão.
+Ao compartilhar uma tela inteira, confirme que a voz da chamada não retorna na live.
+A captura por processo requer Windows build 20348 ou superior; versões anteriores
+continuam transmitindo vídeo e exibem aviso de áudio indisponível. É necessário
+atualizar tanto o desktop quanto a página web para habilitar a captura de áudio.
+
 ## Reconexão de voz
 
 ```powershell

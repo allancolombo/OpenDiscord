@@ -780,6 +780,8 @@ async function startNative(sources: Awaited<ReturnType<typeof nativeSources>> & 
   try {
     const cap = await startNativeScreen(source, { maxWidth: preset.width, maxHeight: preset.height, fps: preset.fps }, () => {
       if (native === cap) stopScreen();
+    }, () => {
+      toast('O áudio da transmissão não está disponível. Atualize o app e verifique se o Windows está atualizado.');
     });
     if (state().status !== 'connected') {
       cap.stop();
@@ -789,7 +791,7 @@ async function startNative(sources: Awaited<ReturnType<typeof nativeSources>> & 
     const video = cap.track;
     video.contentHint = preset.hint;
     setSlot('screenVideo', video);
-    setSlot('screenAudio', null);
+    setSlot('screenAudio', cap.audioTrack);
     applyEncodingToAll('screenVideo', screenEncoding(preset));
     useVoice.setState({ screen: true, localScreen: new MediaStream([video]) });
     sendUpdate();

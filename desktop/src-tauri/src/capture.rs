@@ -4,6 +4,7 @@
 //! desenha borda amarela), desenha o cursor, reduz para a qualidade escolhida e manda cada quadro
 //! em JPEG por um WebSocket só local (127.0.0.1, porta aleatória, com senha de uso único).
 //! A página monta uma trilha de vídeo com esses quadros e envia na chamada como antes.
+//! O áudio WASAPI segue em PCM por outro WebSocket, com o mesmo ciclo de vida da captura.
 
 use std::io::ErrorKind;
 use std::net::TcpListener;
@@ -12,6 +13,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+#[path = "capture_audio.rs"]
+mod audio;
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +46,8 @@ pub struct Started {
     url: String,
     width: u32,
     height: u32,
+    audio_url: Option<String>,
+    audio_error: Option<String>,
 }
 
 /// Captura em andamento (só uma por vez).
@@ -73,6 +79,10 @@ pub fn capture_start(args: StartArgs) -> Result<Started, String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = token();
     let stop = Arc::new(AtomicBool::new(false));
+    let (audio_url, audio_error) = match audio::start(target, stop.clone()) {
+        Ok(url) => (Some(url), None),
+        Err(error) => (None, Some(error)),
+    };
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     *RUNNING.lock().unwrap() = Some(Running { stop: stop.clone(), generation });
 
@@ -82,12 +92,13 @@ pub fn capture_start(args: StartArgs) -> Result<Started, String> {
         if let Err(e) = result {
             eprintln!("[captura] {e}");
         }
+        stop.store(true, Ordering::SeqCst);
         let mut running = RUNNING.lock().unwrap();
         if running.as_ref().is_some_and(|r| r.generation == generation) {
             *running = None;
         }
     });
-    Ok(Started { url: format!("ws://127.0.0.1:{port}/{token}"), width: w, height: h })
+    Ok(Started { url: format!("ws://127.0.0.1:{port}/{token}"), width: w, height: h, audio_url, audio_error })
 }
 
 #[tauri::command]
@@ -131,13 +142,13 @@ fn token() -> String {
         .collect()
 }
 
-/// Espera a página conectar (até 10 s) e manda os quadros até mandarem parar ou ela sair.
-fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h: u32, fps: u32, stop: &AtomicBool) -> Result<(), String> {
+/// Espera uma conexão local autenticada (até 10 s), para vídeo ou áudio.
+fn accept_socket(listener: TcpListener, path: &str, stop: &AtomicBool) -> Result<tungstenite::WebSocket<std::net::TcpStream>, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(10);
     let stream = loop {
         if stop.load(Ordering::SeqCst) {
-            return Ok(());
+            return Err("captura encerrada".into());
         }
         match listener.accept() {
             Ok((s, _)) => break s,
@@ -153,15 +164,21 @@ fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h:
     drop(listener);
     stream.set_nonblocking(false).map_err(|e| e.to_string())?;
     stream.set_nodelay(true).ok();
+    stream.set_read_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
+    stream.set_write_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
     let expected = path.to_string();
-    let mut ws = tungstenite::accept_hdr(stream, |req: &tungstenite::handshake::server::Request, res| {
+    tungstenite::accept_hdr(stream, |req: &tungstenite::handshake::server::Request, res| {
         if req.uri().path() == expected {
             Ok(res)
         } else {
             Err(tungstenite::http::Response::builder().status(403).body(None).unwrap())
         }
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())
+}
+
+fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h: u32, fps: u32, stop: &AtomicBool) -> Result<(), String> {
+    let mut ws = accept_socket(listener, path, stop)?;
 
     let interval = Duration::from_secs_f64(1.0 / fps as f64);
     let mut out = vec![0u8; (w * h * 4) as usize];
