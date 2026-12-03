@@ -179,16 +179,54 @@ fn accept_socket(listener: TcpListener, path: &str, stop: &AtomicBool) -> Result
 
 fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h: u32, fps: u32, stop: &AtomicBool) -> Result<(), String> {
     let mut ws = accept_socket(listener, path, stop)?;
+    let size = (w * h * 4) as usize;
+    let handoff = Handoff::default();
+    let closed = AtomicBool::new(false);
 
+    // Duas etapas em paralelo: esta thread captura e reduz; a outra comprime em JPEG e envia.
+    // Antes era tudo em fila e a espera entre quadros só começava depois do JPEG, então 30 fps
+    // viravam ~13 (33 ms de espera + ~25 ms de captura + ~16 ms de JPEG em 1080p).
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut jpeg = Vec::new();
+            while let Some(frame) = handoff.take(stop, &closed) {
+                jpeg.clear();
+                let encoded = jpeg_encoder::Encoder::new(&mut jpeg, 82).encode(&frame, w as u16, h as u16, jpeg_encoder::ColorType::Bgra);
+                handoff.recycle(frame);
+                if let Err(e) = encoded {
+                    eprintln!("[captura] jpeg: {e}");
+                    break;
+                }
+                if ws.send(tungstenite::Message::Binary(jpeg.clone().into())).is_err() {
+                    break;
+                }
+            }
+            closed.store(true, Ordering::SeqCst);
+            handoff.wake();
+            let _ = ws.close(None);
+            let _ = ws.flush();
+        });
+
+        let result = capture_loop(&mut screen, w, h, fps, size, &handoff, stop, &closed);
+        closed.store(true, Ordering::SeqCst);
+        handoff.wake();
+        result
+    })
+}
+
+/// Captura no ritmo pedido. O prazo de cada quadro conta a partir do anterior, e não do fim do
+/// trabalho dele, para o tempo de captura não somar à espera.
+#[allow(clippy::too_many_arguments)]
+fn capture_loop(screen: &mut imp::Capture, w: u32, h: u32, fps: u32, size: usize, handoff: &Handoff, stop: &AtomicBool, closed: &AtomicBool) -> Result<(), String> {
     let interval = Duration::from_secs_f64(1.0 / fps as f64);
-    let mut out = vec![0u8; (w * h * 4) as usize];
+    let mut out = vec![0u8; size];
+    let mut next = Instant::now();
     let mut last_sent = Instant::now() - Duration::from_secs(10);
     let mut have_frame = false;
-    let mut jpeg = Vec::new();
-    while !stop.load(Ordering::SeqCst) {
-        let wait = interval.saturating_sub(last_sent.elapsed());
-        if !wait.is_zero() {
-            std::thread::sleep(wait);
+    while !stop.load(Ordering::SeqCst) && !closed.load(Ordering::SeqCst) {
+        let now = Instant::now();
+        if next > now {
+            std::thread::sleep(next - now);
         }
         let changed = screen.next_frame(&mut out, w, h, 100)?;
         // Tela parada: reenvia o último quadro de vez em quando para a trilha não "morrer".
@@ -196,18 +234,60 @@ fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h:
             continue;
         }
         have_frame = true;
-        jpeg.clear();
-        jpeg_encoder::Encoder::new(&mut jpeg, 82)
-            .encode(&out, w as u16, h as u16, jpeg_encoder::ColorType::Bgra)
-            .map_err(|e| e.to_string())?;
         last_sent = Instant::now();
-        if ws.send(tungstenite::Message::Binary(jpeg.clone().into())).is_err() {
-            break;
+        // Atrasou (ex.: esperou a tela mudar)? Recomeça o relógio em vez de mandar uma rajada.
+        next = (next + interval).max(last_sent);
+        handoff.put(&out);
+    }
+    Ok(())
+}
+
+/// Entrega do quadro mais novo para a thread do JPEG. Se ela ainda estiver ocupada, o quadro
+/// anterior que não foi comprimido é descartado (fica só o mais recente, sem acumular atraso).
+#[derive(Default)]
+struct Handoff {
+    slot: Mutex<Slot>,
+    ready: std::sync::Condvar,
+}
+
+/// Quadro esperando o JPEG e buffers já usados (para não alocar ~8 MB a cada quadro).
+#[derive(Default)]
+struct Slot {
+    frame: Option<Vec<u8>>,
+    spare: Vec<Vec<u8>>,
+}
+
+impl Handoff {
+    fn put(&self, frame: &[u8]) {
+        let mut g = self.slot.lock().unwrap();
+        let mut buf = g.frame.take().or_else(|| g.spare.pop()).unwrap_or_default();
+        buf.clear();
+        buf.extend_from_slice(frame);
+        g.frame = Some(buf);
+        drop(g);
+        self.ready.notify_one();
+    }
+
+    fn take(&self, stop: &AtomicBool, closed: &AtomicBool) -> Option<Vec<u8>> {
+        let mut g = self.slot.lock().unwrap();
+        loop {
+            if stop.load(Ordering::SeqCst) || closed.load(Ordering::SeqCst) {
+                return None;
+            }
+            if let Some(frame) = g.frame.take() {
+                return Some(frame);
+            }
+            g = self.ready.wait_timeout(g, Duration::from_millis(200)).unwrap().0;
         }
     }
-    let _ = ws.close(None);
-    let _ = ws.flush();
-    Ok(())
+
+    fn recycle(&self, frame: Vec<u8>) {
+        self.slot.lock().unwrap().spare.push(frame);
+    }
+
+    fn wake(&self) {
+        self.ready.notify_all();
+    }
 }
 
 #[cfg(windows)]
@@ -824,35 +904,37 @@ mod imp {
     }
 
     /// Reduz BGRA (média da área de cada pixel de destino: texto continua legível).
-    fn scale(src: &[u8], sw: u32, sh: u32, dst: &mut [u8], dw: u32, dh: u32) {
+    /// As faixas de colunas são calculadas uma vez por quadro e a conta é toda inteira; com
+    /// contas em ponto flutuante por pixel, reduzir 1440p levava dezenas de ms por quadro.
+    pub fn scale(src: &[u8], sw: u32, sh: u32, dst: &mut [u8], dw: u32, dh: u32) {
         if sw == dw && sh == dh {
             dst.copy_from_slice(src);
             return;
         }
-        let fx = sw as f64 / dw as f64;
-        let fy = sh as f64 / dh as f64;
-        for y in 0..dh {
-            let y0 = (y as f64 * fy) as u32;
-            let y1 = (((y + 1) as f64 * fy) as u32).clamp(y0 + 1, sh);
-            for x in 0..dw {
-                let x0 = (x as f64 * fx) as u32;
-                let x1 = (((x + 1) as f64 * fx) as u32).clamp(x0 + 1, sw);
-                let (mut b, mut g, mut r, mut n) = (0u32, 0u32, 0u32, 0u32);
-                for yy in y0..y1 {
-                    let row = (yy * sw) as usize * 4;
-                    for xx in x0..x1 {
-                        let i = row + xx as usize * 4;
-                        b += src[i] as u32;
-                        g += src[i + 1] as u32;
-                        r += src[i + 2] as u32;
-                        n += 1;
+        let span = |i: u32, s: u32, d: u32| {
+            let a = (i as u64 * s as u64 / d as u64) as u32;
+            let b = (((i + 1) as u64 * s as u64 / d as u64) as u32).clamp(a + 1, s);
+            (a as usize, b as usize)
+        };
+        let cols: Vec<(usize, usize)> = (0..dw).map(|x| span(x, sw, dw)).collect();
+        let stride = sw as usize * 4;
+        for (y, line) in dst.chunks_exact_mut(dw as usize * 4).enumerate().take(dh as usize) {
+            let (y0, y1) = span(y as u32, sh, dh);
+            let rows = &src[y0 * stride..y1 * stride];
+            for (o, &(x0, x1)) in line.chunks_exact_mut(4).zip(&cols) {
+                let (mut b, mut g, mut r) = (0u32, 0u32, 0u32);
+                for row in rows.chunks_exact(stride) {
+                    for p in row[x0 * 4..x1 * 4].chunks_exact(4) {
+                        b += p[0] as u32;
+                        g += p[1] as u32;
+                        r += p[2] as u32;
                     }
                 }
-                let o = ((y * dw + x) * 4) as usize;
-                dst[o] = (b / n) as u8;
-                dst[o + 1] = (g / n) as u8;
-                dst[o + 2] = (r / n) as u8;
-                dst[o + 3] = 255;
+                let n = ((x1 - x0) * (y1 - y0)) as u32;
+                o[0] = (b / n) as u8;
+                o[1] = (g / n) as u8;
+                o[2] = (r / n) as u8;
+                o[3] = 255;
             }
         }
     }
@@ -890,6 +972,22 @@ mod tests {
         assert_eq!(fit(1920, 1080, 1280, 720), (1280, 720));
         assert_eq!(fit(2560, 1080, 1920, 1080), (1920, 810));
         assert_eq!(fit(1280, 720, 1920, 1080), (1280, 720));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reduz_pela_media() {
+        // 4x2 -> 2x1: cada pixel de destino é a média de um bloco 2x2.
+        let px = |v: u8| [v, v, v, 255];
+        let src: Vec<u8> = [0, 40, 100, 100, 80, 40, 200, 0].iter().flat_map(|&v| px(v)).collect();
+        let mut dst = vec![0u8; 2 * 4];
+        imp::scale(&src, 4, 2, &mut dst, 2, 1);
+        assert_eq!(dst, [40, 40, 40, 255, 100, 100, 100, 255]);
+        // Proporção quebrada (3 -> 2): nenhuma coluna fica sem origem.
+        let src: Vec<u8> = [10, 20, 30].iter().flat_map(|&v| px(v)).collect();
+        let mut dst = vec![0u8; 2 * 4];
+        imp::scale(&src, 3, 1, &mut dst, 2, 1);
+        assert_eq!(dst, [10, 10, 10, 255, 25, 25, 25, 255]);
     }
 
     #[cfg(windows)]
