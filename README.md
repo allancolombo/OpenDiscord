@@ -99,6 +99,29 @@ cloudflared tunnel --url http://localhost:3001
 - **A mídia não passa pelo Cloudflare**: vai direto entre os navegadores (P2P). Atrás de NAT restritivo (rede corporativa, 4G/CGNAT) é preciso um **TURN**, configurado em `ICE_SERVERS`.
 - Não aponte o tunnel para a `5173` (servidor de dev do Vite).
 
+## Voz via SFU (LiveKit)
+
+Por padrão a chamada é P2P em malha: cada pessoa manda uma cópia da sua mídia para cada outra.
+Com `VOICE_BACKEND=livekit`, cada pessoa manda uma vez para um servidor [LiveKit](https://livekit.io),
+que repassa para os outros (como o Discord). O backend só emite os tokens das salas; a lista de quem
+está em cada canal, mudo, câmera etc. continua pelo Socket.IO.
+
+| Variável | Uso |
+|----------|-----|
+| `VOICE_BACKEND` | `p2p` (padrão) ou `livekit` |
+| `LIVEKIT_URL` | Endereço que os apps usam, ex.: `wss://voz.seudominio.com` |
+| `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | Par de chaves do `keys:` do `livekit.yaml` |
+| `LIVEKIT_API_URL` | Opcional: endereço da API visto pelo backend (padrão: o `LIVEKIT_URL` em http/https) |
+
+**Teste local:** `docker compose -f deploy/livekit/docker-compose.yml up` (ou `livekit-server --dev`) e,
+no `server/.env`, `VOICE_BACKEND=livekit`, `LIVEKIT_URL=ws://localhost:7880`, `LIVEKIT_API_KEY=devkey`,
+`LIVEKIT_API_SECRET=secret`.
+
+**Produção:** use `deploy/livekit/livekit.yaml` (imagem `livekit/livekit-server`, `--config /etc/livekit.yaml`).
+A porta `7880` (sinalização) vai atrás do proxy com HTTPS; `7881/tcp` e `7882/udp` (mídia) precisam
+estar abertas direto no IP público da máquina, sem proxy nem Cloudflare. Voltar para P2P é só trocar
+`VOICE_BACKEND` e reiniciar.
+
 ## Configuração (`server/.env`)
 
 Copie `server/.env.example` para `server/.env`:

@@ -16,6 +16,9 @@ import type { YoutubeState } from './youtube';
 
 export interface RemoteView {
   streams: MediaStream[];
+  /** SFU: os streams já vêm separados (os ids não batem com os anunciados no voice:join). */
+  user?: MediaStream;
+  screen?: MediaStream;
 }
 
 export interface VoiceState {

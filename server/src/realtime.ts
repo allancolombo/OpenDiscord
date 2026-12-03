@@ -7,6 +7,7 @@ import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelI
 import { q } from './db.js';
 import { audit, memberTarget } from './audit.js';
 import { getChannel, getMessage, getUser, insertSystemMessage, listChannels, serverIdsForUser } from './repo.js';
+import { livekitJoin, livekitRemove } from './livekit.js';
 import { approvedGame, cleanColor, cleanExe, closeSession, iconFromApp, openSession, seenGame } from './games.js';
 
 /**
@@ -483,6 +484,7 @@ function leaveVoice(socketId: string, reason?: string) {
   const socket = io.sockets.sockets.get(socketId);
   void socket?.leave(voiceRoom(p.channelId));
   io.to(voiceRoom(p.channelId)).emit('voice:peer-left', { socketId });
+  void livekitRemove(p.channelId, socketId);
   if (reason) socket?.emit('voice:kicked', { channelId: p.channelId, reason });
   broadcastVoice(p.serverId, p.channelId);
   if (p.serverId === DM_VOICE) stopRingIfEmpty(p.channelId);
@@ -821,6 +823,8 @@ async function handleConnection(socket: Socket) {
         ok: true,
         peers: others.map((p) => ({ socketId: p.socketId, userId: p.userId })),
         iceServers: ICE_SERVERS,
+        // SFU: com isto o app entra na sala do LiveKit em vez de abrir conexões P2P.
+        livekit: livekitJoin(channel.id, socket.id, userId) ?? undefined,
         canSpeak,
         canVideo: has(access, Perm.VIDEO),
         serverMuted,

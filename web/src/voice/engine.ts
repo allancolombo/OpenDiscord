@@ -45,8 +45,10 @@ import { tuneRemoteDescription } from './sdp';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
+// O SDK do LiveKit só é baixado quando o servidor usa SFU (import dinâmico em createSfu).
+import type { SfuTransport, Slot } from './sfu';
+import type { TrackPublishOptions } from 'livekit-client';
 
-type Slot = 'mic' | 'cam' | 'screenVideo' | 'screenAudio';
 const SLOTS: Slot[] = ['mic', 'cam', 'screenVideo', 'screenAudio'];
 
 interface SignalData {
@@ -108,6 +110,13 @@ let lastGateDb = -100;
 let removeLevelSource: (() => void) | null = null;
 /** O cargo permite falar neste servidor? (o servidor confirma no voice:join) */
 let speakAllowed = true;
+/**
+ * Chamada via SFU (LiveKit), quando o servidor manda os dados da sala no voice:join.
+ * Sem isso, a chamada usa a malha P2P de sempre.
+ */
+let sfu: SfuTransport | null = null;
+/** V5 no SFU: contadores da última leitura de cada pessoa. */
+const sfuCounters = new Map<string, Counters>();
 
 const state = () => useVoice.getState();
 
@@ -173,6 +182,8 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
     serverDeafened?: boolean;
     youtube?: Parameters<typeof fromServer>[0];
     serverNow?: number;
+    /** Presente quando o servidor usa SFU: endereço do LiveKit e token desta sessão. */
+    livekit?: { url: string; token: string };
   };
   let timedOut = false;
   try {
@@ -197,6 +208,28 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   }
 
   iceServers = res.iceServers ?? [];
+  if (res.livekit) {
+    let transport: SfuTransport | null = null;
+    try {
+      transport = await createSfu();
+      if (state().channelId !== channelId || audioCtx !== ctx) return;
+      sfu = transport;
+      await transport.connect(res.livekit.url, res.livekit.token);
+    } catch (err) {
+      console.warn('[voz/sfu] conectar', err);
+      if (transport && sfu !== transport) return;
+      getSocket()?.emit('voice:leave');
+      cleanup();
+      if (!recovering) toast('Não foi possível conectar ao servidor de voz. Tente de novo.');
+      return;
+    }
+    // Saiu/trocou de canal enquanto conectava (o cleanup já desligou esta sala).
+    if (sfu !== transport || state().channelId !== channelId || audioCtx !== ctx) return;
+    for (const slot of SLOTS) {
+      const track = tracks[slot];
+      if (track) void transport.setSlot(slot, track, publishOptions(slot));
+    }
+  }
   if (typeof res.canSpeak === 'boolean') speakAllowed = res.canSpeak;
   applyMicEnabled();
   useVoice.setState({
@@ -213,7 +246,7 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   // Mutar/desmutar durante o "conectando" não chegou ao servidor (o voice:join já tinha
   // saído com o estado antigo): manda o estado atual para os outros verem o certo.
   sendUpdate();
-  for (const p of res.peers ?? []) createPeer(p.socketId);
+  if (!sfu) for (const p of res.peers ?? []) createPeer(p.socketId);
   const queued = pending;
   pending = [];
   queued.forEach((fn) => fn());
@@ -365,6 +398,9 @@ export function leaveVoice() {
 }
 
 function cleanup() {
+  sfu?.disconnect();
+  sfu = null;
+  sfuCounters.clear();
   for (const peer of peers.values()) {
     window.clearTimeout(peer.iceTimer);
     peer.pc.close();
@@ -837,7 +873,11 @@ export async function setStreamQuality(quality: StreamQuality) {
   }
   applyEncodingToAll('screenVideo', screenEncoding(preset));
   // Texto nítido usa outro codec: renegocia para trocar sem parar a transmissão.
-  if (hintChanged) {
+  if (hintChanged && sfu) {
+    // No SFU o codec é escolhido ao publicar: republica a mesma faixa.
+    void sfu.setSlot('screenVideo', null, {});
+    void sfu.setSlot('screenVideo', video, publishOptions('screenVideo'));
+  } else if (hintChanged) {
     for (const peer of peers.values()) {
       const t = peer.pc.getTransceivers().find((x) => x.sender === peer.senders.screenVideo);
       if (t) {
@@ -970,6 +1010,8 @@ if (import.meta.env.DEV) {
 }
 
 function applyEncodingToAll(slot: Slot, encoding: RTCRtpEncodingParameters) {
+  const shared = sfu?.sender(slot);
+  if (shared) void applyEncoding(shared, encoding);
   for (const peer of peers.values()) {
     const sender = peer.senders[slot];
     if (sender) void applyEncoding(sender, encoding);
@@ -986,12 +1028,92 @@ function setSlot(slot: Slot, track: MediaStreamTrack | null) {
   if (track) tracks[slot] = track;
   else delete tracks[slot];
 
+  if (sfu) {
+    void sfu.setSlot(slot, track, publishOptions(slot));
+    return;
+  }
   const container = containerFor(slot);
   for (const peer of peers.values()) {
     const sender = peer.senders[slot];
     if (sender) void sender.replaceTrack(track).catch((e) => console.warn('[voz] replaceTrack', e));
     else if (track && container) peer.senders[slot] = addSender(peer, slot, track, container);
   }
+}
+
+// ---------------------------------------------------------------------------
+// SFU (LiveKit)
+// ---------------------------------------------------------------------------
+
+/** Parâmetros de publicação de cada slot no SFU (equivalentes aos da malha). */
+function publishOptions(slot: Slot): TrackPublishOptions {
+  const preset = presetById(state().quality);
+  switch (slot) {
+    case 'mic':
+      // DTX: não manda pacotes no silêncio. RED: redundância contra perda de pacotes.
+      return { dtx: true, red: true, stopMicTrackOnMute: false, audioPreset: { maxBitrate: micEncoding().maxBitrate ?? 64_000, priority: 'high' } };
+    case 'cam':
+      // Simulcast: quem vê a câmera em miniatura recebe uma camada menor.
+      return {
+        simulcast: true,
+        videoEncoding: { maxBitrate: CAMERA_ENCODING.maxBitrate ?? 1_000_000, maxFramerate: CAMERA_ENCODING.maxFramerate ?? 30 },
+      };
+    case 'screenVideo': {
+      const encoding = { maxBitrate: preset.maxBitrate, maxFramerate: preset.fps };
+      return {
+        simulcast: false,
+        videoCodec: preset.hint === 'detail' ? 'vp9' : 'h264',
+        videoEncoding: encoding,
+        screenShareEncoding: encoding,
+        degradationPreference: screenDegradation(preset),
+      };
+    }
+    case 'screenAudio':
+      return { dtx: false, red: false, forceStereo: true, audioPreset: { maxBitrate: SCREEN_AUDIO_ENCODING.maxBitrate ?? 192_000 } };
+  }
+}
+
+async function createSfu(): Promise<SfuTransport> {
+  const { SfuTransport } = await import('./sfu');
+  const transport: SfuTransport = new SfuTransport({
+    onRemote(socketId, remote) {
+      if (sfu !== transport) return;
+      useVoice.setState((s) => ({
+        remotes: { ...s.remotes, [socketId]: { streams: [remote.user, remote.screen], user: remote.user, screen: remote.screen } },
+        version: s.version + 1,
+      }));
+    },
+    onRemoteMic(socketId, track) {
+      if (sfu === transport) ensureMeter(socketId, track);
+    },
+    onRemoteGone(socketId) {
+      if (sfu === transport) closePeer(socketId);
+    },
+    onConnState(states) {
+      if (sfu === transport) useVoice.setState({ connStates: states });
+    },
+    onLost(removed) {
+      if (sfu !== transport || state().status !== 'connected') return;
+      // Tirada da sala pelo servidor: o voice:kicked (ou a saída) chega pelo socket logo
+      // em seguida. Se nada chegar, foi engano (ex.: corrida ao reentrar): reconecta.
+      if (removed) {
+        window.setTimeout(() => {
+          if (sfu === transport) transport.forceLost();
+        }, 3000);
+        return;
+      }
+      // O SDK já tentou se reconectar sozinho e desistiu: refaz a entrada no canal.
+      const { serverId, channelId, muted, deafened } = state();
+      getSocket()?.emit('voice:leave');
+      cleanup();
+      if (!serverId || !channelId) return;
+      recovery = { serverId, channelId, muted, deafened, at: Date.now() };
+      showVoiceRecovery(recovery);
+      scheduleVoiceRecovery();
+      toast('A conexão de voz caiu. Reconectando…');
+    },
+    watching: (socketId) => !!state().watching[socketId],
+  });
+  return transport;
 }
 
 // ---------------------------------------------------------------------------
@@ -1158,6 +1280,7 @@ export function setWatching(socketId: string, on: boolean) {
     const tile = `${socketId}:screen`;
     return { watching, focus: on ? tile : s.focus === tile ? null : s.focus };
   });
+  sfu?.syncWatch(socketId);
   const peer = peers.get(socketId);
   if (peer) syncWatch(peer);
 }
@@ -1174,6 +1297,7 @@ useApp.subscribe(() => {
     useVoice.setState({ watching: next, focus: ended.some((id) => focus === `${id}:screen`) ? null : focus });
   }
   for (const peer of peers.values()) syncWatch(peer);
+  if (sfu) for (const id of sfu.remoteIds()) sfu.syncWatch(id);
 });
 
 function publishRemote(peer: Peer) {
@@ -1186,10 +1310,13 @@ function publishRemote(peer: Peer) {
 
 function closePeer(remoteId: string) {
   const peer = peers.get(remoteId);
-  if (!peer) return;
-  window.clearTimeout(peer.iceTimer);
-  peer.pc.close();
-  peers.delete(remoteId);
+  if (!peer && !sfu) return;
+  if (peer) {
+    window.clearTimeout(peer.iceTimer);
+    peer.pc.close();
+    peers.delete(remoteId);
+  }
+  sfuCounters.delete(remoteId);
   for (const [key, m] of meters) {
     if (m.owner === remoteId) {
       m.source.disconnect();
@@ -1257,9 +1384,10 @@ export async function inboundVideoStats(
   track: MediaStreamTrack,
 ): Promise<{ width: number; height: number; fps: number; codec: string; bytes: number; at: number } | null> {
   const peer = peers.get(socketId);
-  if (!peer) return null;
+  if (!peer && !sfu) return null;
   try {
-    const report = await peer.pc.getStats(track);
+    const report = sfu ? await sfu.videoStats(socketId, track) : await peer!.pc.getStats(track);
+    if (!report) return null;
     let inbound: Record<string, unknown> | undefined;
     report.forEach((s: Record<string, unknown>) => {
       if (s.type === 'inbound-rtp' && s.kind === 'video') inbound = s;
@@ -1289,6 +1417,23 @@ export async function inboundVideoStats(
 
 async function tickNet() {
   const net: Record<string, NetStat> = {};
+  const transport = sfu;
+  if (transport) {
+    // No SFU a conexão é com o servidor de mídia: lê o áudio que chega de cada pessoa.
+    await Promise.all(
+      transport.remoteIds().map(async (id) => {
+        try {
+          const report = await transport.micStats(id);
+          if (!report) return;
+          const { stat, counters } = readNetStats(report, sfuCounters.get(id));
+          sfuCounters.set(id, counters);
+          net[id] = stat;
+        } catch {
+          /* faixa fechou no meio da leitura */
+        }
+      }),
+    );
+  }
   await Promise.all(
     [...peers.values()].map(async (peer) => {
       if (peer.pc.connectionState !== 'connected') return;
@@ -1438,12 +1583,13 @@ export function attachVoiceSocket(socket: Socket) {
   socket.on('connect', () => scheduleVoiceRecovery(0));
   socket.on('voice:peer-joined', ({ socketId }: { socketId: string }) => {
     whenConnected(() => {
-      createPeer(socketId);
+      // No SFU a conexão é com o servidor: a pessoa aparece quando entrar na sala de mídia.
+      if (!sfu) createPeer(socketId);
       playSound('peerJoin');
     });
   });
   socket.on('voice:peer-left', ({ socketId }: { socketId: string }) => {
-    if (!peers.has(socketId)) return;
+    if (sfu ? state().status !== 'connected' : !peers.has(socketId)) return;
     closePeer(socketId);
     playSound('peerLeave');
   });

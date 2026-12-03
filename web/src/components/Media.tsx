@@ -130,7 +130,7 @@ export function VoiceAudioLayer() {
       {Object.entries(remotes).flatMap(([socketId, remote]) => {
         const p = findParticipant(socketId);
         return remote.streams.map((stream) => {
-          const isScreen = !!p?.screenStreamId && stream.id === p.screenStreamId;
+          const isScreen = remote.screen ? stream === remote.screen : !!p?.screenStreamId && stream.id === p.screenStreamId;
           const ua = userAudioOf(isScreen ? streamAudio : userAudio, p?.userId);
           // A rede já deixa de receber a live não assistida; isto garante o silêncio
           // também no instante antes da renegociação.

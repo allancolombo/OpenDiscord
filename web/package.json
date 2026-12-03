@@ -12,6 +12,7 @@
   "dependencies": {
     "@sapphi-red/web-noise-suppressor": "^0.4.2",
     "emojibase-data": "^18.0.0",
+    "livekit-client": "^2.26.2",
     "lucide-react": "^1.84.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

@@ -1,0 +1,20 @@
+# LiveKit (SFU da voz do Concord) para produção, um nó só, sem Redis.
+# Troque CHAVE e SEGREDO (o segredo precisa de pelo menos 32 caracteres) e use os
+# mesmos valores em LIVEKIT_API_KEY / LIVEKIT_API_SECRET no serviço do Concord.
+port: 7880            # sinalização (WebSocket): fica atrás do proxy com HTTPS (wss://voz.seudominio)
+log_level: info
+rtc:
+  tcp_port: 7881      # mídia por TCP, para quem tem UDP bloqueado. Abrir direto na VPS (sem proxy)
+  udp_port: 7882      # toda a mídia UDP numa porta só. Abrir direto na VPS (sem proxy)
+  use_external_ip: true   # descobre o IP público da VPS por STUN e anuncia aos apps
+  # Para quem nem TCP direto alcança (rede corporativa), o LiveKit pode usar o coturn já existente:
+  # turn_servers:
+  #   - host: IP_OU_DOMINIO_DO_TURN
+  #     port: 3478
+  #     protocol: udp
+  #     username: usuario
+  #     credential: senha
+keys:
+  CHAVE: SEGREDO_COM_PELO_MENOS_32_CARACTERES
+room:
+  empty_timeout: 60   # sala vazia fecha em 1 minuto

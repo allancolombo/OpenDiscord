@@ -1,0 +1,18 @@
+# LiveKit para TESTE LOCAL (modo --dev: chave "devkey", segredo "secret").
+#   docker compose -f deploy/livekit/docker-compose.yml up
+# e no server/.env:
+#   VOICE_BACKEND=livekit
+#   LIVEKIT_URL=ws://localhost:7880
+#   LIVEKIT_API_KEY=devkey
+#   LIVEKIT_API_SECRET=secret
+# Para testar com outro aparelho da rede, troque localhost pelo IP do PC no LIVEKIT_URL
+# (o navegador do outro aparelho só libera microfone em HTTPS ou localhost).
+services:
+  livekit:
+    image: livekit/livekit-server:latest
+    command: --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    mem_limit: 512m

@@ -67,6 +67,13 @@ interface TileData {
 
 function pickRemoteStreams(remote: RemoteView | undefined, p: VoiceParticipant) {
   if (!remote) return { user: null, screen: null };
+  // SFU: só conta como tile o stream que tem faixas (sem câmera, o de usuário só tem áudio).
+  if (remote.user || remote.screen) {
+    return {
+      user: remote.user ?? null,
+      screen: remote.screen && remote.screen.getTracks().length > 0 ? remote.screen : null,
+    };
+  }
   const screen = remote.streams.find((s) => s.id === p.screenStreamId) ?? null;
   const user =
     remote.streams.find((s) => s.id === p.userStreamId) ??

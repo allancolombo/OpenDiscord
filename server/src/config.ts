@@ -15,6 +15,23 @@ const portArg = process.argv.find((a) => a.startsWith('--port='))?.slice('--port
 export const PORT = Number(portArg ?? process.env.PORT ?? 3001);
 export const WEB_DIST = path.resolve(SERVER_ROOT, process.env.WEB_DIST ?? '../web/dist');
 export const MAX_VOICE_PARTICIPANTS = Number(process.env.MAX_VOICE_PARTICIPANTS ?? 8);
+
+/**
+ * Voz via SFU (LiveKit). Com VOICE_BACKEND=livekit e as três variáveis do LiveKit
+ * preenchidas, cada pessoa envia a mídia uma vez para o LiveKit em vez de abrir uma
+ * conexão com cada participante. Sem isso (padrão), a chamada continua P2P.
+ * - LIVEKIT_URL: endereço que os apps usam (wss://voz.seudominio).
+ * - LIVEKIT_API_URL: endereço que este servidor usa para a API (padrão: o mesmo, em http/https).
+ */
+export const LIVEKIT_URL = process.env.LIVEKIT_URL?.trim() || null;
+export const LIVEKIT_API_URL = process.env.LIVEKIT_API_URL?.trim() || LIVEKIT_URL?.replace(/^ws/, 'http') || null;
+export const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY?.trim() || null;
+export const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET?.trim() || null;
+const livekitReady = !!(LIVEKIT_URL && LIVEKIT_API_KEY && LIVEKIT_API_SECRET);
+if (process.env.VOICE_BACKEND === 'livekit' && !livekitReady) {
+  console.warn('[config] VOICE_BACKEND=livekit sem LIVEKIT_URL/LIVEKIT_API_KEY/LIVEKIT_API_SECRET: usando P2P.');
+}
+export const VOICE_BACKEND: 'p2p' | 'livekit' = process.env.VOICE_BACKEND === 'livekit' && livekitReady ? 'livekit' : 'p2p';
 /** Pasta dos anexos das mensagens (relativa a server/ se não for absoluta). */
 export const UPLOADS_DIR = path.resolve(SERVER_ROOT, process.env.UPLOADS_DIR ?? 'data/uploads');
 /** Tamanho máximo de cada anexo, em MB (guardado no banco, então no máximo 30 por enquanto). */
