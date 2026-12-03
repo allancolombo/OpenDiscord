@@ -63,6 +63,7 @@ import { openYoutubeMenu } from './Youtube';
 import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
+import { DESKTOP_DOWNLOAD, isWindowsBrowser, useDesktopDownload } from './DesktopApp';
 import { liveStatus, markServerRead } from '../actions';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
@@ -854,6 +855,9 @@ function UserPanel() {
   const presence = myPresence(myStatus, idle, connected);
   const [statusOpen, setStatusOpen] = useState(false);
   const canInstall = useCanInstall();
+  // No Windows, o app é o nosso (Rust, com o ícone nos jogos), não a versão web do navegador.
+  const desktopDownload = useDesktopDownload();
+  const windows = isWindowsBrowser();
 
   return (
     <div className="user-panel">
@@ -916,16 +920,23 @@ function UserPanel() {
             >
               Aparência e acessibilidade <Palette size={16} />
             </button>
-            {canInstall && (
-              <button
-                className="menu-item"
-                onClick={() => {
-                  setStatusOpen(false);
-                  void installApp();
-                }}
-              >
-                Instalar app <Download size={16} />
-              </button>
+            {desktopDownload ? (
+              <a className="menu-item" href={DESKTOP_DOWNLOAD} download onClick={() => setStatusOpen(false)}>
+                Baixar app para Windows <Download size={16} />
+              </a>
+            ) : (
+              canInstall &&
+              !windows && (
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    setStatusOpen(false);
+                    void installApp();
+                  }}
+                >
+                  Instalar app <Download size={16} />
+                </button>
+              )
             )}
           </div>
         </>

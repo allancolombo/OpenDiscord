@@ -655,6 +655,9 @@ p {
   background: var(--accent-fill);
   color: #fff;
 }
+a.menu-item {
+  text-decoration: none;
+}
 .menu-item.accent {
   color: #a995ff;
 }
