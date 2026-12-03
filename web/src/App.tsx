@@ -21,6 +21,7 @@ import { cls } from './util';
 import { installShortcuts } from './shortcuts';
 import { ScreenReaderAnnouncer } from './components/AppearanceModal';
 import { DesktopAppBar, syncDesktopGame, syncOverlayCall } from './components/DesktopApp';
+import { syncAndroidCall } from './androidApp';
 import { syncGlobalKeys } from './voice/globalKeys';
 
 export function App() {
@@ -70,6 +71,7 @@ function Shell() {
   useEffect(() => syncOverlayCall(), []);
   useEffect(() => syncGlobalKeys(), []);
   useEffect(() => syncDesktopGame(), []);
+  useEffect(() => syncAndroidCall(), []);
   const activeServerId = useApp((s) => s.activeServerId);
   const details = useApp((s) => (activeServerId ? s.details[activeServerId] : undefined));
   const channelId = useApp((s) => (activeServerId ? s.activeChannelByServer[activeServerId] : undefined));

@@ -7,6 +7,9 @@
     "build": "node ../scripts/tauri-build.mjs",
     "build:exe": "node ../scripts/tauri-build.mjs --no-bundle",
     "dev": "tauri dev",
+    "tauri": "tauri",
+    "android:dev": "tauri android dev",
+    "android:apk": "tauri android build --apk",
     "icon": "tauri icon ../web/public/favicon.svg"
   },
   "devDependencies": {

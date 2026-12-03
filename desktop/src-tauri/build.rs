@@ -1,5 +1,5 @@
 fn main() {
-    // Comandos do app que a página do servidor pode chamar (liberados em main.rs, na capability
+    // Comandos do app que a página do servidor pode chamar (liberados em lib.rs, na capability
     // "pagina-do-servidor"): o Tauri gera as permissões allow-<comando>.
     tauri_build::try_build(
         tauri_build::Attributes::new()

@@ -17,9 +17,14 @@ export const DESKTOP_DOWNLOAD = '/api/download/windows';
 const DISMISS_KEY = 'opendiscord.desktopInvite';
 const DISMISS_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** Dentro do app Android (o app marca a página). O Tauri também deixa a ponte dele lá. */
+export function isAndroidApp(): boolean {
+  return '__CONCORD_ANDROID__' in window || 'ConcordAndroid' in window;
+}
+
 /** Dentro do app desktop (o app marca a página; o Tauri também deixa a ponte dele). */
 export function isDesktopApp(): boolean {
-  return '__CONCORD_DESKTOP__' in window || '__TAURI_INTERNALS__' in window;
+  return !isAndroidApp() && ('__CONCORD_DESKTOP__' in window || '__TAURI_INTERNALS__' in window);
 }
 
 /** Navegador no Windows (fora do app desktop): aqui o app a oferecer é o nosso, não a versão web. */

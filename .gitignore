@@ -4,4 +4,8 @@ server/data/
 .env
 *.log
 target/
-desktop/src-tauri/gen/
+desktop/src-tauri/gen/schemas/
+
+# Chave de assinatura do Android: nunca no repositório.
+*.jks
+*.keystore

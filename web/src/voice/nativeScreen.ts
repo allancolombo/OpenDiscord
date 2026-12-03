@@ -3,7 +3,7 @@
  * sua tela" do navegador). O app manda cada quadro em JPEG por um WebSocket local; aqui eles viram
  * uma trilha de vídeo normal, que segue para a chamada como a do getDisplayMedia.
  */
-import { desktopInvoke } from '../components/DesktopApp';
+import { desktopInvoke, isDesktopApp } from '../components/DesktopApp';
 import { openScreenPicker, type CaptureSource } from '../components/ScreenPicker';
 
 type Source = CaptureSource;
@@ -14,7 +14,7 @@ export interface NativeScreen {
   stop: () => void;
 }
 
-const inDesktop = () => typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ === 'object';
+const inDesktop = () => isDesktopApp() && typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ === 'object';
 
 /** Telas para escolher; null = app antigo (sem captura nativa) ou fora do app. */
 export async function nativeSources(): Promise<Source[] | null> {
