@@ -82,6 +82,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
   const v = useVoice(
     useShallow((s) => ({
       status: s.status,
+      reconnecting: s.reconnecting,
       channelId: s.channelId,
       selfId: s.selfId,
       localCam: s.localCam,
@@ -195,7 +196,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
       <div className="stage-wrap">
         {v.status === 'connecting' && (
           <div className="stage-overlay">
-            <LoaderCircle size={22} className="spin" /> Conectando à chamada…
+            <LoaderCircle size={22} className="spin" /> {v.reconnecting ? 'Reconectando à chamada…' : 'Conectando à chamada…'}
           </div>
         )}
         {isDm && v.status !== 'connecting' && participants.length === 1 && (

@@ -163,7 +163,7 @@ async function startSession(full: SelfUser, token: string) {
   void loadNotifPrefs();
   void loadRelationships();
   void loadDms();
-  void resumeVoiceAfterReload(canResumeVoice);
+  void resumeVoiceAfterReload();
 
   const invite = consumeInviteParam();
   if (invite) {
@@ -562,15 +562,6 @@ export function setVoiceChat(open: boolean) {
     void ensureMessages(active);
     markRead(active);
   }
-}
-
-/** Depois do F5: o canal ainda existe e ainda posso entrar nele? */
-async function canResumeVoice(serverId: string, channelId: string): Promise<boolean> {
-  if (serverId === DM_SERVER) return true;
-  if (!useApp.getState().servers.some((s) => s.id === serverId)) return false;
-  const d = useApp.getState().details[serverId] ?? (await loadDetails(serverId));
-  if (!d?.channels.some((c) => c.id === channelId && c.type === 'voice')) return false;
-  return can(myAccess(serverId, channelId), Perm.CONNECT);
 }
 
 export async function openVoiceChannel(serverId: string, channelId: string) {

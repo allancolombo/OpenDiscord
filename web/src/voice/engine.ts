@@ -116,6 +116,12 @@ const state = () => useVoice.getState();
 // ---------------------------------------------------------------------------
 
 export async function joinVoice(serverId: string, channelId: string) {
+  if (state().status !== 'idle' && state().channelId === channelId) return;
+  cancelVoiceRecovery();
+  await connectVoice(serverId, channelId);
+}
+
+async function connectVoice(serverId: string, channelId: string, recovering = false) {
   preloadSounds();
   const current = state();
   if (current.status !== 'idle' && current.channelId === channelId) return;
@@ -127,11 +133,12 @@ export async function joinVoice(serverId: string, channelId: string) {
     return;
   }
   if (!navigator.mediaDevices) {
+    cancelVoiceRecovery();
     toast('Seu navegador bloqueou mídia. Use HTTPS ou http://localhost.');
     return;
   }
 
-  useVoice.setState({ ...idleVoice, status: 'connecting', serverId, channelId, selfId: socket.id ?? null });
+  useVoice.setState({ ...idleVoice, status: 'connecting', reconnecting: recovering, serverId, channelId, selfId: socket.id ?? null });
   speakAllowed = canSpeakIn(serverId, channelId);
   // 48 kHz é o que o RNNoise espera e o que o WebRTC usa: evita reamostragem.
   audioCtx = new AudioContext({ sampleRate: 48_000, latencyHint: 'interactive' });
@@ -167,6 +174,7 @@ export async function joinVoice(serverId: string, channelId: string) {
     youtube?: Parameters<typeof fromServer>[0];
     serverNow?: number;
   };
+  let timedOut = false;
   try {
     res = await socket.timeout(10_000).emitWithAck('voice:join', {
       channelId,
@@ -176,13 +184,15 @@ export async function joinVoice(serverId: string, channelId: string) {
       deafened: state().deafened,
     });
   } catch {
+    timedOut = true;
     res = { error: 'O servidor não respondeu. Tente de novo.' };
   }
 
-  if (state().channelId !== channelId) return; // saiu durante a espera
+  if (state().channelId !== channelId || audioCtx !== ctx) return; // saiu/trocou/reconectou durante a espera
   if (!res.ok) {
     cleanup();
-    toast(res.error ?? 'Não foi possível entrar no canal.');
+    if (!timedOut) cancelVoiceRecovery(); // Recusa explícita: não insistir contra permissões/moderação.
+    if (!recovering || !timedOut) toast(res.error ?? 'Não foi possível entrar no canal.');
     return;
   }
 
@@ -191,6 +201,7 @@ export async function joinVoice(serverId: string, channelId: string) {
   applyMicEnabled();
   useVoice.setState({
     status: 'connected',
+    reconnecting: false,
     selfId: socket.id ?? null,
     serverMuted: res.serverMuted === true,
     serverDeafened: res.serverDeafened === true,
@@ -224,6 +235,8 @@ export async function joinVoice(serverId: string, channelId: string) {
 const RESUME_KEY = 'opendiscord.resumeVoice';
 /** Recarregar depois disso já não conta como "atualizar no meio da chamada". */
 const RESUME_MAX_MS = 2 * 60_000;
+let recovery: ResumeEntry | null = null;
+let recoveryTimer: number | undefined;
 
 interface ResumeEntry {
   serverId: string;
@@ -235,7 +248,7 @@ interface ResumeEntry {
 
 window.addEventListener('pagehide', () => {
   const v = state();
-  if (v.status !== 'connected' || !v.serverId || !v.channelId) return;
+  if (v.status === 'idle' || !v.serverId || !v.channelId) return;
   const entry: ResumeEntry = { serverId: v.serverId, channelId: v.channelId, muted: v.muted, deafened: v.deafened, at: Date.now() };
   try {
     sessionStorage.setItem(RESUME_KEY, JSON.stringify(entry));
@@ -258,23 +271,59 @@ function takeResumeEntry(): ResumeEntry | null {
   if (nav && nav.type !== 'reload') return null;
   try {
     const e = JSON.parse(raw) as ResumeEntry;
-    if (!e.serverId || !e.channelId || Date.now() - e.at > RESUME_MAX_MS) return null;
+    // O bootstrap pode esperar o servidor voltar por vários minutos. A validade
+    // depende de quando a recarga começou, não de quando a API voltou a responder.
+    const reloadedAt = performance.timeOrigin || Date.now();
+    if (!e.serverId || !e.channelId || reloadedAt - e.at > RESUME_MAX_MS) return null;
     return e;
   } catch {
     return null;
   }
 }
 
-function waitForSocket(timeoutMs: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const check = () => {
-      if (getSocket()?.connected) return resolve(true);
-      if (Date.now() - started > timeoutMs) return resolve(false);
-      window.setTimeout(check, 200);
-    };
-    check();
-  });
+function cancelVoiceRecovery() {
+  recovery = null;
+  window.clearTimeout(recoveryTimer);
+  recoveryTimer = undefined;
+  try {
+    sessionStorage.removeItem(RESUME_KEY);
+  } catch { /* armazenamento bloqueado */ }
+}
+
+function showVoiceRecovery(entry: ResumeEntry) {
+  useVoice.setState({ status: 'connecting', reconnecting: true, serverId: entry.serverId, channelId: entry.channelId });
+}
+
+function scheduleVoiceRecovery(delay = 1500) {
+  if (!recovery || recoveryTimer !== undefined) return;
+  recoveryTimer = window.setTimeout(() => {
+    recoveryTimer = undefined;
+    void recoverVoice();
+  }, delay);
+}
+
+async function recoverVoice() {
+  const entry = recovery;
+  if (!entry || !getSocket()?.connected) return; // O próximo connect retoma as tentativas.
+  // Mantém alterações de mute/deafen feitas enquanto aguardava o servidor.
+  const { muted, deafened } = state();
+  cleanup();
+  useVoice.setState({ muted, deafened });
+  try {
+    await connectVoice(entry.serverId, entry.channelId, true);
+  } catch (err) {
+    console.warn('[voice recovery]', err);
+    if (recovery !== entry) return;
+    cleanup();
+  }
+  if (recovery !== entry) return; // Saiu, mudou de canal ou houve outra queda.
+  if (state().status === 'connected') {
+    cancelVoiceRecovery();
+    unlockAudioOnGesture();
+    return;
+  }
+  showVoiceRecovery(entry);
+  scheduleVoiceRecovery(3000);
 }
 
 /** Navegadores só liberam o áudio depois de um clique: retoma tudo no primeiro toque. */
@@ -293,22 +342,22 @@ function unlockAudioOnGesture() {
 }
 
 /**
- * Depois de atualizar a página no meio de uma chamada, entra de novo no mesmo canal,
- * com o microfone e o áudio como estavam. Retorna true se voltou.
+ * Depois de atualizar a página no meio de uma chamada, agenda a volta ao mesmo canal,
+ * com o microfone e o áudio como estavam. Retorna true se agendou a retomada.
  */
-export async function resumeVoiceAfterReload(canJoin: (serverId: string, channelId: string) => boolean | Promise<boolean>): Promise<boolean> {
+export async function resumeVoiceAfterReload(): Promise<boolean> {
   const entry = takeResumeEntry();
   if (!entry || state().status !== 'idle') return false;
-  if (!(await waitForSocket(15_000))) return false;
-  if (!(await canJoin(entry.serverId, entry.channelId))) return false;
+  // O voice:join revalida canal, associação e permissões no servidor.
+  recovery = entry;
   useVoice.setState({ muted: entry.muted, deafened: entry.deafened });
-  await joinVoice(entry.serverId, entry.channelId);
-  if (state().status !== 'connected' || state().channelId !== entry.channelId) return false;
-  unlockAudioOnGesture();
+  showVoiceRecovery(entry);
+  scheduleVoiceRecovery(0);
   return true;
 }
 
 export function leaveVoice() {
+  cancelVoiceRecovery();
   if (state().status === 'idle') return;
   getSocket()?.emit('voice:leave');
   cleanup();
@@ -1384,6 +1433,7 @@ function whenConnected(fn: () => void) {
 }
 
 export function attachVoiceSocket(socket: Socket) {
+  socket.on('connect', () => scheduleVoiceRecovery(0));
   socket.on('voice:peer-joined', ({ socketId }: { socketId: string }) => {
     whenConnected(() => {
       createPeer(socketId);
@@ -1488,15 +1538,21 @@ export function attachVoiceSocket(socket: Socket) {
     whenConnected(() => handleSignal(from, data));
   });
   socket.on('voice:kicked', ({ reason }: { reason: string }) => {
+    cancelVoiceRecovery();
     if (state().status === 'idle') return;
     cleanup();
     playSound('disconnect');
     toast(reason);
   });
-  socket.on('disconnect', () => {
+  socket.on('disconnect', (reason) => {
     if (state().status === 'idle') return;
+    const { serverId, channelId, muted, deafened } = state();
+    cancelVoiceRecovery();
     cleanup();
-    playSound('disconnect');
-    toast('A conexão caiu e você saiu da chamada.');
+    // Desconexão explícita não é uma interrupção de rede recuperável.
+    if (reason === 'io client disconnect' || reason === 'io server disconnect' || !serverId || !channelId) return;
+    recovery = { serverId, channelId, muted, deafened, at: Date.now() };
+    showVoiceRecovery(recovery);
+    toast('Conexão interrompida. Vamos reconectar você à chamada automaticamente.');
   });
 }

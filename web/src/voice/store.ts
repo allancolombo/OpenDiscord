@@ -20,6 +20,7 @@ export interface RemoteView {
 
 export interface VoiceState {
   status: 'idle' | 'connecting' | 'connected';
+  reconnecting: boolean;
   serverId: string | null;
   channelId: string | null;
   /** socket.id desta aba, usado como chave do próprio participante */
@@ -79,6 +80,7 @@ export interface VoiceState {
 
 export const idleVoice = {
   status: 'idle' as const,
+  reconnecting: false,
   serverId: null,
   channelId: null,
   selfId: null,

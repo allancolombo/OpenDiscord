@@ -1,4 +1,16 @@
-# Testes HTTP
+# Testes
+
+## Reconexão de voz
+
+```powershell
+node --experimental-vm-modules --test tests/voice-recovery.mjs
+```
+
+Executa o motor e o estado de voz reais com mídia, socket e relógio simulados;
+requer Node.js com `stripTypeScriptTypes` (22.13 ou superior). Cobre retomada após
+reinício, timeout, recarga durante indisponibilidade, preservação de mute/deafen,
+cancelamento por saída/expulsão e respostas atrasadas. Não requer banco ou microfone.
+Não substitui o teste de áudio entre navegadores com o servidor real.
 
 ## B1 — webhooks de entrada
 
