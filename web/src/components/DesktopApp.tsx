@@ -16,7 +16,8 @@ export function isDesktopApp(): boolean {
   return '__CONCORD_DESKTOP__' in window || '__TAURI_INTERNALS__' in window;
 }
 
-function isWindowsBrowser(): boolean {
+/** Navegador no Windows (fora do app desktop): aqui o app a oferecer é o nosso, não a versão web. */
+export function isWindowsBrowser(): boolean {
   const ua = navigator.userAgent;
   return /Windows NT/i.test(ua) && !/Mobile|Android|Xbox/i.test(ua) && !isDesktopApp();
 }
@@ -47,6 +48,21 @@ function useDesktopInvite(dismissible: boolean) {
     setShow(false);
   };
   return { show, dismiss };
+}
+
+/**
+ * No Windows o app para instalar é o nosso (Rust, com o ícone nos jogos). Sem o manifesto, o Chrome e
+ * o Edge não oferecem "Instalar Concord" (a versão web, que não tem o ícone). No celular e nos outros
+ * sistemas a versão web continua instalável.
+ */
+export function preferDesktopAppOnWindows() {
+  if (!isWindowsBrowser()) return;
+  document.querySelector('link[rel="manifest"]')?.remove();
+}
+
+/** Instalador do app para Windows disponível para este navegador (para o menu do usuário). */
+export function useDesktopDownload(): boolean {
+  return useDesktopInvite(false).show;
 }
 
 /** Barra no topo do app (como a de "sem conexão"). */
