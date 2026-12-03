@@ -1,6 +1,6 @@
 import { GameHistory } from './GameActivity';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Ban as BanIcon, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MicOff, PhoneOff, Plus, Search, Trash, UserMinus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban as BanIcon, Check, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MicOff, PhoneOff, Plus, Search, Trash, UserMinus, Users } from 'lucide-react';
 import {
   banMember,
   createRole,
@@ -1005,51 +1005,60 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const blocked = relationKind === 'blocked';
 
   return (
-    <Modal title={member.displayName}>
+    <Modal title={member.displayName} hideTitle className="member-profile">
       <ProfileBanner userId={member.id} />
-      <div className="member-card">
-        <Avatar user={member} size={80} status={presenceOf(member)} />
-        <div className="member-card-info">
-          <div className="member-card-name" style={{ color: roleColor(details, member) }}>
-            {member.displayName} {isOwner && <Crown size={16} className="owner-crown" />}
+      <div className="member-profile-body">
+        <div className="member-card">
+          <Avatar user={member} size={88} status={presenceOf(member)} />
+          <div className="member-card-info">
+            <div className="member-card-name" style={{ color: roleColor(details, member) }}>
+              {member.displayName} {isOwner && <Crown size={16} className="owner-crown" />}
+            </div>
+            <div className="dim">
+              {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
+            </div>
+            <ProfilePronouns userId={member.id} />
           </div>
-          <div className="dim">
-            {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
-          </div>
-          <ProfilePronouns userId={member.id} />
-          <StatusLine user={member} className="card-status" />
-          {member.id !== meId && (
+        </div>
+        <StatusLine user={member} className="card-status" />
+        {member.id !== meId && (
+          <>
             <div className="member-card-actions">
               {!blocked && <MessageButton userId={member.id} />}
-              <FriendButton user={member} />
               <BlockButton user={member} />
             </div>
-          )}
-        </div>
-      </div>
-      <ProfileDetails userId={member.id} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />
-      <GameHistory user={member} />
-      {!isDm && (
-        <div className="field">
-          <span>Cargos</span>
-          <div className="role-chips wrap">
-            {roles.length ? roles.map((r) => <RoleChip key={r.id} role={r} />) : <span className="dim small">Sem cargos</span>}
+            {!blocked && (
+              <div className="member-profile-friendship">
+                {relationKind === 'friend' && <Check size={16} aria-hidden />}
+                <FriendButton user={member} />
+              </div>
+            )}
+          </>
+        )}
+        <ProfileDetails userId={member.id} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />
+        <GameHistory user={member} separateStatus />
+        {!isDm && (
+          <div className="field">
+            <span>Cargos</span>
+            <div className="role-chips wrap">
+              {roles.length ? roles.map((r) => <RoleChip key={r.id} role={r} />) : <span className="dim small">Sem cargos</span>}
+            </div>
           </div>
-        </div>
-      )}
-      {inVoice && member.id !== meId && (
-        <div className="field">
-          <span>Na chamada</span>
-          <UserVolumeControls userId={member.id} />
-        </div>
-      )}
-      {voiceState?.screen && member.id !== meId && (
-        <div className="field">
-          <span>Transmissão ao vivo</span>
-          <UserVolumeControls userId={member.id} kind="stream" />
-        </div>
-      )}
-      <MemberManager details={details} member={member} access={access} quiet />
+        )}
+        {inVoice && member.id !== meId && (
+          <div className="field">
+            <span>Na chamada</span>
+            <UserVolumeControls userId={member.id} />
+          </div>
+        )}
+        {voiceState?.screen && member.id !== meId && (
+          <div className="field">
+            <span>Transmissão ao vivo</span>
+            <UserVolumeControls userId={member.id} kind="stream" />
+          </div>
+        )}
+        <MemberManager details={details} member={member} access={access} quiet />
+      </div>
     </Modal>
   );
 }
@@ -1100,15 +1109,18 @@ function ProfileDetails({ userId, joinedAt, isOwner }: { userId: string; joinedA
       )}
       <div className="field">
         <span>Membro desde</span>
-        <div className="profile-dates">
-          <span title="Conta criada">Na plataforma: {date(p.createdAt)}</span>
+        <dl className="profile-dates">
+          <div>
+            <dt>Na plataforma</dt>
+            <dd>{date(p.createdAt)}</dd>
+          </div>
           {joinedAt !== null && (
-            <span title="Entrou neste servidor">
-              Neste servidor: {date(joinedAt)}
-              {isOwner && ' (dono)'}
-            </span>
+            <div>
+              <dt>Neste servidor</dt>
+              <dd>{date(joinedAt)}{isOwner && ' (dono)'}</dd>
+            </div>
           )}
-        </div>
+        </dl>
       </div>
       {(p.mutualServers.length > 0 || p.mutualFriends.length > 0) && (
         <div className="field">
@@ -1116,6 +1128,7 @@ function ProfileDetails({ userId, joinedAt, isOwner }: { userId: string; joinedA
           <div className="profile-mutual">
             {p.mutualServers.length > 0 && (
               <span className="dim small">
+                <Users size={18} aria-hidden />
                 {p.mutualServers.length} {p.mutualServers.length === 1 ? 'servidor' : 'servidores'}: {p.mutualServers.map((s) => s.name).join(', ')}
               </span>
             )}

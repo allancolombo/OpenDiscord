@@ -231,7 +231,7 @@ function rankLabel(rank: number): string {
   return `${rank}º lugar`;
 }
 
-export function GameHistory({ user }: { user: Pick<User, 'id'> }) {
+export function GameHistory({ user, separateStatus = false }: { user: Pick<User, 'id'>; separateStatus?: boolean }) {
   const [items, setItems] = useState<HistoryItem[] | null>(null);
   const now = useNow(60_000);
   const live = useActivity(user.id);
@@ -256,8 +256,14 @@ export function GameHistory({ user }: { user: Pick<User, 'id'> }) {
             <span className="game-history-info">
               <span className="game-history-name truncate">{g.name}</span>
               <span className="game-history-meta">
-                {formatLong(g.totalMs)} no total · {rankLabel(g.rank)} de {g.players} · {g.playingNow ? <strong>jogando agora</strong> : ago(g.lastPlayed, now)}
+                {formatLong(g.totalMs)} no total · {rankLabel(g.rank)} de {g.players}
+                {!separateStatus && <> · {g.playingNow ? <strong>jogando agora</strong> : ago(g.lastPlayed, now)}</>}
               </span>
+              {separateStatus && (
+                <span className={cls('game-history-when', g.playingNow && 'live')}>
+                  {g.playingNow ? 'jogando agora' : ago(g.lastPlayed, now)}
+                </span>
+              )}
             </span>
           </li>
         ))}
