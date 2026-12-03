@@ -7542,6 +7542,7 @@ img.emoji-footer-big.custom {
 .sp-label { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 600; padding: 0 2px 2px; }
 .sp-label .truncate { flex: 1; min-width: 0; }
 .sp-app-icon { flex: none; width: 16px; height: 16px; object-fit: contain; }
+
 .sp-res { flex: none; font-size: 11px; font-weight: 400; color: var(--text-2); }
 .sp-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--bg-rail); }
 .sp-quality { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -7552,3 +7553,153 @@ img.emoji-footer-big.custom {
 .sp-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 .game-card-now.paused { color: var(--text-2); opacity: 0.8; }
 .game-card-afk { margin-left: 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, #f0b232 25%, transparent); color: #f0b232; }
+
+/* Conteúdo mobile: os painéis já alternam; os controles internos também precisam caber. */
+@media (max-width: 760px) {
+  .chat > .main-header {
+    position: relative;
+    gap: 4px;
+  }
+  .chat > .main-header .channel-title,
+  .chat > .main-header .group-title-input {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+  }
+  .chat > .main-header > .spacer {
+    display: none;
+  }
+  /* Nome e navegação na primeira linha; ações na segunda, sem reduzir o título a zero. */
+  .chat > .main-header:not(.chat-side-header) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 52px;
+    padding-block: 8px;
+  }
+  .chat > .main-header:not(.chat-side-header) .channel-title,
+  .chat > .main-header:not(.chat-side-header) .group-title-input {
+    flex-basis: calc(100% - 80px);
+  }
+  .chat > .main-header > .search-box,
+  .chat > .main-header > .spacer + .icon-btn {
+    margin-left: auto;
+  }
+  .chat > .main-header > svg,
+  .chat > .main-header > .icon-btn,
+  .chat > .main-header > .pins-anchor,
+  .chat > .main-header > .search-box {
+    flex-shrink: 0;
+  }
+  .composer textarea {
+    min-width: 0;
+  }
+  .composer-picker {
+    width: min(368px, calc(100vw - 32px));
+    max-width: 100%;
+    max-height: 60dvh;
+  }
+  .emoji-grid {
+    grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
+  }
+  .cm-servers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cm-server {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px;
+  }
+  .cm-server-info {
+    flex-basis: calc(100% - 74px);
+  }
+  .cm-server-name,
+  .cm-week-head b,
+  .modal-subtitle {
+    overflow-wrap: anywhere;
+  }
+  .cm-week-head,
+  .cm-week-foot {
+    flex-wrap: wrap;
+  }
+  .modal.tabbed {
+    height: min(680px, 92dvh);
+  }
+  .modal.tabbed .settings-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .modal.tabbed .settings-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .settings-body,
+  .role-editor {
+    width: 100%;
+  }
+  .device-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .device-row select {
+    width: 100%;
+  }
+  .mic-test {
+    flex-wrap: wrap;
+  }
+  .mic-meter {
+    flex-basis: 80px;
+    min-width: 60px;
+  }
+  .device-permission,
+  .inline-confirm,
+  .emojis-head {
+    flex-wrap: wrap;
+  }
+  .emoji-row {
+    grid-template-columns: 32px minmax(0, 1fr) 40px;
+    gap: 8px;
+  }
+  .emoji-row-name {
+    min-width: 0;
+  }
+  .emoji-row > .dim {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .emoji-row > .icon-btn {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+  .invite-row {
+    grid-template-columns: 28px minmax(0, 1fr) 40px;
+    gap: 8px;
+  }
+  .invite-row > .icon-btn {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .invite-uses,
+  .invite-exp,
+  .invite-temp {
+    grid-column: 2 / -1;
+    white-space: normal;
+  }
+  .invite-temp:empty {
+    display: none;
+  }
+  .invite-main {
+    overflow-wrap: anywhere;
+  }
+  .incoming-call {
+    min-width: 0;
+    width: calc(100% - 24px);
+    gap: 10px;
+    padding: 12px;
+    flex-wrap: wrap;
+  }
+  .incoming-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
