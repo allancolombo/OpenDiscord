@@ -17,7 +17,7 @@
 import { nativeSources, pickSource, startNativeScreen, type NativeScreen } from './nativeScreen';
 import type { Socket } from 'socket.io-client';
 import { can, myAccess, Perm } from '../permissions';
-import { playSound } from '../sounds';
+import { playSound, preloadSounds } from '../sounds';
 import { findParticipant, toast, useApp } from '../state';
 import { getSocket } from '../socket';
 import { createMic, setMicFallbackHandler, type MicPipeline } from './mic';
@@ -116,6 +116,7 @@ const state = () => useVoice.getState();
 // ---------------------------------------------------------------------------
 
 export async function joinVoice(serverId: string, channelId: string) {
+  preloadSounds();
   const current = state();
   if (current.status !== 'idle' && current.channelId === channelId) return;
   if (current.status !== 'idle') leaveVoice();
