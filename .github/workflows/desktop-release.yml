@@ -1,0 +1,97 @@
+# Publica uma versão nova do app desktop (Windows) sem precisar da chave em nenhum PC.
+#
+# Faz o mesmo que `npm run release:desktop`: gera o instalador assinado, troca o de
+# releases/windows/ e escreve o latest.json; depois commita isso no master. Depois do deploy do
+# servidor, os apps instalados se atualizam sozinhos (ver desktop/src-tauri/src/updater.rs).
+#
+# Roda sozinho quando o master recebe mudanças no app em Rust, ou à mão
+# (Actions > Desktop release > Run workflow).
+#
+# Secrets do repositório (Settings > Secrets and variables > Actions):
+#   TAURI_SIGNING_PRIVATE_KEY          conteúdo do arquivo updater.key (obrigatório)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD senha da chave, se ela tiver uma (opcional)
+name: Desktop release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - "desktop/src-tauri/**"
+      - "!desktop/src-tauri/tauri.conf.json"
+      - "desktop/package.json"
+      - "desktop/package-lock.json"
+
+# Uma publicação por vez; a mais nova não cancela a que já está commitando.
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A versão é o número de commits (scripts/version.mjs): precisa do histórico inteiro.
+          fetch-depth: 0
+          ref: master
+
+      - name: Chave de assinatura
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Falta o secret TAURI_SIGNING_PRIVATE_KEY (conteúdo do updater.key). Sem ele os apps recusam a atualização."
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Dependências
+        working-directory: desktop
+        run: npm ci
+
+      - name: Gerar instalador assinado
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/release-desktop.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: concord-windows
+          path: releases/windows/*
+
+      - name: Commitar no master
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./releases/windows/latest.json').version")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A releases/windows desktop/src-tauri/tauri.conf.json
+          if git diff --cached --quiet; then
+            echo "Nada novo para publicar."
+            exit 0
+          fi
+          git commit -m "App desktop $VERSION: release automático"
+          # Se alguém subiu algo no master durante o build, encaixa o commit por cima.
+          for i in 1 2 3; do
+            git pull --rebase origin master && git push origin HEAD:master && exit 0
+            sleep 5
+          done
+          echo "::error::Não consegui enviar o release para o master."
+          exit 1
