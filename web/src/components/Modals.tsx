@@ -20,6 +20,7 @@ import { CustomStatusModal } from './CustomStatus';
 import { SoundsModal } from './Sounds';
 import { QuickSwitcher, ShortcutsModal } from './QuickSwitcher';
 import { AppearanceModal } from './AppearanceModal';
+import { AttachmentViewer } from './AttachmentViewer';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -45,7 +46,7 @@ export function ModalHost() {
     case 'confirm':
       return <ConfirmModal modal={modal} />;
     case 'voiceSettings':
-      return <VoiceSettingsModal />;
+      return <VoiceSettingsModal initialTab={modal.tab} />;
     case 'sounds':
       return <SoundsModal serverId={modal.serverId} channelId={modal.channelId} />;
     case 'profile':
@@ -74,6 +75,8 @@ export function ModalHost() {
       return <GroupPickerModal channelId={modal.channelId} preselect={modal.preselect} />;
     case 'folder':
       return <FolderModal folderId={modal.folderId} />;
+    case 'attachment':
+      return <AttachmentViewer items={modal.items} index={modal.index} />;
   }
 }
 
@@ -279,16 +282,18 @@ export function Modal({
   title,
   subtitle,
   wide,
+  className,
   children,
 }: {
   title: string;
   subtitle?: string;
   wide?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeModal()}>
-      <div className={cls('modal', wide && 'wide')} role="dialog" aria-modal aria-label={title}>
+      <div className={cls('modal', wide && 'wide', className)} role="dialog" aria-modal aria-label={title}>
         <button className="icon-btn modal-close" onClick={closeModal} aria-label="Fechar">
           <X size={20} />
         </button>

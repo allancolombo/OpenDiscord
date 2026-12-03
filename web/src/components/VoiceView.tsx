@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import {
   HeadphoneOff,
@@ -409,52 +410,102 @@ function SelfStreamInfo() {
   const quality = useVoice((s) => s.quality);
   const preset = presetById(quality);
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0 });
-  const ref = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // O menu sai do quadro (portal no #root): dentro dele ficava preso no empilhamento do quadro
+  // (os outros quadros passavam por cima) e deslocado pelo `container-type` do palco.
+  // Continua dentro do #root para acompanhar a escala da interface (I4).
+  // Abaixo do botão; se não couber, acima. Sempre dentro da tela.
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos(null);
+      return;
+    }
+    const btn = btnRef.current;
+    const menu = menuRef.current;
+    if (!btn || !menu) return;
+    // Com a escala da interface, as medidas vêm em pixels da tela; o `top/left` do menu, em pixels da interface.
+    const z = uiZoom();
+    const a = btn.getBoundingClientRect();
+    const m = menu.getBoundingClientRect();
+    const w = m.width / z;
+    const h = m.height / z;
+    const vw = window.innerWidth / z;
+    const vh = window.innerHeight / z;
+    const below = a.bottom / z + 6;
+    const top = below + h + 8 <= vh ? below : Math.max(8, a.top / z - h - 6);
+    const left = Math.max(8, Math.min(a.left / z, vw - w - 8));
+    setPos({ top, left });
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
-    const close = (e: globalThis.MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    const inside = (t: EventTarget | null) =>
+      t instanceof Node && (!!btnRef.current?.contains(t) || !!menuRef.current?.contains(t));
+    const onDown = (e: Event) => {
+      if (!inside(e.target)) setOpen(false);
     };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const onScroll = (e: Event) => {
+      if (!inside(e.target)) setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    document.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('scroll', onScroll, true);
+    };
   }, [open]);
+
   return (
-    <span className="stream-quality" ref={ref} onClick={(e) => e.stopPropagation()}>
+    // Os cliques no menu (portal) ainda sobem pela árvore do React até aqui: não destacam o quadro.
+    <span className="stream-quality" onClick={(e) => e.stopPropagation()}>
       <button
+        ref={btnRef}
         className="stream-stats as-btn"
-        onClick={(e) => {
-          // O quadro corta o que passa da borda: o menu fica fixo na tela, abaixo do botão.
-          const r = e.currentTarget.getBoundingClientRect();
-          const z = uiZoom();
-          setPos({ top: r.bottom / z + 6, left: Math.min(r.left / z, window.innerWidth / z - 270) });
-          setOpen((o) => !o);
-        }}
+        onClick={() => setOpen((o) => !o)}
         aria-label="Mudar a qualidade da transmissão"
+        aria-haspopup="menu"
         aria-expanded={open}
         title="Mudar a qualidade da transmissão"
       >
         {preset.label} · {preset.height}p{preset.fps} <ChevronDown size={12} />
       </button>
-      {open && (
-        <div className="stream-quality-menu" role="menu" style={{ top: pos.top, left: pos.left }}>
-          {STREAM_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              role="menuitemradio"
-              aria-checked={p.id === quality}
-              className={cls(p.id === quality && 'active')}
-              onClick={() => {
-                void setStreamQuality(p.id);
-                setOpen(false);
-              }}
-            >
-              <strong>{p.label}</strong>
-              <small>{p.detail}</small>
-            </button>
-          ))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="stream-quality-menu"
+            role="menu"
+            style={pos ?? { top: 0, left: 0, visibility: 'hidden' }}
+          >
+            {STREAM_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                role="menuitemradio"
+                aria-checked={p.id === quality}
+                className={cls(p.id === quality && 'active')}
+                onClick={() => {
+                  void setStreamQuality(p.id);
+                  setOpen(false);
+                }}
+              >
+                <strong>{p.label}</strong>
+                <small>{p.detail}</small>
+              </button>
+            ))}
+          </div>,
+          document.getElementById('root') ?? document.body,
+        )}
     </span>
   );
 }

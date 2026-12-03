@@ -6,7 +6,10 @@ import {
   CornerUpLeft,
   Download,
   Eraser,
+  Eye,
   File as FileIcon,
+  FileCode,
+  FileText,
   Hash,
   LoaderCircle,
   Paperclip,
@@ -78,6 +81,7 @@ import { InboxButton } from './Inbox';
 import { DmAvatar, GroupHeaderButtons, GroupTitle } from './Groups';
 import { reactionKey, toPlainText } from '../markdown';
 import { EmojiPicker } from '../emoji/EmojiPicker';
+import { openAttachmentViewer, previewKind } from './AttachmentViewer';
 import {
   emojiDataSync,
   getSkinTone,
@@ -870,13 +874,27 @@ function Attachments({ items, onRemove }: { items: Attachment[]; onRemove?: (a: 
         <Trash size={14} />
       </button>
     );
+  // Visualizador: na ordem em que aparecem (imagens primeiro), dá para passar de um para outro.
+  const ordered = [...images, ...others];
   return (
     <div className="attachments">
       {images.length > 0 && (
         <div className={cls('attachment-images', images.length > 1 && 'grid')}>
           {images.map((a) => (
             <div key={a.id} className="attachment-wrap">
-              <a className="attachment-image" href={a.url} target="_blank" rel="noopener noreferrer" title={a.filename}>
+              <a
+                className="attachment-image"
+                href={a.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Visualizar ${a.filename}`}
+                onClick={(e) => {
+                  // Ctrl/Shift/botão do meio continuam abrindo em outra aba.
+                  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  openAttachmentViewer(ordered, a);
+                }}
+              >
                 <img src={a.url} alt={a.filename} loading="lazy" />
               </a>
               {remove(a)}
@@ -893,13 +911,30 @@ function Attachments({ items, onRemove }: { items: Attachment[]; onRemove?: (a: 
         ) : (
           <div key={a.id} className={cls('attachment-file attachment-wrap', AUDIO_MIME.test(a.mime) && 'audio')}>
             <div className="attachment-file-row">
-              <FileIcon size={30} className="attachment-file-icon" />
+              {previewKind(a) === 'pdf' ? (
+                <FileText size={30} className="attachment-file-icon" />
+              ) : previewKind(a) === 'text' ? (
+                <FileCode size={30} className="attachment-file-icon" />
+              ) : (
+                <FileIcon size={30} className="attachment-file-icon" />
+              )}
               <div className="attachment-file-info">
-                <a href={a.url} download={a.filename} className="truncate">
-                  {a.filename}
-                </a>
+                {previewKind(a) ? (
+                  <button type="button" className="attachment-file-name truncate" onClick={() => openAttachmentViewer(ordered, a)} title={`Visualizar ${a.filename}`}>
+                    {a.filename}
+                  </button>
+                ) : (
+                  <a href={a.url} download={a.filename} className="truncate">
+                    {a.filename}
+                  </a>
+                )}
                 <span className="dim">{formatBytes(a.size)}</span>
               </div>
+              {previewKind(a) && (
+                <button type="button" className="btn ghost sm attachment-view" onClick={() => openAttachmentViewer(ordered, a)} aria-label={`Visualizar ${a.filename}`}>
+                  <Eye size={15} /> Visualizar
+                </button>
+              )}
               <a className="icon-btn xs" href={a.url} download={a.filename} title="Baixar" aria-label={`Baixar ${a.filename}`}>
                 <Download size={18} />
               </a>
