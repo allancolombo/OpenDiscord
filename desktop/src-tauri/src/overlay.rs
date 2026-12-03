@@ -10,12 +10,15 @@
 use std::{
     borrow::Cow,
     path::PathBuf,
-    sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
+        Mutex,
+    },
     time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{http, menu::CheckMenuItem, AppHandle, LogicalSize, Manager, Runtime, UriSchemeContext, WebviewUrl, WebviewWindowBuilder};
+use tauri::{http, menu::CheckMenuItem, webview::PageLoadEvent, AppHandle, LogicalSize, Manager, Runtime, UriSchemeContext, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 use windows::{
     core::PWSTR,
@@ -43,6 +46,12 @@ pub const SIZES: [u32; 4] = [24, 36, 48, 72];
 const DEFAULT_SIZE: u32 = 48;
 /// Folga em volta do ícone para a sombra (a janela tem o ícone + 2 × MARGIN de lado).
 const MARGIN: u32 = 4;
+
+/// Lista de quem está na chamada, embaixo do ícone (estilo Discord).
+const LIST_WIDTH: u32 = 210;
+const ROW: u32 = 32;
+/// Mais que isso vira uma linha "+N".
+const MAX_ROWS: usize = 8;
 
 /// Distância da borda do monitor, em pixels.
 const EDGE: i32 = 12;
@@ -130,6 +139,40 @@ pub struct Settings {
     pub position: Position,
 }
 
+/// Uma pessoa na chamada, como a página do servidor manda (set_overlay_call).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallMember {
+    pub name: String,
+    /// URL absoluta da foto (ou nada: mostra as iniciais na cor do perfil).
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub speaking: bool,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub deafened: bool,
+}
+
+/// A chamada em que o usuário está agora (nenhuma = só o ícone).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Call {
+    #[serde(default)]
+    pub channel: String,
+    pub members: Vec<CallMember>,
+}
+
+static CALL: Mutex<Option<Call>> = Mutex::new(None);
+/// Linhas da lista que a janela tem agora (para só redimensionar quando muda).
+static ROWS: AtomicU32 = AtomicU32::new(0);
+
+fn rows_for(call: Option<&Call>) -> u32 {
+    let n = call.map_or(0, |c| c.members.len());
+    (if n > MAX_ROWS { MAX_ROWS + 1 } else { n }) as u32
+}
+
 /// Item "Ícone flutuante nos jogos" da bandeja, para acompanhar mudanças feitas nas configurações.
 pub struct TrayItem<R: Runtime>(pub CheckMenuItem<R>);
 
@@ -157,21 +200,68 @@ const SHELL_CLASSES: &[&str] = &[
     "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "ApplicationFrameWindow",
 ];
 
-/// O ícone ocupa a janela inteira menos a folga da sombra, então serve para todos os tamanhos.
+/// O ícone fica no canto de cima (esquerdo ou direito, conforme a posição) e, durante uma
+/// chamada, a lista de quem está nela vem embaixo: foto, nome e o anel verde enquanto a pessoa fala.
+/// O app manda o estado com `render(call, right)` (ver `push`).
 /// Fundo e fone iguais ao logo do app (web/src/components/Logo.tsx e .rail-logo).
 const PAGE: &str = r##"<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Concord</title><style>
-html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
-a{position:absolute;inset:4px;display:grid;place-items:center;border-radius:28%;background:#10b4af;color:#fff;
-  box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.55);opacity:.72;transition:opacity .15s,transform .15s}
-a:hover{opacity:1;transform:scale(1.05)}
-svg{width:62%;height:auto;pointer-events:none}
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;
+  font:600 13px/1.2 "Segoe UI",system-ui,sans-serif}
+#icon{position:absolute;top:4px;left:4px;width:var(--s);height:var(--s);display:grid;place-items:center;border-radius:28%;
+  background:#10b4af;color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.55);opacity:.72;
+  transition:opacity .15s,transform .15s}
+body.right #icon{left:auto;right:4px}
+#icon:hover{opacity:1;transform:scale(1.05)}
+#icon svg{width:62%;height:auto;pointer-events:none}
+#list{position:absolute;left:4px;top:calc(var(--s) + 8px);display:flex;flex-direction:column;gap:4px;align-items:flex-start;
+  text-decoration:none}
+body.right #list{left:auto;right:4px;align-items:flex-end}
+.m{display:flex;align-items:center;gap:7px;height:28px;max-width:200px;padding:0 9px 0 2px;border-radius:15px;
+  background:rgba(17,18,22,.72);color:#dfe1e5;opacity:.78;transition:opacity .12s}
+body.right .m{flex-direction:row-reverse;padding:0 2px 0 9px}
+.m.on{opacity:1;color:#fff}
+.av{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#5865f2 center/cover;
+  color:#fff;font-size:10px;font-weight:700;box-shadow:0 0 0 2px transparent;transition:box-shadow .08s}
+.m.on .av{box-shadow:0 0 0 2px #23a55a}
+.n{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+.x{flex:none;width:14px;height:14px;color:#f23f43}
+.more{padding:0 10px;color:#b5bac1}
 </style></head>
-<body oncontextmenu="return false"><a href="/open" title="Abrir o Concord" draggable="false"><svg viewBox="288 396 959 755" aria-hidden="true">
+<body oncontextmenu="return false"><a id="icon" href="/open" title="Abrir o Concord" draggable="false"><svg viewBox="288 396 959 755" aria-hidden="true">
 <path d="M456 786a312 312 0 0 1 624 0" fill="none" stroke="currentColor" stroke-width="154"/>
 <rect x="288" y="668" width="335" height="483" rx="140" fill="currentColor"/>
 <rect x="912" y="668" width="335" height="483" rx="140" fill="currentColor"/>
-<circle cx="1079.5" cy="908.5" r="43" fill="#10b4af"/></svg></a></body></html>"##;
+<circle cx="1079.5" cy="908.5" r="43" fill="#10b4af"/></svg></a><a id="list" href="/open" draggable="false"></a>
+<script>
+const MAX=__MAX__;
+const MIC='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 11.6 5.3M12 18v3M3 3l18 18"/></svg>';
+const HEAD='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 14.5-7.1M21 12v6M3 18a2 2 0 0 0 2 2h1v-6H3zM21 18a2 2 0 0 1-2 2h-1v-6h3zM3 3l18 18"/></svg>';
+function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?'}
+function row(p){
+  const d=document.createElement('div');d.className='m'+(p.speaking?' on':'');
+  const av=document.createElement('span');av.className='av';
+  if(p.avatar)av.style.backgroundImage='url("'+encodeURI(p.avatar).replace(/"/g,'%22')+'")';else av.textContent=initials(p.name);
+  if(p.color)av.style.backgroundColor=p.color;
+  const n=document.createElement('span');n.className='n';n.textContent=p.name;
+  d.append(av,n);
+  if(p.deafened)d.insertAdjacentHTML('beforeend',HEAD);else if(p.muted)d.insertAdjacentHTML('beforeend',MIC);
+  return d;
+}
+window.render=function(call,right){
+  document.body.classList.toggle('right',!!right);
+  const list=document.getElementById('list');list.replaceChildren();
+  if(!call)return;
+  list.title=call.channel?'Chamada em '+call.channel:'';
+  const ms=call.members.length>MAX+1?call.members.slice(0,MAX):call.members;
+  for(const p of ms)list.append(row(p));
+  if(ms.length<call.members.length){const d=document.createElement('div');d.className='m more';d.textContent='+'+(call.members.length-ms.length);list.append(d)}
+};
+</script></body></html>"##;
+
+fn page() -> String {
+    PAGE.replace("__MAX__", &MAX_ROWS.to_string())
+}
 
 /// Página da bolinha (registrada no Builder com `register_uri_scheme_protocol`).
 pub fn serve<R: Runtime>(_ctx: UriSchemeContext<'_, R>, request: http::Request<Vec<u8>>) -> http::Response<Cow<'static, [u8]>> {
@@ -179,7 +269,7 @@ pub fn serve<R: Runtime>(_ctx: UriSchemeContext<'_, R>, request: http::Request<V
     http::Response::builder()
         .header("Content-Type", "text/html; charset=utf-8")
         .header("Cache-Control", "no-store")
-        .body(Cow::Borrowed(PAGE.as_bytes()))
+        .body(Cow::Owned(page().into_bytes()))
         .expect("resposta da bolinha")
 }
 
@@ -225,8 +315,9 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, wanted: Settings) -> Settings {
     // A próxima leitura do jogo (até 1,5 s) já posiciona no lugar novo.
     POSITION.store(s.position as u8, Ordering::Relaxed);
     if resized {
-        resize(app, s.size);
+        resize(app);
     }
+    push(app);
     if let Some(item) = app.try_state::<TrayItem<R>>() {
         let _ = item.0.set_checked(s.enabled);
     }
@@ -244,6 +335,27 @@ pub fn overlay_settings() -> Settings {
     settings()
 }
 
+/// A página do servidor avisa quem está na chamada (e quem fala) a cada mudança; `None` = saiu.
+#[tauri::command]
+pub fn set_overlay_call<R: Runtime>(app: AppHandle<R>, call: Option<Call>) {
+    let call = call.filter(|c| !c.members.is_empty());
+    let rows = rows_for(call.as_ref());
+    *CALL.lock().unwrap_or_else(|e| e.into_inner()) = call;
+    if ROWS.swap(rows, Ordering::Relaxed) != rows {
+        resize(&app);
+    }
+    push(&app);
+}
+
+/// Manda o estado atual para a página da bolinha.
+fn push<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window(LABEL) else { return };
+    let call = CALL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let json = serde_json::to_string(&call).unwrap_or_else(|_| "null".into());
+    let right = matches!(Position::load(), Position::TopRight | Position::Right | Position::BottomRight);
+    let _ = window.eval(format!("window.render&&window.render({json},{right})"));
+}
+
 #[tauri::command]
 pub fn set_overlay_settings<R: Runtime>(app: AppHandle<R>, settings: Settings) -> Settings {
     apply(&app, settings)
@@ -253,12 +365,23 @@ fn window_side(size: u32) -> f64 {
     f64::from(size + 2 * MARGIN)
 }
 
+/// Janela: só o ícone, ou o ícone com a lista da chamada embaixo (`rows` linhas).
+fn window_size(size: u32, rows: u32) -> (f64, f64) {
+    let side = size + 2 * MARGIN;
+    if rows == 0 {
+        return (f64::from(side), f64::from(side));
+    }
+    (f64::from(side.max(LIST_WIDTH)), f64::from(side + 4 + rows * ROW))
+}
+
 /// Mínimo e máximo iguais ao tamanho: sem eles o Windows alarga a janela para 136 px.
-fn resize<R: Runtime>(app: &AppHandle<R>, size: u32) {
+fn resize<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
-    let side = LogicalSize::new(window_side(size), window_side(size));
-    // Abre o máximo antes, para poder crescer; depois trava de novo.
-    let _ = window.set_max_size(Some(LogicalSize::new(200.0, 200.0)));
+    let (w, h) = window_size(SIZE.load(Ordering::Relaxed), ROWS.load(Ordering::Relaxed));
+    let side = LogicalSize::new(w, h);
+    // Abre o mínimo e o máximo antes, para poder crescer ou encolher; depois trava de novo.
+    let _ = window.set_min_size(None::<LogicalSize<f64>>);
+    let _ = window.set_max_size(Some(LogicalSize::new(1000.0, 1000.0)));
     let _ = window.set_min_size(Some(side));
     let _ = window.set_size(side);
     let _ = window.set_max_size(Some(side));
@@ -285,6 +408,12 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
         .visible(false)
         // Todas as janelas usam o mesmo WebView2: os argumentos precisam ser iguais aos da principal.
         .additional_browser_args(browser_args)
+        // Recarregou a página (ou acabou de abrir): manda quem está na chamada.
+        .on_page_load(|window, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                push(window.app_handle());
+            }
+        })
         .on_navigation(move |url| {
             if url.path() == "/open" {
                 open_main(&open_app);

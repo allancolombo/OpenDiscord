@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Download, Monitor, X } from 'lucide-react';
 import { readLocal, writeLocal } from '../util';
+import { useApp } from '../state';
+import { useVoice } from '../voice/store';
 
 /**
  * Convite para baixar o app desktop: só no navegador do Windows (nunca dentro do próprio app),
@@ -131,3 +133,65 @@ export const desktopOverlay = {
   get: () => desktopInvoke<OverlaySettings>('overlay_settings').then((s) => ({ ...s, position: s.position ?? 'left' })),
   set: (settings: OverlaySettings) => desktopInvoke<OverlaySettings>('set_overlay_settings', { settings }),
 };
+
+// ---------------------------------------------------------------------------
+// Chamada no ícone flutuante: quem está na chamada e quem fala (estilo Discord)
+// ---------------------------------------------------------------------------
+
+type OverlayCall = {
+  channel: string;
+  members: { name: string; avatar: string | null; color: string | null; speaking: boolean; muted: boolean; deafened: boolean }[];
+};
+
+function currentCall(): OverlayCall | null {
+  const v = useVoice.getState();
+  if (v.status !== 'connected' || !v.serverId || !v.channelId) return null;
+  const d = useApp.getState().details[v.serverId];
+  const list = d?.voice[v.channelId] ?? [];
+  if (!list.length) return null;
+  const members = new Map(d!.members.map((m) => [m.id, m]));
+  const abs = (u: string | null | undefined) => (u ? new URL(u, location.origin).href : null);
+  return {
+    channel: d!.channels.find((c) => c.id === v.channelId)?.name ?? '',
+    members: list.map((p) => {
+      const m = members.get(p.userId);
+      return {
+        name: m?.displayName ?? 'Usuário',
+        avatar: abs(m?.avatarUrl),
+        color: m?.avatarColor ?? null,
+        speaking: !!v.speaking[p.socketId],
+        muted: p.muted || p.serverMuted,
+        deafened: p.deafened || p.serverDeafened,
+      };
+    }),
+  };
+}
+
+/** Só no app desktop: manda a chamada atual para o ícone flutuante a cada mudança. Devolve o "parar". */
+export function syncOverlayCall(): () => void {
+  if (!isDesktopApp()) return () => {};
+  let last = '';
+  let pending = false;
+  const send = () => {
+    pending = false;
+    const call = currentCall();
+    const json = JSON.stringify(call);
+    if (json === last) return;
+    last = json;
+    // Versões antigas do app não têm o comando: ignora.
+    desktopInvoke('set_overlay_call', { call }).catch(() => {});
+  };
+  const schedule = () => {
+    if (pending) return;
+    pending = true;
+    queueMicrotask(send);
+  };
+  const offVoice = useVoice.subscribe(schedule);
+  const offApp = useApp.subscribe(schedule);
+  schedule();
+  return () => {
+    offVoice();
+    offApp();
+    desktopInvoke('set_overlay_call', { call: null }).catch(() => {});
+  };
+}

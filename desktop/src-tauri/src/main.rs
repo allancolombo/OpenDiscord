@@ -173,7 +173,7 @@ fn main() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call]);
 
     builder
         .setup(|app| {
@@ -187,7 +187,8 @@ fn main() {
                     .local(false)
                     .window(MAIN)
                     .permission("allow-overlay-settings")
-                    .permission("allow-set-overlay-settings"),
+                    .permission("allow-set-overlay-settings")
+                    .permission("allow-set-overlay-call"),
             )?;
             #[cfg(windows)]
             overlay::load_setting(handle);
