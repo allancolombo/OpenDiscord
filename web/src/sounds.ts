@@ -1,7 +1,7 @@
 /**
- * Sons do app, sintetizados na hora com Web Audio (nenhum arquivo de áudio).
- * Cada evento tem um timbre próprio e curto, no espírito dos avisos sonoros de
- * apps de chamada: entrar/sair, mutar, ensurdecer, transmissão e mensagem.
+ * Sons do app. Entrar e sair da chamada (você ou outra pessoa) tocam os áudios de
+ * public/sounds; os demais são sintetizados na hora com Web Audio, cada um com um
+ * timbre próprio e curto: mutar, ensurdecer, transmissão e mensagem.
  */
 import { create } from 'zustand';
 import { readLocal, writeLocal } from './util';
@@ -168,14 +168,64 @@ const SOUNDS: Record<SoundId, Note[]> = {
   ],
 };
 
+/** Sons que vêm de arquivo (em vez das notas sintetizadas acima). */
+const SAMPLES: Partial<Record<SoundId, string>> = {
+  join: '/sounds/entrada.mp3',
+  peerJoin: '/sounds/entrada.mp3',
+  leave: '/sounds/saida.mp3',
+  peerLeave: '/sounds/saida.mp3',
+};
+
+const buffers = new Map<string, Promise<AudioBuffer | null>>();
+
+function sample(ac: AudioContext, url: string): Promise<AudioBuffer | null> {
+  let p = buffers.get(url);
+  if (!p) {
+    p = fetch(url)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((data) => ac.decodeAudioData(data))
+      .catch(() => {
+        buffers.delete(url); // tenta de novo na próxima vez
+        return null;
+      });
+    buffers.set(url, p);
+  }
+  return p;
+}
+
+/** Baixa os áudios antes do primeiro uso, para o som de entrar não atrasar. */
+export function preloadSounds() {
+  const ac = audio();
+  if (ac) for (const url of new Set(Object.values(SAMPLES))) void sample(ac, url!);
+}
+
+function playSample(ac: AudioContext, id: SoundId, url: string, volume: number) {
+  void sample(ac, url).then((buffer) => {
+    if (!buffer) return playSynth(ac, id, volume); // arquivo indisponível: usa o som antigo
+    const src = ac.createBufferSource();
+    const gain = ac.createGain();
+    src.buffer = buffer;
+    gain.gain.value = volume * 0.5; // os arquivos são mais altos que as notas sintetizadas
+    src.connect(gain).connect(ac.destination);
+    src.onended = () => gain.disconnect();
+    src.start();
+  });
+}
+
 export function playSound(id: SoundId, opts: { force?: boolean } = {}) {
   const settings = useSounds.getState();
   if (!opts.force && (!settings.enabled || !settings.categories[CATEGORY_OF[id]])) return;
   const ac = audio();
   if (!ac || settings.volume <= 0) return;
+  const url = SAMPLES[id];
+  if (url) return playSample(ac, id, url, settings.volume);
+  playSynth(ac, id, settings.volume);
+}
+
+function playSynth(ac: AudioContext, id: SoundId, volume: number) {
 
   const master = ac.createGain();
-  master.gain.value = settings.volume * 0.35;
+  master.gain.value = volume * 0.35;
   master.connect(ac.destination);
   const t0 = ac.currentTime + 0.01;
   let end = 0;
