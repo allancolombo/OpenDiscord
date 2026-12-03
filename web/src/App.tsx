@@ -19,7 +19,7 @@ import { showPane, useMobileNavigation } from './mobile';
 import { cls } from './util';
 import { installShortcuts } from './shortcuts';
 import { ScreenReaderAnnouncer } from './components/AppearanceModal';
-import { DesktopAppBar } from './components/DesktopApp';
+import { DesktopAppBar, syncOverlayCall } from './components/DesktopApp';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -64,6 +64,7 @@ export function App() {
 function Shell() {
   // I3: atalhos de teclado (Ctrl+K, Alt+setas...).
   useEffect(() => installShortcuts(), []);
+  useEffect(() => syncOverlayCall(), []);
   const activeServerId = useApp((s) => s.activeServerId);
   const details = useApp((s) => (activeServerId ? s.details[activeServerId] : undefined));
   const channelId = useApp((s) => (activeServerId ? s.activeChannelByServer[activeServerId] : undefined));
