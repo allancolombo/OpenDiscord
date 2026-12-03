@@ -39,6 +39,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-deep-link = "2"
 
 [target.'cfg(windows)'.dependencies]
+wasapi = "0.28"
 webview2-com = "0.39"
 # Win32: detectar jogo em tela cheia e mostrar o ícone flutuante sem roubar o foco.
 windows = { version = "0.62", features = [

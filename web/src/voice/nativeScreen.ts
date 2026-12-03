@@ -1,16 +1,18 @@
 /**
  * Transmissão de tela pelo app desktop (captura nativa em Rust, sem a barra "está compartilhando
  * sua tela" do navegador). O app manda cada quadro em JPEG por um WebSocket local; aqui eles viram
- * uma trilha de vídeo normal, que segue para a chamada como a do getDisplayMedia.
+ * uma trilha de vídeo normal. O áudio PCM vem por outro WebSocket e também segue na chamada.
  */
 import { desktopInvoke, isDesktopApp } from '../components/DesktopApp';
 import { openScreenPicker, type CaptureSource } from '../components/ScreenPicker';
+import { startNativeAudio, type NativeAudio } from './nativeAudio';
 
 type Source = CaptureSource;
-interface Started { url: string; width: number; height: number }
+interface Started { url: string; width: number; height: number; audio_url?: string | null; audio_error?: string | null }
 
 export interface NativeScreen {
   track: MediaStreamTrack;
+  audioTrack: MediaStreamTrack | null;
   stop: () => void;
 }
 
@@ -39,6 +41,7 @@ export async function startNativeScreen(
   source: Source,
   opts: { maxWidth: number; maxHeight: number; fps: number },
   onEnded: () => void,
+  onAudioError: () => void,
 ): Promise<NativeScreen> {
   const started = await desktopInvoke<Started>('capture_start', {
     args: { sourceId: source.id, maxWidth: opts.maxWidth, maxHeight: opts.maxHeight, fps: opts.fps },
@@ -72,9 +75,12 @@ export async function startNativeScreen(
   }
 
   let ended = false;
+  let ready = false;
+  let audio: NativeAudio | null = null;
   const finish = () => {
     if (ended) return;
     ended = true;
+    audio?.stop();
     try {
       ws.close();
     } catch {
@@ -111,15 +117,40 @@ export async function startNativeScreen(
     else void pump(e.data as ArrayBuffer);
   };
 
-  await new Promise<void>((resolve, reject) => {
-    ws.onopen = () => resolve();
-    ws.onerror = () => reject(new Error('Não foi possível ligar a captura da tela.'));
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => fail(), 8000);
+      const fail = () => {
+        window.clearTimeout(timeout);
+        reject(new Error('Não foi possível ligar a captura da tela.'));
+      };
+      ws.onopen = () => { window.clearTimeout(timeout); resolve(); };
+      ws.onerror = fail;
+      ws.onclose = fail;
+    });
+  } catch (error) {
+    finish();
+    throw error;
+  }
   ws.onerror = null;
   ws.onclose = () => {
     if (ended) return;
     finish();
-    onEnded();
+    if (ready) onEnded();
   };
-  return { track, stop: finish };
+  if (started.audio_url) {
+    try {
+      audio = await startNativeAudio(started.audio_url, onAudioError);
+      if (ended) audio.stop();
+    } catch (error) {
+      console.warn('[tela] áudio', error);
+      if (!ended) onAudioError();
+    }
+  } else {
+    console.warn('[tela] áudio indisponível', started.audio_error ?? 'Atualize o aplicativo desktop.');
+    onAudioError();
+  }
+  if (ended) throw new Error('A captura foi encerrada durante a inicialização.');
+  ready = true;
+  return { track, audioTrack: audio?.track ?? null, stop: finish };
 }
