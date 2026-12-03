@@ -6,6 +6,7 @@ import type { Message } from '../types';
 import { cls, errorMessage, formatDateTime } from '../util';
 import { Avatar } from './Avatar';
 import { MentionContext, RichText } from './Markdown';
+import { matchesShortcut } from '../shortcuts';
 
 const FILTERS_KEY = 'od:inbox-filters';
 
@@ -22,7 +23,7 @@ export function InboxButton() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'i') {
+      if (matchesShortcut(e, 'mentions')) {
         e.preventDefault();
         setOpen((o) => !o);
       }

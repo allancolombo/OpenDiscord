@@ -11,6 +11,7 @@ import { useApp } from '../state';
 import type { Message, ServerDetails } from '../types';
 import { cls, errorMessage, formatDateTime } from '../util';
 import { Avatar } from './Avatar';
+import { matchesShortcut } from '../shortcuts';
 
 const strip = (s: string) =>
   s
@@ -53,7 +54,7 @@ export function SearchBox({ details }: { details: ServerDetails }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      if (matchesShortcut(e, 'search')) {
         e.preventDefault();
         inputRef.current?.focus();
       }
