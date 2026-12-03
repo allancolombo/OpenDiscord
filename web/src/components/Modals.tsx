@@ -280,12 +280,14 @@ function ChannelTopicModal({ serverId, channelId }: { serverId: string; channelI
 
 export function Modal({
   title,
+  hideTitle = false,
   subtitle,
   wide,
   className,
   children,
 }: {
   title: string;
+  hideTitle?: boolean;
   subtitle?: string;
   wide?: boolean;
   className?: string;
@@ -297,7 +299,7 @@ export function Modal({
         <button className="icon-btn modal-close" onClick={closeModal} aria-label="Fechar">
           <X size={20} />
         </button>
-        <h2>{title}</h2>
+        <h2 className={hideTitle ? 'sr-only' : undefined}>{title}</h2>
         {subtitle && <p className="modal-subtitle">{subtitle}</p>}
         {children}
       </div>
