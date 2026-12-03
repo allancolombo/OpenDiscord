@@ -180,7 +180,7 @@ fn main() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, overlay::idle_ms, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop]);
 
     builder
         .setup(|app| {
@@ -202,6 +202,7 @@ fn main() {
                     .permission("allow-set-global-keys")
                     .permission("allow-current-game")
                     .permission("allow-idle-ms")
+                    .permission("allow-idle-state")
                     .permission("allow-capture-sources")
                     .permission("allow-capture-start")
                     .permission("allow-capture-stop"),

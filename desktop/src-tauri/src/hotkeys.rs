@@ -229,8 +229,18 @@ fn handle(input: Input, is_down: bool) {
     }
 }
 
+/// Último toque em tecla ou mouse visto pelos ganchos (ms desde 1970). Alguns jogos em tela cheia
+/// não atualizam o "último uso" do Windows; os ganchos veem a entrada mesmo assim.
+pub static LAST_INPUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn touch() {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    LAST_INPUT.store(now, std::sync::atomic::Ordering::Relaxed);
+}
+
 unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        touch();
         let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
         let msg = wparam.0 as u32;
         let vk = info.vkCode as u16;
@@ -260,6 +270,7 @@ fn handle_key(vk: u16, is_down: bool) {
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        touch();
         let msg = wparam.0 as u32;
         if msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP {
             let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);

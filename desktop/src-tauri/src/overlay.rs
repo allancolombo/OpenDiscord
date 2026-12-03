@@ -198,13 +198,55 @@ pub fn current_game() -> Option<Game> {
 pub fn idle_ms() -> u64 {
     use windows::Win32::System::SystemInformation::GetTickCount;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    unsafe {
+    let system = unsafe {
         let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-        if !GetLastInputInfo(&mut info).as_bool() {
-            return 0;
+        if GetLastInputInfo(&mut info).as_bool() {
+            GetTickCount().wrapping_sub(info.dwTime) as u64
+        } else {
+            u64::MAX
         }
-        GetTickCount().wrapping_sub(info.dwTime) as u64
+    };
+    let hook = match crate::hotkeys::LAST_INPUT.load(Ordering::Relaxed) {
+        0 => u64::MAX,
+        t => now_ms().saturating_sub(t),
+    };
+    // Vale o mais recente dos dois.
+    let idle = system.min(hook);
+    if idle == u64::MAX { 0 } else { idle }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Ausente agora? Conferido aqui no laço da detecção de jogo (nunca é desacelerado, ao
+/// contrário dos timers da página com a janela escondida) e avisado em `window.__concordIdle`.
+static AWAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn afk_limit_ms() -> u64 {
+    // Servidor local (desenvolvimento): 1 min. Produção (https): 5 min.
+    if crate::server_url().scheme() == "https" { 5 * 60_000 } else { 60_000 }
+}
+
+fn check_idle() {
+    let playing = GAME.lock().map(|g| g.is_some()).unwrap_or(false);
+    let idle = idle_ms();
+    let away = playing && idle >= afk_limit_ms();
+    if AWAY.swap(away, Ordering::SeqCst) == away {
+        return;
     }
+    if let Some(notify) = IDLE_NOTIFY.get() {
+        notify(away, now_ms().saturating_sub(idle));
+    }
+}
+
+type IdleNotify = Box<dyn Fn(bool, u64) + Send + Sync>;
+static IDLE_NOTIFY: std::sync::OnceLock<IdleNotify> = std::sync::OnceLock::new();
+
+/// A página pergunta ao carregar se a pessoa já está ausente.
+#[tauri::command]
+pub fn idle_state() -> Option<u64> {
+    AWAY.load(Ordering::SeqCst).then(|| now_ms().saturating_sub(idle_ms()))
 }
 
 type GameNotify = Box<dyn Fn(Option<&Game>) + Send + Sync>;
@@ -476,6 +518,12 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
             let _ = main.eval(format!("window.__concordGame&&window.__concordGame({json})"));
         }
     }));
+    let idle_app = app.clone();
+    let _ = IDLE_NOTIFY.set(Box::new(move |away, at| {
+        if let Some(main) = idle_app.get_webview_window(crate::MAIN) {
+            let _ = main.eval(format!("window.__concordIdle&&window.__concordIdle({away},{at})"));
+        }
+    }));
     let side = window_side(SIZE.load(Ordering::Relaxed));
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::CustomProtocol(Url::parse(&format!("{SCHEME}://localhost/")).expect("url da bolinha")))
         .title("Concord: ícone flutuante")
@@ -535,6 +583,7 @@ fn watch(bubble: HWND) {
     let demo = false;
     loop {
         std::thread::sleep(Duration::from_millis(1500));
+        check_idle();
         let found = if demo { None } else { foreground_game() };
         // "Jogando": o jogo continua valendo enquanto o processo existir (mesmo com Alt+Tab).
         match &found {
