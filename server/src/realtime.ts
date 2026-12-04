@@ -87,6 +87,9 @@ interface ActivitySession {
   /** página inicial e ícone do jogo (caminhos dentro de /api/activities/files/<gameId>/) */
   entry: string;
   icon: string | null;
+  /** jogo por link: o site; embed=false quando o site não deixa ser aberto dentro de outro */
+  url: string | null;
+  embed: boolean;
   startedBy: string;
   startedAt: number;
   hostSocketId: string;
@@ -661,6 +664,8 @@ const activityView = (s: ActivitySession | undefined) =>
         name: s.name,
         entry: s.entry,
         icon: s.icon,
+        url: s.url,
+        embed: s.embed,
         startedBy: s.startedBy,
         startedAt: s.startedAt,
         hostSocketId: s.hostSocketId,
@@ -1200,6 +1205,8 @@ async function handleConnection(socket: Socket) {
           name: game.name,
           entry: game.entry,
           icon: game.icon,
+          url: game.url,
+          embed: game.embed,
           startedBy: userId,
           startedAt: Date.now(),
           hostSocketId: socket.id,

@@ -1,20 +1,36 @@
 /**
  * Atividades (jogos web na chamada): o quadro do jogo no palco, o próprio jogo (um
  * <iframe> isolado que fica na raiz do app e segue o quadro, para não recarregar) e a
- * janela para escolher, abrir, enviar e apagar jogos.
+ * janela para escolher, abrir, enviar, adicionar por link e apagar jogos.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
-import { ArrowUpLeft, Crown, Gamepad2, LoaderCircle, LogOut, Maximize2, Minimize2, Square, Trash, Upload, Users } from 'lucide-react';
+import {
+  ArrowUpLeft,
+  Crown,
+  ExternalLink,
+  Gamepad2,
+  Globe,
+  Link2,
+  LoaderCircle,
+  LogOut,
+  Maximize2,
+  Minimize2,
+  Square,
+  Trash,
+  Upload,
+  Users,
+} from 'lucide-react';
 import { openDm, selectChannel } from '../actions';
 import { uiZoom } from '../appearance';
 import { can, Perm, useAccess } from '../permissions';
-import { DM_SERVER, closeModal, useApp } from '../state';
+import { DM_SERVER, closeModal, toast, useApp } from '../state';
 import type { Member } from '../types';
 import { cls, errorMessage, formatBytes } from '../util';
 import {
   ACTIVITY_TILE,
+  addLinkGame,
   bindActivityFrame,
   canStopActivity,
   deleteGame,
@@ -22,10 +38,14 @@ import {
   isPlaying,
   joinActivity,
   leaveActivity,
+  linkUrl,
   loadGames,
   MAX_GAMES_PER_MEMBER,
   MAX_GAMES_PER_SERVER,
   MAX_UPLOAD_BYTES,
+  nameFromLink,
+  openOutside,
+  opensInside,
   startActivity,
   stopActivity,
   uploadGame,
@@ -46,14 +66,15 @@ function showCall(serverId: string | null, channelId: string | null) {
   useVoice.setState({ focus: ACTIVITY_TILE });
 }
 
-function GameIcon({ gameId, icon, size }: { gameId: string; icon: string | null; size: number }) {
+function GameIcon({ gameId, icon, size, link }: { gameId: string; icon: string | null; size: number; link?: boolean }) {
   const [broken, setBroken] = useState(false);
+  const Fallback = link ? Globe : Gamepad2;
   return (
     <span className="act-icon" style={{ width: size, height: size }}>
       {icon && !broken ? (
         <img src={gameFileUrl(gameId, icon)} alt="" onError={() => setBroken(true)} />
       ) : (
-        <Gamepad2 size={Math.round(size * 0.55)} />
+        <Fallback size={Math.round(size * 0.55)} />
       )}
     </span>
   );
@@ -96,7 +117,7 @@ export function ActivityTile({
         <div ref={setSlot} className="act-slot" />
       ) : (
         <div className="tile-placeholder act-closed">
-          <GameIcon gameId={session.gameId} icon={session.icon} size={focused ? 64 : 40} />
+          <GameIcon gameId={session.gameId} icon={session.icon} size={focused ? 64 : 40} link={!!session.url} />
           <strong className="act-closed-name truncate">{session.name}</strong>
           <span className="act-closed-players">
             <span className="act-avatars">
@@ -159,9 +180,12 @@ function FrameBox({ session, serverId, channelId }: { session: ActivitySession; 
   const players = new Set(session.players.map((p) => p.userId)).size;
   const meHost = useVoice((s) => s.activity?.hostSocketId === s.selfId);
 
-  const { id: sessionId, gameId, entry } = session;
+  const { id: sessionId, gameId, entry, url } = session;
+  const link = !!url;
+  // Jogo por link que o site não deixa abrir aqui: só o aviso, o jogo fica na janela à parte.
+  const inside = opensInside(session);
   // O endereço do jogo nunca muda nesta partida (mudar recarregaria o jogo).
-  const src = useMemo(() => gameFileUrl(gameId, entry), [gameId, entry]);
+  const src = useMemo(() => (url ? (linkUrl({ url })?.href ?? null) : gameFileUrl(gameId, entry)), [url, gameId, entry]);
   const iframeRef = useCallback(
     (el: HTMLIFrameElement | null) => {
       iframeEl.current = el;
@@ -232,17 +256,46 @@ function FrameBox({ session, serverId, channelId }: { session: ActivitySession; 
   const shown: FrameMode = fullscreen ? 'docked' : mode;
   return (
     <div ref={boxRef} className={cls('act-frame', shown, fullscreen && 'fs')}>
-      <iframe
-        ref={iframeRef}
-        className="act-iframe"
-        src={src}
-        title={session.name}
-        // Sem allow-same-origin: o jogo não lê o login nem nada do app.
-        sandbox="allow-scripts allow-pointer-lock"
-        allow="autoplay"
-        referrerPolicy="no-referrer"
-        onLoad={(e) => e.currentTarget.focus()}
-      />
+      {inside && src && !link ? (
+        <iframe
+          ref={iframeRef}
+          className="act-iframe"
+          src={src}
+          title={session.name}
+          // Sem allow-same-origin: o jogo não lê o login nem nada do app.
+          sandbox="allow-scripts allow-pointer-lock"
+          allow="autoplay"
+          referrerPolicy="no-referrer"
+          onLoad={(e) => e.currentTarget.focus()}
+        />
+      ) : inside && src ? (
+        <iframe
+          ref={iframeRef}
+          className="act-iframe"
+          src={src}
+          title={session.name}
+          // O site roda na origem dele (outra que não a do app: não alcança o login). Sem
+          // allow-top-navigation (não troca a página do app) e sem allow-modals (nada de
+          // prompt() pedindo senha por cima do app). Links do jogo abrem numa janela à parte.
+          sandbox="allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-popups allow-popups-to-escape-sandbox"
+          allow="autoplay; fullscreen; gamepad"
+          referrerPolicy="no-referrer"
+          onLoad={(e) => e.currentTarget.focus()}
+        />
+      ) : (
+        <div className="act-outside">
+          <GameIcon gameId={gameId} icon={session.icon} size={shown === 'mini' ? 28 : 48} link />
+          {shown !== 'mini' && (
+            <>
+              <strong>{session.name} está aberto numa janela à parte</strong>
+              <span className="dim small">O site não deixa ser aberto dentro do app.</span>
+              <button type="button" className="btn primary sm" onClick={() => openOutside(session)}>
+                <ExternalLink size={14} /> Abrir o jogo
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {shown === 'mini' ? (
         <button
           type="button"
@@ -255,7 +308,7 @@ function FrameBox({ session, serverId, channelId }: { session: ActivitySession; 
         </button>
       ) : (
         <div className="act-bar">
-          <GameIcon gameId={session.gameId} icon={session.icon} size={20} />
+          <GameIcon gameId={session.gameId} icon={session.icon} size={20} link={link} />
           <strong className="truncate">{session.name}</strong>
           <span className="act-bar-meta" title={meHost ? 'Você é o anfitrião da partida' : undefined}>
             {meHost && <Crown size={12} className="crown" />}
@@ -268,7 +321,18 @@ function FrameBox({ session, serverId, channelId }: { session: ActivitySession; 
               <span>Voltar para a chamada</span>
             </button>
           )}
-          {shown === 'docked' && (
+          {link && inside && shown === 'docked' && !fullscreen && (
+            <button
+              type="button"
+              className="act-bar-btn"
+              onClick={() => openOutside(session)}
+              title="Abrir o site numa janela à parte (se ele não funcionar aqui dentro)"
+            >
+              <ExternalLink size={15} />
+              <span>Abrir fora</span>
+            </button>
+          )}
+          {shown === 'docked' && inside && (
             <button type="button" className="act-bar-btn" onClick={toggleFullscreen} title={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}>
               {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
               <span>{fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}</span>
@@ -312,7 +376,7 @@ export function ActivitiesModal({ serverId, channelId }: { serverId: string; cha
   const inCall = v.status === 'connected' && v.serverId === serverId && (!channelId || v.channelId === channelId);
   const canStart = can(useAccess(v.serverId, v.channelId), Perm.VIDEO);
   const canManage = can(useAccess(isDm ? null : serverId), Perm.MANAGE_SERVER);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<'file' | 'link' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
@@ -326,7 +390,7 @@ export function ActivitiesModal({ serverId, channelId }: { serverId: string; cha
 
   async function play(game: ActivityGame) {
     setBusy(game.id);
-    const ok = running?.gameId === game.id ? await joinActivity() : await startActivity(game.id);
+    const ok = running?.gameId === game.id ? await joinActivity() : await startActivity(game);
     setBusy(null);
     if (!ok) return;
     closeModal();
@@ -343,7 +407,7 @@ export function ActivitiesModal({ serverId, channelId }: { serverId: string; cha
       {!inCall && <p className="act-notice">Entre num canal de voz deste servidor para abrir um jogo.</p>}
       {running && (
         <div className="act-running">
-          <GameIcon gameId={running.gameId} icon={running.icon} size={40} />
+          <GameIcon gameId={running.gameId} icon={running.icon} size={40} link={!!running.url} />
           <div className="act-running-text">
             <span className="dim small">Agora na chamada</span>
             <strong className="truncate">{running.name}</strong>
@@ -420,14 +484,28 @@ export function ActivitiesModal({ serverId, channelId }: { serverId: string; cha
       {!isDm && (
         <div className="act-upload">
           <div className="emojis-head">
-            <button className="btn primary" onClick={() => setAdding((a) => !a)} disabled={full && !adding}>
+            <button
+              // Com um dos formulários aberto, o outro botão fica apagado.
+              className={cls('btn', adding === 'link' ? 'ghost' : 'primary')}
+              onClick={() => setAdding((a) => (a === 'file' ? null : 'file'))}
+              disabled={full && adding !== 'file'}
+            >
               <Upload size={16} /> Enviar jogo
             </button>
+            <button
+              className={cls('btn', adding === 'file' ? 'ghost' : 'primary')}
+              onClick={() => setAdding((a) => (a === 'link' ? null : 'link'))}
+              disabled={full && adding !== 'link'}
+              title="Um jogo que já está num site (ex.: https://lolidle.com/jogar)"
+            >
+              <Link2 size={16} /> Adicionar por link
+            </button>
             <span className={cls('dim small', full && 'warn')}>
-              {uploaded.length} de {MAX_GAMES_PER_SERVER} no servidor · você enviou {mine} de {MAX_GAMES_PER_MEMBER}
+              {uploaded.length} de {MAX_GAMES_PER_SERVER} no servidor · você adicionou {mine} de {MAX_GAMES_PER_MEMBER}
             </span>
           </div>
-          {adding && <UploadForm serverId={serverId} onDone={() => setAdding(false)} />}
+          {adding === 'file' && <UploadForm serverId={serverId} onDone={() => setAdding(null)} />}
+          {adding === 'link' && <LinkForm serverId={serverId} onDone={() => setAdding(null)} />}
         </div>
       )}
     </Modal>
@@ -474,12 +552,16 @@ function GameCard({
 
   return (
     <div className={cls('act-card', running && 'running')}>
-      <GameIcon gameId={game.id} icon={game.icon} size={48} />
+      <GameIcon gameId={game.id} icon={game.icon} size={48} link={!!game.url} />
       <div className="act-card-text">
         <strong className="truncate">{game.name}</strong>
         {game.description && <p className="act-card-desc">{game.description}</p>}
-        <span className="dim small">
-          {game.builtin ? 'Jogo de fábrica' : `${by ? `Por ${by} · ` : ''}${formatBytes(game.size)}`}
+        <span className="dim small" title={game.url ?? undefined}>
+          {game.builtin
+            ? 'Jogo de fábrica'
+            : `${by ? `Por ${by} · ` : ''}${
+                game.url ? `${linkUrl(game)?.hostname ?? 'Link'}${opensInside(game) ? '' : ' · abre numa janela à parte'}` : formatBytes(game.size)
+              }`}
         </span>
         {error && <span className="form-error small">{error}</span>}
       </div>
@@ -617,6 +699,97 @@ function UploadForm({ serverId, onDone }: { serverId: string; onDone: () => void
         </button>
         <button type="submit" className="btn primary" disabled={busy || !file}>
           {busy && <LoaderCircle size={16} className="spin" />} {busy && progress! >= 1 ? 'Conferindo…' : 'Enviar'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Jogo que já está num site: o link, o nome (sugerido pelo endereço) e a descrição. */
+function LinkForm({ serverId, onDone }: { serverId: string; onDone: () => void }) {
+  const [url, setUrl] = useState('');
+  const [name, setName] = useState('');
+  // Enquanto a pessoa não mexer no nome, ele acompanha o link.
+  const [nameEdited, setNameEdited] = useState(false);
+  const [description, setDescription] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    let link = url.trim();
+    if (!link) return setError('Cole o link do jogo.');
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(link)) link = `https://${link}`;
+    if (!name.trim()) return setError('Dê um nome ao jogo.');
+    setError(null);
+    setBusy(true);
+    try {
+      const game = await addLinkGame(serverId, { url: link, name: name.trim(), description: description.trim() });
+      if (!opensInside(game)) toast(`${game.name} não deixa ser aberto dentro do app: na hora de jogar, ele abre numa janela à parte.`);
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="sound-form act-form" onSubmit={(e) => void submit(e)}>
+      <p className="dim small">
+        O link de um jogo que já está na web. Se o site deixar, ele abre dentro da chamada como os outros; se não, cada um
+        joga numa janela à parte e a chamada mostra quem está jogando.
+      </p>
+      <label className="field">
+        <span>Link</span>
+        <input
+          value={url}
+          // texto (não "url"): "lolidle.com" sem https:// também vale, o https:// entra sozinho
+          inputMode="url"
+          spellCheck={false}
+          autoComplete="off"
+          maxLength={2000}
+          autoFocus
+          onChange={(e) => {
+            setUrl(e.target.value);
+            if (!nameEdited) setName(nameFromLink(e.target.value));
+          }}
+          placeholder="https://lolidle.com/jogar"
+          disabled={busy}
+        />
+      </label>
+      <label className="field">
+        <span>Nome</span>
+        <input
+          value={name}
+          maxLength={40}
+          onChange={(e) => {
+            setName(e.target.value);
+            setNameEdited(true);
+          }}
+          placeholder="Ex.: LoLdle"
+          disabled={busy}
+        />
+      </label>
+      <label className="field">
+        <span>
+          Descrição <span className="dim">(opcional)</span>
+        </span>
+        <input
+          value={description}
+          maxLength={200}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Do que se trata, quantas pessoas…"
+          disabled={busy}
+        />
+      </label>
+      {error && <div className="form-error">{error}</div>}
+      <div className="sound-form-actions">
+        <span className="spacer" />
+        <button type="button" className="btn ghost" onClick={onDone} disabled={busy}>
+          Cancelar
+        </button>
+        <button type="submit" className="btn primary" disabled={busy || !url.trim()}>
+          {busy && <LoaderCircle size={16} className="spin" />} {busy ? 'Conferindo o site…' : 'Adicionar'}
         </button>
       </div>
     </form>

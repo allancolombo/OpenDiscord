@@ -1,8 +1,10 @@
-// Atividades (jogos web na chamada): envio, limites, permissões, arquivos e a partida na chamada.
-// Rode contra um app e um banco de teste, nunca os de produção:
+// Atividades (jogos web na chamada): envio, jogos por link, limites, permissões, arquivos e a
+// partida na chamada. Rode contra um app e um banco de teste, nunca os de produção, com o
+// servidor subido com LINK_PREVIEW_ALLOW_PRIVATE=1 (o "site" dos jogos por link é local):
 //   ATIVIDADES_BASE_URL=http://127.0.0.1:3330 node tests/api-atividades.mjs
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
 import { deflateRawSync } from 'node:zlib';
 import { io } from 'socket.io-client';
 
@@ -140,6 +142,40 @@ async function never(socket, event, filter = () => true, ms = 600) {
 }
 const ack = (socket, event, payload = {}) => socket.timeout(5000).emitWithAck(event, payload);
 
+// "Site" dos jogos por link: outro endereço de loopback (127.0.0.2, nome diferente do app) numa
+// porta que o servidor aceita buscar (80, 443, 8080 ou 8443). Cada página manda outros cabeçalhos.
+const SITE_PORT = Number(process.env.ATIVIDADES_SITE_PORT ?? 8080);
+const site = `http://127.0.0.2:${SITE_PORT}`;
+const siteServer = http.createServer((req, res) => {
+  const page = (headers = {}, status = 200) => {
+    res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
+    res.end('<!doctype html><title>Jogo</title><p>jogo</p>');
+  };
+  switch (new URL(req.url ?? '/', site).pathname) {
+    case '/ok':
+      return page();
+    case '/xfo':
+      return page({ 'X-Frame-Options': 'SAMEORIGIN' });
+    case '/csp-none':
+      return page({ 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'" });
+    case '/csp-star': // frame-ancestors vale mais que X-Frame-Options
+      return page({ 'Content-Security-Policy': 'frame-ancestors *', 'X-Frame-Options': 'DENY' });
+    case '/csp-app':
+      return page({ 'Content-Security-Policy': `frame-ancestors 'self' ${new URL(base).origin}` });
+    case '/csp-other':
+      return page({ 'Content-Security-Policy': 'frame-ancestors https://outro.exemplo' });
+    case '/redir':
+      res.writeHead(302, { Location: '/sumiu' });
+      return res.end();
+    default:
+      return page({}, 404);
+  }
+});
+await new Promise((resolve, reject) => {
+  siteServer.once('error', reject);
+  siteServer.listen(SITE_PORT, '127.0.0.2', resolve);
+});
+
 const sockets = [];
 try {
   const suffix = randomUUID().slice(0, 8);
@@ -236,6 +272,69 @@ try {
     ok(actions.includes('activity.create') && actions.includes('activity.delete'), 'registro de auditoria');
   }
 
+  // --- Jogos por link -----------------------------------------------------------------------
+  const addLink = (token, body, status = 201) =>
+    request(`/servers/${serverId}/activities/link`, { method: 'POST', token, body, status });
+  const first = await addLink(member2.token, { url: `${site}/ok`, name: 'Site', description: 'pelo link' }, [201, 400]);
+  assert.ok(first?.id, `Suba o servidor com LINK_PREVIEW_ALLOW_PRIVATE=1 (o site do teste é local): ${JSON.stringify(first)}`);
+  equal(
+    [first.url, first.embed, first.entry, first.icon, first.size, first.builtin, first.createdBy, first.description],
+    [`${site}/ok`, true, '', null, 0, false, member2.user.id, 'pelo link'],
+  );
+  const xfo = await addLink(member2.token, { url: `${site}/xfo`, name: 'Sem moldura' });
+  equal(xfo.embed, false, 'X-Frame-Options SAMEORIGIN: abre à parte');
+  equal((await addLink(member2.token, { url: `${site}/csp-none`, name: 'CSP none' })).embed, false, "frame-ancestors 'none'");
+  equal((await addLink(member2.token, { url: `${site}/csp-star`, name: 'CSP estrela' })).embed, true, 'frame-ancestors * vale mais que o X-Frame-Options');
+  equal((await addLink(member2.token, { url: `${site}/csp-app`, name: 'CSP app' })).embed, true, 'frame-ancestors com o endereço do app');
+  equal((await addLink(owner.token, { url: `${site}/csp-other`, name: 'CSP outro' })).embed, false, 'frame-ancestors só de outro site');
+
+  // Recusados (nenhum conta no limite).
+  for (const [url, why] of [
+    ['', 'vazio'],
+    ['não é link', 'inválido'],
+    ['ftp://127.0.0.2/jogo', 'ftp'],
+    ['javascript:alert(1)', 'javascript:'],
+    [`http://eu:senha@127.0.0.2:${SITE_PORT}/ok`, 'com usuário e senha'],
+    [`${base}/`, 'o próprio servidor'],
+    [`${new URL(base).protocol}//${new URL(base).hostname}:9/`, 'o próprio servidor em outra porta'],
+    [`${site}/sumiu`, 'página que não existe'],
+    [`${site}/redir`, 'redireciona para uma página que não existe'],
+    ['http://127.0.0.2:1/', 'porta não aceita'],
+    [`${site}/ok`, 'link repetido'],
+  ]) {
+    const err = await addLink(member.token, { url, name: 'Recusado' }, 400);
+    ok(typeof err?.error === 'string' && err.error.length > 0, `recusado (${why}): ${err?.error}`);
+  }
+  await addLink(member2.token, { url: `${site}/ok?outro=1` }, 400); // sem nome
+  await addLink(outsider.token, { url: `${site}/ok?fora=1`, name: 'Fora' }, 404);
+  await request(`/servers/${serverId}/activities/link`, { method: 'POST', body: { url: `${site}/ok?x=1`, name: 'Sem login' }, status: 401 });
+
+  // O link conta no limite por pessoa (5): o sexto não entra.
+  await addLink(member2.token, { url: `${site}/ok?sexto=1`, name: 'Sexto' }, 400);
+  list = await request(`/servers/${serverId}/activities`, { token: member.token });
+  const links = list.filter((g) => g.url);
+  equal(links.length, 6, 'os jogos por link aparecem na lista');
+  ok(list.filter((g) => !g.url).every((g) => g.embed === true && g.url === null), 'jogos de arquivo: sem link');
+  equal((await fetch(`${base}/api/activities/files/${first.id}/index.html`)).status, 404, 'jogo por link não tem arquivos');
+
+  // Buscar o site tem limite: 10 por minuto por pessoa (a dona já buscou 1).
+  let limited = null;
+  for (let i = 0; i < 12 && !limited; i++) {
+    const res = await fetch(`${base}/api/servers/${serverId}/activities/link`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${owner.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: `${site}/sumiu?${i}`, name: 'Repetindo' }),
+    });
+    if (res.status === 429) limited = i + 1;
+    else equal(res.status, 400);
+  }
+  equal(limited, 10, 'a décima primeira busca do minuto espera');
+
+  // Apagar: só quem adicionou ou quem gerencia.
+  await request(`/activities/${first.id}`, { method: 'DELETE', token: member.token, status: 403 });
+  const csp = list.find((g) => g.name === 'CSP none');
+  await request(`/activities/${csp.id}`, { method: 'DELETE', token: member2.token, status: 204 });
+
   // --- A partida na chamada -----------------------------------------------------------------
   const sOwner = await connect(owner.token);
   const sMember = await connect(member.token);
@@ -310,6 +409,21 @@ try {
   await request(`/activities/${corrida.id}`, { method: 'DELETE', token: member.token, status: 204 });
   await gone;
 
+  // Jogo por link na chamada: todos recebem o link e se abre dentro do app ou à parte.
+  const linked = next(sOwner, 'act:state', (d) => d.session?.gameId === xfo.id);
+  ok((await ack(sMember2, 'act:start', { gameId: xfo.id })).ok, 'abriu o jogo por link');
+  state = await linked;
+  equal([state.session.url, state.session.embed, state.session.entry, state.session.name], [`${site}/xfo`, false, '', 'Sem moldura']);
+  const linkOver = next(sOwner, 'act:state', (d) => d.session === null);
+  sOwner.emit('act:stop');
+  await linkOver;
+  const linked2 = next(sOwner, 'act:state', (d) => d.session?.gameId === first.id);
+  ok((await ack(sMember2, 'act:start', { gameId: first.id })).ok, 'abriu o que abre dentro do app');
+  equal([(await linked2).session.url, (await linked2).session.embed], [`${site}/ok`, true]);
+  const linkOver2 = next(sOwner, 'act:state', (d) => d.session === null);
+  sOwner.emit('act:stop');
+  await linkOver2;
+
   // Sair da chamada tira do jogo; sem ninguém, a partida acaba.
   ok((await ack(sMember, 'act:start', { gameId: velha.id })).ok, 'abriu de novo');
   const over = next(sOwner, 'act:state', (d) => d.session === null);
@@ -322,4 +436,5 @@ try {
   throw err;
 } finally {
   for (const s of sockets) s.disconnect();
+  siteServer.close();
 }
