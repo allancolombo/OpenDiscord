@@ -31,6 +31,18 @@ reinício, timeout, recarga durante indisponibilidade, preservação de mute/dea
 cancelamento por saída/expulsão e respostas atrasadas. Não requer banco ou microfone.
 Não substitui o teste de áudio entre navegadores com o servidor real.
 
+## Indicador de quem fala
+
+```powershell
+node --test tests/speaking-meter.mjs
+```
+
+Carrega `web/src/voice/speaking.ts` direto no Node (24 ou superior, que remove os tipos
+sozinho) e lê fala sintética do jeito que o motor lê o `AnalyserNode`. Confere que fala baixa
+(-42 dB, comum com a supressão por IA, que desliga o ganho automático) e palavras curtas
+acendem o verde, que ele não pisca entre as sílabas, que silêncio e ruído residual não acendem
+e que mutar apaga na hora. Não requer navegador, banco ou microfone.
+
 ## B1 — webhooks de entrada
 
 Use Node.js compatível com o projeto, dependências instaladas (`npm ci`) e um PostgreSQL

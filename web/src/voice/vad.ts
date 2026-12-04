@@ -30,11 +30,7 @@ export const clampDb = (db: number) => Math.min(DB_MAX, Math.max(DB_MIN, db));
 export const dbToUnit = (db: number) => (clampDb(db) - DB_MIN) / (DB_MAX - DB_MIN);
 
 /** Nível RMS de um trecho de áudio (amostras -1..1), em dB. */
-export function rmsDb(data: Float32Array): number {
-  let sum = 0;
-  for (const v of data) sum += v * v;
-  return 20 * Math.log10(Math.max(Math.sqrt(sum / data.length), 1e-6));
-}
+export { levelDb as rmsDb } from './speaking';
 
 /**
  * Portão com limite automático: o ruído de fundo é o nível que fica abaixo de
