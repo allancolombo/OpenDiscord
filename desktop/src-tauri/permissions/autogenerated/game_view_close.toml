@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-game-view-close"
+description = "Enables the game_view_close command without any pre-configured scope."
+commands.allow = ["game_view_close"]
+
+[[permission]]
+identifier = "deny-game-view-close"
+description = "Denies the game_view_close command without any pre-configured scope."
+commands.deny = ["game_view_close"]

@@ -19,6 +19,7 @@ import { can, myAccess, Perm } from '../permissions';
 import { getSocket } from '../socket';
 import { playSound } from '../sounds';
 import { DM_SERVER, toast, useApp } from '../state';
+import { useGameView } from './gameView';
 import { useVoice, type VoiceState } from './store';
 
 export interface ActivityGame {
@@ -93,6 +94,18 @@ export function opensInside(x: { url: string | null; embed: boolean }): boolean 
   if (!u || !x.embed || u.hostname === location.hostname) return false;
   return !(location.protocol === 'https:' && u.protocol !== 'https:');
 }
+
+/**
+ * No app para Windows, um jogo por link que o site não deixa abrir aqui abre mesmo assim, numa
+ * página do app por cima do quadro (gameView.ts). Nunca o próprio servidor.
+ */
+export function opensInGameView(x: { url: string | null; embed: boolean }, supported = useGameView.getState().supported): boolean {
+  const u = linkUrl(x);
+  return supported && !!u && !opensInside(x) && u.hostname !== location.hostname;
+}
+
+/** O jogo fica numa janela à parte (nem no quadro, nem por cima dele). */
+export const opensOutside = (x: { url: string | null; embed: boolean }) => !opensInside(x) && !opensInGameView(x);
 
 /** Abre o site do jogo numa janela à parte (no app de Windows, no navegador padrão). */
 export function openOutside(x: { url: string | null }) {
@@ -204,7 +217,7 @@ export async function startActivity(game: ActivityGame) {
   }
   const ok = await ask('act:start', { gameId: game.id });
   // Ainda dentro do clique (o navegador só deixa abrir janela logo depois de um clique).
-  if (ok && !opensInside(game)) openOutside(game);
+  if (ok && opensOutside(game)) openOutside(game);
   return ok;
 }
 
@@ -212,7 +225,7 @@ export async function startActivity(game: ActivityGame) {
 export async function joinActivity(opts: { reopen?: boolean } = {}) {
   const ok = await ask('act:join');
   const s = useVoice.getState().activity;
-  if (ok && opts.reopen !== false && s && !opensInside(s)) openOutside(s);
+  if (ok && opts.reopen !== false && s && opensOutside(s)) openOutside(s);
   return ok;
 }
 
