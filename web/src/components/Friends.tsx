@@ -12,6 +12,8 @@ import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
 import { PRESENCE_LABEL, presenceOf } from '../presence';
 import { MobileMenuButton } from './MobileMenuButton';
+import { contextMenuProps } from './ContextMenu';
+import { memberMenu } from './menus';
 import { CommunitiesView } from './Communities';
 
 type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'communities' | 'add';
@@ -88,6 +90,18 @@ export function HomeSidebar() {
               tabIndex={0}
               aria-label={`Conversa com ${dmTitle(d)}${count ? `, ${count} mensagens novas` : ''}`}
               className={cls('channel dm-item', activeDm === d.id && 'active', !!unread[d.id] && activeDm !== d.id && 'unread')}
+              // Conversa a dois: o menu da pessoa (como no Discord), com "Fechar conversa" no fim.
+              {...(!d.group
+                ? contextMenuProps(
+                    () => [
+                      ...memberMenu(d.recipient, DM_SERVER),
+                      'sep',
+                      { label: 'Fechar conversa', onClick: () => void closeDm(d.id).catch((err) => toast(errorMessage(err))) },
+                    ],
+                    dmTitle(d),
+                    { hideTitle: true },
+                  )
+                : {})}
               onClick={() => openDm(d.id)}
               onKeyDown={(e) => e.key === 'Enter' && openDm(d.id)}
             >
@@ -279,7 +293,7 @@ function FriendRow({ rel }: { rel: Relationship }) {
           : PRESENCE_LABEL[presenceOf(user)];
 
   return (
-    <li className="friend-row">
+    <li className="friend-row" {...contextMenuProps(() => memberMenu(user, null), user.displayName, { hideTitle: true })}>
       <Avatar user={user} size={36} status={kind === 'friend' ? presenceOf(user) : undefined} />
       <span className="friend-names">
         <span className="truncate strong">{user.displayName}</span>

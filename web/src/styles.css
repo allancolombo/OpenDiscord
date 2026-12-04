@@ -7151,6 +7151,85 @@ img.emoji-footer-big.custom {
   font-size: 11px;
   color: var(--text-3);
 }
+/* Menu de pessoas (padrão do Discord): submenus com seta e caixas de seleção à direita */
+.context-menu-item.sub-open {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.context-menu-item.danger.sub-open {
+  color: var(--red);
+}
+.context-menu-item:hover.sub-open,
+.context-menu-item:focus-visible.sub-open {
+  background: var(--accent-fill);
+  color: #fff;
+}
+.context-menu-item.danger:hover.sub-open,
+.context-menu-item.danger:focus-visible.sub-open {
+  background: var(--red);
+}
+.context-menu-chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+.context-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.context-menu-item:disabled:hover {
+  background: none;
+  color: var(--text-2);
+}
+.context-menu-item:disabled:hover.danger {
+  color: var(--red);
+}
+.menu-checkbox {
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1.5px solid var(--text-3);
+  color: #fff;
+}
+.menu-checkbox.on {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+}
+.context-menu-item.danger .menu-checkbox.on {
+  background: var(--red);
+  border-color: var(--red);
+}
+.context-menu-item:hover .menu-checkbox,
+.context-menu-item:focus-visible .menu-checkbox {
+  border-color: rgba(255, 255, 255, 0.85);
+}
+.context-menu-item:hover .menu-checkbox.on,
+.context-menu-item:focus-visible .menu-checkbox.on {
+  background: #fff;
+  border-color: #fff;
+  color: var(--accent-fill);
+}
+.context-menu-item.danger:hover .menu-checkbox.on,
+.context-menu-item.danger:focus-visible .menu-checkbox.on {
+  color: var(--red);
+}
+.context-menu-item:disabled:hover .menu-checkbox {
+  border-color: var(--text-3);
+}
+.context-menu-item:disabled:hover .menu-checkbox.on {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: #fff;
+}
+.context-submenu {
+  z-index: 301;
+  min-width: 180px;
+}
 /* B1: integrações por canal. */
 .webhooks-tab { display: grid; gap: 16px; }
 .webhook-form { display: grid; gap: 12px; }

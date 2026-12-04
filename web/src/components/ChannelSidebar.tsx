@@ -648,8 +648,8 @@ function VoiceChannelItem({
                     : undefined
                 }
                 onDragEnd={movable ? () => (draggingVoiceUser = null) : undefined}
-                // Botão direito: volume da pessoa (e da live) no topo do menu.
-                {...(m ? contextMenuProps(() => voiceMemberMenu(m, p), m.displayName) : {})}
+                // Botão direito: o menu da pessoa (como no Discord), com o volume e a live dela.
+                {...(m ? contextMenuProps(() => voiceMemberMenu(m, p), m.displayName, { hideTitle: true }) : {})}
                 className={cls('voice-user', p.screen && 'streaming', pop?.socketId === p.socketId && 'open', activity && 'in-game')}
                 style={gameRowStyle(activity)}
                 // Clicar no nome de outra pessoa abre o volume dela (e "assistir", se estiver ao vivo).

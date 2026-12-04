@@ -60,7 +60,7 @@ import { InvitesTab } from './Invites';
 import { WebhooksTab } from './Webhooks';
 import { presenceOf } from '../presence';
 import { closeContextMenu, openMenuAt } from './ContextMenu';
-import { memberMenu } from './menus';
+import { profileMoreMenu } from './menus';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import { BadgeRow } from './Badges';
 import { DecoratedAvatar, ProfileEffect, StyledName, themeProps } from './ProfileCard';
@@ -86,7 +86,16 @@ async function run(fn: () => Promise<unknown>) {
 // Configurações do servidor
 // ---------------------------------------------------------------------------
 
-export function ServerSettingsModal({ serverId, initialTab }: { serverId: string; initialTab?: ServerSettingsTab }) {
+export function ServerSettingsModal({
+  serverId,
+  initialTab,
+  initialMember,
+}: {
+  serverId: string;
+  initialTab?: ServerSettingsTab;
+  /** aba Membros já com esta pessoa aberta */
+  initialMember?: string;
+}) {
   const details = useApp((s) => s.details[serverId]);
   const access = useAccess(serverId);
   const tabs: { id: ServerSettingsTab; label: string }[] = [];
@@ -126,7 +135,7 @@ export function ServerSettingsModal({ serverId, initialTab }: { serverId: string
             {tab === 'roles' && <RolesTab details={details} access={access} />}
             {tab === 'emojis' && <EmojisTab details={details} />}
             {tab === 'sounds' && <SoundsManager serverId={serverId} />}
-            {tab === 'members' && <MembersTab details={details} access={access} />}
+            {tab === 'members' && <MembersTab details={details} access={access} initialMember={initialMember} />}
             {tab === 'bans' && <BansTab serverId={serverId} />}
             {tab === 'invites' && <InvitesTab serverId={serverId} />}
             {tab === 'webhooks' && <WebhooksTab details={details} />}
@@ -555,9 +564,10 @@ function RoleEditor({ role, access }: { role: Role; access: Access }) {
 
 // --- Membros ------------------------------------------------------------------
 
-function MembersTab({ details, access }: { details: ServerDetails; access: Access }) {
-  const [query, setQuery] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+function MembersTab({ details, access, initialMember }: { details: ServerDetails; access: Access; initialMember?: string }) {
+  // "Abrir na visualização de moderador": a busca já filtra a pessoa e ela vem aberta.
+  const [query, setQuery] = useState(() => details.members.find((m) => m.id === initialMember)?.username ?? '');
+  const [openId, setOpenId] = useState<string | null>(initialMember ?? null);
   const q = query.trim().toLowerCase();
   const list = details.members.filter(
     (m) =>
@@ -1147,7 +1157,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
             : <FriendButton user={member} />
         )}
         <button className="icon-btn" aria-label="Mais ações do perfil" onClick={(e) => openMenuAt(e.currentTarget, [
-          ...memberMenu(member, serverId).filter((item) => !item || typeof item !== 'object' || !('label' in item) || !['Ver perfil', 'Enviar mensagem'].includes(item.label)),
+          ...profileMoreMenu(member, serverId),
           member.id !== meId && !blocked && { label: 'Abrir conversa', icon: <MessageCircle size={15} />, onClick: () => void startDm(member.id).then(closeModal).catch((err) => toast(errorMessage(err))) },
           member.id !== meId && 'sep',
           member.id !== meId && { key: 'block', content: <div onClick={closeContextMenu}><BlockButton user={member} /></div> },
@@ -1358,7 +1368,7 @@ function TransferOwnership({ serverId, member }: { serverId: string; member: Mem
   );
 }
 
-function NicknameField({ serverId, member }: { serverId: string; member: Member }) {
+function NicknameField({ serverId, member, onSaved }: { serverId: string; member: Member; onSaved?: () => void }) {
   const [value, setValue] = useState(member.nickname ?? '');
   const [busy, setBusy] = useState(false);
   useEffect(() => setValue(member.nickname ?? ''), [member.nickname]);
@@ -1369,6 +1379,7 @@ function NicknameField({ serverId, member }: { serverId: string; member: Member 
     try {
       await setNickname(serverId, member.id, next.trim() || null);
       toast(next.trim() ? 'Apelido salvo.' : 'Apelido removido.');
+      onSaved?.();
     } catch (err) {
       toast(errorMessage(err));
     } finally {
@@ -1404,5 +1415,23 @@ function NicknameField({ serverId, member }: { serverId: string; member: Member 
         )}
       </div>
     </form>
+  );
+}
+
+/** Apelido neste servidor, aberto pelo menu da pessoa ("Editar perfil por servidor" ou "Alterar apelido"). */
+export function NicknameModal({ serverId, userId }: { serverId: string; userId: string }) {
+  const details = useApp((s) => s.details[serverId]);
+  const member = details?.members.find((m) => m.id === userId);
+  const isMe = useApp((s) => s.me?.id === userId);
+  if (!details || !member) return null;
+  return (
+    <Modal title={isMe ? 'Editar perfil por servidor' : `Alterar apelido de ${member.displayName}`} subtitle={details.server.name}>
+      <p className="modal-text dim">
+        {isMe
+          ? 'O apelido aparece no lugar do seu nome só neste servidor.'
+          : 'O apelido aparece no lugar do nome da pessoa só neste servidor. Deixe vazio para usar o nome dela.'}
+      </p>
+      <NicknameField serverId={serverId} member={member} onSaved={closeModal} />
+    </Modal>
   );
 }
