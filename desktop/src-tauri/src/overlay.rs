@@ -323,16 +323,16 @@ const SHELL_CLASSES: &[&str] = &[
 
 /// Fora de chamada, só o ícone. Durante uma chamada o ícone some e fica só a lista de quem está nela: foto, nome e o anel verde enquanto a pessoa fala.
 /// O app manda o estado com `render(call, right, size)` (ver `push`).
-/// Fundo e fone iguais ao logo do app (web/src/components/Logo.tsx e .rail-logo).
+/// Ícone igual ao logo do app (web/src/components/Logo.tsx e .rail-logo).
 const PAGE: &str = r##"<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Concord</title><style>
 html{--s:40px}
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;pointer-events:none;
   font:600 13px/1.2 "Segoe UI",system-ui,sans-serif}
-#icon{position:absolute;top:4px;left:4px;width:var(--s);height:var(--s);display:grid;place-items:center;border-radius:28%;
-  background:#10b4af;color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.55);opacity:.72}
+#icon{position:absolute;top:4px;left:4px;width:var(--s);height:var(--s);overflow:hidden;border-radius:28%;
+  background:#140c24;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.55);opacity:.72}
 body.right #icon{left:auto;right:4px}
-#icon svg{width:62%;height:auto;pointer-events:none}
+#icon img{display:block;width:100%;height:100%;pointer-events:none}
 #list{position:absolute;left:4px;top:calc(var(--s) + 8px);display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 body.right #list{left:auto;right:4px;align-items:flex-end}
 body.call #icon{display:none}
@@ -348,11 +348,7 @@ body.right .m{flex-direction:row-reverse;padding:0 2px 0 9px}
 .x{flex:none;width:14px;height:14px;color:#f23f43}
 .more{padding:0 10px;color:#b5bac1}
 </style></head>
-<body oncontextmenu="return false"><div id="icon"><svg viewBox="288 396 959 755" aria-hidden="true">
-<path d="M456 786a312 312 0 0 1 624 0" fill="none" stroke="currentColor" stroke-width="154"/>
-<rect x="288" y="668" width="335" height="483" rx="140" fill="currentColor"/>
-<rect x="912" y="668" width="335" height="483" rx="140" fill="currentColor"/>
-<circle cx="1079.5" cy="908.5" r="43" fill="#10b4af"/></svg></div><div id="list"></div>
+<body oncontextmenu="return false"><div id="icon"><img src="__LOGO__" alt="" draggable="false"></div><div id="list"></div>
 <script>
 const MAX=__MAX__;
 const MIC='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 11.6 5.3M12 18v3M3 3l18 18"/></svg>';
@@ -380,8 +376,13 @@ window.render=function(call,right,size){
 };
 </script></body></html>"##;
 
+/// Logo do app (o mesmo de web/src/assets/logo.png, em 128 px), gerado por scripts/make-icons.mjs.
+const LOGO_PNG: &[u8] = include_bytes!("../icons/overlay.png");
+
 fn page() -> String {
-    PAGE.replace("__MAX__", &MAX_ROWS.to_string())
+    use base64::Engine;
+    let logo = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(LOGO_PNG));
+    PAGE.replace("__MAX__", &MAX_ROWS.to_string()).replace("__LOGO__", &logo)
 }
 
 /// Página da bolinha (registrada no Builder com `register_uri_scheme_protocol`).
