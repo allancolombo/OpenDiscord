@@ -128,6 +128,33 @@ da chamada em que a pessoa está. Demora até uns 2 minutos, porque espera o sor
 Pare o servidor e o contêiner ao terminar. O `api-u8.mjs` espera o catálogo só com as insígnias do
 app: rode ele num banco próprio, não no mesmo deste teste.
 
+## Perfil e GitHub — foto do tema e atalho dos bots
+
+Mesmo cuidado: PostgreSQL isolado, banco terminado em `_test`. O teste usa a função que o login com
+GitHub chama (`grantBotsViaGithub`) e a migração 66 compiladas, então rode `npm run build -w server`
+antes.
+
+```powershell
+docker run --detach --name opendiscord-perfil-test -e POSTGRES_USER=opendiscord -e POSTGRES_PASSWORD=opendiscord -e POSTGRES_DB=opendiscord_perfil_test -p 127.0.0.1:55442:5432 postgres:17
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55442/opendiscord_perfil_test'
+$env:UPLOADS_DIR = 'data/perfil-test-uploads'
+node --import tsx server/src/index.ts --port=3312
+```
+
+Em outro terminal:
+
+```powershell
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55442/opendiscord_perfil_test'
+$env:PERFIL_BASE_URL = 'http://127.0.0.1:3312'
+node tests/api-perfil-github.mjs
+```
+
+O teste confere o GitHub liberando a criação de bots e dando a insígnia Dev (esconder, sair ao
+desconectar, o bot criado continuando), o pedido esperando aprovado, a recusa da administração
+mantida, a revogação, a migração 66 de novo, e a foto do tema: só com Turbo, PNG e GIF, a anterior
+apagada, escondida quando o Turbo sai e tirar sem Turbo. Espera até 1 minuto o servidor reler os
+superadmins. Pare o servidor e o contêiner ao terminar.
+
 ## V13 — atividades (jogos na chamada)
 
 Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`. O teste só roda contra um

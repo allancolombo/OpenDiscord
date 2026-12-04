@@ -124,6 +124,7 @@ const GLYPHS: Record<string, typeof Award> = {
   honor: Award,
   star: Sparkles,
   turbo: Zap,
+  dev: Code,
 };
 
 /** Cores de cada nível (claro, escuro): ferro, bronze, prata, ouro, turquesa, safira, ametista, rubi. */
@@ -143,6 +144,7 @@ const SPECIAL_COLORS: Record<string, [string, string]> = {
   honor: ['#ffe38a', '#c4472f'],
   star: ['#c4d0ff', '#2b1d6b'],
   turbo: ['#fff1a8', '#c2410c'],
+  dev: ['#d7dde6', '#24292f'],
 };
 
 /** U10: símbolo e cores de cada data comemorativa (a chave vem antes do ano no id). */

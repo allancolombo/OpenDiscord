@@ -81,7 +81,7 @@ try {
   equal(catalog.tiers[0], 'Novato');
   // U10: depois das fixas vêm as datas comemorativas (natal-2026…), que dependem do dia.
   const fixed = catalog.badges.filter((b) => b.kind !== 'event');
-  equal(fixed.map((b) => b.id), ['games', 'online', 'voice', 'age', 'collector', 'beta', 'honor', 'star', 'turbo']);
+  equal(fixed.map((b) => b.id), ['games', 'online', 'voice', 'age', 'collector', 'beta', 'honor', 'star', 'turbo', 'dev']);
   equal(catalog.badges.find((b) => b.id === 'games').thresholds[0], 10 * HOUR);
   equal(fixed.filter((b) => b.grantable).map((b) => b.id), ['beta', 'honor']);
 

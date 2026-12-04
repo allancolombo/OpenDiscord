@@ -31,7 +31,7 @@ export const NAME_FONTS = [
   'versalete',
   'letreiro',
 ] as const;
-const BADGE_IDS: readonly string[] = ['games', 'online', 'voice', 'age', 'collector', 'beta', 'honor', 'star', 'turbo'];
+const BADGE_IDS: readonly string[] = ['games', 'online', 'voice', 'age', 'collector', 'beta', 'honor', 'star', 'turbo', 'dev'];
 /**
  * Fixas, de data comemorativa ("natal-2026") ou criadas pelo superadmin ("c_..."). Das criadas basta
  * o formato: uma que foi apagada não pode invalidar o estilo inteiro de quem a escondia.

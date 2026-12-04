@@ -1,6 +1,7 @@
 # B2 — Bots
 
-Quem a administração liberou (veja "Autorização para criar bots") pode criar até 10 aplicações em
+Quem a administração liberou, ou quem tem a conta conectada ao GitHub (veja "Autorização para criar
+bots"), pode criar até 10 aplicações em
 **Meus bots** (menu da própria conta, no canto da lista de canais). Cada aplicação tem um usuário-bot próprio, sem e-mail e sem senha, que aparece
 com a etiqueta **BOT** nas mensagens, na lista de membros e na ficha do membro (Configurações do
 servidor › Membros). O token secreto do bot só
@@ -27,6 +28,23 @@ e quantos bots a pessoa já tem, e aprova ou recusa. A pessoa recebe a resposta 
 - Superadmins sempre podem criar. Quem já tinha bot antes da migração 58 entrou aprovado.
 - O bot é da conta de quem criou e só fica online enquanto o programa dele estiver rodando (no
   computador da pessoa ou num servidor que ela contratar).
+
+### Atalho pelo GitHub
+
+Quem conecta a conta ao GitHub (entrando com o GitHub, criando a conta por ele ou em Configurações >
+Conta e segurança) já pode criar bots, sem esperar a administração, e ganha a insígnia **Dev** (U8).
+Em **Meus bots**, o pedido de autorização e o pedido esperando mostram o botão **Conectar o GitHub**
+(só quando o login com GitHub está configurado no servidor).
+
+- A liberação fica em `bot_access` com `via = 'github'` (migração 66) e aparece no painel da
+  administração como "Liberado pelo GitHub". A administração pode revogar como qualquer outra; ao
+  decidir, o `via` some e a decisão passa a ser dela.
+- Um pedido esperando vira aprovado. Uma recusa ou revogação da administração continua valendo: o
+  GitHub não passa por cima.
+- Desconectar o GitHub tira a liberação que veio dele (os bots já criados continuam) e a insígnia
+  Dev. Uma liberação dada pela administração não sai.
+- A migração 66 liberou quem já tinha o GitHub conectado e não tinha liberação (ou só tinha pedido
+  esperando).
 
 ## Adicionar a um servidor
 
@@ -69,10 +87,10 @@ insígnias.
 - `GET /api/applications`: minhas aplicações, sem o token.
 - `POST /api/applications { name (2 a 32), description? }`: 201 com a aplicação e o `token`. Sem
   autorização: 403.
-- `GET /api/bots/access`: `{ status, reason, requestedAt, decidedAt }`, com `status` `none`,
-  `pending`, `approved` ou `denied`.
+- `GET /api/bots/access`: `{ status, reason, requestedAt, decidedAt, via }`, com `status` `none`,
+  `pending`, `approved` ou `denied`, e `via` `github` (liberado pelo GitHub) ou `null`.
 - `POST /api/bots/access { reason }`: 201 com o pedido esperando. Já esperando ou já aprovado: 409.
-- Só administração: `GET /api/admin/bot-requests` (até 200, os que esperam primeiro) e
+- Só administração: `GET /api/admin/bot-requests` (até 200, os que esperam primeiro, cada um com o `via`) e
   `POST /api/admin/bot-requests/:userId { approve }` (aprovar, recusar ou revogar; 404 sem pedido).
   Eventos: `bots:access` para a pessoa, `admin:botRequests { userId, kind: new | decided }` para a
   administração.
@@ -145,3 +163,9 @@ ficou online, respondeu `!ping` e ficou offline ao ser fechado. Revogar impediu 
 derrubar o bot existente, e o pedido novo chegou à administração em tempo real. As telas (pedido,
 pedido enviado, liberação na hora, guia e painel da administração) foram conferidas no navegador.
 `tests/api-b2.mjs` cobre o pedido: 403 sem autorização, 400, 201, 409 e 403 no painel.
+
+Atalho pelo GitHub (migração 66): `tests/api-perfil-github.mjs` confere a liberação ao conectar (e o
+bot criado na hora), o `via` no painel, o pedido esperando aprovado, a recusa mantida, a revogação
+apagando o `via`, desconectar tirando a liberação sem apagar o bot nem a decisão da administração, e
+a migração liberando quem já tinha GitHub. A tela Meus bots com o botão Conectar o GitHub foi
+conferida no navegador.

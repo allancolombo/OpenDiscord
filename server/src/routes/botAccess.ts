@@ -4,6 +4,10 @@
  * (e recebe o token de cada um). Superadmins sempre podem. Quem já tinha bot antes do pedido entrou
  * aprovado (migração 58). Recusar ou revogar não apaga os bots que a pessoa já tem: só impede criar
  * outros.
+ *
+ * Conectar o GitHub libera na hora (via = 'github', migração 66), sem esperar a administração; quem
+ * ela recusou continua recusado. Desconectar tira essa liberação. Aprovar ou recusar no painel vale
+ * por cima dela (apaga o via).
  */
 import { Router } from 'express';
 import { z } from 'zod';
@@ -24,6 +28,8 @@ interface AccessRow {
   status: Exclude<BotAccessStatus, 'none'>;
   created_at: string;
   decided_at: string | null;
+  /** 'github': liberado por ter o GitHub conectado */
+  via: 'github' | null;
 }
 
 const view = (row: AccessRow | null | undefined, superadmin = false) => ({
@@ -31,6 +37,7 @@ const view = (row: AccessRow | null | undefined, superadmin = false) => ({
   reason: row?.reason ?? null,
   requestedAt: row ? Number(row.created_at) : null,
   decidedAt: row?.decided_at ? Number(row.decided_at) : null,
+  via: superadmin ? null : (row?.via ?? null),
 });
 
 const accessRow = (userId: string) => q.one<AccessRow>('SELECT * FROM bot_access WHERE user_id = $1', userId);
@@ -39,6 +46,36 @@ const accessRow = (userId: string) => q.one<AccessRow>('SELECT * FROM bot_access
 export async function canCreateBots(userId: string): Promise<boolean> {
   if (isSuperadmin(userId)) return true;
   return (await accessRow(userId))?.status === 'approved';
+}
+
+/** Avisa a pessoa (Meus bots libera ou trava na hora) e atualiza o painel de quem administra. */
+function accessChanged(userId: string, row: AccessRow | null | undefined) {
+  rt.emitToUser(userId, 'bots:access', view(row, isSuperadmin(userId)));
+  for (const admin of superadminIds()) rt.emitToUser(admin, 'admin:botRequests', { userId, kind: 'decided' });
+}
+
+/**
+ * Conectou o GitHub: libera criar bots (sem pedido, ou com o pedido ainda esperando). Quem já estava
+ * liberado ou foi recusado pela administração fica como está.
+ */
+export async function grantBotsViaGithub(userId: string): Promise<void> {
+  const now = Date.now();
+  const row = await q.one<AccessRow>(
+    `INSERT INTO bot_access (user_id, reason, status, created_at, decided_at, via)
+     VALUES ($1, 'Conta conectada ao GitHub.', 'approved', $2, $2, 'github')
+     ON CONFLICT (user_id) DO UPDATE SET status = 'approved', decided_at = $2, decided_by = NULL, via = 'github'
+      WHERE bot_access.status = 'pending'
+     RETURNING *`,
+    userId,
+    now,
+  );
+  if (row) accessChanged(userId, row);
+}
+
+/** Desconectou o GitHub: tira a liberação que veio dele (a que a administração deu continua). */
+export async function dropBotsViaGithub(userId: string): Promise<void> {
+  const removed = await q.run("DELETE FROM bot_access WHERE user_id = $1 AND via = 'github'", userId);
+  if (removed) accessChanged(userId, null);
 }
 
 // --- A pessoa ------------------------------------------------------------------
@@ -111,7 +148,7 @@ botAccessRouter.post('/admin/bot-requests/:userId', async (req, res) => {
   await requireAdmin(admin);
   const { approve } = parse(z.object({ approve: z.boolean() }), req.body);
   const row = await q.one<AccessRow>(
-    `UPDATE bot_access SET status = $2, decided_at = $3, decided_by = $4 WHERE user_id = $1 RETURNING *`,
+    `UPDATE bot_access SET status = $2, decided_at = $3, decided_by = $4, via = NULL WHERE user_id = $1 RETURNING *`,
     param(req, 'userId'),
     approve ? 'approved' : 'denied',
     Date.now(),
@@ -119,7 +156,6 @@ botAccessRouter.post('/admin/bot-requests/:userId', async (req, res) => {
   );
   if (!row) throw new HttpError(404, 'Pedido não encontrado.');
   // A pessoa vê a resposta na hora (Meus bots libera a criação).
-  rt.emitToUser(row.user_id, 'bots:access', view(row));
-  for (const other of superadminIds()) rt.emitToUser(other, 'admin:botRequests', { userId: row.user_id, kind: 'decided' });
+  accessChanged(row.user_id, row);
   res.json(view(row));
 });

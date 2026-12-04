@@ -129,6 +129,15 @@ export const BADGES: BadgeDef[] = [
     kind: 'special',
     how: 'Fica no perfil enquanto a pessoa tiver o Concord Turbo (Configurações > Turbo). Sai quando o Turbo acaba.',
   },
+  {
+    id: 'dev',
+    name: 'Dev',
+    description: 'Tem a conta conectada ao GitHub.',
+    kind: 'special',
+    how:
+      'Fica no perfil enquanto a conta estiver conectada ao GitHub (Configurações > Conta e segurança). Com o GitHub ' +
+      'conectado, a pessoa já pode criar bots, sem esperar a aprovação. Sai quando desconecta.',
+  },
 ];
 
 const byId = new Map(BADGES.map((b) => [b.id, b]));
@@ -297,8 +306,13 @@ export async function userBadges(userId: string, hidden: string[], viewerIsOwner
   if (since !== null && (viewerIsOwner || !hidden.includes('turbo'))) {
     out.push({ id: 'turbo', tier: 1, grantedAt: since, ...(viewerIsOwner ? { hidden: hidden.includes('turbo') } : {}) });
   }
+  // Dev: também não fica em user_badges, vale enquanto o GitHub estiver conectado (vem logo depois).
+  const github = await q.one<{ created_at: string }>("SELECT created_at FROM oauth_accounts WHERE user_id = $1 AND provider = 'github'", userId);
+  if (github && (viewerIsOwner || !hidden.includes('dev'))) {
+    out.push({ id: 'dev', tier: 1, grantedAt: Number(github.created_at), ...(viewerIsOwner ? { hidden: hidden.includes('dev') } : {}) });
+  }
   // As fixas na ordem do catálogo; depois as datas, da mais antiga para a mais nova.
-  const rank = (b: UserBadge) => (b.id === 'turbo' ? -1 : (order.get(b.id) ?? BADGES.length));
+  const rank = (b: UserBadge) => (b.id === 'turbo' ? -2 : b.id === 'dev' ? -1 : (order.get(b.id) ?? BADGES.length));
   const start = (b: UserBadge) => eventEdition(b.id)?.start ?? 0;
   return out.sort((a, b) => rank(a) - rank(b) || start(a) - start(b));
 }
@@ -310,8 +324,14 @@ export async function myProgress(userId: string) {
 
 /** Quantas pessoas têm cada insígnia (raridade). */
 export async function badgeHolders(): Promise<Record<string, number>> {
-  const rows = await q.all<{ badge: string; n: string }>('SELECT badge, COUNT(*) AS n FROM user_badges WHERE tier > 0 GROUP BY badge');
-  return { ...Object.fromEntries(rows.map((r) => [r.badge, Number(r.n)])), turbo: turboCount() };
+  const [rows, devs] = await Promise.all([
+    q.all<{ badge: string; n: string }>('SELECT badge, COUNT(*) AS n FROM user_badges WHERE tier > 0 GROUP BY badge'),
+    q.one<{ n: string }>(
+      `SELECT COUNT(DISTINCT o.user_id) AS n FROM oauth_accounts o JOIN users u ON u.id = o.user_id
+        WHERE o.provider = 'github' AND u.deleted_at IS NULL`,
+    ),
+  ]);
+  return { ...Object.fromEntries(rows.map((r) => [r.badge, Number(r.n)])), turbo: turboCount(), dev: Number(devs?.n ?? 0) };
 }
 
 /** Dá (ou atualiza o recado de) uma insígnia especial. Devolve se ela é nova para a pessoa. */

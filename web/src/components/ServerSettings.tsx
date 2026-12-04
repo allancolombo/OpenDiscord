@@ -63,7 +63,7 @@ import { closeContextMenu, openMenuAt } from './ContextMenu';
 import { profileMoreMenu } from './menus';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import { BadgeRow } from './Badges';
-import { DecoratedAvatar, ProfileEffect, StyledName, themeProps, TurboChip } from './ProfileCard';
+import { bannerBackground, bannerSeeThrough, DecoratedAvatar, ProfileEffect, StyledName, themeProps, TurboChip } from './ProfileCard';
 import { BotTag } from './Bots';
 import { PlatinumPill, SteamProfileSection } from './Steam';
 
@@ -1141,13 +1141,15 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const canRoles = !isDm && can(access, Perm.MANAGE_ROLES);
   // U9: tema, efeito, decoração da foto e estilo do nome.
   const style = profile?.style;
-  const theme = themeProps(style);
+  const theme = themeProps(style, profile?.themeImageUrl);
 
   return (
     <Modal title={member.displayName} hideTitle className={cls('member-profile', theme.className, profile?.turbo && 'turbo')} style={theme.style}>
       <ProfileEffect effect={style?.effect} />
-      <div className={cls('profile-banner', !profile && 'loading')}
-        style={{ background: profile?.bannerUrl ? `center / cover no-repeat url(${profile.bannerUrl})` : (profile?.bannerColor ?? style?.theme?.primary ?? '#59406a') }} />
+      <div
+        className={cls('profile-banner', !profile && 'loading', bannerSeeThrough(profile) && 'see-through')}
+        style={{ background: bannerBackground(profile, style) }}
+      />
       <div className="profile-tools">
         {member.id !== meId && !blocked && (
           relationKind === 'friend' || relationKind === 'outgoing'

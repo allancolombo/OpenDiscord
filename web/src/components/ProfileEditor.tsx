@@ -10,11 +10,13 @@ import {
   logout,
   removeAvatar,
   removeBanner,
+  removeThemeImage,
   saveProfileDetails,
   saveProfileStyle,
   updateProfile,
   uploadAvatar,
   uploadBanner,
+  uploadThemeImage,
 } from '../actions';
 import { badgeLabel, ensureBadgeCatalog, useBadgeCatalog } from '../badges';
 import { pickImageFile } from '../image';
@@ -27,6 +29,8 @@ import { Avatar } from './Avatar';
 import { BadgeIcon, BadgeRow } from './Badges';
 import { Modal } from './Modals';
 import {
+  bannerBackground,
+  bannerSeeThrough,
   DECORATIONS,
   DecoratedAvatar,
   EFFECTS,
@@ -343,16 +347,25 @@ export function ProfileModal() {
                     <button
                       key={c}
                       type="button"
-                      className={cls('color-dot', !profile.bannerUrl && profile.bannerColor === c && 'on')}
+                      className={cls(
+                        'color-dot',
+                        !profile.bannerUrl && (style.theme ? style.theme.primary === c : profile.bannerColor === c) && 'on',
+                      )}
                       style={{ background: c }}
                       aria-label={`Banner na cor ${c}`}
                       disabled={busy}
-                      onClick={() =>
+                      onClick={() => {
+                        // Com tema, o banner é a cor de cima do tema: a bolinha muda essa cor.
+                        if (style.theme) {
+                          changeStyle({ theme: { primary: c, accent: style.theme.accent } });
+                          if (profile.bannerUrl) void run(removeBanner);
+                          return;
+                        }
                         void run(async () => {
                           if (profile.bannerUrl) await removeBanner();
                           await saveProfileDetails({ bannerColor: c });
-                        })
-                      }
+                        });
+                      }}
                     />
                   ))}
                   <button
@@ -395,12 +408,12 @@ export function ProfileModal() {
                   </small>
                 )}
                 <small className="field-note">
-                  A imagem é recortada em 680×240. GIF animado (até 8 MB) é do Turbo <Zap size={11} className="pe-turbo-inline" />. Sem banner, ele usa a cor
-                  de cima do tema.
+                  A imagem é recortada em 680×240. GIF animado (até 8 MB) é do Turbo <Zap size={11} className="pe-turbo-inline" />. Com tema e sem imagem,
+                  o banner acompanha o tema: usa a cor de cima dele (as bolinhas mudam essa cor) ou, com foto no tema, a própria foto.
                 </small>
               </Section>
 
-              <Section title="Tema do perfil" hint="Duas cores que pintam o seu cartão de cima a baixo.">
+              <Section title="Tema do perfil" hint="Duas cores que pintam o seu cartão de cima a baixo e, com o Turbo, uma foto no fundo.">
                 <div className="pe-swatches">
                   <button
                     type="button"
@@ -455,6 +468,39 @@ export function ProfileModal() {
                     onChange={(accent) => changeStyle({ theme: { primary: style.theme?.primary ?? '#1d6f6c', accent } })}
                   />
                 </div>
+                <div className="pe-theme-photo">
+                  <button
+                    type="button"
+                    className={cls('btn ghost sm', !canUseItem({ tier: 'turbo' }, turbo) && 'locked')}
+                    disabled={busy}
+                    onClick={() => {
+                      // A foto do tema é do Turbo (o servidor confere de novo).
+                      if (!canUseItem({ tier: 'turbo' }, turbo)) {
+                        toast('A foto do tema é exclusiva do Turbo. Veja em Configurações > Turbo.');
+                        return;
+                      }
+                      void pickImageFile().then((file) => file && run(() => uploadThemeImage(file)));
+                    }}
+                  >
+                    {canUseItem({ tier: 'turbo' }, turbo) ? <ImagePlus size={14} /> : <Lock size={14} />}
+                    {profile.themeImageUrl ? 'Trocar a foto' : 'Foto no fundo'}
+                    <Zap size={11} className="pe-turbo-inline" />
+                  </button>
+                  {(profile.themeImageUrl || profile.themeImageHidden) && (
+                    <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void run(removeThemeImage)}>
+                      <Trash size={14} /> Tirar a foto
+                    </button>
+                  )}
+                </div>
+                {profile.themeImageHidden && (
+                  <small className="field-note pe-locked-note">
+                    <Lock size={12} /> Sua foto do tema está guardada, mas só aparece com o Turbo.
+                  </small>
+                )}
+                <small className="field-note">
+                  Com o Turbo <Zap size={11} className="pe-turbo-inline" />, uma foto (ou GIF animado de até 8 MB) no fundo do cartão inteiro. As cores do
+                  tema ficam por cima dela, como um véu.
+                </small>
               </Section>
 
               <Section title="Efeito do perfil" hint="Uma animação leve por cima do cartão. Quem pede menos movimento no sistema vê parado.">
@@ -662,7 +708,7 @@ function BadgesSection({ profile, style, onToggle }: { profile: UserProfile; sty
 
 /** O cartão como os outros veem, com o que está sendo editado. */
 function ProfilePreview({ me, profile, style, name, bio, pronouns }: { me: User; profile: UserProfile; style: ProfileStyle; name: string; bio: string; pronouns: string }) {
-  const theme = themeProps(style);
+  const theme = themeProps(style, profile.themeImageUrl);
   const myStatus = useApp((s) => s.myStatus);
   const badges = profile.badges.map((b) => ({ ...b, hidden: style.hiddenBadges.includes(b.id) }));
   const since = new Date(profile.createdAt).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -670,8 +716,8 @@ function ProfilePreview({ me, profile, style, name, bio, pronouns }: { me: User;
     <div className={cls('member-profile profile-preview', theme.className, profile.turbo && 'turbo')} style={theme.style}>
       <ProfileEffect effect={style.effect} />
       <div
-        className="profile-banner"
-        style={{ background: profile.bannerUrl ? `center / cover no-repeat url(${profile.bannerUrl})` : (profile.bannerColor ?? style.theme?.primary ?? '#59406a') }}
+        className={cls('profile-banner', bannerSeeThrough(profile) && 'see-through')}
+        style={{ background: bannerBackground(profile, style) }}
       />
       <div className="member-profile-body">
         <div className="member-card">

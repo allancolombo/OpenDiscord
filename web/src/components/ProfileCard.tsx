@@ -103,19 +103,50 @@ function luminance(hex: string): number {
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
 }
 
+/** Cores do cartão com foto do tema e sem cores escolhidas: um véu escuro neutro por cima da foto. */
+const IMAGE_ONLY_THEME = { primary: '#2b2d33', accent: '#111214' };
+
 /**
  * Classe e variáveis do cartão com tema. Tema claro (as duas cores claras) usa texto escuro;
- * o resto, texto claro — o cartão escurece um pouco o tema para o texto ser lido.
+ * o resto, texto claro — o cartão escurece um pouco o tema para o texto ser lido. Com a foto do
+ * tema (Turbo), ela fica no fundo e as cores viram um véu por cima dela.
  */
-export function themeProps(style: ProfileStyle | null | undefined): { themed: boolean; className: string; style: CSSProperties } {
-  const t = style?.theme;
+export function themeProps(
+  style: ProfileStyle | null | undefined,
+  imageUrl?: string | null,
+): { themed: boolean; className: string; style: CSSProperties } {
+  const t = style?.theme ?? (imageUrl ? IMAGE_ONLY_THEME : null);
   if (!t) return { themed: false, className: '', style: {} };
   const light = (luminance(t.primary) + luminance(t.accent)) / 2 > 0.45;
   return {
     themed: true,
-    className: cls('themed', light ? 'tone-light' : 'tone-dark'),
-    style: { '--pf-primary': t.primary, '--pf-accent': t.accent } as CSSProperties,
+    className: cls('themed', light ? 'tone-light' : 'tone-dark', imageUrl && 'has-bg'),
+    style: {
+      '--pf-primary': t.primary,
+      '--pf-accent': t.accent,
+      ...(imageUrl ? { '--pf-bg': `url("${imageUrl}")` } : {}),
+    } as CSSProperties,
   };
+}
+
+/**
+ * Fundo do banner. A imagem do banner vale sempre. Sem ela, com tema o banner acompanha o tema: a
+ * cor de cima (a cor própria do banner fica guardada e volta sem tema) ou, com a foto do tema, nada
+ * (a foto aparece também ali, o cartão fica inteiro com ela).
+ */
+export function bannerBackground(
+  profile: { bannerUrl: string | null; bannerColor: string | null; themeImageUrl?: string | null } | null | undefined,
+  style: ProfileStyle | null | undefined,
+): string {
+  if (profile?.bannerUrl) return `center / cover no-repeat url("${profile.bannerUrl}")`;
+  if (profile?.themeImageUrl) return 'transparent';
+  if (style?.theme) return style.theme.primary;
+  return profile?.bannerColor ?? '#59406a';
+}
+
+/** O banner fica transparente (a foto do tema aparece por trás dele): sem a linha de baixo do Turbo. */
+export function bannerSeeThrough(profile: { bannerUrl: string | null; themeImageUrl?: string | null } | null | undefined): boolean {
+  return !profile?.bannerUrl && !!profile?.themeImageUrl;
 }
 
 /** Fonte e cor do nome. */

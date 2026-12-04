@@ -229,7 +229,8 @@ e `tests/README.md`.
 
 Em **Meus bots** (menu da sua conta, embaixo da lista de canais) você pede autorização para criar
 bots; quando a administração aprova (em Configurações > Admin > Bots), você cria até 10 bots e
-recebe um guia de como programar, ligar e adicionar cada um. Cada um
+recebe um guia de como programar, ligar e adicionar cada um. Quem conecta a conta ao GitHub não
+precisa esperar: a criação de bots libera na hora e a pessoa ganha a insígnia **Dev**. Cada um
 tem um usuário próprio, com a etiqueta **BOT**, e um token que aparece uma vez só (dá para gerar
 outro, o que derruba o antigo). Monte ali o **link para adicionar**, escolhendo as permissões, e
 mande para quem gerencia um servidor: o link `/?bot=ID&permissoes=N` abre a tela **Adicionar bot**,

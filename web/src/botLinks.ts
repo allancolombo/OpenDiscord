@@ -54,6 +54,8 @@ export interface BotAccess {
   reason: string | null;
   requestedAt: number | null;
   decidedAt: number | null;
+  /** 'github': liberado por ter o GitHub conectado (desconectar tira) */
+  via?: 'github' | null;
 }
 
 export interface BotRequest extends BotAccess {

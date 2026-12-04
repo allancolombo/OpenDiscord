@@ -1216,4 +1216,23 @@ CREATE TABLE notification_prefs (
       CREATE INDEX steam_games_completed_idx ON steam_games (user_id, completed_at) WHERE completed_at IS NOT NULL;
     `,
   },
+  {
+    version: 66,
+    name: 'foto do tema do perfil e GitHub liberando os bots',
+    sql: `
+      -- Foto do tema do perfil (Turbo): fica no fundo do cartão, por baixo das cores do tema.
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_bg_id TEXT REFERENCES media(id) ON DELETE SET NULL;
+      -- Liberado sozinho por ter o GitHub conectado (via = 'github'): desconectar tira a liberação.
+      -- Uma decisão da administração (aprovar ou recusar) apaga o via e passa a valer por cima.
+      ALTER TABLE bot_access ADD COLUMN IF NOT EXISTS via TEXT CHECK (via IN ('github'));
+      -- Quem já tem o GitHub conectado entra liberado; quem a administração recusou continua recusado.
+      INSERT INTO bot_access (user_id, reason, status, created_at, decided_at, via)
+      SELECT DISTINCT o.user_id, 'Conta conectada ao GitHub.', 'approved',
+             (extract(epoch FROM now()) * 1000)::bigint, (extract(epoch FROM now()) * 1000)::bigint, 'github'
+        FROM oauth_accounts o JOIN users u ON u.id = o.user_id
+       WHERE o.provider = 'github' AND u.deleted_at IS NULL AND NOT u.is_bot
+      ON CONFLICT (user_id) DO UPDATE SET status = 'approved', decided_at = EXCLUDED.decided_at, decided_by = NULL, via = 'github'
+       WHERE bot_access.status = 'pending';
+    `,
+  },
 ];
