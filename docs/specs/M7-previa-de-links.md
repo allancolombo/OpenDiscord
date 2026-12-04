@@ -7,7 +7,9 @@
   mensagem aparece na hora; o cartão chega alguns instantes depois, em tempo real.
 - No máximo **3 prévias** por mensagem, na ordem em que os links aparecem.
 - Não geram prévia: links dentro de código, links dentro de spoiler, links entre `<` `>` e links diretos para
-  imagens (esses já aparecem como imagem).
+  imagens (esses já aparecem como imagem). Conta como imagem o link que termina em `.png`, `.jpg`,
+  `.gif`, `.webp` ou `.avif` e o de uma imagem guardada no Concord (`/api/media/<id>`, como o que o
+  `l!avatar` do Lorito manda).
 - A imagem fica ao lado (miniatura) ou embaixo, grande, quando a página pede (`twitter:card` =
   `summary_large_image`) ou não tem descrição. A cor da borda vem do `theme-color` da página, se houver.
 - Fontes lidas: Open Graph (`og:*`), Twitter (`twitter:*`), `<title>` e `meta description`.

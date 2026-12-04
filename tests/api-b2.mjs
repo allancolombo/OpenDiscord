@@ -51,6 +51,18 @@ try {
   const details = await request(`/servers/${serverId}`, { token: owner.token });
   const channel = details.channels.find((c) => c.type === 'text');
 
+  // Criar bots depende de autorização: sem ela, 403. A pessoa pede e a administração aprova
+  // (aqui, direto no banco: o teste não tem superadmin).
+  await request('/applications', { method: 'POST', token: owner.token, status: 403, body: { name: 'Sem autorização' } });
+  equal((await request('/bots/access', { token: owner.token })).status, 'none');
+  await request('/bots/access', { method: 'POST', token: owner.token, status: 400, body: { reason: 'curto' } });
+  equal((await request('/bots/access', { method: 'POST', token: owner.token, status: 201, body: { reason: 'Bot do teste automático da B2.' } })).status, 'pending');
+  await request('/bots/access', { method: 'POST', token: owner.token, status: 409, body: { reason: 'Pedindo de novo sem esperar.' } });
+  await request('/applications', { method: 'POST', token: owner.token, status: 403, body: { name: 'Ainda esperando' } });
+  await request('/admin/bot-requests', { token: owner.token, status: 403 });
+  await pool.query("UPDATE bot_access SET status = 'approved', decided_at = $2 WHERE user_id = $1", [owner.user.id, Date.now()]);
+  equal((await request('/bots/access', { token: owner.token })).status, 'approved');
+
   // Criar a aplicação: só com sessão de pessoa, nome válido, token mostrado uma vez e guardado como hash.
   await request('/applications', { method: 'POST', status: 401, body: { name: 'Sem login' } });
   await request('/applications', { method: 'POST', token: owner.token, status: 400, body: { name: 'X' } });

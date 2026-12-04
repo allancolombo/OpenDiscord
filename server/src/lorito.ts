@@ -14,6 +14,7 @@ import { NO_PASSWORD } from './auth.js';
 import { forgetBotTokens, hashToken, makeBotToken, rememberBot } from './bots.js';
 import { LORITO_ENABLED, PORT, PUBLIC_URL, SERVER_ROOT } from './config.js';
 import { newId, q, tx, type Queries } from './db.js';
+import { ensureLoritoAvatar } from './loritoAvatar.js';
 import { Perm } from './perm-flags.js';
 import * as rt from './realtime.js';
 import { isReservedUsername } from './superadmin.js';
@@ -99,6 +100,10 @@ export async function ensureLorito() {
   }
   loritoId = row?.id ?? (await createLorito());
   rememberBot(loritoId);
+  // Sem a foto o Lorito funciona igual: um erro aqui não impede o servidor de subir.
+  await ensureLoritoAvatar(loritoId)
+    .then((changed) => changed && console.log('[lorito] foto do Lorito atualizada'))
+    .catch((err: Error) => console.error(`[lorito] não consegui colocar a foto: ${err.message}`));
 
   if (await q.one('SELECT 1 FROM app_settings WHERE key = $1', BACKFILL_KEY)) return;
   const servers = await q.all<{ id: string }>('SELECT id FROM servers ORDER BY created_at');

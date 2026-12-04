@@ -35,6 +35,8 @@ const ALLOWED_PORTS = new Set(['', '80', '443', '8080', '8443']);
 const CACHE_OK_MS = 24 * 60 * 60_000;
 const CACHE_FAIL_MS = 60 * 60_000;
 const IMAGE_URL = /\.(png|jpe?g|gif|webp|avif)(\?.*)?$/i;
+/** Imagem guardada no Concord (`/api/media/<id>`): o app já mostra como imagem (Markdown.tsx). */
+const MEDIA_URL = /^https?:\/\/[^/?#]+\/api\/media\/[A-Za-z0-9_-]+\/?(\?[^#]*)?$/i;
 
 // ---------------------------------------------------------------------------
 // Endereços que o servidor nunca acessa
@@ -304,7 +306,7 @@ export function linksToPreview(content: string): string[] {
   const found: string[] = [];
   for (const m of text.matchAll(/\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g)) {
     const url = m[1] ?? m[2]!;
-    if (IMAGE_URL.test(url) || found.includes(url) || url.length > 2048 || isOwnMessageLink(url)) continue;
+    if (IMAGE_URL.test(url) || MEDIA_URL.test(url) || found.includes(url) || url.length > 2048 || isOwnMessageLink(url)) continue;
     found.push(url);
     if (found.length >= MAX_LINKS) break;
   }

@@ -1023,4 +1023,26 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 58,
+    name: 'pedido para criar bots',
+    sql: `
+      -- Para criar bots, a pessoa pede autorização e a administração libera (painel de admin).
+      CREATE TABLE bot_access (
+        user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        reason     TEXT NOT NULL,
+        status     TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied')),
+        created_at BIGINT NOT NULL,
+        decided_at BIGINT,
+        decided_by TEXT REFERENCES users(id) ON DELETE SET NULL
+      );
+      CREATE INDEX bot_access_status_idx ON bot_access (status, created_at);
+      -- Quem já tinha bot continua podendo criar.
+      INSERT INTO bot_access (user_id, reason, status, created_at, decided_at)
+      SELECT DISTINCT a.owner_id, 'Já tinha bots antes do pedido de autorização.', 'approved',
+             (extract(epoch FROM now()) * 1000)::bigint, (extract(epoch FROM now()) * 1000)::bigint
+        FROM applications a JOIN users u ON u.id = a.owner_id
+       WHERE a.owner_id IS NOT NULL AND u.deleted_at IS NULL AND NOT u.is_bot;
+    `,
+  },
 ];

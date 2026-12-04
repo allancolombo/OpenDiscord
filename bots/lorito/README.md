@@ -15,6 +15,7 @@ no servidor. Os passos abaixo são para rodar uma cópia à parte, com um bot se
 ## Rodando à parte
 
 1. No app, abra o menu da sua conta (embaixo da lista de canais) › **Meus bots** e crie o bot.
+   Na primeira vez, peça autorização ali mesmo e espere a administração liberar.
    Copie o token: ele só aparece agora (se perder, use **Gerar novo token**).
 2. Em **Link para adicionar**, marque as permissões e abra o link. Para tudo funcionar, deixe:
    Ver canais, Enviar mensagens, Gerenciar mensagens (`limpar`), Expulsar e Banir membros e
@@ -87,7 +88,7 @@ categoria. Comandos desconhecidos são ignorados.
 |---|---|---|---|
 | 🧰 Utilidades | `ajuda [comando \| categoria]` | `help`, `comandos` | Lista os comandos |
 | | `ping` | | Tempo de resposta |
-| | `avatar [@pessoa]` | `foto` | Foto de perfil |
+| | `avatar [@pessoa]` | `foto` | Foto de perfil (o link, e a imagem aparece no chat) |
 | | `usuario [@pessoa]` | `userinfo`, `quem` | Quem é, desde quando está no servidor, cargos |
 | | `servidor` | `serverinfo` | Dono, data, membros, canais e cargos |
 | | `sobre` | `lorito`, `info` | Sobre o Lorito |
@@ -116,8 +117,9 @@ categoria. Comandos desconhecidos são ignorados.
 | | `boasvindas #canal [mensagem] \| desligar` | `welcome`, `bemvindo` | Mensagem quando alguém entra: `{usuario}`, `{nome}`, `{servidor}`, `{membros}` |
 | | `avisosnivel ligar \| desligar` | `levelup` | Aviso quando alguém sobe de nível |
 
-Moderação e configuração pedem a permissão certa a quem usa (Gerenciar mensagens, Expulsar, Banir,
-Pôr de castigo ou Gerenciar servidor) e só valem sobre quem está abaixo na hierarquia. O próprio
+Moderação e configuração são só para o dono do servidor e para quem tem a permissão certa
+(Gerenciar mensagens, Expulsar, Banir, Pôr de castigo ou Gerenciar servidor); os outros recebem 🚫,
+e o `ajuda` marca esses comandos com 🔒. Elas só valem sobre quem está abaixo na hierarquia. O próprio
 servidor confere também as permissões do Lorito; se faltar alguma, ele explica o que falta. No
 banimento, o motivo registrado inclui quem pediu, já que no registro de auditoria o autor é o bot.
 

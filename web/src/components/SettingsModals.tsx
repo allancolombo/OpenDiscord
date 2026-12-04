@@ -16,6 +16,7 @@ import { Logo } from './Logo';
 import { ShortcutsTable } from './QuickSwitcher';
 import { AdminGamesPanel } from './AdminGames';
 import { AdminProfileItemsPanel } from './AdminProfileItems';
+import { AdminBotRequestsPanel } from './BotAccess';
 import { GamePicker } from './GamePicker';
 import { Modal } from './Modals';
 
@@ -32,7 +33,7 @@ const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode }[] = [
   // Só dentro do app para Windows.
   { id: 'desktop', label: 'App desktop', icon: <Monitor size={16} /> },
   // Só para quem está em ADMIN_EMAILS no servidor.
-  { id: 'admin', label: 'Admin: jogos', icon: <Gamepad2 size={16} /> },
+  { id: 'admin', label: 'Administração', icon: <Gamepad2 size={16} /> },
 ];
 
 export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: VoiceSettingsTab }) {
@@ -82,6 +83,7 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
           )}
           {tab === 'admin' && isAdmin && (
             <>
+              <AdminBotRequestsPanel />
               <AdminGamesPanel />
               <AdminProfileItemsPanel />
             </>

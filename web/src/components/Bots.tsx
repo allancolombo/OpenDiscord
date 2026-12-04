@@ -6,12 +6,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Bot, Copy, ImagePlus, KeyRound, Link2, LoaderCircle, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import { selectServer } from '../actions';
-import { botInviteLink, DEFAULT_BOT_PERMISSIONS } from '../botLinks';
+import { botInviteLink, DEFAULT_BOT_PERMISSIONS, loadBotAccess, useBotAccess } from '../botLinks';
 import { ALL_PERMISSIONS, PERMISSION_GROUPS } from '../permissions';
 import { closeModal, toast } from '../state';
 import type { ServerSummary, User } from '../types';
 import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
+import { BotAccessRequest, BotGuide } from './BotAccess';
 import { Modal } from './Modals';
 
 interface Application {
@@ -105,9 +106,12 @@ export function DeveloperModal() {
   const [pendingDelete, setPendingDelete] = useState<Application | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const avatarFor = useRef<string | null>(null);
+  // Criar bots só depois que a administração aprova o pedido (atualiza em tempo real).
+  const access = useBotAccess((s) => s.access);
 
   useEffect(() => {
     let alive = true;
+    loadBotAccess().catch((err) => alive && setError(errorMessage(err)));
     api<Application[]>('/applications')
       .then((rows) => alive && setApps(rows))
       .catch((err) => alive && setError(errorMessage(err)))
@@ -168,6 +172,11 @@ export function DeveloperModal() {
   return (
     <Modal title="Meus bots" subtitle="Crie bots para os seus servidores. Cada bot entra como membro e usa a mesma API do app." wide>
       <section className="bots-tab">
+        {!access ? (
+          !error && <p role="status">Carregando…</p>
+        ) : access.status !== 'approved' ? (
+          <BotAccessRequest access={access} />
+        ) : (
         <form
           className="webhook-form"
           onSubmit={(e) => {
@@ -187,6 +196,7 @@ export function DeveloperModal() {
             {busy && <LoaderCircle size={16} className="spin" />} Criar bot
           </button>
         </form>
+        )}
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -239,10 +249,12 @@ export function DeveloperModal() {
           }}
         />
 
+        {access?.status === 'approved' && !loading && <BotGuide open={apps.length === 0} />}
+
         {loading ? (
           <p role="status">Carregando bots…</p>
         ) : apps.length === 0 ? (
-          <p className="dim">Você ainda não criou nenhum bot.</p>
+          access?.status === 'approved' && <p className="dim">Você ainda não criou nenhum bot.</p>
         ) : (
           <ul className="webhook-list bot-list">
             {apps.map((app) => (
