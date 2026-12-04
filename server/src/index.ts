@@ -32,6 +32,10 @@ import { webhooksRouter, webhookPublicRouter } from './routes/webhooks.js';
 import { downloadRouter } from './routes/download.js';
 import { adminRouter } from './routes/admin.js';
 import { badgesRouter } from './routes/badges.js';
+import { applicationsRouter } from './routes/applications.js';
+import { activitiesPublicRouter, activitiesRouter } from './routes/activities.js';
+import { loadBuiltinGames } from './activities.js';
+import { botGate, loadBots } from './bots.js';
 import { flushTimes, startBadges } from './badges.js';
 import { closeStaleSessions, loadGames } from './games.js';
 import { lookupPending, onGameLookupChange } from './gameLookup.js';
@@ -40,8 +44,10 @@ import { refreshSuperadmins, startSuperadmins } from './superadmin.js';
 await waitForDatabase();
 await migrate();
 await initJwtSecret();
+await loadBots();
 await loadGames();
 await loadProfileItems();
+loadBuiltinGames();
 onGameLookupChange((exe) => void rt.gameChanged(exe).catch(() => undefined));
 void lookupPending();
 await closeStaleSessions();
@@ -64,13 +70,17 @@ app.get('/api/health', async (_req, res) => {
   await pool.query('SELECT 1');
   res.json({ ok: true });
 });
+// B2: token de bot só passa nas rotas liberadas para bots.
+app.use('/api', botGate);
 app.use('/api/media', mediaPublicRouter);
 app.use('/api/attachments', attachmentsPublicRouter);
+// Atividades: arquivos dos jogos e o SDK (o <iframe> do jogo não manda login).
+app.use('/api/activities', activitiesPublicRouter);
 app.use('/api/auth/oauth', oauthRouter);
 app.use('/api/auth', authRouter);
 app.use('/api', webhookPublicRouter);
 app.use('/api', downloadRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, activitiesRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

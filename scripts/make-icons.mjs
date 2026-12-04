@@ -1,36 +1,80 @@
 /**
- * Gera todos os ícones do Concord a partir de um desenho só: o fone de ouvido virado de lado,
- * formando um "C". Rode depois de mexer no desenho (MARK):
+ * Gera todos os ícones do Concord a partir de uma imagem só: scripts/logo-source.png (o "C" rosa
+ * em forma de balão de conversa, com o controle de jogo dentro, sobre fundo roxo-escuro). Rode
+ * depois de trocar a imagem:
  *
  *   node scripts/make-icons.mjs
  *
- * Saída: web/public (favicon.svg, icon-192/512, maskable, apple-touch) e desktop/src-tauri/icons
- * (PNGs e icon.ico). O componente web/src/components/Logo.tsx usa o mesmo desenho.
+ * Saída:
+ * - web/src/assets/logo.png: o logo usado dentro do app (componente Logo.tsx).
+ * - web/public: favicon.png, icon-192/512, maskable, apple-touch.
+ * - desktop/src-tauri/icons: PNGs, icon.ico e overlay.png (ícone flutuante sobre o jogo).
+ * - desktop/src-tauri/gen/android: ícones do app Android (mipmaps e cor de fundo do adaptativo).
+ *
+ * A imagem original vem com o quadrado de cantos arredondados já desenhado e cantos cinza-claros.
+ * Aqui os cantos viram fundo (quadro cheio) e cada saída escolhe se arredonda, recorta em círculo
+ * ou encolhe o desenho para caber na área segura (ícones adaptativos do Android e "maskable").
  */
 import { createRequire } from 'node:module';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sharp = createRequire(path.join(root, 'server/package.json'))('sharp');
 
-const BG = '#10b4af';
-/** O fone em "C" no quadro de 1536 px (cabe em x 314–1222, y 240–1295). */
-const MARK = `
-  <path d="M 1017 439 A 400 400 0 1 0 1017 1097" fill="none" stroke="#fff" stroke-width="150" stroke-linecap="round"/>
-  <rect x="-150" y="-230" width="300" height="460" rx="130" fill="#fff" transform="translate(1008 455) rotate(-45)"/>
-  <rect x="-150" y="-230" width="300" height="460" rx="130" fill="#fff" transform="translate(1008 1081) rotate(45)"/>`;
+/** Fundo do logo (roxo quase preto). Também é a cor de fundo do ícone adaptativo no Android. */
+export const BG = '#140c24';
+const BG_RGB = [0x14, 0x0c, 0x24];
+const SIZE = 1024;
+/** Raio dos cantos do ícone arredondado, proporcional ao lado (igual ao da imagem original). */
+const RADIUS = 0.22;
 
-/** Fundo de cantos arredondados (ícone normal) ou cheio com o fone menor (maskable/iOS). */
-const svg = ({ rounded, scale = 1 }) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1536 1536">
-  <rect width="1536" height="1536" ${rounded ? 'rx="333"' : ''} fill="${BG}"/>
-  <g transform="translate(768 768) scale(${scale}) translate(-768 -768)">${MARK}
-  </g>
-</svg>
-`;
+/** Quadro cheio (sem cantos): os cantos da imagem original (sem desenho até 260 px) viram fundo. */
+async function fullBleed() {
+  const { data, info } = await sharp(path.join(root, 'scripts/logo-source.png'))
+    .resize(SIZE, SIZE)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const corner = Math.round(SIZE * 0.25);
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      if ((x < corner || x >= SIZE - corner) && (y < corner || y >= SIZE - corner)) {
+        const i = (y * SIZE + x) * info.channels;
+        data[i] = BG_RGB[0];
+        data[i + 1] = BG_RGB[1];
+        data[i + 2] = BG_RGB[2];
+        data[i + 3] = 255;
+      }
+    }
+  }
+  return sharp(data, { raw: { width: SIZE, height: SIZE, channels: info.channels } }).png().toBuffer();
+}
 
-const png = (source, size) => sharp(Buffer.from(source)).resize(size, size).png().toBuffer();
+/** O desenho encolhido (`scale`) no centro do quadro cheio, para caber numa área segura. */
+async function shrunk(full, scale) {
+  const inner = Math.round(SIZE * scale);
+  const art = await sharp(full).resize(inner, inner).toBuffer();
+  return sharp({ create: { width: SIZE, height: SIZE, channels: 4, background: BG } })
+    .composite([{ input: art, gravity: 'center' }])
+    .png()
+    .toBuffer();
+}
+
+/** Recorta com uma máscara SVG (cantos arredondados ou círculo); fora dela fica transparente. */
+async function masked(source, shape) {
+  const mask =
+    shape === 'circle'
+      ? `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}"><circle cx="${SIZE / 2}" cy="${SIZE / 2}" r="${SIZE / 2}"/></svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}"><rect width="${SIZE}" height="${SIZE}" rx="${SIZE * RADIUS}"/></svg>`;
+  return sharp(source)
+    .composite([{ input: Buffer.from(mask), blend: 'dest-in' }])
+    .png()
+    .toBuffer();
+}
+
+const png = (source, size) => sharp(source).resize(size, size, { kernel: 'lanczos3' }).png({ compressionLevel: 9 }).toBuffer();
 
 /** .ico com PNGs dentro (aceito pelo Windows Vista em diante). */
 async function ico(source, sizes) {
@@ -53,20 +97,48 @@ async function ico(source, sizes) {
   return Buffer.concat([header, ...images]);
 }
 
-const normal = svg({ rounded: true, scale: 0.78 });
-const full = svg({ rounded: false, scale: 0.6 });
 const out = (p, data) => {
-  writeFileSync(path.join(root, p), data);
+  const file = path.join(root, p);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, data);
   console.log('✓', p);
 };
 
-out('web/public/favicon.svg', normal);
-out('web/public/icon-192.png', await png(normal, 192));
-out('web/public/icon-512.png', await png(normal, 512));
-out('web/public/icon-maskable-512.png', await png(full, 512));
-out('web/public/apple-touch-icon.png', await png(svg({ rounded: false, scale: 0.72 }), 180));
-out('desktop/src-tauri/icons/32x32.png', await png(normal, 32));
-out('desktop/src-tauri/icons/128x128.png', await png(normal, 128));
-out('desktop/src-tauri/icons/128x128@2x.png', await png(normal, 256));
-out('desktop/src-tauri/icons/icon.png', await png(normal, 512));
-out('desktop/src-tauri/icons/icon.ico', await ico(normal, [16, 24, 32, 48, 64, 128, 256]));
+const full = await fullBleed();
+const rounded = await masked(full, 'rounded');
+// Áreas seguras: "maskable" garante um círculo de 80% do lado; o adaptativo do Android, 66 de 108 dp.
+// O desenho (balão + botões) vai até ~39% do lado a partir do centro, então encolhe para caber.
+const maskable = await shrunk(full, 0.8);
+const adaptive = await shrunk(full, 0.74);
+const roundLegacy = await masked(await shrunk(full, 0.86), 'circle');
+
+// App (web e desktop usam o mesmo bundle).
+out('web/src/assets/logo.png', await png(full, 256));
+
+// Web
+out('web/public/favicon.png', await png(rounded, 96));
+out('web/public/icon-192.png', await png(rounded, 192));
+out('web/public/icon-512.png', await png(rounded, 512));
+out('web/public/icon-maskable-512.png', await png(maskable, 512));
+out('web/public/apple-touch-icon.png', await png(full, 180));
+
+// Desktop (Tauri): janela, barra de tarefas, bandeja (usa o ícone da janela), instalador e overlay.
+out('desktop/src-tauri/icons/32x32.png', await png(rounded, 32));
+out('desktop/src-tauri/icons/128x128.png', await png(rounded, 128));
+out('desktop/src-tauri/icons/128x128@2x.png', await png(rounded, 256));
+out('desktop/src-tauri/icons/icon.png', await png(rounded, 512));
+out('desktop/src-tauri/icons/icon.ico', await ico(rounded, [16, 24, 32, 48, 64, 128, 256]));
+out('desktop/src-tauri/icons/overlay.png', await png(full, 128));
+
+// Android: legado (quadrado arredondado e redondo) e adaptativo (frente + cor de fundo).
+const res = 'desktop/src-tauri/gen/android/app/src/main/res';
+const densities = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
+for (const [d, k] of Object.entries(densities)) {
+  out(`${res}/mipmap-${d}/ic_launcher.png`, await png(rounded, 48 * k));
+  out(`${res}/mipmap-${d}/ic_launcher_round.png`, await png(roundLegacy, 48 * k));
+  out(`${res}/mipmap-${d}/ic_launcher_foreground.png`, await png(adaptive, 108 * k));
+}
+out(
+  `${res}/values/ic_launcher_background.xml`,
+  `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <color name="ic_launcher_background">${BG.toUpperCase()}</color>\n</resources>\n`,
+);

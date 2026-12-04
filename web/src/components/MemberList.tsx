@@ -8,6 +8,7 @@ import { cls, formatUntil } from '../util';
 import { contextMenuProps } from './ContextMenu';
 import { memberMenu } from './menus';
 import { presenceOf } from '../presence';
+import { BotTag } from './Bots';
 
 /**
  * Online agrupados pelo cargo "em destaque" mais alto de cada um (como no Discord);
@@ -68,6 +69,7 @@ function MemberRow({ m, details }: { m: Member; details: ServerDetails }) {
           <span className="member-names">
             <span className="member-name truncate" style={{ color: roleColor(details, m) }}>
               {m.displayName}
+              <BotTag user={m} />
             </span>
             <StatusLine user={m} />
           </span>

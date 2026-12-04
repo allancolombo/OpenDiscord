@@ -13,6 +13,7 @@ import {
 import { loadVadAuto, loadVadThreshold } from './vad';
 import type { NetStat } from './netStats';
 import type { YoutubeState } from './youtube';
+import type { ActivitySession } from './activity';
 
 export interface RemoteView {
   streams: MediaStream[];
@@ -51,6 +52,8 @@ export interface VoiceState {
   youtube: YoutubeState | null;
   /** escolhi ver o vídeo (cada um decide; quem passou começa vendo) */
   watchingYoutube: boolean;
+  /** Atividades: o jogo aberto no canal da chamada (null = nenhum) */
+  activity: ActivitySession | null;
   /** incrementa quando faixas mudam dentro de um MediaStream (o objeto continua o mesmo) */
   version: number;
   /** preferências (salvas no navegador) */
@@ -97,6 +100,7 @@ export const idleVoice = {
   effects: {},
   youtube: null,
   watchingYoutube: false,
+  activity: null,
   activeNoise: null,
   serverMuted: false,
   serverDeafened: false,

@@ -8,6 +8,8 @@ export interface User {
   customStatus?: CustomStatus | null;
   /** A5: conta excluída */
   deleted?: boolean;
+  /** B2: usuário-bot de uma aplicação */
+  bot?: boolean;
 }
 
 export interface CustomStatus {
@@ -188,6 +190,8 @@ export interface VoiceParticipant {
   channelSince?: number;
   /** está passando um vídeo do YouTube para o canal (Assistir juntos) */
   youtube?: boolean;
+  /** Atividades: nome do jogo que a pessoa está jogando na chamada */
+  activity?: string | null;
   /** lives (socketId de quem transmite) que a pessoa está assistindo agora */
   watching?: string[];
 }

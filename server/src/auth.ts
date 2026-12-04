@@ -2,6 +2,7 @@ import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:cry
 import { promisify } from 'node:util';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
+import { botTokenOf, verifyBotToken } from './bots.js';
 import { JWT_SECRET_ENV } from './config.js';
 import { getOrCreateSetting, q } from './db.js';
 import { HttpError } from './http.js';
@@ -14,6 +15,8 @@ declare global {
       userId?: string;
       /** sessão do token (A2); null em tokens antigos, de antes das sessões */
       sessionId?: string | null;
+      /** B2: autenticado com `Authorization: Bot <token>` */
+      isBot?: boolean;
     }
   }
 }
@@ -140,6 +143,8 @@ export async function verifyToken(token: string): Promise<TokenInfo | null> {
 /** Quem está logado nesta requisição, sem exigir login (null se ninguém ou token inválido). */
 export async function optionalUserId(req: Request): Promise<string | null> {
   const header = req.headers.authorization ?? '';
+  const botToken = botTokenOf(header);
+  if (botToken) return verifyBotToken(botToken);
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   const info = token ? await verifyToken(token) : null;
   return info && (await getUser(info.userId)) ? info.userId : null;
@@ -147,6 +152,20 @@ export async function optionalUserId(req: Request): Promise<string | null> {
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? '';
+  // B2: bot autenticado pelo token da aplicação (as rotas liberadas são filtradas em botGate).
+  const botToken = botTokenOf(header);
+  if (botToken) {
+    const botId = await verifyBotToken(botToken);
+    if (!botId) {
+      next(new HttpError(401, 'Token de bot inválido'));
+      return;
+    }
+    req.userId = botId;
+    req.sessionId = null;
+    req.isBot = true;
+    next();
+    return;
+  }
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   const info = token ? await verifyToken(token) : null;
   if (!info || !(await getUser(info.userId))) {

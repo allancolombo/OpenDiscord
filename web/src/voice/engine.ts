@@ -41,6 +41,7 @@ import { idleVoice, useVoice } from './store';
 import { useUserAudio, userAudioOf } from './userAudio';
 import { boardSound, isCustomSound, playBoardSound, useBoard } from './soundboard';
 import { fromServer, parseYoutube } from './youtube';
+import { activityAfterJoin, attachActivitySocket, type ActivitySession } from './activity';
 import { tuneRemoteDescription } from './sdp';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import levelWorkletUrl from './levelWorklet.js?url';
@@ -175,6 +176,7 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
     serverMuted?: boolean;
     serverDeafened?: boolean;
     youtube?: Parameters<typeof fromServer>[0];
+    activity?: ActivitySession | null;
     serverNow?: number;
   };
   let timedOut = false;
@@ -211,7 +213,10 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
     // Vídeo que já estava passando: aparece no canal, mas só abre se eu escolher.
     youtube: fromServer(res.youtube ?? null, res.serverNow ?? Date.now()),
     watchingYoutube: false,
+    // Jogo que já estava aberto no canal: aparece no palco, entra quem quiser.
+    activity: res.activity ?? null,
   });
+  activityAfterJoin(channelId, res.activity ?? null, recovering);
   applyMicEnabled();
   // Mutar/desmutar durante o "conectando" não chegou ao servidor (o voice:join já tinha
   // saído com o estado antigo): manda o estado atual para os outros verem o certo.
@@ -1473,6 +1478,7 @@ function whenConnected(fn: () => void) {
 
 export function attachVoiceSocket(socket: Socket) {
   socket.on('connect', () => scheduleVoiceRecovery(0));
+  attachActivitySocket(socket);
   socket.on('voice:peer-joined', ({ socketId }: { socketId: string }) => {
     whenConnected(() => {
       createPeer(socketId);

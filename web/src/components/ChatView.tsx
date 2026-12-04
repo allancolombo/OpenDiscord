@@ -79,6 +79,7 @@ import { openModal, setReplying, toast, useApp } from '../state';
 import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
 import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
+import { BotTag } from './Bots';
 import { CustomEmoji, MentionContext, RichText } from './Markdown';
 import { InboxButton } from './Inbox';
 import { hasTitleBar } from './TitleBar';
@@ -686,6 +687,7 @@ function MessageRow({
               {author.displayName}
             </button>
             {message.webhookId && <span className="webhook-badge">WEBHOOK</span>}
+            <BotTag user={author} />
             <span className="msg-time">{formatDateTime(message.createdAt)}</span>
             {message.pinned && (
               <span className="msg-pinned" title="Mensagem fixada">

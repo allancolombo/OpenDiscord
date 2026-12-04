@@ -4,9 +4,9 @@
  * - /assets/* (nomes com hash) vêm do cache primeiro.
  * - A página em si vem da rede; sem rede, usa a última cópia guardada.
  */
-// v2: logo novo (fone de ouvido). Trocar a versão descarta os ícones antigos guardados.
-const CACHE = 'opendiscord-v2';
-const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png'];
+// v3: logo novo (C rosa em balão com controle). Trocar a versão descarta os ícones antigos guardados.
+const CACHE = 'opendiscord-v3';
+const SHELL = ['/', '/manifest.webmanifest', '/favicon.png', '/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

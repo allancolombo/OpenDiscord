@@ -64,6 +64,7 @@ import { memberMenu } from './menus';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import { BadgeRow } from './Badges';
 import { DecoratedAvatar, ProfileEffect, StyledName, themeProps } from './ProfileCard';
+import { BotTag } from './Bots';
 
 const ROLE_COLORS = [
   '#f0545c', '#ff8a4c', '#f5b83d', '#3ecf8e', '#22b8cf', '#5b8cff',
@@ -1157,7 +1158,8 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           <DecoratedAvatar user={member} size={88} status={presenceOf(member)} decoration={style?.decoration} />
           <div className="member-card-info">
             <div className="member-card-name">
-              <StyledName style={style}>{member.displayName}</StyledName> {isOwner && <Crown size={16} className="owner-crown" />}
+              <StyledName style={style}>{member.displayName}</StyledName> <BotTag user={member} />{' '}
+              {isOwner && <Crown size={16} className="owner-crown" />}
             </div>
             <div className="dim">
               {member.nickname ? `${member.globalName} · ` : ''}@{member.username}

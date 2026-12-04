@@ -929,6 +929,55 @@ CREATE TABLE notification_prefs (
   },
   {
     version: 53,
+    name: 'bots (aplicações)',
+    sql: `
+      -- B2: o usuário-bot é uma conta sem senha nem e-mail; entra nos servidores como membro.
+      ALTER TABLE users ADD COLUMN is_bot BOOLEAN NOT NULL DEFAULT FALSE;
+      -- A aplicação tem o mesmo id do seu usuário-bot. O token só existe como hash.
+      CREATE TABLE applications (
+        id          TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        owner_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        token_hash  TEXT NOT NULL,
+        public      BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at  BIGINT NOT NULL
+      );
+      CREATE INDEX applications_owner_idx ON applications (owner_id);
+      -- Cargo criado ao adicionar o bot, com as permissões pedidas; sai junto com o bot.
+      ALTER TABLE roles ADD COLUMN bot_id TEXT REFERENCES users(id) ON DELETE CASCADE;
+    `,
+  },
+  {
+    version: 54,
+    name: 'atividades (jogos web na chamada)',
+    sql: `
+      -- Jogos enviados pelos membros de um servidor (.zip ou .html). Os de fábrica ficam no disco.
+      CREATE TABLE activity_games (
+        id          TEXT PRIMARY KEY,
+        server_id   TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        entry       TEXT NOT NULL,
+        icon        TEXT,
+        size        BIGINT NOT NULL,
+        file_count  INTEGER NOT NULL,
+        created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at  BIGINT NOT NULL
+      );
+      CREATE INDEX activity_games_server_idx ON activity_games (server_id, created_at);
+      -- Cada arquivo do jogo (o caminho dentro do .zip, já sem a pasta de fora).
+      CREATE TABLE activity_files (
+        game_id TEXT NOT NULL REFERENCES activity_games(id) ON DELETE CASCADE,
+        path    TEXT NOT NULL,
+        mime    TEXT NOT NULL,
+        data    BYTEA NOT NULL,
+        PRIMARY KEY (game_id, path)
+      );
+    `,
+  },
+  {
+    version: 55,
     name: 'itens de personalização do perfil',
     sql: `
       -- U9: fontes, temas, degradês, decorações e efeitos cadastrados pelo superadmin.

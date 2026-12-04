@@ -59,6 +59,32 @@ hash do segredo, evento Socket.IO, histórico, respostas, busca, fixadas, modera
 limites concorrentes, renovação, revogação, auditoria e exclusão do canal.
 Ele não testa a conectividade de um fornecedor externo nem uma implantação pública.
 
+## B2 — bots
+
+Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`.
+
+```powershell
+docker run --detach --name opendiscord-b2-test -e POSTGRES_USER=opendiscord -e POSTGRES_PASSWORD=opendiscord -e POSTGRES_DB=opendiscord_b2_test -p 127.0.0.1:55441:5432 postgres:17
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55441/opendiscord_b2_test'
+$env:UPLOADS_DIR = 'data/b2-test-uploads'
+node --import tsx server/src/index.ts --port=3310
+```
+
+Em outro terminal:
+
+```powershell
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55441/opendiscord_b2_test'
+$env:B2_BASE_URL = 'http://127.0.0.1:3310'
+node tests/api-b2.mjs
+```
+
+O teste confere a criação da aplicação (token guardado como hash, sem login por senha), aplicação
+privada, quem pode adicionar o bot e o que pode conceder, o evento `member:join`, o cargo do bot,
+a auditoria, as rotas bloqueadas para bots, DMs e amizades recusadas, mensagens pelo socket e pela
+API, a renovação do token derrubando a conexão, a saída do servidor apagando o cargo, a exclusão
+da aplicação e o limite de 10 por conta. Não testa o bot de exemplo `bots/lorito`: para ele,
+adicione-o a um servidor de teste e use os comandos de `bots/lorito/README.md` no canal.
+
 ## U8/U9 — insígnias e perfil personalizado
 
 Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`. O servidor precisa subir com
@@ -85,4 +111,32 @@ chamada, o progresso (só para a própria pessoa), insígnias ocultas, a valida�
 Honraria como superadmin (e a recusa para quem não é), o evento `badge:unlocked`, a contagem de quem tem, a
 Estrela Cadente e a gravação do tempo em `user_stats`. Também confere a tela inicial: um jogo só conta no servidor
 da chamada em que a pessoa está. Demora até uns 2 minutos, porque espera o sorteio e a gravação do minuto.
+Pare o servidor e o contêiner ao terminar.
+
+## V13 — atividades (jogos na chamada)
+
+Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`. O teste só roda contra um
+servidor local (`127.0.0.1`, `localhost` ou `[::1]`).
+
+```powershell
+docker run --detach --name opendiscord-v13-test -e POSTGRES_USER=opendiscord -e POSTGRES_PASSWORD=opendiscord -e POSTGRES_DB=opendiscord_v13_test -p 127.0.0.1:55442:5432 postgres:17
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55442/opendiscord_v13_test'
+$env:UPLOADS_DIR = 'data/v13-test-uploads'
+node --import tsx server/src/index.ts --port=3330
+```
+
+Em outro terminal:
+
+```powershell
+$env:ATIVIDADES_BASE_URL = 'http://127.0.0.1:3330'
+node tests/api-atividades.mjs
+```
+
+O teste confere a lista dos jogos que vêm junto, o envio de `.html` e de `.zip` (pasta única
+descartada, lixo de sistema ignorado, ícone, compressão), as recusas (sem nome, sem `index.html`,
+caminho para fora da pasta, nomes repetidos, zip quebrado, quem não é membro, limite por membro), os cabeçalhos dos arquivos do jogo (isolamento, cache), quem
+pode apagar, o registro de auditoria e a partida pelo socket: abrir, entrar, um jogo por canal,
+mensagens para todos e para um, limite de tamanho, quem pode encerrar, troca de anfitrião, apagar o
+jogo encerra a partida e sair da voz sai do jogo. A moldura do jogo e o SDK no navegador não entram
+aqui: teste à mão com duas contas numa chamada.
 Pare o servidor e o contêiner ao terminar.

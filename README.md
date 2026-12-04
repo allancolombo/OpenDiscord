@@ -172,6 +172,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 - Canais de texto: histórico com rolagem infinita, responder, reações, seletor de emoji, anexos (arrastar, colar ou escolher), menções (@pessoa, @cargo, #canal) com contador de menções não vistas, editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
 - Canais de voz: escolha de microfone, saída de áudio e câmera, teste de microfone, **supressão de ruído por IA** (RNNoise), volume por pessoa e silenciar para mim, ensurdecer, moderação (silenciar, ensurdecer e mover pessoas), indicador de fala, câmera e **transmissão de tela** com presets de qualidade
 - **Sons** de entrar/sair, mutar, ensurdecer, transmissão e mensagem nova (com volume e liga/desliga por tipo)
+- **Bots**: crie os seus em Meus bots, adicione a servidores por link e programe com a mesma API do app; inclui o bot de exemplo **Lorito** (`docs/specs/B2-bots.md`)
 
 ### Permissões
 
@@ -221,6 +222,72 @@ informa `Retry-After` em segundos. Menções dessas mensagens não enviam notifi
 Os detalhes e os testes reproduzíveis estão em `docs/specs/B1-webhooks-de-entrada.md`
 e `tests/README.md`.
 
+## Bots
+
+Em **Meus bots** (menu da sua conta, embaixo da lista de canais) você cria até 10 bots. Cada um
+tem um usuário próprio, com a etiqueta **BOT**, e um token que aparece uma vez só (dá para gerar
+outro, o que derruba o antigo). Monte ali o **link para adicionar**, escolhendo as permissões, e
+mande para quem gerencia um servidor: o link `/?bot=ID&permissoes=N` abre a tela **Adicionar bot**,
+onde a pessoa escolhe o servidor e pode tirar permissões. O bot entra com um cargo com o nome dele.
+
+O programa do bot usa a mesma API e o mesmo Socket.IO do app, com o cabeçalho
+`Authorization: Bot <token>` (no socket, `auth: { token: 'Bot <token>' }`):
+
+```js
+import { io } from 'socket.io-client';
+const socket = io('http://localhost:3001', { auth: { token: `Bot ${TOKEN}` }, transports: ['websocket'] });
+socket.on('message:new', async (m) => {
+  if (m.author.bot || m.content !== '!oi') return;
+  await fetch(`http://localhost:3001/api/channels/${m.channelId}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bot ${TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: 'Oi! 👋', replyTo: m.id }),
+  });
+});
+```
+
+O bot é um membro como outro qualquer: permissões, hierarquia, castigos e limites valem para ele.
+Não tem senha, amigos, mensagens diretas nem voz. A lista do que é liberado e os detalhes estão em
+`docs/specs/B2-bots.md`.
+
+### Lorito, o bot de exemplo
+
+`bots/lorito` é um bot completo, escrito sobre essa API: comandos com prefixo (`l!ajuda`),
+brincadeiras, sementes 🌻 com recompensa diária, níveis por conversa, boas-vindas e moderação.
+
+1. Crie o bot em **Meus bots** e adicione-o ao seu servidor pelo link.
+2. Copie `bots/lorito/.env.example` para `bots/lorito/.env` e cole o token em `LORITO_TOKEN`.
+3. Com o servidor do app rodando: `npm run dev -w bots/lorito`.
+
+Veja `bots/lorito/README.md` para os comandos e para deixá-lo ligado no Easypanel (há um
+`Dockerfile` em `bots/lorito`).
+
+## Atividades (jogos na chamada)
+
+Numa chamada, o botão de controle abre **Atividades**: escolha um jogo e ele aparece no palco da
+chamada, como uma transmissão; quem está na chamada entra com **Entrar no jogo** e cada um joga na
+própria tela. Vem junto o **Choque de Aura** (um jogador, compilado para WebAssembly). Qualquer
+membro do servidor envia jogos web (`.html` ou `.zip` com `index.html`, até 40 MB; 25 por servidor,
+5 por membro); quem enviou ou quem gerencia o servidor apaga.
+
+O jogo roda isolado (sem acesso ao app, à conta nem à API) e fala com o app pelo SDK:
+
+```html
+<script src="/api/activities/sdk.js"></script>
+<script type="module">
+  const od = window.OpenDiscordActivity;
+  const { me, players, hostId } = await od.ready();
+  od.on('message', (data, fromId) => { /* jogada de outro jogador */ });
+  od.on('players', (players) => { /* entrou ou saiu alguém */ });
+  od.send({ tipo: 'jogada', x: 3 });           // para todos; od.send(dados, id) para um só
+  await od.storage.set('save', texto);         // guardado no app de quem joga
+</script>
+```
+
+Mensagens de até 16 KB (até 60 por segundo por jogador); o storage guarda até 512 mil caracteres por
+chave e 1 milhão por jogo, por pessoa. Aberto fora do OpenDiscord, o SDK funciona com um jogador só
+e o `localStorage`. Detalhes em `docs/specs/V13-atividades.md`.
+
 ## Arquitetura
 
 ```
@@ -229,10 +296,15 @@ server/src
   db.ts             pool do Postgres, transações, migrações
   migrations.ts     schema versionado
   permissions.ts    cálculo de permissões e hierarquia
-  realtime.ts       presença, digitação, estado de voz, sinalização WebRTC
-  routes/           auth, perfil, servidores/canais, cargos/moderação, mensagens, mídia
+  realtime.ts       presença, digitação, estado de voz, sinalização WebRTC, atividades
+  bots.ts           tokens de bot e rotas liberadas para bots
+  activities.ts     atividades: catálogo de jogos, envio (zip.ts) e limites
+  routes/           auth, perfil, servidores/canais, cargos/moderação, mensagens, mídia, aplicações
+server/activities   SDK das atividades e os jogos que vêm junto (games/)
+bots/lorito         bot de exemplo (SDK pequeno em src/sdk, comandos em src/commands)
 web/src
   voice/engine.ts   WebRTC (perfect negotiation, presets, RNNoise, reinício de ICE)
+  voice/activity.ts atividades: estado, ações e a ponte com o jogo
   permissions.ts    espelho das permissões (só para a interface)
   sounds.ts         sons sintetizados com Web Audio
   actions.ts        sessão, eventos do socket, chamadas à API

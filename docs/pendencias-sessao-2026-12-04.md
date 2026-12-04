@@ -5,7 +5,7 @@ o banco não estava acessível aqui e o app instalado na máquina estava na vers
 
 ## Precisa publicar
 
-- **Servidor**: migrações 52 (`games.forced` + `minecraft.exe`) e 53 (`profile_items`).
+- **Servidor**: migrações 52 (`games.forced` + `minecraft.exe`) e 55 (`profile_items`).
   Rodam sozinhas ao subir o servidor.
 - **App desktop**: versão nova para valer o botão de atualizar, a versão na barra,
   o "Selecionar processo" e a detecção de jogo em janela / Minecraft (Modrinth).

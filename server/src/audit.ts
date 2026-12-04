@@ -6,6 +6,7 @@
 import { newId, q } from './db.js';
 
 export type AuditAction =
+  | 'bot.add'
   | 'webhook.create'
   | 'webhook.rotate'
   | 'webhook.delete'
@@ -40,6 +41,8 @@ export type AuditAction =
   | 'sound.create'
   | 'sound.update'
   | 'sound.delete'
+  | 'activity.create'
+  | 'activity.delete'
   | 'automod.create'
   | 'automod.update'
   | 'automod.delete'
@@ -53,7 +56,7 @@ export type AuditAction =
   | 'voice.leave';
 
 export interface AuditTarget {
-  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'sound' | 'rule' | 'invite' | 'webhook';
+  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'sound' | 'rule' | 'invite' | 'webhook' | 'activity';
   id: string | null;
   name?: string | null;
 }

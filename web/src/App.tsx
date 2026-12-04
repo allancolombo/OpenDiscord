@@ -25,6 +25,7 @@ import { DesktopAppBar, syncDesktopGame, syncOverlayCall } from './components/De
 import { syncAndroidCall } from './androidApp';
 import { TitleBar } from './components/TitleBar';
 import { syncGlobalKeys } from './voice/globalKeys';
+import { ActivityFrame } from './components/Activities';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -143,6 +144,8 @@ function Shell() {
       )}
       {pane === 'members' && <div className="mobile-backdrop" onClick={() => showPane('main')} aria-hidden />}
       <VoiceAudioLayer />
+      {/* O jogo da atividade: fica aqui para não recarregar ao trocar de tela. */}
+      <ActivityFrame />
       <ScreenReaderAnnouncer />
     </div>
   );

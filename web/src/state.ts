@@ -28,9 +28,14 @@ export type ModalState =
   | { type: 'badges'; userId: string; badge?: BadgeId; back?: ModalState }
   | { type: 'profile' }
   | { type: 'account' }
+  /** B2: meus bots e a tela que o link "/?bot=" abre */
+  | { type: 'developer' }
+  | { type: 'addBot'; applicationId: string; permissions: number }
   | { type: 'voiceSettings'; tab?: VoiceSettingsTab }
   /** sons do painel de sons do servidor (aberto pelo painel, com o canal da chamada) */
   | { type: 'sounds'; serverId: string; channelId?: string | null }
+  /** Atividades: jogos do servidor (ou só os de fábrica, numa conversa privada) para abrir na chamada */
+  | { type: 'activities'; serverId: string; channelId: string | null }
   | { type: 'customStatus' }
   /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
   | { type: 'group'; channelId?: string; preselect?: string[] }
