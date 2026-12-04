@@ -11,6 +11,7 @@
 import { randomInt } from 'node:crypto';
 import type { EventRule } from './badgeCalendar.js';
 import { catalogEditions, checkEvents, eventEdition, eventNow } from './badgeEvents.js';
+import { isBot } from './bots.js';
 import { BADGE_STAR_ONE_IN, BETA_ENDS_AT } from './config.js';
 import { q } from './db.js';
 import * as rt from './realtime.js';
@@ -207,6 +208,8 @@ const inBeta = (createdAt: number) => BETA_ENDS_AT === null || createdAt <= BETA
  * (nível novo ou insígnia nova), para avisar.
  */
 export async function evaluateBadges(userId: string): Promise<{ id: BadgeId; tier: number }[]> {
+  // B2: bots não ganham insígnias.
+  if (isBot(userId)) return [];
   const values = await badgeValues(userId);
   if (!values) return [];
   const rows = await q.all<BadgeRow>('SELECT * FROM user_badges WHERE user_id = $1', userId);

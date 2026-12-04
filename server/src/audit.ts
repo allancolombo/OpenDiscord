@@ -6,6 +6,7 @@
 import { newId, q } from './db.js';
 
 export type AuditAction =
+  | 'bot.add'
   | 'webhook.create'
   | 'webhook.rotate'
   | 'webhook.delete'

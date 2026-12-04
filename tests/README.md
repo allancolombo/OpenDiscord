@@ -59,6 +59,32 @@ hash do segredo, evento Socket.IO, histórico, respostas, busca, fixadas, modera
 limites concorrentes, renovação, revogação, auditoria e exclusão do canal.
 Ele não testa a conectividade de um fornecedor externo nem uma implantação pública.
 
+## B2 — bots
+
+Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`.
+
+```powershell
+docker run --detach --name opendiscord-b2-test -e POSTGRES_USER=opendiscord -e POSTGRES_PASSWORD=opendiscord -e POSTGRES_DB=opendiscord_b2_test -p 127.0.0.1:55441:5432 postgres:17
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55441/opendiscord_b2_test'
+$env:UPLOADS_DIR = 'data/b2-test-uploads'
+node --import tsx server/src/index.ts --port=3310
+```
+
+Em outro terminal:
+
+```powershell
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55441/opendiscord_b2_test'
+$env:B2_BASE_URL = 'http://127.0.0.1:3310'
+node tests/api-b2.mjs
+```
+
+O teste confere a criação da aplicação (token guardado como hash, sem login por senha), aplicação
+privada, quem pode adicionar o bot e o que pode conceder, o evento `member:join`, o cargo do bot,
+a auditoria, as rotas bloqueadas para bots, DMs e amizades recusadas, mensagens pelo socket e pela
+API, a renovação do token derrubando a conexão, a saída do servidor apagando o cargo, a exclusão
+da aplicação e o limite de 10 por conta. Não testa o bot de exemplo `bots/lorito`: para ele,
+adicione-o a um servidor de teste e use os comandos de `bots/lorito/README.md` no canal.
+
 ## U8/U9 — insígnias e perfil personalizado
 
 Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`. O servidor precisa subir com

@@ -35,6 +35,7 @@ import {
   Download,
   CheckCheck,
   Smile,
+  Bot,
 } from 'lucide-react';
 import {
   confirmDeleteChannel,
@@ -974,6 +975,15 @@ function UserPanel() {
               }}
             >
               Conta e segurança <KeyRound size={16} />
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
+                openModal({ type: 'developer' });
+              }}
+            >
+              Meus bots <Bot size={16} />
             </button>
             <button
               className="menu-item"

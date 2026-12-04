@@ -181,6 +181,8 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
       return { text: change(e, 'icon')?.new ? 'trocou o ícone do servidor' : 'removeu o ícone do servidor', lines };
     case 'server.invite':
       return { text: 'gerou um novo link de convite (o antigo parou de funcionar)', lines };
+    case 'bot.add':
+      return { text: <>adicionou o bot {b(target.name ?? '?')}</>, lines };
     case 'webhook.create':
       return { text: <>criou o webhook {b(target.name ?? '?')}</>, lines };
     case 'webhook.rotate':

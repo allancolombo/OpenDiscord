@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { isBot } from '../bots.js';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import * as rt from '../realtime.js';
@@ -50,6 +51,7 @@ friendsRouter.post('/me/relationships', async (req, res) => {
   if (!target) throw new HttpError(404, 'Não achamos ninguém com esse nome de usuário. Confira maiúsculas e acentos.');
   if (target.id === me) throw new HttpError(400, 'Você não pode mandar pedido de amizade para si mesmo.');
   if (target.deleted_at || target.disabled_at) throw new HttpError(404, 'Não achamos ninguém com esse nome de usuário. Confira maiúsculas e acentos.');
+  if (isBot(target.id)) throw new HttpError(400, 'Bots não recebem pedidos de amizade.');
 
   const mine = await relationshipOf(me, target.id);
   const theirs = await relationshipOf(target.id, me);

@@ -8,6 +8,8 @@ export interface User {
   customStatus?: CustomStatus | null;
   /** A5: conta excluída */
   deleted?: boolean;
+  /** B2: usuário-bot de uma aplicação */
+  bot?: boolean;
 }
 
 export interface CustomStatus {

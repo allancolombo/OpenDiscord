@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
+import { isBot } from '../bots.js';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import * as rt from '../realtime.js';
@@ -97,6 +98,8 @@ async function requireCanDm(me: string, other: string) {
     other,
   );
   if (gone?.deleted_at || gone?.disabled_at) throw new HttpError(403, 'Esta conta não está mais ativa.');
+  // B2: bots conversam só nos canais dos servidores.
+  if (isBot(other) || isBot(me)) throw new HttpError(403, 'Bots não recebem mensagens diretas.');
   const [mine, theirs] = await Promise.all([relationshipOf(me, other), relationshipOf(other, me)]);
   if (mine === 'blocked') throw new HttpError(403, 'Você bloqueou esta pessoa. Desbloqueie para conversar.');
   if (theirs === 'blocked') throw new HttpError(403, 'Não foi possível mandar mensagem para esta pessoa.');
