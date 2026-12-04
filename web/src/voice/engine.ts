@@ -1176,6 +1176,22 @@ useApp.subscribe(() => {
   for (const peer of peers.values()) syncWatch(peer);
 });
 
+// Conta para o servidor quais lives estou assistindo (o olhinho com quem está vendo cada uma).
+// Vai quando a lista muda e quando a chamada conecta (dá para escolher a live antes de entrar).
+let sentWatching = '';
+useVoice.subscribe((s, prev) => {
+  if (s.status !== 'connected') {
+    sentWatching = '';
+    return;
+  }
+  if (s.watching === prev.watching && prev.status === 'connected') return;
+  const list = Object.keys(s.watching).sort();
+  const key = list.join(',');
+  if (key === sentWatching) return;
+  sentWatching = key;
+  getSocket()?.emit('voice:watch', { watching: list });
+});
+
 function publishRemote(peer: Peer) {
   if (!peers.has(peer.id)) return;
   useVoice.setState((s) => ({

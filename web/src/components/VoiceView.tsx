@@ -49,6 +49,7 @@ import { VoiceStateIcon } from './ChannelSidebar';
 import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { VoiceUserPopover } from './VoiceUserPopover';
+import { StreamViewers } from './StreamViewers';
 import { contextMenuProps } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
@@ -185,7 +186,15 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
     t.kind === 'youtube' ? (
       <YoutubeTile key={t.id} session={v.youtube!} owner={t.member} focused={isFocused} onToggleFocus={() => toggleFocus(t.id)} />
     ) : (
-      <Tile key={t.id} tile={t} speaking={!!v.speaking[t.participant.socketId]} focused={isFocused} onClick={() => toggleFocus(t.id)} />
+      <Tile
+        key={t.id}
+        tile={t}
+        participants={participants}
+        members={members}
+        speaking={!!v.speaking[t.participant.socketId]}
+        focused={isFocused}
+        onClick={() => toggleFocus(t.id)}
+      />
     );
   const cols = Math.max(1, Math.ceil(Math.sqrt(tiles.length)));
   const rows = Math.max(1, Math.ceil(tiles.length / cols));
@@ -224,11 +233,16 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
 
 function Tile({
   tile,
+  participants,
+  members,
   speaking,
   focused,
   onClick,
 }: {
   tile: TileData;
+  /** todos da chamada: para saber quem está assistindo a live */
+  participants: VoiceParticipant[];
+  members: Map<string, Member>;
   speaking: boolean;
   focused?: boolean;
   onClick: () => void;
@@ -237,6 +251,7 @@ function Tile({
   const { participant: p, kind, stream, isSelf, member } = tile;
   // Live dos outros só abre quando eu escolho assistir; a minha prévia aparece sempre.
   const watching = useVoice((s) => !!s.watching[p.socketId]);
+  const selfId = useVoice((s) => s.selfId);
   /** Painel de sons: emoji do efeito que a pessoa acabou de tocar. */
   const effect = useVoice((s) => (kind === 'user' ? s.effects[p.socketId] : undefined));
   const closedLive = kind === 'screen' && !isSelf && !watching;
@@ -301,6 +316,7 @@ function Tile({
       {kind === 'screen' && (
         <div className="tile-badges">
           <span className="badge-live">AO VIVO</span>
+          <StreamViewers streamer={p} participants={participants} members={members} selfId={selfId} />
           {isSelf ? (
             <SelfStreamInfo />
           ) : (

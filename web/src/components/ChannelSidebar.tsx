@@ -59,6 +59,7 @@ import { GameAvatar, gameRowStyle, VoiceClock, WithGameCard } from './GameActivi
 import { contextMenuProps } from './ContextMenu';
 import { channelMenu, voiceMemberMenu } from './menus';
 import { VoiceUserPopover } from './VoiceUserPopover';
+import { StreamViewers } from './StreamViewers';
 import { openNoiseMenu, openSoundboard } from './voiceMenus';
 import { openYoutubeMenu } from './Youtube';
 import { HomeSidebar } from './Friends';
@@ -638,6 +639,9 @@ function VoiceChannelItem({
                         AO VIVO
                       </button>
                     ))}
+                  {p.screen && (
+                    <StreamViewers streamer={p} participants={participants} members={members} selfId={selfId} variant="list" />
+                  )}
                   {p.youtube && (
                     <button
                       type="button"

@@ -188,6 +188,8 @@ export interface VoiceParticipant {
   channelSince?: number;
   /** está passando um vídeo do YouTube para o canal (Assistir juntos) */
   youtube?: boolean;
+  /** lives (socketId de quem transmite) que a pessoa está assistindo agora */
+  watching?: string[];
 }
 
 export interface ServerDetails {

@@ -37,6 +37,8 @@ export interface VoiceParticipant {
   afk?: boolean;
   /** está passando um vídeo do YouTube para o canal (Assistir juntos) */
   youtube?: boolean;
+  /** lives (socketId de quem transmite, no mesmo canal) que a pessoa está assistindo agora */
+  watching: string[];
 }
 
 /** Painel de sons: até SOUND_BURST efeitos seguidos por pessoa a cada SOUND_WINDOW_MS. */
@@ -472,10 +474,20 @@ export function liveStats(serverId: string) {
   };
 }
 
+/** A live da pessoa acabou (parou, saiu ou perdeu a permissão): ninguém mais está assistindo. */
+function clearViewers(streamer: VoiceParticipant) {
+  for (const p of voice.values()) {
+    if (p.channelId === streamer.channelId && p.watching.includes(streamer.socketId)) {
+      p.watching = p.watching.filter((id) => id !== streamer.socketId);
+    }
+  }
+}
+
 function leaveVoice(socketId: string, reason?: string) {
   const p = voice.get(socketId);
   if (!p || !io) return;
   voice.delete(socketId);
+  clearViewers(p);
   soundTimes.delete(socketId);
   if (p.serverId !== DM_VOICE) logVoice(p.serverId, p.userId, 'voice.leave', p.channelId, Date.now() - p.joinedAt);
   // Quem passava o vídeo saiu: o vídeo acaba para todos.
@@ -552,6 +564,7 @@ export async function enforceVoicePermissions(serverId: string) {
     if (!has(access, Perm.VIDEO) && (p.camera || p.screen || p.youtube)) {
       p.camera = false;
       p.screen = false;
+      clearViewers(p);
       if (p.youtube) endYoutube(p.channelId);
       revoke.video = true;
     }
@@ -813,6 +826,7 @@ async function handleConnection(socket: Socket) {
         joinedAt: Date.now(),
         channelSince,
         afk: !!afk && afk.afk_channel_id === channel.id,
+        watching: [],
       });
       void socket.join(voiceRoom(channel.id));
       if (!isDm) logVoice(scope, userId, 'voice.join', channel.id);
@@ -952,9 +966,28 @@ async function handleConnection(socket: Socket) {
         if ((key === 'camera' || key === 'screen') && value && !has(access, Perm.VIDEO)) continue;
         p[key] = value;
       }
+      if (!p.screen) clearViewers(p);
       broadcastVoice(p.serverId, p.channelId);
     }),
   );
+
+  // Quais lives a pessoa está assistindo (o olhinho com a contagem em cada transmissão).
+  // Só vale para quem está transmitindo agora no mesmo canal.
+  socket.on('voice:watch', (payload: unknown) => {
+    const p = voice.get(socket.id);
+    const list = field(payload, 'watching');
+    if (!p || !Array.isArray(list)) return;
+    const next: string[] = [];
+    for (const raw of list.slice(0, MAX_VOICE_PARTICIPANTS)) {
+      const id = str(raw);
+      const target = id ? voice.get(id) : undefined;
+      if (!target || target.socketId === socket.id || target.channelId !== p.channelId || !target.screen) continue;
+      if (!next.includes(target.socketId)) next.push(target.socketId);
+    }
+    if (next.length === p.watching.length && next.every((id) => p.watching.includes(id))) return;
+    p.watching = next;
+    broadcastVoice(p.serverId, p.channelId);
+  });
 
   // Painel de sons: um efeito curto para todos do canal. Só o id viaja; cada app
   // sintetiza e toca o som localmente (nada passa pelo áudio da chamada).
