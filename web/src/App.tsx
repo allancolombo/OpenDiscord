@@ -9,6 +9,7 @@ import { VoiceAudioLayer } from './components/Media';
 import { MemberList } from './components/MemberList';
 import { SearchPanel } from './components/Search';
 import { ModalHost } from './components/Modals';
+import { BadgeNoticeHost } from './components/Badges';
 import { ScreenPicker } from './components/ScreenPicker';
 import { ContextMenuHost } from './components/ContextMenu';
 import { ServerRail } from './components/ServerRail';
@@ -66,6 +67,7 @@ export function App() {
       <ScreenPicker />
       {me && <IncomingCall />}
       <Toast />
+      <BadgeNoticeHost />
     </>
   );
 }

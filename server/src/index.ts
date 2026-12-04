@@ -30,6 +30,8 @@ import { serversRouter } from './routes/servers.js';
 import { webhooksRouter, webhookPublicRouter } from './routes/webhooks.js';
 import { downloadRouter } from './routes/download.js';
 import { adminRouter } from './routes/admin.js';
+import { badgesRouter } from './routes/badges.js';
+import { flushTimes, startBadges } from './badges.js';
 import { closeStaleSessions, loadGames } from './games.js';
 import { lookupPending, onGameLookupChange } from './gameLookup.js';
 import { refreshSuperadmins, startSuperadmins } from './superadmin.js';
@@ -43,6 +45,7 @@ void lookupPending();
 await closeStaleSessions();
 await refreshSuperadmins();
 startSuperadmins();
+startBadges();
 await ensureUploadsDir();
 void importDiskAttachments().catch((err) => console.error("[anexos] falha ao levar arquivos para o banco", err));
 
@@ -65,7 +68,7 @@ app.use('/api/auth/oauth', oauthRouter);
 app.use('/api/auth', authRouter);
 app.use('/api', webhookPublicRouter);
 app.use('/api', downloadRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });
@@ -98,7 +101,10 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     console.log(`[opendiscord] ${signal} recebido, encerrando…`);
     httpServer.close();
-    void pool.end().finally(() => process.exit(0));
+    // U8: grava o tempo online/em chamada que ainda está em memória.
+    void flushTimes()
+      .catch((err) => console.error('[insígnias] gravar tempos', err))
+      .finally(() => void pool.end().finally(() => process.exit(0)));
     setTimeout(() => process.exit(0), 3000).unref();
   });
 }

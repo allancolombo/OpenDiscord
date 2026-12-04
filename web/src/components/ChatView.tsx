@@ -68,6 +68,9 @@ import {
   acceptMessageRequest,
   blockUser,
   closeDm,
+  acceptFriend,
+  removeRelationship,
+  sendFriendRequest,
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, type MentionItem, type Picks } from '../mentions';
@@ -222,6 +225,7 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
       )}
       {channel.type === 'dm' && (dmCallActive || inThisCall) && <VoiceView details={details} channel={channel} embedded />}
       {channel.type === 'dm' && <MessageRequestBanner channelId={channel.id} />}
+      {channel.type === 'dm' && !side && <DmFriendBar channelId={channel.id} />}
       <MentionContext.Provider value={details}>
         <MessageList details={details} channel={channel} />
       </MentionContext.Provider>
@@ -422,6 +426,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
                   ? `Este é o começo do grupo ${channel.name}. Só quem está no grupo vê estas mensagens.`
                   : `Este é o começo da sua conversa privada com ${channel.name}. Só vocês dois veem estas mensagens.`}
               </p>
+              {!isGroup && <DmIntroActions channelId={channel.id} />}
             </>
           ) : (
             <>
@@ -1262,6 +1267,120 @@ function MessageRequestBanner({ channelId }: { channelId: string }) {
           Aceitar
         </button>
       </div>
+    </div>
+  );
+}
+
+/** D7: estado da amizade com a outra pessoa da conversa a dois (null = não mostrar nada). */
+function useDmFriendship(channelId: string) {
+  const dm = useApp((s) => s.dms.find((d) => d.id === channelId));
+  const kind = useApp((s) => (dm ? s.relationships[dm.recipient.id]?.kind : undefined));
+  if (!dm || dm.group || dm.recipient.deleted) return null;
+  return { dm, other: dm.recipient, kind: kind ?? null };
+}
+
+function useFriendAction() {
+  const [busy, setBusy] = useState(false);
+  const act = (fn: () => Promise<unknown>, done?: string) => {
+    setBusy(true);
+    void fn()
+      .then(() => done && toast(done))
+      .catch((err) => toast(errorMessage(err)))
+      .finally(() => setBusy(false));
+  };
+  return { busy, act };
+}
+
+/**
+ * D7: na conversa com quem ainda não é amigo, uma faixa para mandar o pedido de amizade (ou
+ * aceitar/recusar o que chegou, ou cancelar o enviado) sem sair da conversa.
+ */
+function DmFriendBar({ channelId }: { channelId: string }) {
+  const f = useDmFriendship(channelId);
+  const { busy, act } = useFriendAction();
+  // Pedido de mensagem (D6) já tem a sua faixa; amizade feita ou bloqueio não pedem nada.
+  if (!f || f.dm.request || f.kind === 'friend' || f.kind === 'blocked') return null;
+  const { other, kind } = f;
+  const name = <strong>{other.displayName}</strong>;
+  return (
+    <div className="dm-friend-bar" role="region" aria-label="Amizade">
+      <UserPlus size={18} className="dm-friend-bar-icon" />
+      <span className="dm-friend-bar-text">
+        {kind === 'incoming' ? (
+          <>{name} quer ser seu amigo.</>
+        ) : kind === 'outgoing' ? (
+          <>Pedido de amizade enviado para {name}. Aguardando a resposta.</>
+        ) : (
+          <>Vocês ainda não são amigos. Adicione {name} para ver quando está online e conversar mais fácil.</>
+        )}
+      </span>
+      <div className="dm-friend-bar-actions">
+        {kind === 'incoming' && (
+          <>
+            <button className="btn ghost sm" disabled={busy} onClick={() => act(() => removeRelationship(other.id))}>
+              Recusar
+            </button>
+            <button className="btn primary sm" disabled={busy} onClick={() => act(() => acceptFriend(other.id), `Agora você e ${other.displayName} são amigos.`)}>
+              <Check size={15} /> Aceitar pedido
+            </button>
+          </>
+        )}
+        {kind === 'outgoing' && (
+          <button className="btn ghost sm" disabled={busy} onClick={() => act(() => removeRelationship(other.id), 'Pedido de amizade cancelado.')}>
+            Cancelar pedido
+          </button>
+        )}
+        {kind === null && (
+          <button className="btn primary sm" disabled={busy} onClick={() => act(() => sendFriendRequest(other.username), `Pedido de amizade enviado para ${other.displayName}.`)}>
+            {busy ? <LoaderCircle size={15} className="spin" /> : <UserPlus size={15} />} Adicionar amigo
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** D7: no começo da conversa a dois, os botões de amizade e de bloquear. */
+function DmIntroActions({ channelId }: { channelId: string }) {
+  const f = useDmFriendship(channelId);
+  const { busy, act } = useFriendAction();
+  if (!f || f.kind === 'blocked') return null;
+  const { other, kind } = f;
+  return (
+    <div className="dm-intro-actions">
+      {kind === 'friend' ? (
+        <span className="dm-intro-state">
+          <Check size={15} /> Vocês são amigos
+        </span>
+      ) : kind === 'outgoing' ? (
+        <button className="btn ghost sm" disabled={busy} onClick={() => act(() => removeRelationship(other.id), 'Pedido de amizade cancelado.')}>
+          Pedido enviado · cancelar
+        </button>
+      ) : kind === 'incoming' ? (
+        <button className="btn primary sm" disabled={busy} onClick={() => act(() => acceptFriend(other.id), `Agora você e ${other.displayName} são amigos.`)}>
+          <Check size={15} /> Aceitar pedido de amizade
+        </button>
+      ) : (
+        <button className="btn primary sm" disabled={busy} onClick={() => act(() => sendFriendRequest(other.username), `Pedido de amizade enviado para ${other.displayName}.`)}>
+          <UserPlus size={15} /> Adicionar amigo
+        </button>
+      )}
+      <button
+        className="btn ghost sm danger-text"
+        disabled={busy}
+        onClick={() =>
+          openModal({
+            type: 'confirm',
+            title: `Bloquear ${other.displayName}?`,
+            message: 'A pessoa não consegue mais mandar mensagens nem pedidos para você, e a amizade (se houver) é desfeita.',
+            confirmLabel: 'Bloquear',
+            danger: true,
+            onConfirm: () => blockUser(other.id),
+          })
+        }
+      >
+        Bloquear
+      </button>
     </div>
   );
 }

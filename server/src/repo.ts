@@ -32,6 +32,8 @@ export interface UserRow {
   cs_text: string | null;
   cs_emoji: string | null;
   cs_expires: string | null;
+  /** U9: personalização do perfil (validada por profileStyle.styleOf) */
+  profile_style?: unknown;
 }
 
 export interface ServerRow {

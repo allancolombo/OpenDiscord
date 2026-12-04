@@ -9,8 +9,13 @@ import { getUser, mediaUrl, toPublicUser, type UserRow } from '../repo.js';
 import * as rt from '../realtime.js';
 import { gameHistory } from '../games.js';
 import { isSuperadmin } from '../superadmin.js';
+import { announce, evaluateBadges, myProgress, userBadges } from '../badges.js';
+import { profileStyleSchema, styleOf } from '../profileStyle.js';
 
 export const profileRouter = Router();
+
+/** Início → Comunidades: grupo de quem está jogando sem estar numa chamada dos meus servidores. */
+const OFF_CALL = '@fora-de-chamada';
 
 /** Corpo cru (bytes da imagem); o tipo real é conferido pelos primeiros bytes. */
 export const rawImage = express.raw({ type: () => true, limit: MAX_IMAGE_BYTES });
@@ -58,6 +63,16 @@ export const profileExtras = (u: UserRow) => ({
   bannerColor: u.banner_color,
   bannerUrl: mediaUrl(u.banner_id),
   createdAt: Number(u.created_at),
+  // U9
+  style: styleOf(u.profile_style),
+});
+
+/** U9: tema, decoração da foto, efeito, estilo do nome e insígnias ocultas (troca tudo de uma vez). */
+profileRouter.put('/me/profile-style', async (req, res) => {
+  const me = currentUserId(req);
+  const style = parse(profileStyleSchema, req.body ?? {});
+  await q.run('UPDATE users SET profile_style = $2 WHERE id = $1', me, JSON.stringify(style));
+  res.json(style);
 });
 
 profileRouter.put('/me/banner', rawImage, async (req, res) => {
@@ -156,9 +171,16 @@ profileRouter.get('/users/:id/profile', async (req, res) => {
       id,
     ),
   ]);
+  // U8: confere os níveis na hora (avisa a dona do perfil se subiu algum) e manda as insígnias.
+  const style = styleOf(user.profile_style);
+  announce(id, await evaluateBadges(id));
+  const badges = await userBadges(id, style.hiddenBadges, id === me);
   res.json({
     user: toPublicUser(user),
     ...profileExtras(user),
+    badges,
+    // Só no próprio perfil: progresso também das insígnias que ainda não tem.
+    ...(id === me ? { progress: await myProgress(id) } : {}),
     mutualServers: id === me ? [] : servers.map((s) => ({ id: s.id, name: s.name, iconUrl: mediaUrl(s.icon_id) })),
     mutualFriends: id === me ? [] : friends.map(toPublicUser),
   });
@@ -240,8 +262,11 @@ profileRouter.get('/me/overview', async (req, res) => {
   );
   const byServer = new Map<string, string[]>();
   for (const m of members) byServer.set(m.server_id, [...(byServer.get(m.server_id) ?? []), m.user_id]);
-  // Quem está jogando agora, por jogo e por servidor (sem contar eu mesmo).
+  // Quem está jogando agora, por jogo e por servidor (sem contar eu mesmo). Cada pessoa conta uma
+  // vez só: no servidor em cuja chamada ela está; sem chamada, em "Fora de chamada" (OFF_CALL).
+  // Antes ela aparecia jogando em todos os servidores de que é membro.
   const playingNow = new Map<string, Map<string, Set<string>>>();
+  const serverName = new Map(servers.map((s) => [s.id, s.name]));
   const list = servers.map((s) => {
     const ids = byServer.get(s.id) ?? [];
     const games = new Map<string, { name: string; icon: string | null; color: string | null; players: number }>();
@@ -251,11 +276,16 @@ profileRouter.get('/me/overview', async (req, res) => {
       online++;
       const a = rt.activityOf(id);
       if (!a) continue;
+      const where = rt.voiceServerOf(id);
       if (id !== me) {
+        // Chamada num servidor que não é meu: não conto onde está.
+        const key = where && serverName.has(where) ? where : OFF_CALL;
         const per = playingNow.get(a.name) ?? new Map<string, Set<string>>();
-        per.set(s.id, (per.get(s.id) ?? new Set()).add(id));
+        per.set(key, (per.get(key) ?? new Set()).add(id));
         playingNow.set(a.name, per);
       }
+      // O card do servidor só mostra quem está jogando dentro dele (numa chamada dele).
+      if (where !== s.id) continue;
       const g = games.get(a.name) ?? { name: a.name, icon: a.icon, color: a.color, players: 0 };
       g.players++;
       games.set(a.name, g);
@@ -294,16 +324,17 @@ profileRouter.get('/me/overview', async (req, res) => {
   const people = new Map(
     (await q.all<UserRow>('SELECT * FROM users WHERE id = ANY($1)', playerIds)).map((u) => [u.id, toPublicUser(u)]),
   );
-  const serverName = new Map(servers.map((s) => [s.id, s.name]));
   const nowFor = (name: string) => {
     const per = playingNow.get(name);
     if (!per) return { online: 0, byServer: [] };
     const all = new Set<string>();
-    const byServer = [...per.entries()].map(([sid, ids]) => {
+    // "Fora de chamada" por último.
+    const entries = [...per.entries()].sort(([a], [b]) => Number(a === OFF_CALL) - Number(b === OFF_CALL));
+    const byServer = entries.map(([sid, ids]) => {
       ids.forEach((id) => all.add(id));
       return {
         serverId: sid,
-        serverName: serverName.get(sid) ?? '',
+        serverName: sid === OFF_CALL ? 'Fora de chamada' : (serverName.get(sid) ?? ''),
         users: [...ids].flatMap((id) => {
           const u = people.get(id);
           return u ? [{ id: u.id, displayName: u.displayName, avatarUrl: u.avatarUrl, avatarColor: u.avatarColor }] : [];

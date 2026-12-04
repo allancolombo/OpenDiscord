@@ -139,3 +139,24 @@ export const RESERVED_USERNAMES = new Set(
     .map((u) => u.trim().toLowerCase())
     .filter(Boolean),
 );
+
+/**
+ * U8 (insígnias): fim do beta. Contas criadas até esta data (ISO, ex. 2027-03-01) ganham a insígnia
+ * do beta; sem a variável, o beta continua aberto e toda conta ganha.
+ */
+export const BETA_ENDS_AT: number | null = (() => {
+  const raw = process.env.BETA_ENDS_AT?.trim();
+  if (!raw) return null;
+  const at = Date.parse(raw);
+  if (Number.isNaN(at)) {
+    console.warn(`[insígnias] BETA_ENDS_AT inválido (${raw}); o beta segue aberto.`);
+    return null;
+  }
+  return at;
+})();
+
+/**
+ * U8: chance da insígnia Estrela Cadente, sorteada a cada minuto para cada pessoa conectada:
+ * 1 em BADGE_STAR_ONE_IN. O padrão (1 bilhão) dá 0,0000001%. Só mude para testar.
+ */
+export const BADGE_STAR_ONE_IN = Math.max(1, Math.floor(Number(process.env.BADGE_STAR_ONE_IN ?? 1_000_000_000) || 1_000_000_000));

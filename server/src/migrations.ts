@@ -888,4 +888,31 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 51,
+    name: 'insígnias e personalização do perfil',
+    sql: `
+      -- U8: tempo acumulado de cada pessoa com o app aberto e em uso (sem estar ausente) e em chamada.
+      -- O que ainda não foi gravado fica em memória e entra a cada minuto.
+      CREATE TABLE user_stats (
+        user_id   TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        online_ms BIGINT NOT NULL DEFAULT 0,
+        voice_ms  BIGINT NOT NULL DEFAULT 0
+      );
+      -- U8: insígnias. Nas de nível, tier = maior nível alcançado (1..8) e granted_at = quando chegou nele.
+      -- tier 0 = tirada pela administração (as automáticas, como a do beta, não voltam sozinhas).
+      CREATE TABLE user_badges (
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        badge      TEXT NOT NULL,
+        tier       INT NOT NULL DEFAULT 1,
+        granted_at BIGINT NOT NULL,
+        granted_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+        note       TEXT,
+        PRIMARY KEY (user_id, badge)
+      );
+      CREATE INDEX user_badges_badge_idx ON user_badges (badge) WHERE tier > 0;
+      -- U9: personalização do perfil (tema, decoração da foto, efeito, estilo do nome, insígnias ocultas).
+      ALTER TABLE users ADD COLUMN profile_style JSONB NOT NULL DEFAULT '{}'::jsonb;
+    `,
+  },
 ];

@@ -1,6 +1,6 @@
 /**
  * Início → Comunidades: meus servidores (foto, membros, online e, no hover, os jogos sendo jogados
- * agora) e os jogos que joguei nesta semana com o tempo de cada um.
+ * agora por quem está numa chamada do servidor) e os jogos que joguei nesta semana com o tempo de cada um.
  */
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Gamepad2, Trophy, Users } from 'lucide-react';
@@ -69,9 +69,9 @@ function ServerCard({ s }: { s: OverviewServer }) {
       </button>
       {pos && (
         <div className="cm-pop" style={pos} role="tooltip">
-          <div className="cm-pop-title">Jogando agora</div>
+          <div className="cm-pop-title">Jogando agora nas chamadas</div>
           {s.games.length === 0 ? (
-            <div className="dim cm-pop-empty">Ninguém está jogando agora.</div>
+            <div className="dim cm-pop-empty">Ninguém está jogando numa chamada deste servidor.</div>
           ) : (
             <ul>
               {s.games.map((g) => (
