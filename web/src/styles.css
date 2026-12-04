@@ -9708,8 +9708,10 @@ img.emoji-footer-big.custom {
   display: block;
   background: #000;
 }
-/* Jogo por link que abre numa janela à parte: no lugar do jogo, o aviso e o botão. */
-.act-outside {
+/* Jogo por link que abre numa janela à parte: no lugar do jogo, o aviso e o botão. No app para
+   Windows (.act-native), o lugar que a página do jogo cobre; aparece enquanto ela carrega ou se esconde. */
+.act-outside,
+.act-native {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -9722,7 +9724,8 @@ img.emoji-footer-big.custom {
   color: #fff;
   background: radial-gradient(circle at 50% 35%, rgba(88, 101, 242, 0.25), transparent 70%), #0d0f14;
 }
-.act-outside > strong {
+.act-outside > strong,
+.act-native > strong {
   font-size: 15px;
   max-width: 100%;
 }

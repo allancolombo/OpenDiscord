@@ -45,7 +45,9 @@ import {
   MAX_UPLOAD_BYTES,
   nameFromLink,
   openOutside,
+  opensInGameView,
   opensInside,
+  opensOutside,
   startActivity,
   stopActivity,
   uploadGame,
@@ -54,8 +56,10 @@ import {
   type ActivityGame,
   type ActivitySession,
 } from '../voice/activity';
+import { attachGameView, useGameView, type GameView } from '../voice/gameView';
 import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
+import { isAndroidApp, isDesktopApp } from './DesktopApp';
 import { Modal } from './Modals';
 
 /** Volta para a tela da chamada (canal de voz ou conversa privada) com o jogo em destaque. */
@@ -182,8 +186,12 @@ function FrameBox({ session, serverId, channelId }: { session: ActivitySession; 
 
   const { id: sessionId, gameId, entry, url } = session;
   const link = !!url;
-  // Jogo por link que o site não deixa abrir aqui: só o aviso, o jogo fica na janela à parte.
   const inside = opensInside(session);
+  // Jogo por link que o site não deixa abrir num iframe: no app para Windows, ele abre numa página
+  // do app por cima do quadro; no navegador (ou se o app falhar), só o aviso e o jogo fica fora.
+  const gameViewOk = useGameView((s) => s.supported);
+  const [gameViewFailed, setGameViewFailed] = useState(false);
+  const native = !gameViewFailed && opensInGameView(session, gameViewOk);
   // O endereço do jogo nunca muda nesta partida (mudar recarregaria o jogo).
   const src = useMemo(() => (url ? (linkUrl({ url })?.href ?? null) : gameFileUrl(gameId, entry)), [url, gameId, entry]);
   const iframeRef = useCallback(
@@ -282,13 +290,25 @@ function FrameBox({ session, serverId, channelId }: { session: ActivitySession; 
           referrerPolicy="no-referrer"
           onLoad={(e) => e.currentTarget.focus()}
         />
+      ) : native && src ? (
+        <NativeGame
+          session={session}
+          src={src}
+          mini={shown === 'mini'}
+          fullscreen={fullscreen}
+          onFail={() => setGameViewFailed(true)}
+        />
       ) : (
         <div className="act-outside">
           <GameIcon gameId={gameId} icon={session.icon} size={shown === 'mini' ? 28 : 48} link />
           {shown !== 'mini' && (
             <>
               <strong>{session.name} está aberto numa janela à parte</strong>
-              <span className="dim small">O site não deixa ser aberto dentro do app.</span>
+              <span className="dim small">
+                {isDesktopApp() || isAndroidApp()
+                  ? 'O site não deixa ser aberto dentro do app.'
+                  : 'O site não deixa ser aberto dentro do navegador. No app para Windows, ele abre aqui.'}
+              </span>
               <button type="button" className="btn primary sm" onClick={() => openOutside(session)}>
                 <ExternalLink size={14} /> Abrir o jogo
               </button>
@@ -321,7 +341,7 @@ function FrameBox({ session, serverId, channelId }: { session: ActivitySession; 
               <span>Voltar para a chamada</span>
             </button>
           )}
-          {link && inside && shown === 'docked' && !fullscreen && (
+          {link && (inside || native) && shown === 'docked' && !fullscreen && (
             <button
               type="button"
               className="act-bar-btn"
@@ -332,7 +352,7 @@ function FrameBox({ session, serverId, channelId }: { session: ActivitySession; 
               <span>Abrir fora</span>
             </button>
           )}
-          {shown === 'docked' && inside && (
+          {shown === 'docked' && (inside || native) && (
             <button type="button" className="act-bar-btn" onClick={toggleFullscreen} title={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}>
               {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
               <span>{fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}</span>
@@ -350,6 +370,49 @@ function FrameBox({ session, serverId, channelId }: { session: ActivitySession; 
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** App para Windows: o jogo é outra página do app, por cima desta área (voice/gameView.ts). */
+function NativeGame({
+  session,
+  src,
+  mini,
+  fullscreen,
+  onFail,
+}: {
+  session: ActivitySession;
+  src: string;
+  mini: boolean;
+  fullscreen: boolean;
+  onFail: () => void;
+}) {
+  const areaRef = useRef<HTMLDivElement>(null);
+  const view = useRef<GameView | null>(null);
+  const live = useRef({ mini, onFail });
+  useEffect(() => {
+    live.current = { mini, onFail };
+  });
+  // Abre uma vez por partida (o endereço não muda); mexer no quadro só move o jogo.
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area) return;
+    const v = attachGameView(area, src, { hidden: () => live.current.mini, onFail: () => live.current.onFail() });
+    view.current = v;
+    return () => {
+      v.stop();
+      view.current = null;
+    };
+  }, [src]);
+  useEffect(() => {
+    if (fullscreen) view.current?.focus();
+  }, [fullscreen]);
+  // Aparece só enquanto o jogo carrega ou fica escondido (algo do app por cima, quadro pequeno).
+  return (
+    <div ref={areaRef} className="act-native">
+      <GameIcon gameId={session.gameId} icon={session.icon} size={mini ? 28 : 48} link />
+      {!mini && <strong className="truncate">{session.name}</strong>}
     </div>
   );
 }
@@ -535,6 +598,8 @@ function GameCard({
   onPlay: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  // Muda o "abre numa janela à parte" quando o app avisa que abre o jogo dentro dele.
+  useGameView((s) => s.supported);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -560,7 +625,7 @@ function GameCard({
           {game.builtin
             ? 'Jogo de fábrica'
             : `${by ? `Por ${by} · ` : ''}${
-                game.url ? `${linkUrl(game)?.hostname ?? 'Link'}${opensInside(game) ? '' : ' · abre numa janela à parte'}` : formatBytes(game.size)
+                game.url ? `${linkUrl(game)?.hostname ?? 'Link'}${opensOutside(game) ? ' · abre numa janela à parte' : ''}` : formatBytes(game.size)
               }`}
         </span>
         {error && <span className="form-error small">{error}</span>}
@@ -725,7 +790,7 @@ function LinkForm({ serverId, onDone }: { serverId: string; onDone: () => void }
     setBusy(true);
     try {
       const game = await addLinkGame(serverId, { url: link, name: name.trim(), description: description.trim() });
-      if (!opensInside(game)) toast(`${game.name} não deixa ser aberto dentro do app: na hora de jogar, ele abre numa janela à parte.`);
+      if (opensOutside(game)) toast(`${game.name} não deixa ser aberto dentro do app: na hora de jogar, ele abre numa janela à parte.`);
       onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -736,8 +801,9 @@ function LinkForm({ serverId, onDone }: { serverId: string; onDone: () => void }
   return (
     <form className="sound-form act-form" onSubmit={(e) => void submit(e)}>
       <p className="dim small">
-        O link de um jogo que já está na web. Se o site deixar, ele abre dentro da chamada como os outros; se não, cada um
-        joga numa janela à parte e a chamada mostra quem está jogando.
+        O link de um jogo que já está na web. Ele abre dentro da chamada como os outros. Alguns sites não deixam: no app
+        para Windows eles abrem aqui mesmo assim; no navegador, cada um joga numa janela à parte e a chamada mostra quem
+        está jogando.
       </p>
       <label className="field">
         <span>Link</span>

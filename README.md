@@ -271,10 +271,10 @@ membro do servidor envia jogos web (`.html` ou `.zip` com `index.html`, até 40 
 **link** de um jogo que já está na web (ex.: `https://lolidle.com/jogar`); 25 jogos por servidor, 5
 por membro, contando os dois. Quem adicionou ou quem gerencia o servidor apaga.
 
-O jogo por link abre dentro da chamada se o site deixar ser aberto dentro de outro; se não (o site
-manda `X-Frame-Options` ou `frame-ancestors`, como o LoLdle), cada um joga numa janela à parte (no
-app de Windows, no navegador padrão) e a chamada mostra quem está jogando. O servidor confere isso
-ao adicionar o link.
+O jogo por link abre dentro da chamada se o site deixar ser aberto dentro de outro. Se não deixar (o
+site manda `X-Frame-Options` ou `frame-ancestors`, como o LoLdle e o Poki), o app de Windows abre o
+site mesmo assim, numa página do próprio app por cima do quadro do jogo; no navegador, cada um joga
+numa janela à parte e a chamada mostra quem está jogando. O servidor confere isso ao adicionar o link.
 
 O jogo roda isolado (sem acesso ao app, à conta nem à API) e fala com o app pelo SDK:
 
