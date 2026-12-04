@@ -41,6 +41,8 @@ export type AuditAction =
   | 'sound.create'
   | 'sound.update'
   | 'sound.delete'
+  | 'activity.create'
+  | 'activity.delete'
   | 'automod.create'
   | 'automod.update'
   | 'automod.delete'
@@ -54,7 +56,7 @@ export type AuditAction =
   | 'voice.leave';
 
 export interface AuditTarget {
-  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'sound' | 'rule' | 'invite' | 'webhook';
+  type: 'server' | 'channel' | 'role' | 'member' | 'message' | 'emoji' | 'sound' | 'rule' | 'invite' | 'webhook' | 'activity';
   id: string | null;
   name?: string | null;
 }

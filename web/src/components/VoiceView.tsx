@@ -23,9 +23,10 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  Gamepad2,
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
-import { useApp } from '../state';
+import { openModal, useApp } from '../state';
 import { setVoiceChat } from '../actions';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
@@ -54,12 +55,14 @@ import { contextMenuProps } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
 import { openYoutubeMenu, YoutubeTile } from './Youtube';
+import { ActivityTile } from './Activities';
+import { ACTIVITY_TILE } from '../voice/activity';
 import { MobileMenuButton } from './MobileMenuButton';
 
 interface TileData {
   id: string;
-  /** youtube: o vídeo do Assistir juntos (participant = quem passou) */
-  kind: 'user' | 'screen' | 'youtube';
+  /** youtube: o vídeo do Assistir juntos (participant = quem passou); activity: o jogo do canal (participant = anfitrião) */
+  kind: 'user' | 'screen' | 'youtube' | 'activity';
   participant: VoiceParticipant;
   member?: Member;
   isSelf: boolean;
@@ -93,6 +96,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
       focus: s.focus,
       version: s.version,
       youtube: s.youtube,
+      activity: s.activity,
     })),
   );
   const joined = v.status !== 'idle' && v.channelId === channel.id;
@@ -138,6 +142,11 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
                     <Avatar user={members.get(p.userId)} size={52} />
                     {p.screen && <span className="badge-live sm">AO VIVO</span>}
                     {p.youtube && !p.screen && <span className="badge-yt sm">YOUTUBE</span>}
+                    {p.activity && !p.screen && !p.youtube && (
+                      <span className="badge-game sm" title={`Jogando ${p.activity}`}>
+                        JOGANDO
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
@@ -176,8 +185,24 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
       stream: null,
     });
   }
-  // Vídeo do YouTube primeiro, depois as transmissões, depois as pessoas.
-  const RANK = { youtube: 0, screen: 1, user: 2 } as const;
+  // Atividades: o jogo do canal vira um quadro (do anfitrião).
+  const act = v.activity;
+  const actHost = act
+    ? (participants.find((p) => p.socketId === act.hostSocketId) ??
+      participants.find((p) => act.players.some((x) => x.socketId === p.socketId)))
+    : undefined;
+  if (act && actHost) {
+    tiles.push({
+      id: ACTIVITY_TILE,
+      kind: 'activity',
+      participant: actHost,
+      member: members.get(actHost.userId),
+      isSelf: actHost.socketId === v.selfId,
+      stream: null,
+    });
+  }
+  // Jogo e vídeo do YouTube primeiro, depois as transmissões, depois as pessoas.
+  const RANK = { activity: 0, youtube: 1, screen: 2, user: 3 } as const;
   tiles.sort((a, b) => RANK[a.kind] - RANK[b.kind]);
 
   const focused = tiles.find((t) => t.id === v.focus);
@@ -185,6 +210,8 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
   const renderTile = (t: TileData, isFocused = false) =>
     t.kind === 'youtube' ? (
       <YoutubeTile key={t.id} session={v.youtube!} owner={t.member} focused={isFocused} onToggleFocus={() => toggleFocus(t.id)} />
+    ) : t.kind === 'activity' ? (
+      <ActivityTile key={t.id} session={v.activity!} members={members} focused={isFocused} onToggleFocus={() => toggleFocus(t.id)} />
     ) : (
       <Tile
         key={t.id}
@@ -538,6 +565,7 @@ function CallControls() {
       camera: s.camera,
       screen: s.screen,
       youtube: !!s.youtube,
+      activity: !!s.activity,
     })),
   );
   const videoAllowed = can(useAccess(v.serverId, v.channelId), Perm.VIDEO);
@@ -593,6 +621,16 @@ function CallControls() {
           aria-haspopup="menu"
         >
           <TvMinimalPlay size={22} />
+        </button>
+        <button
+          className={cls('call-btn', v.activity && 'on-soft')}
+          onClick={() => v.serverId && openModal({ type: 'activities', serverId: v.serverId, channelId: v.channelId })}
+          disabled={v.status !== 'connected'}
+          title={v.activity ? 'Atividade aberta no canal' : 'Atividades: jogar com o pessoal da chamada'}
+          aria-label="Atividades (jogos)"
+          aria-haspopup="dialog"
+        >
+          <Gamepad2 size={22} />
         </button>
         <button
           className="call-btn"

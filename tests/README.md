@@ -112,3 +112,31 @@ Honraria como superadmin (e a recusa para quem não é), o evento `badge:unlocke
 Estrela Cadente e a gravação do tempo em `user_stats`. Também confere a tela inicial: um jogo só conta no servidor
 da chamada em que a pessoa está. Demora até uns 2 minutos, porque espera o sorteio e a gravação do minuto.
 Pare o servidor e o contêiner ao terminar.
+
+## V13 — atividades (jogos na chamada)
+
+Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`. O teste só roda contra um
+servidor local (`127.0.0.1`, `localhost` ou `[::1]`).
+
+```powershell
+docker run --detach --name opendiscord-v13-test -e POSTGRES_USER=opendiscord -e POSTGRES_PASSWORD=opendiscord -e POSTGRES_DB=opendiscord_v13_test -p 127.0.0.1:55442:5432 postgres:17
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55442/opendiscord_v13_test'
+$env:UPLOADS_DIR = 'data/v13-test-uploads'
+node --import tsx server/src/index.ts --port=3330
+```
+
+Em outro terminal:
+
+```powershell
+$env:ATIVIDADES_BASE_URL = 'http://127.0.0.1:3330'
+node tests/api-atividades.mjs
+```
+
+O teste confere a lista dos jogos que vêm junto, o envio de `.html` e de `.zip` (pasta única
+descartada, lixo de sistema ignorado, ícone, compressão), as recusas (sem nome, sem `index.html`,
+caminho para fora da pasta, nomes repetidos, zip quebrado, quem não é membro, limite por membro), os cabeçalhos dos arquivos do jogo (isolamento, cache), quem
+pode apagar, o registro de auditoria e a partida pelo socket: abrir, entrar, um jogo por canal,
+mensagens para todos e para um, limite de tamanho, quem pode encerrar, troca de anfitrião, apagar o
+jogo encerra a partida e sair da voz sai do jogo. A moldura do jogo e o SDK no navegador não entram
+aqui: teste à mão com duas contas numa chamada.
+Pare o servidor e o contêiner ao terminar.

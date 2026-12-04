@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Choque de Aura — Vigília Ociosa</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0e0b0c;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+        touch-action: none;
+      }
+      #carregando {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        gap: 14px;
+        color: #ebe0c7;
+        font: 600 15px/1.4 'Courier New', monospace;
+        letter-spacing: 0.12em;
+        text-align: center;
+        background: #0e0b0c;
+        transition: opacity 0.4s;
+      }
+      #carregando .barra {
+        width: min(320px, 70vw);
+        height: 6px;
+        background: #2a1c22;
+      }
+      #carregando .barra i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: #e6122b;
+        transition: width 0.15s;
+      }
+      #carregando.erro {
+        color: #e6122b;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="glcanvas" tabindex="1"></canvas>
+    <div id="carregando">
+      <div>SINTONIZANDO O CHOQUE DE AURA…</div>
+      <div class="barra"><i></i></div>
+      <div class="pct">0%</div>
+    </div>
+    <!-- O trecho quad_net do mq_js_bundle.js (modo estrito) atribui register_plugin sem declarar. -->
+    <script>var register_plugin;</script>
+    <script src="mq_js_bundle.js"></script>
+    <!-- Dentro do OpenDiscord, o app guarda o save de quem joga (o jogo roda isolado, sem armazenamento próprio). -->
+    <script src="/api/activities/sdk.js" onerror="void 0"></script>
+    <script>
+      'use strict';
+      const SAVE_KEY = 'save';
+      const LOCAL_KEY = 'choque-de-aura.save';
+      const enc = new TextEncoder();
+      const dec = new TextDecoder();
+      let saveBytes = new Uint8Array(0);
+      const od = window.OpenDiscordActivity;
+      const inApp = !!(od && od.inOpenDiscord);
+
+      function persist(text) {
+        if (inApp) {
+          od.storage.set(SAVE_KEY, text).catch(() => {});
+          return;
+        }
+        try {
+          localStorage.setItem(LOCAL_KEY, text);
+        } catch (e) {
+          /* sem armazenamento: o progresso vale só nesta aba */
+        }
+      }
+
+      if (typeof miniquad_add_plugin !== 'function' || typeof load !== 'function') {
+        const t = document.getElementById('carregando');
+        t.classList.add('erro');
+        t.firstElementChild.textContent = 'NÃO FOI POSSÍVEL CARREGAR O JOGO.';
+        t.querySelector('.pct').textContent = 'mq_js_bundle.js não carregou';
+        throw new Error('mq_js_bundle.js não carregou');
+      }
+
+      // As funções que o jogo (src/web.rs) chama na página.
+      miniquad_add_plugin({
+        name: 'cda_web',
+        version: 1,
+        register_plugin(importObject) {
+          importObject.env.cda_save_len = () => saveBytes.length;
+          importObject.env.cda_save_read = (ptr, len) => {
+            new Uint8Array(wasm_memory.buffer, ptr, len).set(saveBytes.subarray(0, len));
+          };
+          importObject.env.cda_save_write = (ptr, len) => {
+            const text = dec.decode(new Uint8Array(wasm_memory.buffer, ptr, len).slice());
+            saveBytes = enc.encode(text);
+            persist(text);
+          };
+          importObject.env.cda_tz_offset_min = () => -new Date().getTimezoneOffset();
+        },
+      });
+
+      const tela = document.getElementById('carregando');
+      const barra = tela.querySelector('.barra i');
+      const pct = tela.querySelector('.pct');
+
+      async function baixar(url) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const total = Number(res.headers.get('content-length')) || 0;
+        if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
+        const reader = res.body.getReader();
+        const out = new Uint8Array(total);
+        let got = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (got + value.length > out.length) return new Uint8Array(await new Response(new Blob([out.subarray(0, got), value])).arrayBuffer());
+          out.set(value, got);
+          got += value.length;
+          const p = Math.min(100, Math.round((got / total) * 100));
+          barra.style.width = p + '%';
+          pct.textContent = p + '%';
+        }
+        return out.subarray(0, got);
+      }
+
+      async function iniciar() {
+        try {
+          if (inApp) {
+            await od.ready();
+            const text = await od.storage.get(SAVE_KEY);
+            if (text) saveBytes = enc.encode(text);
+          } else {
+            try {
+              const text = localStorage.getItem(LOCAL_KEY);
+              if (text) saveBytes = enc.encode(text);
+            } catch (e) {}
+          }
+          const wasm = await baixar('choque-de-aura.wasm');
+          load(URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })));
+          document.getElementById('glcanvas').focus();
+          setTimeout(() => {
+            tela.style.opacity = '0';
+            setTimeout(() => tela.remove(), 450);
+          }, 300);
+        } catch (e) {
+          tela.classList.add('erro');
+          tela.firstElementChild.textContent = 'NÃO FOI POSSÍVEL CARREGAR O JOGO.';
+          pct.textContent = String(e && e.message ? e.message : e);
+        }
+      }
+      iniciar();
+    </script>
+  </body>
+</html>

@@ -26,6 +26,8 @@ RUN npm ci --omit=dev --workspace=server && npm cache clean --force
 
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
+# Atividades: o SDK dos jogos e os jogos de fábrica (Choque de Aura).
+COPY server/activities server/activities
 # Instalador do app desktop (npm run release:desktop): download no site e atualização automática.
 COPY releases releases
 
