@@ -77,6 +77,12 @@ export function cleanColor(value: unknown): string | null {
   return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : null;
 }
 
+/** Relê um jogo do banco para o cache (depois de mudar direto por SQL). */
+export async function reloadGame(exe: string) {
+  const r = await q.one<GameRow>('SELECT * FROM games WHERE exe = $1', exe);
+  if (r) remember(r);
+}
+
 export async function loadGames() {
   for (const r of await q.all<GameRow>('SELECT * FROM games')) remember(r);
 }

@@ -915,4 +915,16 @@ CREATE TABLE notification_prefs (
       ALTER TABLE users ADD COLUMN profile_style JSONB NOT NULL DEFAULT '{}'::jsonb;
     `,
   },
+  {
+    version: 52,
+    name: 'jogos marcados à mão',
+    sql: `
+      -- "Selecionar processo" no app desktop: o executável conta como jogo mesmo em janela.
+      ALTER TABLE games ADD COLUMN forced BOOLEAN NOT NULL DEFAULT FALSE;
+      -- Minecraft Java (o app manda "minecraft.exe" no lugar de javaw.exe).
+      INSERT INTO games (exe, name, status, first_seen, last_seen, seen_count, forced)
+      VALUES ('minecraft.exe', 'Minecraft', 'approved', EXTRACT(EPOCH FROM now())::BIGINT * 1000, EXTRACT(EPOCH FROM now())::BIGINT * 1000, 0, TRUE)
+      ON CONFLICT (exe) DO UPDATE SET forced = TRUE;
+    `,
+  },
 ];

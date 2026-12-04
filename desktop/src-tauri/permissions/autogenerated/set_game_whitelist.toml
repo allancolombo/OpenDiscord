@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-game-whitelist"
+description = "Enables the set_game_whitelist command without any pre-configured scope."
+commands.allow = ["set_game_whitelist"]
+
+[[permission]]
+identifier = "deny-set-game-whitelist"
+description = "Denies the set_game_whitelist command without any pre-configured scope."
+commands.deny = ["set_game_whitelist"]

@@ -682,8 +682,102 @@ fn foreground_game() -> Option<Found> {
     let (monitor, fullscreen) = game_monitor(hwnd)?;
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-    Some(Found { monitor, fullscreen, pid, exe: process_name(pid), title: window_title(hwnd) })
+    let title = window_title(hwnd);
+    let exe = process_name(pid).map(|exe| game_exe(exe, &title, pid));
+    Some(Found { monitor, fullscreen, pid, exe, title })
 }
+
+/// Executáveis que alguém marcou como jogo ("Selecionar processo"), vindos do servidor.
+/// Contam como jogo mesmo em janela e mesmo estando na lista dos que não são jogo.
+static FORCED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn is_forced(exe: &str) -> bool {
+    FORCED.lock().map(|l| l.iter().any(|e| e == exe)).unwrap_or(false)
+}
+
+/// A página manda a lista (ao abrir e quando alguém adiciona um).
+#[tauri::command]
+pub fn set_game_whitelist(exes: Vec<String>) {
+    let list = exes.into_iter().map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty() && e.len() <= 260).take(5000).collect();
+    *FORCED.lock().unwrap_or_else(|e| e.into_inner()) = list;
+}
+
+/// Programa aberto agora, para escolher qual é o jogo.
+#[derive(Clone, Debug, Serialize)]
+pub struct Candidate {
+    pub exe: String,
+    pub title: String,
+    pub icon: Option<String>,
+}
+
+/// Janelas abertas de outros programas (uma por executável), para "Selecionar processo".
+#[tauri::command]
+pub fn game_candidates() -> Vec<Candidate> {
+    use windows::{core::BOOL, Win32::Foundation::LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindow, GW_OWNER};
+    unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> BOOL {
+        let list = &mut *(data.0 as *mut Vec<HWND>);
+        list.push(hwnd);
+        true.into()
+    }
+    let mut hwnds: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut hwnds as *mut _ as isize));
+    }
+    let me = std::process::id();
+    let mut out: Vec<Candidate> = Vec::new();
+    for hwnd in hwnds {
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() {
+                continue;
+            }
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            if ex & WS_EX_TOOLWINDOW.0 != 0 || !GetWindow(hwnd, GW_OWNER).unwrap_or_default().is_invalid() {
+                continue;
+            }
+            if SHELL_CLASSES.contains(&class_name(hwnd).as_str()) {
+                continue;
+            }
+            let title = window_title(hwnd);
+            if title.is_empty() {
+                continue;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == 0 || pid == me {
+                continue;
+            }
+            let Some(exe) = process_name(pid).map(|e| game_exe(e, &title, pid)) else { continue };
+            if exe == "explorer.exe" || out.iter().any(|c| c.exe == exe) {
+                continue;
+            }
+            let icon = process_path(pid).and_then(|p| crate::exe_icon::icon_of(&p)).map(|(i, _)| i);
+            out.push(Candidate { exe, title, icon });
+        }
+    }
+    out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    out
+}
+
+/// Nome com que o jogo é registrado. Minecraft roda no Java (javaw.exe), que serve para qualquer
+/// programa Java: vira "minecraft.exe" para ser reconhecido e não se misturar com outros.
+fn game_exe(exe: String, title: &str, pid: u32) -> String {
+    if !matches!(exe.as_str(), "javaw.exe" | "java.exe") {
+        return exe;
+    }
+    let by_title = title.to_lowercase().starts_with("minecraft");
+    let by_path = process_path(pid).is_some_and(|p| {
+        let p = p.to_lowercase();
+        MINECRAFT_DIRS.iter().any(|d| p.contains(d))
+    });
+    if by_title || by_path { "minecraft.exe".into() } else { exe }
+}
+
+const MINECRAFT_DIRS: &[&str] = &[
+    r"\.minecraft\", r"\modrinthapp\", r"\com.modrinth.theseus\", r"\curseforge\minecraft\", r"\prismlauncher\",
+    r"\polymc\", r"\multimc\", r"\atlauncher\", r"\tlauncher\", r"\gdlauncher", r"\feather\", r"\lunarclient\",
+    r"\badlion client\", r"\sklauncher\",
+];
 
 /// Se `hwnd` for um jogo (ver o topo do arquivo), o retângulo do monitor dele e se está em tela cheia.
 /// Em janela, só conta se o executável estiver numa pasta de jogos (Steam, Epic, Riot…).
@@ -711,7 +805,8 @@ fn game_monitor(hwnd: HWND) -> Option<(RECT, bool)> {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         let maximized_with_caption = IsZoomed(hwnd).as_bool() && style & WS_CAPTION.0 == WS_CAPTION.0;
         if !is_fullscreen(&rect, &monitor, maximized_with_caption) {
-            let windowed_game = process_path(pid).is_some_and(|p| {
+            let forced = process_name(pid).is_some_and(|exe| is_forced(&game_exe(exe, &window_title(hwnd), pid)));
+            let windowed_game = forced || process_path(pid).is_some_and(|p| {
                 let exe = p.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
                 // Minecraft com Java instalado fora da pasta do launcher: reconhece pelo título.
                 let java_minecraft = matches!(exe.as_str(), "javaw.exe" | "java.exe") && window_title(hwnd).to_lowercase().starts_with("minecraft");
@@ -722,7 +817,7 @@ fn game_monitor(hwnd: HWND) -> Option<(RECT, bool)> {
 
         // Sem conseguir ler o nome (alguns jogos com anti-cheat protegem o processo): conta como jogo.
         match process_name(pid) {
-            Some(exe) if is_known_non_game(&exe) => None,
+            Some(exe) if is_known_non_game(&exe) && !is_forced(&exe) => None,
             _ => Some((monitor, true)),
         }
     }

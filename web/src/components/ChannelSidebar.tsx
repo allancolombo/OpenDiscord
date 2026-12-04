@@ -46,8 +46,8 @@ import {
   watchStream,
 } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
-import { accessOf, can, isPrivateChannel, Perm, useAccess } from '../permissions';
-import { openModal, toast, useApp } from '../state';
+import { accessOf, can, isPrivateChannel, myAccess, outranks, Perm, useAccess } from '../permissions';
+import { DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls, errorMessage, readLocal, writeLocal } from '../util';
 import { leaveVoice, setPushToTalk, setWatchingYoutube, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
@@ -66,7 +66,7 @@ import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
 import { DESKTOP_DOWNLOAD, isWindowsBrowser, useDesktopDownload } from './DesktopApp';
-import { liveStatus, markServerRead } from '../actions';
+import { liveStatus, markServerRead, moderateVoice } from '../actions';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
   return (
@@ -229,6 +229,16 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
       </div>
     </>
   );
+}
+
+/** Arrastar uma pessoa da chamada para outro canal de voz (quem tem "Mover membros"). */
+const VOICE_USER_MIME = 'application/x-concord-voice-user';
+let draggingVoiceUser: { serverId: string; userId: string; channelId: string; name: string } | null = null;
+
+function canMoveVoiceUser(serverId: string, details: ServerDetails | undefined, userId: string, isMe: boolean) {
+  if (isMe) return true;
+  const access = myAccess(serverId);
+  return can(access, Perm.MOVE_MEMBERS) && outranks(access, accessOf(details, userId));
 }
 
 type DropWhere = 'before' | 'after' | 'into';
@@ -528,9 +538,34 @@ function VoiceChannelItem({
   const [pop, setPop] = useState<{ socketId: string; el: HTMLElement } | null>(null);
   const popFor = pop ? participants.find((p) => p.socketId === pop.socketId) : undefined;
   const closePop = useCallback(() => setPop(null), []);
+  const details = useApp((s) => s.details[channel.serverId]);
+  const [dropHere, setDropHere] = useState(false);
+  const acceptsDrop = (e: DragEvent) =>
+    e.dataTransfer.types.includes(VOICE_USER_MIME) && !!draggingVoiceUser && draggingVoiceUser.channelId !== channel.id;
 
   return (
-    <div className="voice-channel">
+    <div
+      className={cls('voice-channel', dropHere && 'drop-user')}
+      onDragOver={(e) => {
+        if (!acceptsDrop(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (!dropHere) setDropHere(true);
+      }}
+      onDragLeave={(e) => {
+        if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropHere(false);
+      }}
+      onDrop={(e) => {
+        setDropHere(false);
+        if (!acceptsDrop(e)) return;
+        e.preventDefault();
+        const d = draggingVoiceUser!;
+        draggingVoiceUser = null;
+        void moderateVoice(d.serverId, d.userId, { channelId: channel.id })
+          .then(() => toast(`${d.name} foi para ${channel.name}.`))
+          .catch((err) => toast(errorMessage(err)));
+      }}
+    >
       <div
         {...dnd}
         {...contextMenuProps(() => channelMenu(channel), channel.name)}
@@ -593,9 +628,23 @@ function VoiceChannelItem({
             const isMe = p.socketId === selfId || p.userId === meId;
             const name = m?.displayName ?? 'Usuário';
             const activity = activities[p.userId];
+            const movable = channel.serverId !== DM_SERVER && canMoveVoiceUser(channel.serverId, details, p.userId, isMe);
             return (
               <li
                 key={p.socketId}
+                draggable={movable || undefined}
+                onDragStart={
+                  movable
+                    ? (e) => {
+                        e.stopPropagation();
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData(VOICE_USER_MIME, p.userId);
+                        e.dataTransfer.setData('text/plain', name);
+                        draggingVoiceUser = { serverId: channel.serverId, userId: p.userId, channelId: channel.id, name };
+                      }
+                    : undefined
+                }
+                onDragEnd={movable ? () => (draggingVoiceUser = null) : undefined}
                 // Botão direito: volume da pessoa (e da live) no topo do menu.
                 {...(m ? contextMenuProps(() => voiceMemberMenu(m, p), m.displayName) : {})}
                 className={cls('voice-user', p.screen && 'streaming', pop?.socketId === p.socketId && 'open', activity && 'in-game')}

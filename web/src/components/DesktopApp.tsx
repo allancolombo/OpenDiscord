@@ -285,6 +285,8 @@ export function syncDesktopGame(): () => void {
     game = g;
     send();
   };
+  // Programas marcados como jogo à mão (lista do servidor).
+  void import('./GamePicker').then((m) => m.syncGameWhitelist());
   // Versões antigas do app não têm o comando: fica sem "jogando".
   desktopInvoke<DesktopGame>('current_game')
     .then((g) => w.__concordGame?.(g ?? null))

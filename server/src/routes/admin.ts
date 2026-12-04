@@ -3,7 +3,8 @@ import express, { Router, type NextFunction, type Request, type Response } from 
 import { z } from 'zod';
 import { q } from '../db.js';
 import { MAX_IMAGE_BYTES } from '../config.js';
-import { cleanColor, clearIcon, deleteGame, isAdmin, listGames, setIcon, updateGame } from '../games.js';
+import { cleanColor, cleanExe, iconFromApp, seenGame, clearIcon, deleteGame, isAdmin, listGames, setIcon, updateGame } from '../games.js';
+import { reloadGame } from '../games.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import * as rt from '../realtime.js';
 import { applyCandidate, deleteAlias, findCandidates, listAliases, lookupGame, saveAlias, type Candidate } from '../gameLookup.js';
@@ -14,6 +15,33 @@ async function requireAdmin(req: Request, _res: Response, next: NextFunction) {
   if (!(await isAdmin(currentUserId(req)))) throw new HttpError(403, 'Só para administradores.');
   next();
 }
+
+/** Executáveis marcados como jogo à mão (o app desktop detecta mesmo em janela). */
+adminRouter.get('/games/forced', async (_req, res) => {
+  const rows = await q.all<{ exe: string }>("SELECT exe FROM games WHERE forced AND status <> 'rejected'");
+  res.json(rows.map((r) => r.exe));
+});
+
+/**
+ * "Selecionar processo": a pessoa escolhe o programa que é o jogo. Entra na lista direto
+ * (aprovado, se for novo; o admin ainda pode renomear ou rejeitar no painel).
+ */
+adminRouter.post('/games/forced', async (req, res) => {
+  const userId = currentUserId(req);
+  const exe = cleanExe(req.body?.exe);
+  if (!exe) throw new HttpError(400, 'Programa inválido.');
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) || null : null;
+  const existing = await q.one<{ status: string }>('SELECT status FROM games WHERE exe = $1', exe);
+  if (existing?.status === 'rejected') throw new HttpError(400, 'Esse programa foi recusado pela administração.');
+  await seenGame(exe, title, userId, iconFromApp(req.body?.icon), cleanColor(req.body?.color));
+  await q.run(
+    `UPDATE games SET forced = TRUE, status = CASE WHEN status = 'pending' THEN 'approved' ELSE status END WHERE exe = $1`,
+    exe,
+  );
+  await reloadGame(exe);
+  await rt.gameChanged(exe);
+  res.json({ ok: true });
+});
 
 /** O app pergunta para mostrar (ou não) o painel. */
 adminRouter.get('/admin/me', async (req, res) => {
