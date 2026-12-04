@@ -13,6 +13,7 @@ import { announce, evaluateBadges, myProgress, userBadges } from '../badges.js';
 import { eventProgress } from '../badgeEvents.js';
 import { profileStyleSchema, styleOf, styleViolation, visibleStyle } from '../profileStyle.js';
 import { canUseTier, hasTurbo } from '../turbo.js';
+import { steamSummary } from '../steam.js';
 
 export const profileRouter = Router();
 
@@ -151,6 +152,20 @@ profileRouter.delete('/me/custom-status', async (req, res) => {
   res.json(toPublicUser(user));
 });
 
+/** Quem pode ver o perfil de alguém: ver o comentário do cartão abaixo. Lança 404 se não pode. */
+export async function assertCanSeeProfile(me: string, id: string) {
+  if (id === me) return;
+  const linked = await q.one(
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM members a JOIN members b ON b.server_id = a.server_id WHERE a.user_id = $1 AND b.user_id = $2)
+        OR EXISTS (SELECT 1 FROM dm_participants a JOIN dm_participants b ON b.channel_id = a.channel_id WHERE a.user_id = $1 AND b.user_id = $2)
+        OR EXISTS (SELECT 1 FROM relationships r WHERE r.user_id = $1 AND r.target_id = $2 AND r.kind <> 'blocked')`,
+    me,
+    id,
+  );
+  const blockedMe = await q.one("SELECT 1 FROM relationships WHERE user_id = $2 AND target_id = $1 AND kind = 'blocked'", me, id);
+  if (!linked || blockedMe) throw new HttpError(404, 'Pessoa não encontrada');
+}
+
 /**
  * Cartão de perfil de alguém (U3). Só para quem tem algo em comum com a pessoa:
  * um servidor, uma conversa, ou amizade/pedido (bloqueio esconde o perfil de quem bloqueou).
@@ -160,17 +175,7 @@ profileRouter.get('/users/:id/profile', async (req, res) => {
   const id = param(req, 'id');
   const user = await getUser(id);
   if (!user) throw new HttpError(404, 'Pessoa não encontrada');
-  if (id !== me) {
-    const linked = await q.one(
-      `SELECT 1 WHERE EXISTS (SELECT 1 FROM members a JOIN members b ON b.server_id = a.server_id WHERE a.user_id = $1 AND b.user_id = $2)
-          OR EXISTS (SELECT 1 FROM dm_participants a JOIN dm_participants b ON b.channel_id = a.channel_id WHERE a.user_id = $1 AND b.user_id = $2)
-          OR EXISTS (SELECT 1 FROM relationships r WHERE r.user_id = $1 AND r.target_id = $2 AND r.kind <> 'blocked')`,
-      me,
-      id,
-    );
-    const blockedMe = await q.one("SELECT 1 FROM relationships WHERE user_id = $2 AND target_id = $1 AND kind = 'blocked'", me, id);
-    if (!linked || blockedMe) throw new HttpError(404, 'Pessoa não encontrada');
-  }
+  await assertCanSeeProfile(me, id);
   const [servers, friends] = await Promise.all([
     q.all<{ id: string; name: string; icon_id: string | null }>(
       `SELECT s.id, s.name, s.icon_id FROM servers s
@@ -200,6 +205,7 @@ profileRouter.get('/users/:id/profile', async (req, res) => {
     ...profileExtras(user),
     ...(hideBanner ? { bannerUrl: null, ...(id === me ? { bannerHidden: true } : {}) } : {}),
     badges,
+    steam: await steamSummary(id, id === me).catch(() => null),
     // Só no próprio perfil: progresso também das insígnias que ainda não tem.
     ...(id === me ? { progress: await myProgress(id), eventProgress: eventProgress(id) } : {}),
     mutualServers: id === me ? [] : servers.map((s) => ({ id: s.id, name: s.name, iconUrl: mediaUrl(s.icon_id) })),

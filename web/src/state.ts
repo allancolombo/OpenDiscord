@@ -19,6 +19,8 @@ export type VoiceSettingsTab =
   | 'sounds'
   | 'shortcuts'
   | 'notifications'
+  /** contas de fora (Steam) */
+  | 'connections'
   | 'desktop'
   | 'turbo'
   /** grupo Admin (só superadmin): jogos, pedidos para criar bots, Turbo, Claude e personalização */
@@ -42,6 +44,8 @@ export type ModalState =
   | { type: 'nickname'; serverId: string; userId: string }
   /** U8: insígnias de alguém (badge = a que abre selecionada; back = volta para o cartão) */
   | { type: 'badges'; userId: string; badge?: BadgeId; back?: ModalState }
+  /** Conquistas da Steam de alguém ("Ver tudo" do cartão) */
+  | { type: 'steam'; userId: string; back?: ModalState }
   | { type: 'profile' }
   | { type: 'account' }
   /** B2: meus bots e a tela que o link "/?bot=" abre */

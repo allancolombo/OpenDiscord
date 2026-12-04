@@ -329,6 +329,60 @@ export interface UserProfile {
   eventProgress?: Record<string, number>;
   mutualServers: { id: string; name: string; iconUrl: string | null }[];
   mutualFriends: User[];
+  /** Conquistas da Steam (null: sem Steam conectada ou escondida pela pessoa) */
+  steam?: SteamSummary | null;
+}
+
+/** Steam: jogo da biblioteca com o progresso das conquistas. Platina = 100% (achieved === total > 0). */
+export interface SteamGame {
+  appid: number;
+  name: string;
+  playtimeMin: number;
+  lastPlayed: number | null;
+  achieved: number;
+  total: number;
+  completedAt: number | null;
+  /** conquista mais rara (só nas platinas) */
+  rarest: { name: string; percent: number } | null;
+}
+
+export interface SteamAccountInfo {
+  persona: string;
+  avatarUrl: string | null;
+  profileUrl: string | null;
+  level: number | null;
+  syncedAt: number | null;
+  /** private: "Detalhes de jogo" fechados na Steam */
+  status: 'pending' | 'ok' | 'private' | 'error';
+  syncing: boolean;
+}
+
+export interface SteamSummary extends SteamAccountInfo {
+  showProfile: boolean;
+  showBadge: boolean;
+  games: number;
+  achievements: number;
+  platinums: number;
+  /** as 7 platinas mais recentes */
+  recentPlatinums: SteamGame[];
+  nearPlatinum: SteamGame[];
+  playingNow: { appid: number; name: string } | null;
+}
+
+export interface SteamDetails extends SteamAccountInfo {
+  games: SteamGame[];
+}
+
+export interface SteamAchievement {
+  id: string;
+  name: string;
+  description: string;
+  icon: string | null;
+  achieved: boolean;
+  unlockedAt: number | null;
+  /** % dos jogadores que têm */
+  percent: number | null;
+  secret: boolean;
 }
 
 /** U9: personalização do perfil (opções em components/ProfileCard.tsx). */

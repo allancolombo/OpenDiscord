@@ -127,6 +127,13 @@ export const OAUTH_CREDENTIALS: Partial<Record<OAuthProviderId, { clientId: stri
  */
 export const LORITO_ENABLED = process.env.LORITO !== 'off';
 
+/**
+ * Conquistas da Steam no perfil. Chave em https://steamcommunity.com/dev/apikey. Sem ela, o botão
+ * "Entrar com a Steam" não aparece (o login da Steam só devolve o SteamID; os jogos e as conquistas
+ * vêm da Steam Web API).
+ */
+export const STEAM_API_KEY = process.env.STEAM_API_KEY?.trim() || null;
+
 /** Prévia de links (M7): "off" desliga a busca das páginas. */
 export const LINK_PREVIEWS = process.env.LINK_PREVIEWS !== 'off';
 /**
