@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { readLocal } from './util';
 import type { MobilePane } from './mobile';
 import type { SearchParams } from './actions';
-import type { AccountEmail, Attachment, ChannelType, ChosenStatus, DirectMessage, LinkedAccount, Message, OAuthProvider, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
+import type { AccountEmail, Attachment, BadgeId, ChannelType, ChosenStatus, DirectMessage, LinkedAccount, Message, OAuthProvider, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
 
 /**
  * As conversas privadas (D1) vivem num "servidor" local com este id: assim o chat,
@@ -24,6 +24,8 @@ export type ModalState =
   | { type: 'invite'; serverId: string }
   | { type: 'serverSettings'; serverId: string; tab?: ServerSettingsTab }
   | { type: 'member'; serverId: string; userId: string }
+  /** U8: insígnias de alguém (badge = a que abre selecionada; back = volta para o cartão) */
+  | { type: 'badges'; userId: string; badge?: BadgeId; back?: ModalState }
   | { type: 'profile' }
   | { type: 'account' }
   | { type: 'voiceSettings'; tab?: VoiceSettingsTab }

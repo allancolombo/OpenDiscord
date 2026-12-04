@@ -1,0 +1,44 @@
+# U9 — Personalizar o perfil
+
+Pedido do Allan: personalização de perfil no estilo das redes de chat de jogos, com nomes, textos e cores próprios
+do Concord.
+
+## O que faz
+
+**Meu perfil** (menu do painel do usuário → Editar perfil) virou uma janela larga com o formulário à esquerda e a
+**Prévia** do cartão à direita, que muda na hora. As escolhas de estilo são salvas sozinhas meio segundo depois da
+última mudança (o título mostra "Salvando…" / "Salvo"); nome, pronomes e bio continuam salvando como antes.
+
+- **Foto e decoração**: enviar/trocar/remover a foto (U7) e escolher uma **decoração**, uma moldura animada em
+  volta da foto: Aurora, Brasa, Gelo, Ouro, Neon ou Órbita (um ponto de luz girando em volta).
+- **Nome de exibição**: o nome, a **fonte do nome** (Padrão, Serifada, Elegante, Arredondada, Máquina,
+  Manuscrita, Pôster; todas fontes do sistema, nada é baixado) e a **cor do nome**: uma cor ou um degradê de duas
+  cores, com seis degradês prontos.
+- **Banner**: cor ou imagem (como antes). Sem banner, o cartão usa a cor de cima do tema.
+- **Tema do perfil**: duas cores (em cima e embaixo) que pintam o cartão inteiro. Oito combinações prontas e as
+  duas cores livres. Com cores claras o texto do cartão fica escuro; com escuras, claro.
+- **Efeito do perfil**: uma animação leve por cima do cartão: Estrelas, Neve, Brilho, Bolhas ou Vaga-lumes. Não
+  pega cliques. Quem pede menos movimento no sistema vê tudo parado (decoração e efeito).
+- **Sobre você**: pronomes e bio.
+- **Insígnias** (U8): mostrar ou esconder cada uma no perfil e o atalho para a janela de insígnias.
+- Rodapé: **Conta e segurança**, **Sair da conta** e **Pronto**.
+
+O estilo aparece para todo mundo no cartão de membro (servidor e conversas) e na prévia. O "Meu perfil" antigo
+dentro de Configurações saiu (estava duplicado).
+
+## Como funciona
+
+- O estilo fica em `users.profile_style` (JSON) e vem em `style` no perfil público:
+  `{ theme: {primary, accent} | null, decoration, effect, nameFont, nameColor: {from, to?} | null, hiddenBadges }`.
+- O servidor só aceita as opções conhecidas (as listas ficam em `server/src/profileStyle.ts` e
+  `web/src/components/ProfileCard.tsx`; mude as duas juntas) e cores `#rrggbb`, guardadas em minúsculas. Um
+  estilo antigo ou estragado no banco volta para o padrão sem quebrar o perfil.
+
+## API
+
+- `PUT /api/me/profile-style` com o estilo completo → 200 com o estilo salvo; 400 para opção ou cor inválida.
+
+## Teste
+
+`tests/api-u8.mjs`: salvar e ler o estilo, cores normalizadas, opções inválidas recusadas, insígnias ocultas fora do
+perfil público. A tela foi conferida no navegador (prévia, salvar sozinho, cartão visto por outra pessoa).

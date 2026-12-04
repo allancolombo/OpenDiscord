@@ -119,6 +119,8 @@ Copie `server/.env.example` para `server/.env`:
 | `MAIL_FROM` | `Concord <no-reply@localhost>` | Remetente dos e-mails |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o Google** (veja abaixo) |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o GitHub** (veja abaixo) |
+| `BETA_ENDS_AT` | vazio (beta aberto) | Data ISO em que o beta acaba, ex.: `2027-03-01T00:00:00-03:00`. Quem criar conta depois não ganha a insígnia **Pioneiro do Beta** |
+| `BADGE_STAR_ONE_IN` | `1000000000` | Chance da insígnia **Estrela Cadente**: 1 em N por minuto conectado. Só mude para testar |
 
 ### Entrar com Google e GitHub
 
@@ -162,6 +164,8 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 ## Funcionalidades
 
 - Contas com usuário/senha (scrypt + JWT) ou **entrando com o Google e o GitHub**, **foto de perfil**, nome de exibição e apelido por servidor
+- **Perfil personalizado**: tema de duas cores, decoração animada na foto, efeito no cartão, fonte e degradê no nome (`docs/specs/U9-personalizar-perfil.md`)
+- **Insígnias** de tempo jogando, online, em chamada e de casa, com 8 níveis (Novato → Imortal), mais Pioneiro do Beta, Honraria (dada pela administração) e a rara Estrela Cadente (`docs/specs/U8-insignias.md`)
 - Servidores com **ícone** e convite por código ou link (`/?convite=CODIGO`)
 - **Cargos com permissões** (estilo Discord): `@everyone`, cargos com cor, ordem e destaque na lista de membros; expulsar, banir/desbanir e desconectar da chamada
 - Categorias de canal (criar, recolher, mover canais entre elas) e arrastar para reordenar canais, categorias e servidores

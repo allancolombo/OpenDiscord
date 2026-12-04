@@ -124,6 +124,86 @@ async function refreshPresence(userId: string) {
   await broadcastPresence(userId, now, await serverIdsForUser(userId));
 }
 
+// --- Tempo online e em chamada (U8: insígnias) ---------------------------------
+
+/** userId → desde quando a pessoa está com o app aberto e em uso (alguma conexão não ausente). */
+const activeSince = new Map<string, number>();
+/** socketId → desde quando conta o tempo em chamada desta conexão. */
+const voiceSince = new Map<string, number>();
+/** Tempo ainda não gravado em user_stats (ms), por pessoa. */
+const unsavedOnline = new Map<string, number>();
+const unsavedVoice = new Map<string, number>();
+
+function addTime(map: Map<string, number>, userId: string, ms: number) {
+  if (ms > 0) map.set(userId, (map.get(userId) ?? 0) + ms);
+}
+
+/** Com o app aberto e em uso: o status escolhido não importa, mas ausente (sem mexer) não conta. */
+function inUse(userId: string): boolean {
+  const sockets = socketsByUser.get(userId);
+  return !!sockets && sockets.size > 0 && ![...sockets].every((id) => idleSockets.has(id));
+}
+
+/** Fecha o trecho online em andamento e, se a pessoa continua em uso, abre outro agora. */
+function markOnline(userId: string, now = Date.now()) {
+  const since = activeSince.get(userId);
+  if (since !== undefined) addTime(unsavedOnline, userId, now - since);
+  if (inUse(userId)) activeSince.set(userId, now);
+  else activeSince.delete(userId);
+}
+
+/** Fecha o trecho em chamada da conexão (o canal de ausentes não conta); `stop` = saiu da chamada. */
+function markVoice(socketId: string, now = Date.now(), stop = false) {
+  const p = voice.get(socketId);
+  const since = voiceSince.get(socketId);
+  if (p && since !== undefined && !p.afk) addTime(unsavedVoice, p.userId, now - since);
+  if (stop || !p) voiceSince.delete(socketId);
+  else voiceSince.set(socketId, now);
+}
+
+export interface UnsavedTime {
+  onlineMs: number;
+  voiceMs: number;
+}
+
+/** Entrega (e zera) o tempo online e em chamada ainda não gravado de cada pessoa. */
+export function takeUnsavedTimes(): Map<string, UnsavedTime> {
+  const now = Date.now();
+  for (const userId of [...activeSince.keys()]) markOnline(userId, now);
+  for (const socketId of [...voiceSince.keys()]) markVoice(socketId, now);
+  const out = new Map<string, UnsavedTime>();
+  for (const [userId, ms] of unsavedOnline) out.set(userId, { onlineMs: ms, voiceMs: 0 });
+  for (const [userId, ms] of unsavedVoice) out.set(userId, { onlineMs: out.get(userId)?.onlineMs ?? 0, voiceMs: ms });
+  unsavedOnline.clear();
+  unsavedVoice.clear();
+  return out;
+}
+
+/** Devolve um tempo que não conseguiu ser gravado (tenta de novo na próxima vez). */
+export function restoreUnsavedTimes(times: Map<string, UnsavedTime>) {
+  for (const [userId, t] of times) {
+    addTime(unsavedOnline, userId, t.onlineMs);
+    addTime(unsavedVoice, userId, t.voiceMs);
+  }
+}
+
+/** O que ainda não está no banco, contando o trecho em andamento (valor ao vivo no perfil). */
+export function liveTimes(userId: string): UnsavedTime {
+  const now = Date.now();
+  let onlineMs = unsavedOnline.get(userId) ?? 0;
+  const since = activeSince.get(userId);
+  if (since !== undefined) onlineMs += now - since;
+  let voiceMs = unsavedVoice.get(userId) ?? 0;
+  for (const [socketId, at] of voiceSince) {
+    const p = voice.get(socketId);
+    if (p?.userId === userId && !p.afk) voiceMs += now - at;
+  }
+  return { onlineMs, voiceMs };
+}
+
+/** Todas as pessoas com o app aberto agora (inclusive invisíveis). */
+export const connectedUserIds = () => [...socketsByUser.keys()];
+
 // --- Jogando agora (app desktop) ----------------------------------------------
 
 /** socketId → executável do jogo que o app desktop daquela conexão está vendo. */
@@ -486,6 +566,7 @@ function clearViewers(streamer: VoiceParticipant) {
 function leaveVoice(socketId: string, reason?: string) {
   const p = voice.get(socketId);
   if (!p || !io) return;
+  markVoice(socketId, Date.now(), true);
   voice.delete(socketId);
   clearViewers(p);
   soundTimes.delete(socketId);
@@ -603,6 +684,12 @@ export function moveVoiceUser(p: VoiceParticipant, channelId: string) {
 
 export const voiceCount = (channelId: string) => [...voice.values()].filter((p) => p.channelId === channelId).length;
 
+/** Servidor em cuja chamada a pessoa está agora (chamadas de conversa privada não contam). */
+export function voiceServerOf(userId: string): string | null {
+  for (const p of voice.values()) if (p.userId === userId && p.serverId !== DM_VOICE) return p.serverId;
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Socket.IO
 // ---------------------------------------------------------------------------
@@ -653,6 +740,7 @@ async function handleConnection(socket: Socket) {
     socketsByUser.set(userId, sockets);
   }
   sockets.add(socket.id);
+  markOnline(userId);
   if (!chosenStatus.has(userId)) chosenStatus.set(userId, (socket.data.status as ChosenStatus | undefined) ?? 'online');
 
   // Ausente automático: o cliente avisa quando fica alguns minutos sem uso e quando volta.
@@ -660,6 +748,7 @@ async function handleConnection(socket: Socket) {
     const idle = field(payload, 'idle') === true;
     if (idle) idleSockets.add(socket.id);
     else idleSockets.delete(socket.id);
+    markOnline(userId);
     void refreshPresence(userId).catch((err) => console.error('[socket] ausente', err));
   });
 
@@ -828,6 +917,7 @@ async function handleConnection(socket: Socket) {
         afk: !!afk && afk.afk_channel_id === channel.id,
         watching: [],
       });
+      voiceSince.set(socket.id, Date.now());
       void socket.join(voiceRoom(channel.id));
       if (!isDm) logVoice(scope, userId, 'voice.join', channel.id);
 
@@ -1049,6 +1139,7 @@ async function handleConnection(socket: Socket) {
         socketsByUser.delete(userId);
       }
       idleSockets.delete(socket.id);
+      markOnline(userId);
       gameBySocket.delete(socket.id);
       gameSinceBySocket.delete(socket.id);
       // Ausente quando caiu: a sessão já foi fechada lá atrás (endSession não faz nada).

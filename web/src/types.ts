@@ -311,8 +311,61 @@ export interface UserProfile {
   bannerColor: string | null;
   bannerUrl: string | null;
   createdAt: number;
+  /** U9 */
+  style: ProfileStyle;
+  /** U8: as ocultas só vêm no próprio perfil (com hidden: true) */
+  badges: UserBadge[];
+  /** U8: só no próprio perfil, valores atuais (ms) também das insígnias que ainda não tem */
+  progress?: Record<TieredBadgeId, number>;
   mutualServers: { id: string; name: string; iconUrl: string | null }[];
   mutualFriends: User[];
+}
+
+/** U9: personalização do perfil (opções em components/ProfileCard.tsx). */
+export interface ProfileStyle {
+  theme: { primary: string; accent: string } | null;
+  decoration: string | null;
+  effect: string | null;
+  nameFont: string | null;
+  nameColor: { from: string; to: string | null } | null;
+  hiddenBadges: BadgeId[];
+}
+
+/** U8: insígnias. */
+export type TieredBadgeId = 'games' | 'online' | 'voice' | 'age';
+export type BadgeId = TieredBadgeId | 'beta' | 'honor' | 'star';
+
+export interface UserBadge {
+  id: BadgeId;
+  /** nível 1..8 nas de nível; 1 nas especiais */
+  tier: number;
+  grantedAt: number;
+  /** de nível: valor atual (ms) */
+  value?: number;
+  /** Honraria: quem deu (nome de exibição) e o recado */
+  grantedBy?: string | null;
+  note?: string | null;
+  /** só no próprio perfil */
+  hidden?: boolean;
+}
+
+export interface BadgeDef {
+  id: BadgeId;
+  name: string;
+  description: string;
+  kind: 'tiered' | 'special';
+  /** de nível: valor (ms) de cada nível */
+  thresholds?: number[];
+  unit?: 'hours' | 'days';
+  how: string;
+  grantable?: boolean;
+}
+
+export interface BadgeCatalog {
+  tiers: string[];
+  badges: BadgeDef[];
+  /** quantas pessoas têm cada uma */
+  holders: Partial<Record<BadgeId, number>>;
 }
 
 /** MD6: regra do filtro automático. */

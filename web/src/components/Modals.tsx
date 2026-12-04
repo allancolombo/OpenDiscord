@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-react';
 import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite, updateChannel } from '../actions';
@@ -13,7 +13,8 @@ import type { ChannelType } from '../types';
 import { cls, errorMessage } from '../util';
 import { SLOWMODE_STEPS, slowmodeLabel } from '../slowmode';
 import { MemberModal, ServerSettingsModal } from './ServerSettings';
-import { ProfileModal, VoiceSettingsModal } from './SettingsModals';
+import { VoiceSettingsModal } from './SettingsModals';
+import { ProfileModal } from './ProfileEditor';
 import { AccountModal } from './AccountModal';
 import { GroupPickerModal } from './Groups';
 import { CustomStatusModal } from './CustomStatus';
@@ -21,6 +22,7 @@ import { SoundsModal } from './Sounds';
 import { QuickSwitcher, ShortcutsModal } from './QuickSwitcher';
 import { AppearanceModal } from './AppearanceModal';
 import { AttachmentViewer } from './AttachmentViewer';
+import { BadgesModal } from './Badges';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -63,6 +65,8 @@ export function ModalHost() {
       return <ServerSettingsModal serverId={modal.serverId} initialTab={modal.tab} />;
     case 'member':
       return <MemberModal serverId={modal.serverId} userId={modal.userId} />;
+    case 'badges':
+      return <BadgesModal userId={modal.userId} badge={modal.badge} back={modal.back} />;
     case 'editChannel':
       return <EditChannelModal serverId={modal.serverId} channelId={modal.channelId} />;
     case 'notifications':
@@ -284,6 +288,7 @@ export function Modal({
   subtitle,
   wide,
   className,
+  style,
   children,
 }: {
   title: string;
@@ -291,11 +296,13 @@ export function Modal({
   subtitle?: string;
   wide?: boolean;
   className?: string;
+  /** U9: variáveis do tema do perfil no cartão */
+  style?: CSSProperties;
   children: ReactNode;
 }) {
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeModal()}>
-      <div className={cls('modal', wide && 'wide', className)} role="dialog" aria-modal aria-label={title}>
+      <div className={cls('modal', wide && 'wide', className)} style={style} role="dialog" aria-modal aria-label={title}>
         <button className="icon-btn modal-close" onClick={closeModal} aria-label="Fechar">
           <X size={20} />
         </button>

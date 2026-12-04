@@ -1,6 +1,6 @@
 import { GameHistory } from './GameActivity';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, Ban as BanIcon, Check, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MessageCircle, MicOff, PhoneOff, Plus, Search, Trash, UserMinus, MoreHorizontal, Send, Smile } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban as BanIcon, Check, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MessageCircle, MicOff, PhoneOff, Plus, Search, Trash, UserMinus, MoreHorizontal, Send, Smile, X } from 'lucide-react';
 import {
   banMember,
   createRole,
@@ -62,6 +62,8 @@ import { presenceOf } from '../presence';
 import { closeContextMenu, openMenuAt } from './ContextMenu';
 import { memberMenu } from './menus';
 import { EmojiPicker } from '../emoji/EmojiPicker';
+import { BadgeRow } from './Badges';
+import { DecoratedAvatar, ProfileEffect, StyledName, themeProps } from './ProfileCard';
 
 const ROLE_COLORS = [
   '#f0545c', '#ff8a4c', '#f5b83d', '#3ecf8e', '#22b8cf', '#5b8cff',
@@ -655,24 +657,156 @@ function TimeoutField({ serverId, member }: { serverId: string; member: Member }
   );
 }
 
+/**
+ * Cargos de uma pessoa: os que ela tem (o ponto colorido vira × para tirar) e o botão + que abre a
+ * lista dos outros cargos, com busca. Cargos no seu nível ou acima aparecem com cadeado.
+ */
+function RolePicker({ details, member, access, canEdit }: { details: ServerDetails; member: Member; access: Access; canEdit: boolean }) {
+  const serverId = details.server.id;
+  const roles = details.roles.filter((r) => !r.isDefault);
+  const assigned = roles.filter((r) => member.roleIds.includes(r.id));
+  const available = roles.filter((r) => !member.roleIds.includes(r.id));
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const q = query.trim().toLowerCase();
+  const filtered = available.filter((r) => !q || r.name.toLowerCase().includes(q));
+
+  async function change(next: string[]) {
+    setBusy(true);
+    await run(() => setMemberRoles(serverId, member.id, next));
+    setBusy(false);
+  }
+  const add = (role: Role) => {
+    if (!canManageRole(access, role)) return;
+    setQuery('');
+    // O botão clicado some da lista: o foco volta para a busca (e o Esc continua fechando só a lista).
+    search.current?.focus();
+    void change([...member.roleIds, role.id]);
+  };
+
+  if (!canEdit && assigned.length === 0) return <span className="dim small">Sem cargos</span>;
+  if (canEdit && roles.length === 0) return <p className="dim small">Nenhum cargo criado ainda (Configurações do servidor › Cargos).</p>;
+
+  return (
+    <div className="role-picker">
+      <ul className="role-pills" aria-label={`Cargos de ${member.displayName}`}>
+        {assigned.map((role) => {
+          const removable = canEdit && canManageRole(access, role);
+          const color = role.color ?? 'var(--text-3)';
+          return (
+            <li key={role.id} className="role-pill">
+              {removable ? (
+                <button
+                  type="button"
+                  className="role-pill-dot removable"
+                  style={{ background: color }}
+                  disabled={busy}
+                  onClick={() => void change(member.roleIds.filter((id) => id !== role.id))}
+                  aria-label={`Tirar o cargo ${role.name}`}
+                  title="Tirar cargo"
+                >
+                  <X size={10} strokeWidth={3} />
+                </button>
+              ) : (
+                <span className="role-pill-dot" style={{ background: color }} title={canEdit ? 'Cargo no mesmo nível ou acima do seu' : undefined} />
+              )}
+              <span className="role-pill-name">{role.name}</span>
+            </li>
+          );
+        })}
+        {canEdit && available.length > 0 && (
+          <li>
+            <button
+              type="button"
+              className={cls('role-pill role-pill-add', open && 'open')}
+              onClick={() => setOpen((o) => !o)}
+              aria-expanded={open}
+              aria-label="Adicionar cargo"
+              title="Adicionar cargo"
+            >
+              <Plus size={14} />
+              {assigned.length === 0 && <span>Adicionar cargo</span>}
+            </button>
+          </li>
+        )}
+      </ul>
+      {open && (
+        <div
+          className="role-picker-panel"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              // Fecha só a lista, não o cartão.
+              e.stopPropagation();
+              setOpen(false);
+            }
+          }}
+        >
+          <div className="input-icon search">
+            <Search size={14} />
+            <input
+              ref={search}
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar cargo"
+              aria-label="Buscar cargo"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const first = filtered.find((r) => canManageRole(access, r));
+                  if (first) add(first);
+                }
+              }}
+            />
+          </div>
+          <ul className="role-picker-options">
+            {filtered.map((role) => {
+              const manageable = canManageRole(access, role);
+              return (
+                <li key={role.id}>
+                  <button
+                    type="button"
+                    disabled={!manageable || busy}
+                    onClick={() => add(role)}
+                    title={manageable ? `Dar o cargo ${role.name}` : 'Cargo no mesmo nível ou acima do seu'}
+                  >
+                    <span className="role-dot" style={{ background: role.color ?? 'var(--text-3)' }} />
+                    <span className="truncate">{role.name}</span>
+                    {!manageable && <Lock size={13} className="dim" />}
+                  </button>
+                </li>
+              );
+            })}
+            {filtered.length === 0 && <li className="dim small role-picker-empty">{available.length ? 'Nenhum cargo com esse nome.' : 'A pessoa já tem todos os cargos.'}</li>}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Cargos e ações de moderação sobre uma pessoa (usado na aba Membros e no cartão do membro). */
 function MemberManager({
   details,
   member,
   access,
   quiet,
+  hideRoles,
 }: {
   details: ServerDetails;
   member: Member;
   access: Access;
   /** não mostra nada quando não há o que gerenciar */
   quiet?: boolean;
+  /** os cargos já aparecem em outro lugar (cartão do membro) */
+  hideRoles?: boolean;
 }) {
   const meId = useApp((s) => s.me?.id);
   const target = accessOf(details, member.id);
   const isSelf = member.id === meId;
   const above = outranks(access, target);
-  const roles = details.roles.filter((r) => !r.isDefault);
   const voiceState = Object.values(details.voice)
     .flat()
     .find((p) => p.userId === member.id);
@@ -694,11 +828,6 @@ function MemberManager({
   const otherVoice = details.channels.filter((c) => c.type === 'voice' && c.id !== voiceState?.channelId);
   const canTimeout = !isSelf && can(access, Perm.MODERATE_MEMBERS) && above && !can(target, Perm.ADMINISTRATOR);
 
-  async function toggleRole(role: Role, on: boolean) {
-    const next = on ? [...member.roleIds, role.id] : member.roleIds.filter((id) => id !== role.id);
-    await run(() => setMemberRoles(serverId, member.id, next));
-  }
-
   async function confirm() {
     setBusy(true);
     try {
@@ -712,30 +841,18 @@ function MemberManager({
     }
   }
 
-  if (!canRoles && !canKick && !canBan && !canDisconnect && !canNick && !canMute && !canDeafen && !canTimeout) {
+  const showRoles = canRoles && !hideRoles;
+  if (!showRoles && !canKick && !canBan && !canDisconnect && !canNick && !canMute && !canDeafen && !canTimeout) {
     return quiet ? null : <p className="dim small member-manager">Você não pode gerenciar esta pessoa.</p>;
   }
 
   return (
     <div className="member-manager">
       {canNick && <NicknameField serverId={serverId} member={member} />}
-      {canRoles && (
+      {showRoles && (
         <div className="field">
           <span>Cargos</span>
-          {roles.length === 0 && <p className="dim small">Nenhum cargo criado ainda (aba Cargos).</p>}
-          <div className="role-toggles">
-            {roles.map((role) => {
-              const has = member.roleIds.includes(role.id);
-              const manageable = canManageRole(access, role);
-              return (
-                <label key={role.id} className={cls('role-toggle', has && 'on', !manageable && 'locked')} title={manageable ? undefined : 'Cargo no mesmo nível ou acima do seu'}>
-                  <input type="checkbox" checked={has} disabled={!manageable} onChange={(e) => void toggleRole(role, e.target.checked)} />
-                  <span className="role-dot" style={{ background: role.color ?? 'var(--text-3)' }} />
-                  {role.name}
-                </label>
-              );
-            })}
-          </div>
+          <RolePicker details={details} member={member} access={access} canEdit />
         </div>
       )}
 
@@ -1009,11 +1126,16 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const isOwner = member.id === details.server.ownerId;
   const isDm = serverId === DM_SERVER;
   const blocked = relationKind === 'blocked';
+  const canRoles = !isDm && can(access, Perm.MANAGE_ROLES);
+  // U9: tema, efeito, decoração da foto e estilo do nome.
+  const style = profile?.style;
+  const theme = themeProps(style);
 
   return (
-    <Modal title={member.displayName} hideTitle className="member-profile">
+    <Modal title={member.displayName} hideTitle className={cls('member-profile', theme.className)} style={theme.style}>
+      <ProfileEffect effect={style?.effect} />
       <div className={cls('profile-banner', !profile && 'loading')}
-        style={{ background: profile?.bannerUrl ? `center / cover no-repeat url(${profile.bannerUrl})` : (profile?.bannerColor ?? '#59406a') }} />
+        style={{ background: profile?.bannerUrl ? `center / cover no-repeat url(${profile.bannerUrl})` : (profile?.bannerColor ?? style?.theme?.primary ?? '#59406a') }} />
       <div className="profile-tools">
         {member.id !== meId && !blocked && (
           relationKind === 'friend' || relationKind === 'outgoing'
@@ -1032,15 +1154,16 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
       </div>
       <div className="member-profile-body">
         <div className="member-card">
-          <Avatar user={member} size={88} status={presenceOf(member)} />
+          <DecoratedAvatar user={member} size={88} status={presenceOf(member)} decoration={style?.decoration} />
           <div className="member-card-info">
             <div className="member-card-name">
-              {member.displayName} {isOwner && <Crown size={16} className="owner-crown" />}
+              <StyledName style={style}>{member.displayName}</StyledName> {isOwner && <Crown size={16} className="owner-crown" />}
             </div>
             <div className="dim">
               {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
             </div>
             {profile?.pronouns && <div className="dim small profile-pronouns">{profile.pronouns}</div>}
+            {profile && <BadgeRow badges={profile.badges} userId={member.id} back={{ type: 'member', serverId, userId }} />}
           </div>
         </div>
         {profile && (profile.mutualFriends.length > 0 || profile.mutualServers.length > 0) && (
@@ -1056,7 +1179,12 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
         <StatusLine user={member} className="card-status" />
         {profile && <ProfileDetails profile={profile} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />}
         <GameHistory user={member} separateStatus collection />
-        {!isDm && roles.length > 0 && (
+        {canRoles ? (
+          <div className="field profile-roles">
+            <span>Cargos</span>
+            <RolePicker details={details} member={member} access={access} canEdit />
+          </div>
+        ) : !isDm && roles.length > 0 && (
           <div className="field profile-roles">
             <span className="sr-only">Cargos</span>
             <div className="role-chips wrap">
@@ -1080,7 +1208,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
             <UserVolumeControls userId={member.id} kind="stream" />
           </div>
         )}
-        <MemberManager details={details} member={member} access={access} quiet />
+        <MemberManager details={details} member={member} access={access} quiet hideRoles />
         {member.id !== meId && !blocked && <ProfileMessage key={member.id} user={member} />}
         {blocked && <div className="profile-blocked"><BlockButton user={member} /></div>}
       </div>

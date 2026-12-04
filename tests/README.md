@@ -58,4 +58,31 @@ O teste confere autenticação, gestão, isolamento de canal privado, validaçã
 hash do segredo, evento Socket.IO, histórico, respostas, busca, fixadas, moderação,
 limites concorrentes, renovação, revogação, auditoria e exclusão do canal.
 Ele não testa a conectividade de um fornecedor externo nem uma implantação pública.
+
+## U8/U9 — insígnias e perfil personalizado
+
+Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`. O servidor precisa subir com
+`BADGE_STAR_ONE_IN=1`, para a Estrela Cadente sair no primeiro sorteio.
+
+```powershell
+docker run --detach --name opendiscord-u8-test -e POSTGRES_USER=opendiscord -e POSTGRES_PASSWORD=opendiscord -e POSTGRES_DB=opendiscord_u8_test -p 127.0.0.1:55440:5432 postgres:17
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55440/opendiscord_u8_test'
+$env:UPLOADS_DIR = 'data/u8-test-uploads'
+$env:BADGE_STAR_ONE_IN = '1'
+node --import tsx server/src/index.ts --port=3311
+```
+
+Em outro terminal:
+
+```powershell
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55440/opendiscord_u8_test'
+$env:U8_BASE_URL = 'http://127.0.0.1:3311'
+node tests/api-u8.mjs
+```
+
+O teste confere o catálogo, o Pioneiro do Beta, os níveis calculados a partir do tempo de jogo, online e em
+chamada, o progresso (só para a própria pessoa), insígnias ocultas, a validação do estilo do perfil, dar e tirar
+Honraria como superadmin (e a recusa para quem não é), o evento `badge:unlocked`, a contagem de quem tem, a
+Estrela Cadente e a gravação do tempo em `user_stats`. Também confere a tela inicial: um jogo só conta no servidor
+da chamada em que a pessoa está. Demora até uns 2 minutos, porque espera o sorteio e a gravação do minuto.
 Pare o servidor e o contêiner ao terminar.

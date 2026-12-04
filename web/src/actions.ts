@@ -18,6 +18,8 @@ import type {
   OAuthProvider,
   Privacy,
   UserProfile,
+  BadgeId,
+  ProfileStyle,
   Presence,
   DirectMessage,
   Relationship,
@@ -38,6 +40,7 @@ import { coverImage, squareImage } from './image';
 import { can, myAccess, Perm } from './permissions';
 import { playSound } from './sounds';
 import { mentionsUser } from './mentions';
+import { pushBadgeNotice } from './badges';
 import { toPlainText as plainText } from './markdown';
 import { applyNotifPref, loadNotifPrefs, shouldNotify, type NotifPref } from './notifPrefs';
 import { notifyMessage, setNotificationOpener, setNotificationRule } from './notify';
@@ -310,6 +313,12 @@ function wireSocket(socket: Socket) {
     useApp.setState((s) => ({ pinsRev: { ...s.pinsRev, [channelId]: (s.pinsRev[channelId] ?? 0) + 1 } })),
   );
   socket.on('status:self', ({ status }: { status: ChosenStatus }) => useApp.setState({ myStatus: status }));
+  // U8: ganhei uma insígnia (ou subi de nível): aviso na tela e o meu perfil é lido de novo.
+  socket.on('badge:unlocked', ({ badge, tier }: { badge: BadgeId; tier: number }) => {
+    const me = useApp.getState().me;
+    if (me) profileCache.delete(me.id);
+    pushBadgeNotice(badge, tier);
+  });
   // Jogando agora (app desktop + jogo aprovado pelo admin).
   type ActivityMsg = { userId: string; game: string | null; icon?: string | null; color?: string | null; since?: number | null; pausedAt?: number | null };
   const toActivity = (a: ActivityMsg) => ({ name: a.game!, icon: a.icon ?? null, color: a.color ?? null, since: a.since ?? Date.now(), pausedAt: a.pausedAt ?? null });
@@ -2190,6 +2199,17 @@ export async function loadProfile(userId: string, fresh = false): Promise<UserPr
   const p = await api<UserProfile>(`/users/${userId}/profile`);
   profileCache.set(userId, { at: Date.now(), p });
   return p;
+}
+
+/** Esquece o cartão guardado (ex.: depois de dar uma insígnia a alguém). */
+export const forgetProfile = (userId: string) => void profileCache.delete(userId);
+
+/** U9: tema, decoração, efeito, estilo do nome e insígnias ocultas. */
+export async function saveProfileStyle(style: ProfileStyle): Promise<ProfileStyle> {
+  const saved = await api<ProfileStyle>('/me/profile-style', { method: 'PUT', body: style });
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
+  return saved;
 }
 
 export async function saveProfileDetails(patch: { bio?: string; pronouns?: string; bannerColor?: string | null }) {
