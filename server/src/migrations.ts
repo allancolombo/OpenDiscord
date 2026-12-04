@@ -948,4 +948,32 @@ CREATE TABLE notification_prefs (
       ALTER TABLE roles ADD COLUMN bot_id TEXT REFERENCES users(id) ON DELETE CASCADE;
     `,
   },
+  {
+    version: 54,
+    name: 'atividades (jogos web na chamada)',
+    sql: `
+      -- Jogos enviados pelos membros de um servidor (.zip ou .html). Os de fábrica ficam no disco.
+      CREATE TABLE activity_games (
+        id          TEXT PRIMARY KEY,
+        server_id   TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        entry       TEXT NOT NULL,
+        icon        TEXT,
+        size        BIGINT NOT NULL,
+        file_count  INTEGER NOT NULL,
+        created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at  BIGINT NOT NULL
+      );
+      CREATE INDEX activity_games_server_idx ON activity_games (server_id, created_at);
+      -- Cada arquivo do jogo (o caminho dentro do .zip, já sem a pasta de fora).
+      CREATE TABLE activity_files (
+        game_id TEXT NOT NULL REFERENCES activity_games(id) ON DELETE CASCADE,
+        path    TEXT NOT NULL,
+        mime    TEXT NOT NULL,
+        data    BYTEA NOT NULL,
+        PRIMARY KEY (game_id, path)
+      );
+    `,
+  },
 ];

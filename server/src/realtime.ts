@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifyToken } from './auth.js';
@@ -9,6 +10,7 @@ import { q } from './db.js';
 import { audit, memberTarget } from './audit.js';
 import { getChannel, getMessage, getUser, insertSystemMessage, listChannels, serverIdsForUser } from './repo.js';
 import { approvedGame, cleanColor, cleanExe, closeSession, iconFromApp, openSession, seenGame } from './games.js';
+import { getGame } from './activities.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -38,6 +40,8 @@ export interface VoiceParticipant {
   afk?: boolean;
   /** está passando um vídeo do YouTube para o canal (Assistir juntos) */
   youtube?: boolean;
+  /** nome do jogo da atividade do canal, se a pessoa está jogando */
+  activity?: string | null;
   /** lives (socketId de quem transmite, no mesmo canal) que a pessoa está assistindo agora */
   watching: string[];
 }
@@ -68,6 +72,34 @@ interface YoutubeSession {
   at: number;
 }
 const youtube = new Map<string, YoutubeSession>(); // chave: channelId
+
+/**
+ * Atividades: um jogo web por canal de voz. Cada pessoa roda o jogo no próprio app; o
+ * servidor guarda quem está jogando e repassa as mensagens do jogo entre os jogadores.
+ * Quem abre é o anfitrião; se sair, passa para quem entrou primeiro depois dele. Sem
+ * jogadores, a atividade acaba.
+ */
+interface ActivitySession {
+  /** muda a cada vez que o jogo é aberto (o jogo pode usar como id da partida) */
+  id: string;
+  gameId: string;
+  name: string;
+  /** página inicial e ícone do jogo (caminhos dentro de /api/activities/files/<gameId>/) */
+  entry: string;
+  icon: string | null;
+  startedBy: string;
+  startedAt: number;
+  hostSocketId: string;
+  /** socketIds, na ordem em que entraram */
+  players: string[];
+}
+const activities = new Map<string, ActivitySession>(); // chave: channelId
+/** Mensagens do jogo: até ACT_BURST por pessoa a cada ACT_WINDOW_MS, de até ACT_MAX_BYTES cada. */
+const ACT_BURST = 120;
+const ACT_WINDOW_MS = 2000;
+const ACT_MAX_BYTES = 16 * 1024;
+/** socketId -> janela atual de mensagens do jogo */
+const actTimes = new Map<string, { start: number; n: number }>();
 
 let io: Server | undefined;
 
@@ -587,6 +619,7 @@ function leaveVoice(socketId: string, reason?: string) {
   if (p.serverId !== DM_VOICE) logVoice(p.serverId, p.userId, 'voice.leave', p.channelId, Date.now() - p.joinedAt);
   // Quem passava o vídeo saiu: o vídeo acaba para todos.
   if (youtube.get(p.channelId)?.ownerSocketId === socketId) endYoutube(p.channelId);
+  leaveActivity(socketId, p.channelId);
   const socket = io.sockets.sockets.get(socketId);
   void socket?.leave(voiceRoom(p.channelId));
   io.to(voiceRoom(p.channelId)).emit('voice:peer-left', { socketId });
@@ -618,6 +651,65 @@ function endYoutube(channelId: string) {
 
 /** Segundo em que o vídeo está agora, pelo relógio do servidor. */
 const youtubeNow = (s: YoutubeSession) => s.position + (s.playing ? (Date.now() - s.at) / 1000 : 0);
+
+/** A atividade como os apps recebem: quem joga (socket e usuário) e quem é o anfitrião. */
+const activityView = (s: ActivitySession | undefined) =>
+  s
+    ? {
+        id: s.id,
+        gameId: s.gameId,
+        name: s.name,
+        entry: s.entry,
+        icon: s.icon,
+        startedBy: s.startedBy,
+        startedAt: s.startedAt,
+        hostSocketId: s.hostSocketId,
+        players: s.players.flatMap((socketId) => {
+          const p = voice.get(socketId);
+          return p ? [{ socketId, userId: p.userId }] : [];
+        }),
+      }
+    : null;
+
+function emitActivity(channelId: string) {
+  io?.to(voiceRoom(channelId)).emit('act:state', { channelId, session: activityView(activities.get(channelId)) });
+}
+
+/** Tira a pessoa do jogo do canal (o anfitrião passa adiante; sem ninguém, acaba). Diz se ela jogava. */
+function leaveActivity(socketId: string, channelId: string) {
+  const s = activities.get(channelId);
+  if (!s || !s.players.includes(socketId)) return false;
+  s.players = s.players.filter((id) => id !== socketId);
+  actTimes.delete(socketId);
+  const p = voice.get(socketId);
+  if (p) p.activity = null;
+  if (!s.players.length) activities.delete(channelId);
+  else if (s.hostSocketId === socketId) s.hostSocketId = s.players[0];
+  emitActivity(channelId);
+  return true;
+}
+
+/** Encerra a atividade do canal para todos. */
+function endActivity(channelId: string) {
+  const s = activities.get(channelId);
+  if (!s) return;
+  activities.delete(channelId);
+  let scope: string | null = null;
+  for (const socketId of s.players) {
+    actTimes.delete(socketId);
+    const p = voice.get(socketId);
+    if (!p) continue;
+    p.activity = null;
+    scope = p.serverId;
+  }
+  emitActivity(channelId);
+  if (scope) broadcastVoice(scope, channelId);
+}
+
+/** O jogo foi apagado do servidor: as partidas dele acabam. */
+export function endActivitiesOfGame(gameId: string) {
+  for (const [channelId, s] of [...activities]) if (s.gameId === gameId) endActivity(channelId);
+}
 
 export function kickVoiceChannel(channelId: string, reason: string) {
   for (const p of [...voice.values()]) if (p.channelId === channelId) leaveVoice(p.socketId, reason);
@@ -986,6 +1078,8 @@ async function handleConnection(socket: Socket) {
         serverDeafened,
         // Vídeo do YouTube que já está passando no canal (quem entra pode assistir junto).
         youtube: youtubeView(youtube.get(channel.id)),
+        // Atividade aberta no canal (quem entra pode entrar no jogo).
+        activity: activityView(activities.get(channel.id)),
         serverNow: Date.now(),
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
@@ -1076,6 +1170,113 @@ async function handleConnection(socket: Socket) {
       endYoutube(p.channelId);
     }),
   );
+
+  // --- Atividades (jogos web na chamada) ------------------------------------------
+  // Abrir um jogo: quem pode transmitir no canal (permissão de vídeo). Um por canal.
+  socket.on(
+    'act:start',
+    safe(async (payload: unknown, ack: unknown) => {
+      const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
+      const p = voice.get(socket.id);
+      if (!p) return reply({ error: 'Entre numa chamada para abrir uma atividade.' });
+      const gameId = str(field(payload, 'gameId'), 64);
+      const game = gameId ? await getGame(gameId) : null;
+      // Jogo de fábrica vale em qualquer chamada; jogo enviado, só no servidor dele.
+      if (!game || (game.serverId !== null && game.serverId !== p.serverId)) return reply({ error: 'Jogo não encontrado.' });
+      const access = await getChannelAccess(p.serverId === DM_VOICE ? null : p.serverId, p.channelId, userId);
+      if (voice.get(socket.id) !== p) return;
+      if (!has(access, Perm.VIDEO)) return reply({ error: 'Seu cargo não permite abrir atividades neste canal.' });
+      const current = activities.get(p.channelId);
+      if (current && current.gameId !== game.id) {
+        return reply({ error: `Já tem uma atividade neste canal (${current.name}). Entre nela ou espere acabar.` });
+      }
+      if (current) {
+        // Mesmo jogo já aberto: entra nele.
+        if (!current.players.includes(socket.id)) current.players.push(socket.id);
+      } else {
+        activities.set(p.channelId, {
+          id: randomBytes(8).toString('hex'),
+          gameId: game.id,
+          name: game.name,
+          entry: game.entry,
+          icon: game.icon,
+          startedBy: userId,
+          startedAt: Date.now(),
+          hostSocketId: socket.id,
+          players: [socket.id],
+        });
+      }
+      p.activity = game.name;
+      broadcastVoice(p.serverId, p.channelId);
+      emitActivity(p.channelId);
+      reply({ ok: true });
+    }),
+  );
+
+  // Entrar no jogo que já está aberto no canal.
+  socket.on('act:join', (_payload: unknown, ack: unknown) => {
+    const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
+    const p = voice.get(socket.id);
+    const s = p ? activities.get(p.channelId) : undefined;
+    if (!p || !s) return reply({ error: 'Essa atividade já acabou.' });
+    if (!s.players.includes(socket.id)) {
+      s.players.push(socket.id);
+      p.activity = s.name;
+      broadcastVoice(p.serverId, p.channelId);
+      emitActivity(p.channelId);
+    }
+    reply({ ok: true });
+  });
+
+  socket.on('act:leave', () => {
+    const p = voice.get(socket.id);
+    if (p && leaveActivity(socket.id, p.channelId)) broadcastVoice(p.serverId, p.channelId);
+  });
+
+  // Encerrar para todos: quem abriu, o anfitrião de agora ou quem modera a voz (mover membros).
+  socket.on(
+    'act:stop',
+    safe(async () => {
+      const p = voice.get(socket.id);
+      const s = p ? activities.get(p.channelId) : undefined;
+      if (!p || !s) return;
+      if (s.hostSocketId !== socket.id && s.startedBy !== userId) {
+        const access = await getChannelAccess(p.serverId === DM_VOICE ? null : p.serverId, p.channelId, userId);
+        if (!has(access, Perm.MOVE_MEMBERS) || activities.get(p.channelId) !== s) return;
+      }
+      endActivity(p.channelId);
+    }),
+  );
+
+  // Mensagem do jogo para os outros jogadores (ou só para um, pelo id de usuário em `to`).
+  // O servidor não olha o conteúdo: só confere quem manda, o tamanho e o ritmo.
+  socket.on('act:send', (payload: unknown) => {
+    const p = voice.get(socket.id);
+    const s = p ? activities.get(p.channelId) : undefined;
+    if (!p || !s || !s.players.includes(socket.id)) return;
+    const now = Date.now();
+    let win = actTimes.get(socket.id);
+    if (!win || now - win.start > ACT_WINDOW_MS) {
+      win = { start: now, n: 0 };
+      actTimes.set(socket.id, win);
+    }
+    if (++win.n > ACT_BURST) return;
+    const data = field(payload, 'data') ?? null;
+    let size: number;
+    try {
+      size = Buffer.byteLength(JSON.stringify(data));
+    } catch {
+      return;
+    }
+    if (size > ACT_MAX_BYTES) return;
+    const to = str(field(payload, 'to'), 64);
+    const msg = { sessionId: s.id, from: userId, data };
+    for (const sid of s.players) {
+      if (sid === socket.id) continue;
+      if (to && voice.get(sid)?.userId !== to) continue;
+      io?.to(sid).emit('act:msg', msg);
+    }
+  });
 
   // Recusar uma chamada de conversa privada: para de tocar e avisa quem ligou.
   socket.on(

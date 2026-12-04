@@ -262,6 +262,32 @@ brincadeiras, sementes 🌻 com recompensa diária, níveis por conversa, boas-v
 Veja `bots/lorito/README.md` para os comandos e para deixá-lo ligado no Easypanel (há um
 `Dockerfile` em `bots/lorito`).
 
+## Atividades (jogos na chamada)
+
+Numa chamada, o botão de controle abre **Atividades**: escolha um jogo e ele aparece no palco da
+chamada, como uma transmissão; quem está na chamada entra com **Entrar no jogo** e cada um joga na
+própria tela. Vem junto o **Choque de Aura** (um jogador, compilado para WebAssembly). Qualquer
+membro do servidor envia jogos web (`.html` ou `.zip` com `index.html`, até 40 MB; 25 por servidor,
+5 por membro); quem enviou ou quem gerencia o servidor apaga.
+
+O jogo roda isolado (sem acesso ao app, à conta nem à API) e fala com o app pelo SDK:
+
+```html
+<script src="/api/activities/sdk.js"></script>
+<script type="module">
+  const od = window.OpenDiscordActivity;
+  const { me, players, hostId } = await od.ready();
+  od.on('message', (data, fromId) => { /* jogada de outro jogador */ });
+  od.on('players', (players) => { /* entrou ou saiu alguém */ });
+  od.send({ tipo: 'jogada', x: 3 });           // para todos; od.send(dados, id) para um só
+  await od.storage.set('save', texto);         // guardado no app de quem joga
+</script>
+```
+
+Mensagens de até 16 KB (até 60 por segundo por jogador); o storage guarda até 512 mil caracteres por
+chave e 1 milhão por jogo, por pessoa. Aberto fora do OpenDiscord, o SDK funciona com um jogador só
+e o `localStorage`. Detalhes em `docs/specs/V13-atividades.md`.
+
 ## Arquitetura
 
 ```
@@ -270,12 +296,15 @@ server/src
   db.ts             pool do Postgres, transações, migrações
   migrations.ts     schema versionado
   permissions.ts    cálculo de permissões e hierarquia
-  realtime.ts       presença, digitação, estado de voz, sinalização WebRTC
+  realtime.ts       presença, digitação, estado de voz, sinalização WebRTC, atividades
   bots.ts           tokens de bot e rotas liberadas para bots
+  activities.ts     atividades: catálogo de jogos, envio (zip.ts) e limites
   routes/           auth, perfil, servidores/canais, cargos/moderação, mensagens, mídia, aplicações
+server/activities   SDK das atividades e os jogos que vêm junto (games/)
 bots/lorito         bot de exemplo (SDK pequeno em src/sdk, comandos em src/commands)
 web/src
   voice/engine.ts   WebRTC (perfect negotiation, presets, RNNoise, reinício de ICE)
+  voice/activity.ts atividades: estado, ações e a ponte com o jogo
   permissions.ts    espelho das permissões (só para a interface)
   sounds.ts         sons sintetizados com Web Audio
   actions.ts        sessão, eventos do socket, chamadas à API

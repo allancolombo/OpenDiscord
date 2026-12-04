@@ -9478,3 +9478,302 @@ img.emoji-footer-big.custom {
 .bot-link { flex-basis: 100%; display: grid; gap: 10px; }
 .bot-link input { width: 100%; min-width: 0; }
 .bot-perms { max-height: 320px; overflow-y: auto; margin: 4px 0 12px; padding-right: 4px; }
+
+/* --- Atividades (jogos web na chamada) --------------------------------------------- */
+.badge-game {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #7c5cff;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 5px;
+  line-height: 1.4;
+}
+.badge-game.sm {
+  font-size: 9.5px;
+  padding: 1px 5px;
+}
+.badge-game.as-btn {
+  cursor: pointer;
+}
+.badge-game.as-btn:hover {
+  filter: brightness(1.15);
+}
+.lobby-avatar .badge-game {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.act-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 22%;
+  background: linear-gradient(135deg, #7c5cff, #4b3bb3);
+  color: #fff;
+}
+.act-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.tile.activity {
+  background: radial-gradient(circle at 50% 35%, rgba(124, 92, 255, 0.28), transparent 70%), #12141b;
+}
+.tile.activity.playing {
+  cursor: default;
+}
+.act-slot {
+  position: absolute;
+  inset: 0;
+}
+.act-closed {
+  padding: 16px;
+  text-align: center;
+  color: #fff;
+}
+.act-closed-name {
+  max-width: 100%;
+  font-size: 15px;
+}
+.act-closed-players {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+}
+.act-avatars {
+  display: inline-flex;
+}
+.act-avatars > .avatar + .avatar {
+  margin-left: -6px;
+}
+.act-closed .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.stage-strip .act-closed-name,
+.stage-strip .act-closed-players,
+.stage-strip .act-closed .act-icon {
+  display: none;
+}
+.stage-strip .act-closed {
+  padding: 6px;
+}
+
+/* O jogo: fica na raiz do app, por cima do quadro (ou numa janelinha no canto). */
+.act-frame {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #000;
+  border-radius: 12px;
+  container: act / inline-size;
+}
+.act-frame.pip {
+  z-index: 45;
+  right: 16px;
+  bottom: 16px;
+  width: min(420px, calc(100% - 32px));
+  height: calc(min(420px, calc(100vw - 32px)) * 9 / 16 + 40px);
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+}
+.act-frame.fs {
+  border-radius: 0;
+}
+.act-iframe {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  display: block;
+  background: #000;
+}
+.act-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px;
+  background: #15171e;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 13px;
+  min-width: 0;
+}
+.act-bar > strong {
+  min-width: 0;
+}
+.act-bar-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+}
+.act-bar-meta .crown {
+  color: #f5c542;
+}
+.act-bar-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.act-bar-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.act-bar-btn.danger:hover {
+  background: var(--red);
+}
+/* Quadro estreito ou janelinha: só os ícones */
+@container act (max-width: 600px) {
+  .act-bar-btn span {
+    display: none;
+  }
+}
+.act-expand {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+}
+.act-expand:hover {
+  background: rgba(0, 0, 0, 0.8);
+}
+
+/* Janela de jogos */
+.act-modal .act-notice {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--text-2);
+  margin: 0 0 12px;
+}
+.act-running {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(124, 92, 255, 0.45);
+  background: rgba(124, 92, 255, 0.12);
+}
+.act-running-text {
+  display: grid;
+  min-width: 0;
+}
+.act-loading {
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+.act-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.act-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+}
+.act-card.running {
+  border-color: rgba(124, 92, 255, 0.6);
+}
+.act-card-text {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+}
+.act-card-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.act-card-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.act-card-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.act-card-actions .dim {
+  margin-right: auto;
+}
+.act-upload {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.act-form code {
+  font-size: 12px;
+  word-break: break-all;
+}
+.act-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.act-progress i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s;
+}
+@media (max-width: 640px) {
+  .act-frame.pip {
+    right: 8px;
+    bottom: 8px;
+    width: calc(100% - 16px);
+    height: calc((100vw - 16px) * 9 / 16 + 40px);
+  }
+  .act-bar-btn span {
+    display: none;
+  }
+}

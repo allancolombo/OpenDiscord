@@ -36,6 +36,7 @@ import {
   CheckCheck,
   Smile,
   Bot,
+  Gamepad2,
 } from 'lucide-react';
 import {
   confirmDeleteChannel,
@@ -54,6 +55,7 @@ import { cls, errorMessage, readLocal, writeLocal } from '../util';
 import { leaveVoice, setPushToTalk, setWatchingYoutube, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
 import { keyLabel, NOISE_MODES } from '../voice/settings';
 import { useVoice } from '../voice/store';
+import { ACTIVITY_TILE } from '../voice/activity';
 import type { NetLevel, NetStat } from '../voice/netStats';
 import { Avatar } from './Avatar';
 import { GameAvatar, gameRowStyle, VoiceClock, WithGameCard } from './GameActivity';
@@ -709,6 +711,23 @@ function VoiceChannelItem({
                       YOUTUBE
                     </button>
                   )}
+                  {p.activity && (
+                    <button
+                      type="button"
+                      className="badge-game sm as-btn"
+                      title={connectedHere ? `${name} está jogando ${p.activity}. Abrir o jogo` : `${name} está jogando ${p.activity}`}
+                      aria-label={`${name} está jogando ${p.activity}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPop(null);
+                        if (!connectedHere) return open();
+                        selectChannel(channel.serverId, channel.id);
+                        useVoice.setState({ focus: ACTIVITY_TILE });
+                      }}
+                    >
+                      JOGANDO
+                    </button>
+                  )}
                   {p.camera && <Video size={14} />}
                   <VoiceStateIcon p={p} />
                 </span>
@@ -747,6 +766,7 @@ function VoicePanel() {
       net: s.net,
       noise: s.noise,
       youtube: !!s.youtube,
+      activity: !!s.activity,
     })),
   );
   const details = useApp((s) => (v.serverId ? s.details[v.serverId] : undefined));
@@ -830,6 +850,16 @@ function VoicePanel() {
           aria-haspopup="menu"
         >
           <TvMinimalPlay size={18} />
+        </button>
+        <button
+          className={cls('pill-btn', v.activity && 'on-soft')}
+          onClick={() => openModal({ type: 'activities', serverId: v.serverId!, channelId: v.channelId })}
+          disabled={v.status !== 'connected'}
+          title={v.activity ? 'Atividade aberta no canal' : 'Atividades: jogar com o pessoal da chamada'}
+          aria-label="Atividades (jogos)"
+          aria-haspopup="dialog"
+        >
+          <Gamepad2 size={18} />
         </button>
         <button
           className="pill-btn"

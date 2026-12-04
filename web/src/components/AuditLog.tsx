@@ -21,7 +21,7 @@ const BLOCKS: { value: string; label: string }[] = [
   { value: 'message.', label: 'Mensagens e arquivos' },
   { value: 'voice.', label: 'Chamadas' },
   { value: 'member.roles,member.nickname,role.', label: 'Cargos e apelidos' },
-  { value: 'server.,channel.,emoji.,sound.,invite.,webhook.,automod.create,automod.update,automod.delete', label: 'Configurações' },
+  { value: 'server.,channel.,emoji.,sound.,activity.,invite.,webhook.,automod.create,automod.update,automod.delete', label: 'Configurações' },
 ];
 
 const PERM_LABEL = new Map(PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => [i.flag, i.label] as const)));
@@ -223,6 +223,10 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
       return { text: <>editou o som {b(target.name ?? 'som')}</>, lines };
     case 'sound.delete':
       return { text: <>apagou o som {b(target.name ?? 'som')}</>, lines };
+    case 'activity.create':
+      return { text: <>enviou o jogo {b(target.name ?? 'jogo')} para as atividades</>, lines };
+    case 'activity.delete':
+      return { text: <>apagou o jogo {b(target.name ?? 'jogo')} das atividades</>, lines };
     case 'automod.create':
       return { text: <>criou a regra do filtro automático {b(target.name ?? '?')}</>, lines };
     case 'automod.update':

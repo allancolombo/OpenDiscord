@@ -24,6 +24,7 @@ import { AppearanceModal } from './AppearanceModal';
 import { AttachmentViewer } from './AttachmentViewer';
 import { BadgesModal } from './Badges';
 import { AddBotModal, DeveloperModal } from './Bots';
+import { ActivitiesModal } from './Activities';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -52,6 +53,8 @@ export function ModalHost() {
       return <VoiceSettingsModal initialTab={modal.tab} />;
     case 'sounds':
       return <SoundsModal serverId={modal.serverId} channelId={modal.channelId} />;
+    case 'activities':
+      return <ActivitiesModal serverId={modal.serverId} channelId={modal.channelId} />;
     case 'profile':
       return <ProfileModal />;
     case 'quickSwitcher':

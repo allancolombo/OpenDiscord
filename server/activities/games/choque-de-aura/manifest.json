@@ -1,0 +1,6 @@
+{
+  "name": "Choque de Aura",
+  "description": "Jogo de teste das atividades: um idle de luta (FoxoGames Studios). Cada pessoa joga a sua partida; o progresso fica salvo no seu app.",
+  "entry": "index.html",
+  "icon": "icon.png"
+}
