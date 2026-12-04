@@ -1,10 +1,12 @@
 /**
- * Dados do Lorito num arquivo JSON: sementes (economia, valem em todos os servidores),
- * XP por servidor e as configurações de cada servidor. Grava com atraso curto e de forma
- * atômica (arquivo temporário + rename), para não corromper se o processo cair no meio.
+ * Dados do Lorito: sementes (economia, valem em todos os servidores), XP por servidor e as
+ * configurações de cada servidor. Ficam num arquivo JSON (padrão) ou no próprio servidor do
+ * OpenDiscord (armazenamento do bot, `LORITO_STORAGE=servidor`: é assim que roda o Lorito que vem
+ * em todo servidor). Grava com atraso curto: várias mudanças seguidas viram uma gravação só.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import type { Client } from './sdk/client.js';
 
 export interface Wallet {
   seeds: number;
@@ -37,29 +39,80 @@ interface Data {
 
 const empty = (): Data => ({ version: 1, wallets: {}, xp: {}, servers: {} });
 
-export class Store {
-  private data: Data;
-  private timer: NodeJS.Timeout | null = null;
+/** Onde os dados ficam. */
+export interface Storage {
+  /** para as mensagens do log */
+  readonly where: string;
+  /** espera entre a mudança e a gravação (ms) */
+  readonly delay: number;
+  read(): Promise<Data | null>;
+  write(data: Data): Promise<void>;
+}
 
-  constructor(private readonly file: string) {
-    let raw: string;
-    try {
-      raw = readFileSync(file, 'utf8');
-    } catch {
-      this.data = empty(); // primeira vez: ainda não há arquivo
-      return;
-    }
-    try {
-      this.data = { ...empty(), ...(JSON.parse(raw) as Partial<Data>) };
-    } catch {
-      // Arquivo estragado: guarda uma cópia em vez de sobrescrever por cima.
-      const backup = `${file}.estragado-${Date.now()}`;
-      console.error(`[lorito] ${file} não é um JSON válido; guardei uma cópia em ${backup} e comecei do zero.`);
+/**
+ * Arquivo local, gravado de forma atômica (arquivo temporário + rename) para não corromper se o
+ * processo cair no meio. Arquivo estragado: guarda uma cópia em vez de sobrescrever por cima.
+ */
+export function fileStorage(file: string): Storage {
+  return {
+    where: file,
+    delay: 1000,
+    async read() {
+      let raw: string;
       try {
-        renameSync(file, backup);
-      } catch {}
-      this.data = empty();
-    }
+        raw = readFileSync(file, 'utf8');
+      } catch {
+        return null; // primeira vez: ainda não há arquivo
+      }
+      try {
+        return JSON.parse(raw) as Data;
+      } catch {
+        const backup = `${file}.estragado-${Date.now()}`;
+        console.error(`[lorito] ${file} não é um JSON válido; guardei uma cópia em ${backup} e comecei do zero.`);
+        try {
+          renameSync(file, backup);
+        } catch {}
+        return null;
+      }
+    },
+    async write(data) {
+      mkdirSync(dirname(file), { recursive: true });
+      const tmp = `${file}.tmp`;
+      writeFileSync(tmp, JSON.stringify(data));
+      renameSync(tmp, file);
+    },
+  };
+}
+
+/** No servidor do OpenDiscord (GET/PUT /api/bots/@me/storage): não precisa de disco nem volume. */
+export function serverStorage(client: Client): Storage {
+  return {
+    where: 'o armazenamento do bot no servidor',
+    delay: 3000,
+    async read() {
+      const res = await client.api<{ data: Data | null }>('GET', '/bots/@me/storage');
+      return res.data;
+    },
+    async write(data) {
+      await client.api<void>('PUT', '/bots/@me/storage', { data });
+    },
+  };
+}
+
+export class Store {
+  private timer: NodeJS.Timeout | null = null;
+  /** gravações em ordem: a próxima só sai depois da anterior */
+  private writing: Promise<void> = Promise.resolve();
+
+  private constructor(
+    private readonly storage: Storage,
+    private data: Data,
+  ) {}
+
+  /** Lê os dados guardados (ou começa vazio). */
+  static async open(storage: Storage): Promise<Store> {
+    const saved = await storage.read();
+    return new Store(storage, { ...empty(), ...(saved ?? {}) });
   }
 
   wallet(userId: string): Wallet {
@@ -88,23 +141,24 @@ export class Store {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.flush();
-    }, 1000);
+      void this.flush();
+    }, this.storage.delay);
   }
 
-  /** Grava agora. Se falhar (disco cheio, pasta sem permissão), avisa e tenta de novo no próximo save. */
-  flush() {
+  /** Grava agora. Se falhar (disco cheio, servidor fora do ar), avisa e tenta de novo no próximo save. */
+  flush(): Promise<void> {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    try {
-      mkdirSync(dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.tmp`;
-      writeFileSync(tmp, JSON.stringify(this.data));
-      renameSync(tmp, this.file);
-    } catch (err) {
-      console.error(`[lorito] não consegui gravar ${this.file}: ${(err as Error).message}`);
-    }
+    // Copia agora: o que mudar enquanto grava vai na próxima.
+    const snapshot = JSON.parse(JSON.stringify(this.data)) as Data;
+    this.writing = this.writing.then(() =>
+      this.storage.write(snapshot).catch((err: Error) => {
+        console.error(`[lorito] não consegui gravar em ${this.storage.where}: ${err.message}`);
+        this.save();
+      }),
+    );
+    return this.writing;
   }
 }

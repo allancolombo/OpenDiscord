@@ -69,6 +69,7 @@ import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
 import { DESKTOP_DOWNLOAD, isWindowsBrowser, useDesktopDownload } from './DesktopApp';
+import { useDefaultBot } from '../botLinks';
 import { liveStatus, markServerRead, moderateVoice } from '../actions';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
@@ -99,6 +100,9 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
     can(access, Perm.KICK_MEMBERS) ||
     can(access, Perm.BAN_MEMBERS);
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
+  // O Lorito vem em todo servidor; se foi expulso, quem gerencia o servidor pode trazê-lo de volta.
+  const lorito = useDefaultBot((s) => s.bot);
+  const addLorito = lorito && can(access, Perm.MANAGE_SERVER) && !members.has(lorito.id) ? lorito : null;
   const [collapsed, toggleCollapsed] = useCollapsedCategories();
   const categories = details.channels.filter((c) => c.type === 'category').sort((a, b) => a.position - b.position);
   const categoryIds = new Set(categories.map((c) => c.id));
@@ -163,6 +167,16 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
             {canSettings && (
               <button className="menu-item" onClick={menu(() => openModal({ type: 'serverSettings', serverId: server.id }))}>
                 Configurações do servidor <Settings size={16} />
+              </button>
+            )}
+            {addLorito && (
+              <button
+                className="menu-item"
+                onClick={menu(() =>
+                  openModal({ type: 'addBot', applicationId: addLorito.id, permissions: addLorito.permissions, serverId: server.id }),
+                )}
+              >
+                Adicionar o {addLorito.name} <Bot size={16} />
               </button>
             )}
             <button

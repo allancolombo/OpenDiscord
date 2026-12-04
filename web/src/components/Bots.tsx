@@ -309,7 +309,16 @@ export function DeveloperModal() {
 // Adicionar bot a um servidor
 // ---------------------------------------------------------------------------
 
-export function AddBotModal({ applicationId, permissions }: { applicationId: string; permissions: number }) {
+export function AddBotModal({
+  applicationId,
+  permissions,
+  serverId: wanted,
+}: {
+  applicationId: string;
+  permissions: number;
+  /** já escolhe este servidor (menu do servidor › "Adicionar o Lorito") */
+  serverId?: string;
+}) {
   const [info, setInfo] = useState<AuthorizeInfo | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -322,13 +331,14 @@ export function AddBotModal({ applicationId, permissions }: { applicationId: str
       .then((data) => {
         if (!alive) return;
         setInfo(data);
-        setServerId(data.servers.find((s) => !s.botIsMember)?.id ?? '');
+        const free = data.servers.filter((s) => !s.botIsMember);
+        setServerId((free.find((s) => s.id === wanted) ?? free[0])?.id ?? '');
       })
       .catch((err) => alive && setError(errorMessage(err)));
     return () => {
       alive = false;
     };
-  }, [applicationId]);
+  }, [applicationId, wanted]);
 
   const server = info?.servers.find((s) => s.id === serverId);
   const allowed = server?.myPermissions ?? 0;

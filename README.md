@@ -116,6 +116,8 @@ Copie `server/.env.example` para `server/.env`:
 | `PUBLIC_URL` | `http://localhost:PORT` | Endereço público do app, usado nos links dos e-mails |
 | `SMTP_URL` | vazio | Servidor de e-mail, ex.: `smtp://usuario:senha@smtp.exemplo.com:587`. Vazio: os e-mails (confirmação e "esqueci a senha") só aparecem no log do servidor |
 | `LINK_PREVIEWS` | ligado | `off` desliga a prévia de links (o servidor deixa de acessar as páginas citadas) |
+| `LORITO` | ligado | `off` desliga o Lorito, o bot que vem em todo servidor (veja **Bots**) |
+| `LORITO_PREFIX` | `l!` | Prefixo padrão dos comandos do Lorito |
 | `MAIL_FROM` | `Concord <no-reply@localhost>` | Remetente dos e-mails |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o Google** (veja abaixo) |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o GitHub** (veja abaixo) |
@@ -250,17 +252,19 @@ O bot é um membro como outro qualquer: permissões, hierarquia, castigos e limi
 Não tem senha, amigos, mensagens diretas nem voz. A lista do que é liberado e os detalhes estão em
 `docs/specs/B2-bots.md`.
 
-### Lorito, o bot de exemplo
+### Lorito, o bot que vem em todo servidor
 
 `bots/lorito` é um bot completo, escrito sobre essa API: comandos com prefixo (`l!ajuda`),
 brincadeiras, sementes 🌻 com recompensa diária, níveis por conversa, boas-vindas e moderação.
 
-1. Crie o bot em **Meus bots** e adicione-o ao seu servidor pelo link.
-2. Copie `bots/lorito/.env.example` para `bots/lorito/.env` e cole o token em `LORITO_TOKEN`.
-3. Com o servidor do app rodando: `npm run dev -w bots/lorito`.
+Ele vem em todo servidor, sem configurar nada. O próprio servidor do app cria o bot e liga o
+programa dele junto (também no `npm run dev` e no `Dockerfile`). Todo servidor novo já nasce com o
+Lorito, e na primeira vez ele entra também nos servidores que já existiam. Sementes, níveis e
+configurações ficam no banco. Quem gerencia o servidor pode expulsá-lo; para trazer de volta, use
+**Adicionar o Lorito** no menu do servidor. `LORITO=off` desliga.
 
-Veja `bots/lorito/README.md` para os comandos e para deixá-lo ligado no Easypanel (há um
-`Dockerfile` em `bots/lorito`).
+O mesmo código também serve de modelo para escrever o seu bot e roda à parte, com um bot seu
+criado em **Meus bots**: veja `bots/lorito/README.md`. Os detalhes estão em `docs/specs/B2-bots.md`.
 
 ## Atividades (jogos na chamada)
 

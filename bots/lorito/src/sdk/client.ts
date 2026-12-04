@@ -21,6 +21,8 @@ export interface ClientOptions {
   /** ex.: http://localhost:3001 */
   baseUrl: string;
   token: string;
+  /** endereço que as pessoas abrem, para os links (padrão: o mesmo do baseUrl) */
+  publicUrl?: string;
 }
 
 export interface SendOptions {
@@ -54,6 +56,7 @@ export interface ClientEvents {
 
 export class Client extends EventEmitter<ClientEvents> {
   readonly baseUrl: string;
+  readonly publicUrl: string;
   readonly servers = new Map<string, ServerDetails>();
   me!: User;
   private readonly token: string;
@@ -63,6 +66,7 @@ export class Client extends EventEmitter<ClientEvents> {
   constructor(opts: ClientOptions) {
     super();
     this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
+    this.publicUrl = (opts.publicUrl || opts.baseUrl).replace(/\/+$/, '');
     this.token = opts.token;
   }
 
@@ -146,9 +150,9 @@ export class Client extends EventEmitter<ClientEvents> {
     return this.api<void>('PATCH', '/me/status', { status });
   }
 
-  /** Endereço completo de uma imagem da API (ex.: foto de perfil). */
+  /** Endereço completo (público) de uma imagem da API (ex.: foto de perfil). */
   url(path: string | null): string | null {
-    return path ? `${this.baseUrl}${path}` : null;
+    return path ? `${this.publicUrl}${path}` : null;
   }
 
   // --- Cache dos servidores ----------------------------------------------------------
@@ -240,7 +244,9 @@ export class Client extends EventEmitter<ClientEvents> {
       socket.on('connect_error', (err) => {
         if (err.message === 'unauthorized') {
           socket.disconnect();
-          reject(new Error('Token do bot recusado. Gere um novo em "Meus bots".'));
+          // Já estava conectado (o token mudou enquanto a conexão caiu): não volta sozinho.
+          if (this.started) this.emit('revoked');
+          else reject(new Error('Token do bot recusado. Gere um novo em "Meus bots".'));
         }
       });
       socket.on('session:revoked', () => {
