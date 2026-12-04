@@ -24,7 +24,9 @@ O servidor faz pedidos para endereços escolhidos por qualquer pessoa, então:
   privadas, link-local, incluindo o endereço de metadados de nuvem 169.254.169.254, CGNAT, multicast,
   reservados e IPv6 equivalentes, inclusive IPv4 embutido em IPv6); nomes `localhost`, `.local` e `.internal`
   são recusados;
-- a conexão usa o IP já verificado (sem segunda resolução de DNS, evitando *DNS rebinding*);
+- a conexão usa o IP já verificado (sem segunda resolução de DNS, evitando *DNS rebinding*). No Node 20+
+  a conexão pede a lista de endereços (`all: true`); devolver um só quebrava a busca de todo site com
+  nome (`tests/link-fetch.mjs` cobre isso);
 - cada redirecionamento passa pela mesma verificação, até 4;
 - 6 s no total, no máximo 1 MB lido e só respostas HTML;
 - no máximo 4 buscas simultâneas no servidor.

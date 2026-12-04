@@ -996,4 +996,14 @@ CREATE TABLE notification_prefs (
       CREATE INDEX profile_items_kind_idx ON profile_items (kind, position);
     `,
   },
+  {
+    version: 56,
+    name: 'atividades por link',
+    sql: `
+      -- Jogo que é um site (o link), sem arquivos. embed = false quando o site não deixa ser
+      -- aberto dentro de outro (X-Frame-Options / frame-ancestors): abre numa janela à parte.
+      ALTER TABLE activity_games ADD COLUMN url TEXT;
+      ALTER TABLE activity_games ADD COLUMN embed BOOLEAN NOT NULL DEFAULT TRUE;
+    `,
+  },
 ];

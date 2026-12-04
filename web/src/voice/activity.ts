@@ -6,6 +6,11 @@
  * SDK (/api/activities/sdk.js); o app repassa as mensagens aos outros jogadores pelo
  * servidor (act:send → act:msg) e guarda o que o jogo pedir para salvar (localStorage
  * do app, separado por pessoa e por jogo).
+ *
+ * Jogo por link: o <iframe> abre o próprio site (na origem dele, que é outra: também não
+ * alcança o app). Se o site não deixa ser aberto dentro de outro, ele abre numa janela à
+ * parte (aba nova no navegador; o navegador padrão no app de Windows) e o palco mostra só
+ * quem está jogando.
  */
 import { create } from 'zustand';
 import type { Socket } from 'socket.io-client';
@@ -27,6 +32,10 @@ export interface ActivityGame {
   icon: string | null;
   size: number;
   builtin: boolean;
+  /** jogo por link: o endereço do site */
+  url: string | null;
+  /** false: o site não deixa ser aberto dentro do app (abre numa janela à parte) */
+  embed: boolean;
   createdBy: string | null;
   createdAt: number;
 }
@@ -39,6 +48,8 @@ export interface ActivitySession {
   name: string;
   entry: string;
   icon: string | null;
+  url: string | null;
+  embed: boolean;
   startedBy: string;
   startedAt: number;
   hostSocketId: string;
@@ -56,6 +67,49 @@ export const ACTIVITY_TILE = 'activity';
 
 export const gameFileUrl = (gameId: string, file: string) =>
   `/api/activities/files/${encodeURIComponent(gameId)}/${file.split('/').map(encodeURIComponent).join('/')}`;
+
+function parseUrl(s: string): URL | null {
+  try {
+    return new URL(s);
+  } catch {
+    return null;
+  }
+}
+
+/** O endereço do site (jogo por link) só se for http(s); null se não for um jogo por link. */
+export function linkUrl(x: { url: string | null }): URL | null {
+  const u = x.url ? parseUrl(x.url) : null;
+  return u && (u.protocol === 'https:' || u.protocol === 'http:') ? u : null;
+}
+
+/**
+ * O jogo abre dentro do app? Os de arquivo sempre. Os por link, se o site deixa (o servidor
+ * conferiu ao adicionar), se não for o próprio servidor (o <iframe> com allow-same-origin
+ * teria acesso ao app) e se não for http dentro do app em https (o navegador bloqueia).
+ */
+export function opensInside(x: { url: string | null; embed: boolean }): boolean {
+  if (!x.url) return true;
+  const u = linkUrl(x);
+  if (!u || !x.embed || u.hostname === location.hostname) return false;
+  return !(location.protocol === 'https:' && u.protocol !== 'https:');
+}
+
+/** Abre o site do jogo numa janela à parte (no app de Windows, no navegador padrão). */
+export function openOutside(x: { url: string | null }) {
+  const u = linkUrl(x);
+  if (u) window.open(u.href, '_blank', 'noopener,noreferrer');
+}
+
+/** Nome sugerido a partir do link: "lolidle.com" → "Lolidle". */
+export function nameFromLink(raw: string): string {
+  const t = raw.trim();
+  const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? parseUrl(t) : parseUrl(`https://${t}`);
+  const host = url?.hostname.replace(/^www\./, '') ?? '';
+  // Endereço IP não vira nome.
+  if (/^[\d.]+$|^\[/.test(host)) return '';
+  const label = host.split('.')[0] ?? '';
+  return label ? (label[0].toUpperCase() + label.slice(1)).slice(0, 40) : '';
+}
 
 /** Estou jogando a atividade do meu canal. */
 export const isPlaying = (s: Pick<VoiceState, 'status' | 'activity' | 'selfId'>) =>
@@ -87,8 +141,19 @@ export async function uploadGame(
 ) {
   const q = new URLSearchParams({ name: meta.name, description: meta.description });
   const game = await uploadFile<ActivityGame>(`/servers/${encodeURIComponent(serverId)}/activities?${q}`, file, onProgress);
+  addToList(serverId, game);
+  return game;
+}
+
+function addToList(serverId: string, game: ActivityGame) {
   const list = useActivityGames.getState().byServer[serverId];
   if (list && !list.some((g) => g.id === game.id)) setGames(serverId, [...list, game]);
+}
+
+/** Jogo por link: o servidor confere o site antes (se existe e se deixa abrir dentro do app). */
+export async function addLinkGame(serverId: string, data: { url: string; name: string; description: string }) {
+  const game = await api<ActivityGame>(`/servers/${encodeURIComponent(serverId)}/activities/link`, { method: 'POST', body: data });
+  addToList(serverId, game);
   return game;
 }
 
@@ -132,15 +197,24 @@ export function canStartActivity() {
   return can(myAccess(v.serverId, v.channelId), Perm.VIDEO);
 }
 
-export function startActivity(gameId: string) {
+export async function startActivity(game: ActivityGame) {
   if (!canStartActivity()) {
     toast('Seu cargo não permite abrir atividades neste canal.');
-    return Promise.resolve(false);
+    return false;
   }
-  return ask('act:start', { gameId });
+  const ok = await ask('act:start', { gameId: game.id });
+  // Ainda dentro do clique (o navegador só deixa abrir janela logo depois de um clique).
+  if (ok && !opensInside(game)) openOutside(game);
+  return ok;
 }
 
-export const joinActivity = () => ask('act:join');
+/** Entrar no jogo aberto no canal. reopen=false: voltando sozinho depois de a conexão cair (sem abrir janela de novo). */
+export async function joinActivity(opts: { reopen?: boolean } = {}) {
+  const ok = await ask('act:join');
+  const s = useVoice.getState().activity;
+  if (ok && opts.reopen !== false && s && !opensInside(s)) openOutside(s);
+  return ok;
+}
 
 export function leaveActivity() {
   leftByMe = true;
@@ -166,7 +240,7 @@ export function canStopActivity(s: Pick<VoiceState, 'activity' | 'selfId' | 'ser
 export function activityAfterJoin(channelId: string, session: ActivitySession | null, recovering: boolean) {
   const was = lastPlayed;
   lastPlayed = null;
-  if (recovering && session && was && was.channelId === channelId && was.sessionId === session.id) void joinActivity();
+  if (recovering && session && was && was.channelId === channelId && was.sessionId === session.id) void joinActivity({ reopen: false });
 }
 
 // --- Ponte com o jogo (postMessage) -------------------------------------------------

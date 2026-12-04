@@ -267,8 +267,14 @@ Veja `bots/lorito/README.md` para os comandos e para deixá-lo ligado no Easypan
 Numa chamada, o botão de controle abre **Atividades**: escolha um jogo e ele aparece no palco da
 chamada, como uma transmissão; quem está na chamada entra com **Entrar no jogo** e cada um joga na
 própria tela. Vem junto o **Choque de Aura** (um jogador, compilado para WebAssembly). Qualquer
-membro do servidor envia jogos web (`.html` ou `.zip` com `index.html`, até 40 MB; 25 por servidor,
-5 por membro); quem enviou ou quem gerencia o servidor apaga.
+membro do servidor envia jogos web (`.html` ou `.zip` com `index.html`, até 40 MB) ou adiciona o
+**link** de um jogo que já está na web (ex.: `https://lolidle.com/jogar`); 25 jogos por servidor, 5
+por membro, contando os dois. Quem adicionou ou quem gerencia o servidor apaga.
+
+O jogo por link abre dentro da chamada se o site deixar ser aberto dentro de outro; se não (o site
+manda `X-Frame-Options` ou `frame-ancestors`, como o LoLdle), cada um joga numa janela à parte (no
+app de Windows, no navegador padrão) e a chamada mostra quem está jogando. O servidor confere isso
+ao adicionar o link.
 
 O jogo roda isolado (sem acesso ao app, à conta nem à API) e fala com o app pelo SDK:
 
