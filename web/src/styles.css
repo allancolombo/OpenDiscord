@@ -9437,3 +9437,26 @@ img.emoji-footer-big.custom {
   background: color-mix(in srgb, var(--green) 12%, transparent);
 }
 .voice-user[draggable='true'] { cursor: grab; }
+
+/* B2: bots */
+.bot-badge {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 3px 4px;
+  border-radius: 3px;
+  background: var(--accent, #7c5cff);
+  color: #fff;
+  vertical-align: middle;
+  letter-spacing: 0.02em;
+}
+.bots-tab { display: grid; gap: 16px; }
+.bot-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bot-row p { margin: 2px 0 0; }
+.bot-authorize-head { margin-bottom: 16px; }
+.bot-list li { align-items: flex-start; }
+.bot-link { flex-basis: 100%; display: grid; gap: 10px; }
+.bot-link input { width: 100%; min-width: 0; }
+.bot-perms { max-height: 320px; overflow-y: auto; margin: 4px 0 12px; padding-right: 4px; }

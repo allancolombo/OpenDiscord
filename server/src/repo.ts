@@ -1,4 +1,5 @@
 import { toAttachment } from './attachments.js';
+import { isBot } from './bots.js';
 import type { Overwrite } from './channel-perms.js';
 import { q } from './db.js';
 
@@ -132,6 +133,8 @@ export interface PublicUser {
   customStatus?: CustomStatus | null;
   /** A5: conta excluída */
   deleted?: boolean;
+  /** B2: usuário-bot de uma aplicação */
+  bot?: boolean;
 }
 
 export interface CustomStatus {
@@ -164,6 +167,8 @@ export const toPublicUser = (
   ...('cs_text' in u ? { customStatus: customStatusOf(u) } : {}),
   // A5: conta excluída (o app mostra "Conta excluída" sem perfil).
   ...(u.deleted_at ? { deleted: true } : {}),
+  // B2: usuário-bot (o app mostra o selo BOT).
+  ...(isBot(u.id) ? { bot: true } : {}),
 });
 
 /**

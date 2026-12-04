@@ -23,6 +23,7 @@ import { QuickSwitcher, ShortcutsModal } from './QuickSwitcher';
 import { AppearanceModal } from './AppearanceModal';
 import { AttachmentViewer } from './AttachmentViewer';
 import { BadgesModal } from './Badges';
+import { AddBotModal, DeveloperModal } from './Bots';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -81,6 +82,10 @@ export function ModalHost() {
       return <FolderModal folderId={modal.folderId} />;
     case 'attachment':
       return <AttachmentViewer items={modal.items} index={modal.index} />;
+    case 'developer':
+      return <DeveloperModal />;
+    case 'addBot':
+      return <AddBotModal applicationId={modal.applicationId} permissions={modal.permissions} />;
   }
 }
 

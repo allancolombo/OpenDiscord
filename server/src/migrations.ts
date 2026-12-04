@@ -927,4 +927,25 @@ CREATE TABLE notification_prefs (
       ON CONFLICT (exe) DO UPDATE SET forced = TRUE;
     `,
   },
+  {
+    version: 53,
+    name: 'bots (aplicações)',
+    sql: `
+      -- B2: o usuário-bot é uma conta sem senha nem e-mail; entra nos servidores como membro.
+      ALTER TABLE users ADD COLUMN is_bot BOOLEAN NOT NULL DEFAULT FALSE;
+      -- A aplicação tem o mesmo id do seu usuário-bot. O token só existe como hash.
+      CREATE TABLE applications (
+        id          TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        owner_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        token_hash  TEXT NOT NULL,
+        public      BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at  BIGINT NOT NULL
+      );
+      CREATE INDEX applications_owner_idx ON applications (owner_id);
+      -- Cargo criado ao adicionar o bot, com as permissões pedidas; sai junto com o bot.
+      ALTER TABLE roles ADD COLUMN bot_id TEXT REFERENCES users(id) ON DELETE CASCADE;
+    `,
+  },
 ];

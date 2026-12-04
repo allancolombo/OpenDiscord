@@ -12,6 +12,7 @@ import { getUser, toPublicUser, type UserRow } from '../repo.js';
 import { broadcastUserUpdate, removeMember } from '../membership.js';
 import { removeFromGroup } from './dms.js';
 import { deleteMedia } from '../media.js';
+import { deleteApplicationsOf } from '../applications.js';
 
 export const authRouter = Router();
 
@@ -259,6 +260,8 @@ authRouter.post('/account/delete', requireAuth, async (req, res) => {
   const me = currentUserId(req);
   const user = await confirmPassword(me, req.body?.password);
   await requireNoOwnedServers(me);
+  // B2: os bots da pessoa saem dos servidores e deixam de funcionar.
+  await deleteApplicationsOf(me);
   await tx(async (t) => {
     await t.run(
       `UPDATE users SET username = $2, display_name = 'Conta excluída', password_hash = '!', email = NULL, email_verified = FALSE,

@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifyToken } from './auth.js';
+import { botTokenOf, verifyBotToken } from './bots.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
 import { has, Perm } from './permissions.js';
 import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelIds, type PermSnapshot } from './channel-perms.js';
@@ -327,6 +328,16 @@ export function disconnectSessions(userId: string, opts: { only?: string; except
           ? sid !== null
           : sid === null || sid !== opts.exceptSession;
     if (!hit) continue;
+    socket.emit('session:revoked', {});
+    socket.disconnect(true);
+  }
+}
+
+/** B2: derruba todas as conexões de uma conta (token de bot renovado ou bot apagado). */
+export function disconnectUser(userId: string) {
+  for (const socketId of socketsByUser.get(userId) ?? []) {
+    const socket = io?.sockets.sockets.get(socketId);
+    if (!socket) continue;
     socket.emit('session:revoked', {});
     socket.disconnect(true);
   }
@@ -729,7 +740,13 @@ export function initRealtime(httpServer: HttpServer) {
   io.use(async (socket, next) => {
     try {
       const token = field(socket.handshake.auth, 'token');
-      const info = typeof token === 'string' ? await verifyToken(token) : null;
+      // B2: bots entram com `Bot <token>` (o mesmo cabeçalho da API).
+      const botToken = typeof token === 'string' ? botTokenOf(token) : null;
+      const info = botToken
+        ? await verifyBotToken(botToken).then((id) => (id ? { userId: id, sessionId: null } : null))
+        : typeof token === 'string'
+          ? await verifyToken(token)
+          : null;
       const userId = info?.userId;
       const user = userId ? await getUser(userId) : undefined;
       if (!userId || !user) {
@@ -738,6 +755,7 @@ export function initRealtime(httpServer: HttpServer) {
       }
       socket.data.userId = userId;
       socket.data.sessionId = info!.sessionId;
+      socket.data.isBot = !!botToken;
       socket.data.status = user.status;
       next();
     } catch (err) {
@@ -758,8 +776,17 @@ function safe<A extends unknown[]>(fn: (...args: A) => Promise<void>) {
   };
 }
 
+/** B2: o que um bot pode mandar pelo socket. Voz, jogos e o resto exigem um app de verdade. */
+const BOT_SOCKET_EVENTS = new Set(['typing']);
+
 async function handleConnection(socket: Socket) {
   const userId = socket.data.userId as string;
+  if (socket.data.isBot) {
+    // Evento fora da lista: ignorado em silêncio (sem chamar next).
+    socket.use(([event], next) => {
+      if (BOT_SOCKET_EVENTS.has(String(event))) next();
+    });
+  }
 
   let sockets = socketsByUser.get(userId);
   const cameOnline = !sockets || sockets.size === 0;

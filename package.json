@@ -5,7 +5,8 @@
   "description": "Chat em tempo real com servidores, canais de texto, canais de voz e transmissão de tela.",
   "workspaces": [
     "server",
-    "web"
+    "web",
+    "bots/lorito"
   ],
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,magenta \"npm run dev -w server\" \"npm run dev -w web\"",
