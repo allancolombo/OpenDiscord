@@ -2,9 +2,11 @@
  * I2: o que cada menu de contexto oferece (pessoa, canal, servidor).
  * Cada função roda na hora de abrir, então lê permissões e estado atuais.
  */
-import { AtSign, Bell, BellOff, CheckCheck, Copy, Eye, EyeOff, LogOut, MessageSquare, Pencil, Phone, MonitorUp, Settings, Trash, User as UserIcon, UserPlus } from 'lucide-react';
+import { AtSign, Bell, BellOff, CheckCheck, Copy, Eye, EyeOff, LogOut, MessageSquare, Pencil, Phone, PhoneOff, MonitorUp, Settings, Trash, User as UserIcon, UserPlus } from 'lucide-react';
 import {
   confirmDeleteChannel,
+  disconnectMember,
+  moderateVoice,
   confirmDeleteServer,
   confirmLeaveServer,
   markChannelRead,
@@ -18,11 +20,11 @@ import { askForLive, setWatching } from '../voice/engine';
 import { useVoice } from '../voice/store';
 import { UserVolumeControls } from './UserVolume';
 import { isMutedPref, prefOf, saveNotifPref, useNotifPrefs } from '../notifPrefs';
-import { can, myAccess, Perm } from '../permissions';
+import { accessOf, can, myAccess, outranks, Perm } from '../permissions';
 import { DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Channel, ServerSummary, VoiceParticipant } from '../types';
 import { errorMessage } from '../util';
-import type { MenuEntry } from './ContextMenu';
+import { closeContextMenu, type MenuEntry } from './ContextMenu';
 
 const fail = (err: unknown) => toast(errorMessage(err));
 
@@ -69,10 +71,55 @@ export function voiceMemberMenu(
         ? { label: 'Parar de assistir', icon: <EyeOff size={15} />, onClick: () => setWatching(p.socketId, false) }
         : { label: 'Assistir transmissão', icon: <Eye size={15} />, onClick: () => watchStream(p.serverId, p.channelId, p.socketId) }),
     live && watching && { key: 'stream-volume', content: <UserVolumeControls userId={user.id} kind="stream" /> },
+    ...voiceModeration(user.id, p, isMe),
     !isMe && !p.screen && useVoice.getState().channelId === p.channelId && 'sep',
     !isMe && !p.screen && useVoice.getState().channelId === p.channelId && { label: 'Pedir live', icon: <MonitorUp size={15} />, onClick: () => askForLive(p.socketId) },
     'sep',
     ...memberMenu(user, p.serverId),
+  ];
+}
+
+/** Quem tem "Mover membros" (e cargo acima): mover para outro canal de voz e desconectar da chamada. */
+function voiceModeration(userId: string, p: VoiceParticipant, isMe: boolean): MenuEntry[] {
+  if (p.serverId === DM_SERVER) return [];
+  const details = useApp.getState().details[p.serverId];
+  if (!details) return [];
+  const access = myAccess(p.serverId);
+  const allowed = isMe || (can(access, Perm.MOVE_MEMBERS) && outranks(access, accessOf(details, userId)));
+  if (!allowed) return [];
+  const others = details.channels.filter((c) => c.type === 'voice' && c.id !== p.channelId);
+  const run = (fn: () => Promise<unknown>, ok: string) => void fn().then(() => toast(ok)).catch(fail);
+  return [
+    'sep',
+    others.length > 0 && {
+      key: 'voice-move',
+      content: (
+        <select
+          className="voice-move menu-select"
+          value=""
+          aria-label="Mover para outro canal de voz"
+          onChange={(e) => {
+            const channelId = e.target.value;
+            const name = others.find((c) => c.id === channelId)?.name ?? '';
+            if (channelId) closeContextMenu();
+            if (channelId) run(() => moderateVoice(p.serverId, userId, { channelId }), `Movido para ${name}.`);
+          }}
+        >
+          <option value="">Mover para…</option>
+          {others.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      ),
+    },
+    {
+      label: isMe ? 'Sair da chamada' : 'Desconectar da chamada',
+      icon: <PhoneOff size={15} />,
+      danger: true,
+      onClick: () => run(() => disconnectMember(p.serverId, userId), isMe ? 'Você saiu da chamada.' : 'Desconectado da chamada.'),
+    },
   ];
 }
 

@@ -711,7 +711,12 @@ fn game_monitor(hwnd: HWND) -> Option<(RECT, bool)> {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         let maximized_with_caption = IsZoomed(hwnd).as_bool() && style & WS_CAPTION.0 == WS_CAPTION.0;
         if !is_fullscreen(&rect, &monitor, maximized_with_caption) {
-            let windowed_game = process_path(pid).is_some_and(|p| is_game_path(&p) && !is_known_non_game(p.rsplit(['\\', '/']).next().unwrap_or("")));
+            let windowed_game = process_path(pid).is_some_and(|p| {
+                let exe = p.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+                // Minecraft com Java instalado fora da pasta do launcher: reconhece pelo título.
+                let java_minecraft = matches!(exe.as_str(), "javaw.exe" | "java.exe") && window_title(hwnd).to_lowercase().starts_with("minecraft");
+                (java_minecraft || is_game_path(&p)) && !is_known_non_game(&exe)
+            });
             return windowed_game.then_some((monitor, false));
         }
 
@@ -742,18 +747,70 @@ fn is_fullscreen(window: &RECT, monitor: &RECT, maximized_with_caption: bool) ->
         && window.bottom >= monitor.bottom - SLACK
 }
 
-/// Pastas onde as lojas instalam jogos: o que roda de lá é jogo mesmo em modo janela.
+/// Pastas onde lojas e launchers instalam jogos (comparadas em minúsculas, com "\").
+/// O que roda de dentro delas é jogo mesmo em modo janela.
 const GAME_DIRS: &[&str] = &[
-    r"\steamapps\common\", r"\epic games\", r"\riot games\", r"\xboxgames\",
-    r"\gog galaxy\games\", r"\gog games\", r"\ubisoft game launcher\games\", r"\ea games\",
-    r"\origin games\", r"\battle.net\", r"\blizzard entertainment\", r"\rockstar games\",
-    r"\minecraft", r"\roblox\versions\", r"\games\", r"\jogos\",
+    // Steam
+    r"\steamapps\common\",
+    // Epic Games
+    r"\epic games\",
+    // Riot (LoL, Valorant, TFT)
+    r"\riot games\",
+    // Xbox / Game Pass (pasta padrão do app Xbox)
+    r"\xboxgames\", r"\modifiablewindowsapps\",
+    // GOG
+    r"\gog galaxy\games\", r"\gog games\",
+    // Ubisoft Connect
+    r"\ubisoft game launcher\games\", r"\ubisoft\ubisoft game launcher\games\",
+    // EA app / Origin
+    r"\ea games\", r"\origin games\", r"\electronic arts\",
+    // Battle.net / Blizzard
+    r"\battle.net\", r"\blizzard entertainment\", r"\call of duty\", r"\overwatch\", r"\world of warcraft\", r"\diablo",
+    // Rockstar
+    r"\rockstar games\",
+    // Amazon Games
+    r"\amazon games\library\",
+    // itch.io
+    r"\itch\apps\",
+    // Garena / Free Fire / outros asiáticos
+    r"\garena\", r"\nexon\",
+    // Bethesda (antigo launcher)
+    r"\bethesda.net launcher\games\",
+    // Wargaming (World of Tanks/Warships)
+    r"\wargaming.net\", r"\world_of_tanks", r"\world_of_warships",
+    // Hoyoverse (Genshin, Honkai, Zenless)
+    r"\hoyoplay\games\", r"\genshin impact", r"\star rail", r"\zenless zone zero",
+    // Outros launchers
+    r"\arc\games\", r"\gameloop\", r"\bluestacks", r"\ldplayer", r"\playnite\",
+    r"\heroic\", r"\legacy games\", r"\humble app\", r"\plarium\", r"\pearl abyss\", r"\kakaogames\",
+    r"\smilegate\", r"\gameforge\", r"\square enix\", r"\bandai namco\", r"\sega\", r"\capcom\",
+    r"\konami\", r"\2k games\", r"\cd projekt red\", r"\paradox interactive\",
+    // Jogos avulsos conhecidos
+    // Minecraft e launchers dele (o jogo roda como javaw.exe dentro da pasta do launcher)
+    r"\minecraft", r"\.minecraft\", r"\modrinthapp\", r"\com.modrinth.theseus\", r"\curseforge\minecraft\",
+    r"\prismlauncher\", r"\polymc\", r"\multimc\", r"\atlauncher\", r"\.tlauncher\", r"\tlauncher\",
+    r"\gdlauncher", r"\feather\", r"\lunarclient\", r"\.lunarclient\", r"\badlion client\", r"\sklauncher\",
+    r"\roblox\versions\", r"\fortnitegame\", r"\counter-strike", r"\dota 2",
+    r"\grand theft auto", r"\fivem", r"\ragemp", r"\league of legends\", r"\valorant\",
+    r"\apex legends\", r"\pubg\", r"\rainbow six", r"\rocket league\", r"\warframe\",
+    r"\path of exile", r"\lost ark\", r"\albion online", r"\tibia\", r"\metin2", r"\ragnarok",
+    // Pastas genéricas que as pessoas criam
+    r"\games\", r"\jogos\", r"\game\", r"\steamlibrary\",
 ];
 
 fn is_game_path(path: &str) -> bool {
     let p = path.to_lowercase().replace('/', "\\");
     // Lojas/launchers em si não são jogo.
-    const LAUNCHERS: &[&str] = &["steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "riotclientservices.exe", "riotclientux.exe", "battle.net.exe", "eadesktop.exe", "galaxyclient.exe", "upc.exe", "robloxstudiobeta.exe"];
+    const LAUNCHERS: &[&str] = &[
+        "steam.exe", "steamwebhelper.exe", "steamservice.exe", "epicgameslauncher.exe", "epicwebhelper.exe",
+        "riotclientservices.exe", "riotclientux.exe", "riotclientuxrender.exe", "battle.net.exe", "agent.exe",
+        "eadesktop.exe", "eabackgroundservice.exe", "origin.exe", "galaxyclient.exe", "upc.exe", "uplaywebcore.exe",
+        "robloxstudiobeta.exe", "robloxplayerlauncher.exe", "launcher.exe", "amazongames.exe", "itch.exe",
+        "hoyoplay.exe", "playnite.desktopapp.exe", "heroic.exe", "rockstarservice.exe", "socialclubhelper.exe",
+        "modrinth app.exe", "modrinthapp.exe", "theseus.exe", "prismlauncher.exe", "multimc.exe", "curseforge.exe",
+        "overwolf.exe", "tlauncher.exe", "gdlauncher.exe", "lunar client.exe", "feather launcher.exe",
+        "crashreportclient.exe", "unitycrashhandler64.exe", "unins000.exe", "setup.exe",
+    ];
     let exe = p.rsplit('\\').next().unwrap_or("");
     !LAUNCHERS.contains(&exe) && GAME_DIRS.iter().any(|d| p.contains(d))
 }

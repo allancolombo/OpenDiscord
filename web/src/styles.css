@@ -9407,3 +9407,15 @@ img.emoji-footer-big.custom {
     max-width: none;
   }
 }
+
+/* "Mover para…" no menu de quem está na chamada */
+.context-menu .menu-select {
+  width: calc(100% - 8px);
+  margin: 2px 4px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  color: inherit;
+  border: 1px solid var(--border);
+}
