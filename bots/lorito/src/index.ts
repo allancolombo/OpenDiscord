@@ -1,12 +1,14 @@
 /**
- * Lorito 🦜: bot de exemplo do OpenDiscord. Comandos com prefixo (padrão "l!") ou mencionando
- * o bot; XP por conversa; sementes; boas-vindas; moderação. Rode com `npm run dev -w bots/lorito`.
+ * Lorito 🦜: o bot que vem em todo servidor do OpenDiscord (o servidor liga este programa sozinho,
+ * ver server/src/lorito.ts) e também um bot de exemplo que dá para rodar à parte, com o seu próprio
+ * token (`npm run dev -w bots/lorito`). Comandos com prefixo (padrão "l!") ou mencionando o bot;
+ * XP por conversa; sementes; boas-vindas; moderação.
  */
 import { resolve } from 'node:path';
 import { ApiError, Client } from './sdk/client.js';
 import { PERM_NAMES } from './sdk/perms.js';
 import type { Message } from './sdk/types.js';
-import { Store } from './store.js';
+import { fileStorage, serverStorage, Store } from './store.js';
 import { CATEGORIES, type Command, type Ctx, norm, plain, randomInt, UserError } from './framework.js';
 import { levelOf, XP_COOLDOWN_MS, XP_MAX, XP_MIN } from './levels.js';
 import { utilCommands } from './commands/util.js';
@@ -16,24 +18,36 @@ import { levelCommands } from './commands/levels.js';
 import { moderationCommands } from './commands/moderation.js';
 import { configCommands, DEFAULT_WELCOME, fillWelcome } from './commands/config.js';
 
-try {
-  process.loadEnvFile(resolve(import.meta.dirname, '../.env'));
-} catch {
-  // sem .env: usa só as variáveis do ambiente
+/** Ligado pelo servidor do OpenDiscord (o Lorito que vem em todo servidor), e não à mão. */
+const EMBEDDED = process.env.LORITO_EMBUTIDO === '1';
+
+if (!EMBEDDED) {
+  try {
+    process.loadEnvFile(resolve(import.meta.dirname, '../.env'));
+  } catch {
+    // sem .env: usa só as variáveis do ambiente
+  }
 }
 
 const TOKEN = process.env.LORITO_TOKEN?.trim();
 const BASE_URL = process.env.OPENDISCORD_URL?.trim() || 'http://localhost:3001';
+/** Endereço que as pessoas abrem (links do l!avatar); padrão: o mesmo da API. */
+const PUBLIC_URL = process.env.OPENDISCORD_PUBLIC_URL?.trim() || BASE_URL;
 const DEFAULT_PREFIX = process.env.LORITO_PREFIX?.trim() || 'l!';
 const DATA_FILE = resolve(import.meta.dirname, '..', process.env.LORITO_DATA?.trim() || 'data/lorito.json');
+/** "servidor": guarda os dados no próprio OpenDiscord (sem disco); senão, no arquivo LORITO_DATA. */
+const ON_SERVER = process.env.LORITO_STORAGE?.trim() === 'servidor';
 
 if (!TOKEN) {
   console.error('[lorito] Falta o LORITO_TOKEN. Crie o bot em "Meus bots" e coloque o token no arquivo bots/lorito/.env.');
   process.exit(1);
 }
 
-const client = new Client({ baseUrl: BASE_URL, token: TOKEN });
-const store = new Store(DATA_FILE);
+const client = new Client({ baseUrl: BASE_URL, token: TOKEN, publicUrl: PUBLIC_URL });
+const store = await Store.open(ON_SERVER ? serverStorage(client) : fileStorage(DATA_FILE)).catch((err: Error) => {
+  console.error(`[lorito] não consegui ler os dados guardados: ${err.message}`);
+  process.exit(1);
+});
 
 // --- Comandos ------------------------------------------------------------------------
 
@@ -220,21 +234,34 @@ client.on('serverJoin', (details) => {
 client.on('serverLeave', (serverId) => console.log(`[lorito] saí do servidor ${serverId}`));
 client.on('error', (err) => console.error('[lorito]', err.message));
 client.on('revoked', () => {
-  console.error('[lorito] O token foi renovado ou o bot foi apagado. Coloque o token novo em bots/lorito/.env e rode de novo.');
-  store.flush();
-  process.exit(1);
+  console.error(
+    EMBEDDED
+      ? '[lorito] O token mudou (o servidor ligou outro Lorito); saindo.'
+      : '[lorito] O token foi renovado ou o bot foi apagado. Coloque o token novo em bots/lorito/.env e rode de novo.',
+  );
+  void shutdown(1);
 });
 
 client.on('ready', () => {
   console.log(`[lorito] conectado como @${client.me.username} em ${client.servers.size} servidor(es) · prefixo ${DEFAULT_PREFIX}`);
 });
 
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => {
-    store.flush();
-    client.close();
-    process.exit(0);
-  });
+let closing = false;
+/** Grava os dados e sai. */
+async function shutdown(code: number) {
+  if (closing) return;
+  closing = true;
+  await store.flush();
+  client.close();
+  process.exit(code);
+}
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void shutdown(0));
+// Ligado pelo servidor: ele fecha o stdin ao parar (e o sistema fecha se o servidor cair).
+if (EMBEDDED) {
+  process.stdin.on('end', () => void shutdown(0));
+  process.stdin.on('error', () => void shutdown(0));
+  process.stdin.resume();
 }
 
 client.login().catch((err: Error) => {

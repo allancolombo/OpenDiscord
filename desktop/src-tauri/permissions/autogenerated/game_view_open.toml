@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-game-view-open"
+description = "Enables the game_view_open command without any pre-configured scope."
+commands.allow = ["game_view_open"]
+
+[[permission]]
+identifier = "deny-game-view-open"
+description = "Denies the game_view_open command without any pre-configured scope."
+commands.deny = ["game_view_open"]

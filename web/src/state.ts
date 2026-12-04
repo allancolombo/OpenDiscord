@@ -45,7 +45,7 @@ export type ModalState =
   | { type: 'account' }
   /** B2: meus bots e a tela que o link "/?bot=" abre */
   | { type: 'developer' }
-  | { type: 'addBot'; applicationId: string; permissions: number }
+  | { type: 'addBot'; applicationId: string; permissions: number; serverId?: string }
   | { type: 'voiceSettings'; tab?: VoiceSettingsTab }
   /** sons do painel de sons do servidor (aberto pelo painel, com o canal da chamada) */
   | { type: 'sounds'; serverId: string; channelId?: string | null }

@@ -90,6 +90,9 @@ const BOT_ROUTES: [method: string, path: RegExp][] = [
   ['GET', /^\/limits$/],
   ['PATCH', /^\/me\/status$/],
   ['GET', new RegExp(`^/users/${ID}/profile$`)],
+  // Armazenamento do bot (routes/botStorage.ts)
+  ['GET', /^\/bots\/@me\/storage$/],
+  ['PUT', /^\/bots\/@me\/storage$/],
   // Servidores
   ['GET', /^\/servers$/],
   ['GET', new RegExp(`^/servers/${ID}$`)],

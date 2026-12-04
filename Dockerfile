@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# ---------- build: compila o front (web/dist) e o back (server/dist) ----------
+# ---------- build: compila o front (web/dist), o back (server/dist) e o Lorito (bots/lorito/dist) ----------
 FROM node:24-alpine AS build
 WORKDIR /app
 
@@ -8,6 +8,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/
+COPY bots/lorito/package.json bots/lorito/
 RUN npm ci
 
 COPY . .
@@ -22,10 +23,13 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/
-RUN npm ci --omit=dev --workspace=server && npm cache clean --force
+COPY bots/lorito/package.json bots/lorito/
+RUN npm ci --omit=dev --workspace=server --workspace=bots/lorito && npm cache clean --force
 
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
+# Lorito, o bot que vem em todo servidor: o servidor liga este programa sozinho (server/src/lorito.ts).
+COPY --from=build /app/bots/lorito/dist bots/lorito/dist
 # Atividades: o SDK dos jogos e os jogos de fábrica (Choque de Aura).
 COPY server/activities server/activities
 # Conector do Claude: o script que o superadmin baixa no painel e roda na própria máquina.

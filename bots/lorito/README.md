@@ -1,10 +1,18 @@
 # Lorito 🦜
 
-O bot de exemplo do OpenDiscord: um papagaio falante que anima e cuida do servidor. Brincadeiras,
-sementes 🌻 com recompensa diária, níveis por conversa, boas-vindas e moderação. Ele usa só a API
-pública de bots (`docs/specs/B2-bots.md`), então serve também de modelo para escrever o seu.
+O bot que vem em todo servidor do OpenDiscord: um papagaio falante que anima e cuida do servidor.
+Brincadeiras, sementes 🌻 com recompensa diária, níveis por conversa, boas-vindas e moderação. Ele
+usa só a API pública de bots (`docs/specs/B2-bots.md`), então serve também de modelo para escrever
+o seu.
 
-## Rodando
+## O Lorito de todo servidor
+
+Não precisa fazer nada: o servidor do OpenDiscord cria o bot e liga este programa sozinho
+(`server/src/lorito.ts`), com um token novo a cada partida. Todo servidor novo já vem com ele.
+Os dados ficam no armazenamento do bot, no banco, e não em arquivo. Para desligar, use `LORITO=off`
+no servidor. Os passos abaixo são para rodar uma cópia à parte, com um bot seu.
+
+## Rodando à parte
 
 1. No app, abra o menu da sua conta (embaixo da lista de canais) › **Meus bots** e crie o bot.
    Copie o token: ele só aparece agora (se perder, use **Gerar novo token**).
@@ -19,6 +27,8 @@ pública de bots (`docs/specs/B2-bots.md`), então serve também de modelo para 
    | `OPENDISCORD_URL` | endereço da API do app (padrão `http://localhost:3001`) |
    | `LORITO_PREFIX` | prefixo padrão dos comandos (padrão `l!`) |
    | `LORITO_DATA` | arquivo onde ficam sementes, níveis e configurações (padrão `data/lorito.json`) |
+   | `LORITO_STORAGE` | `servidor` guarda esses dados no próprio OpenDiscord, em vez do arquivo |
+   | `OPENDISCORD_PUBLIC_URL` | endereço que as pessoas abrem, para os links do `l!avatar` (padrão: o `OPENDISCORD_URL`) |
 
 4. Com o servidor do app rodando, na raiz do repositório:
 
@@ -30,10 +40,12 @@ pública de bots (`docs/specs/B2-bots.md`), então serve também de modelo para 
    `[lorito] conectado como @… em N servidor(es)`. Se o token for renovado ou o bot apagado, o
    Lorito avisa no terminal e fecha: coloque o token novo no `.env` e rode de novo.
 
-## Deixando ligado no Easypanel
+## Deixando uma cópia ligada no Easypanel
 
-O `Dockerfile` desta pasta roda o Lorito num contêiner, ao lado do servidor do OpenDiscord. Faça os
-passos 1 e 2 acima no site publicado e depois, no projeto do Easypanel onde está o servidor:
+O Lorito de todo servidor já roda dentro do contêiner do servidor. Isto é só para uma cópia à
+parte, com outro bot. O `Dockerfile` desta pasta roda o Lorito num contêiner, ao lado do servidor do
+OpenDiscord. Faça os passos 1 e 2 acima no site publicado e depois, no projeto do Easypanel onde
+está o servidor:
 
 1. **Criar serviço › App**, com o nome `lorito`.
 2. **Fonte:** o mesmo repositório do GitHub do servidor, branch `master`. O caminho de build é a
@@ -120,7 +132,7 @@ src/
               cache dos servidores (membros, cargos, canais) e as mesmas regras de permissão do app
   commands/   um arquivo por categoria
   framework.ts  tipos dos comandos e utilitários (menções, tempo, quantias)
-  store.ts    arquivo JSON gravado com atraso de 1 s e troca atômica
+  store.ts    dados num arquivo JSON (troca atômica) ou no armazenamento do bot no servidor
   levels.ts   curva de XP
   index.ts    prefixo, permissões, intervalo entre usos, XP, boas-vindas
 ```

@@ -13,7 +13,9 @@ import {
   ACTIVITIES_DIR,
   builtinFile,
   builtinGames,
+  checkGameLink,
   createGame,
+  createLinkGame,
   deleteGame,
   GAME_ID,
   gameFile,
@@ -22,9 +24,12 @@ import {
   getGame,
   MAX_UPLOAD_BYTES,
   mimeOf,
+  parseGameLink,
+  precheckLinkGame,
   unpackGame,
 } from '../activities.js';
 import { audit } from '../audit.js';
+import { PUBLIC_URL } from '../config.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { getAccess, has, Perm, requireMember } from '../permissions.js';
 import * as rt from '../realtime.js';
@@ -55,21 +60,64 @@ activitiesRouter.get('/activities/builtin', (_req, res) => {
 
 const rawGame = express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES });
 
+const gameMeta = {
+  name: z.string('Dê um nome ao jogo').trim().min(1, 'Dê um nome ao jogo').max(40, 'O nome pode ter até 40 caracteres.'),
+  description: z.string().trim().max(200, 'A descrição pode ter até 200 caracteres.').optional().default(''),
+};
+
 activitiesRouter.post('/servers/:id/activities', rawGame, async (req, res) => {
   const serverId = param(req, 'id');
   const me = currentUserId(req);
   await requireMember(serverId, me);
-  const meta = parse(
-    z.object({
-      name: z.string('Dê um nome ao jogo').trim().min(1, 'Dê um nome ao jogo').max(40, 'O nome pode ter até 40 caracteres.'),
-      description: z.string().trim().max(200, 'A descrição pode ter até 200 caracteres.').optional().default(''),
-    }),
-    req.query,
-  );
+  const meta = parse(z.object(gameMeta), req.query);
   const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   const filename = decodeURIComponent(String(req.get('x-filename') ?? ''));
   const unpacked = unpackGame(body, filename);
   const game = await createGame(serverId, me, meta, unpacked);
+  await audit(serverId, me, 'activity.create', { type: 'activity', id: game.id, name: game.name });
+  await broadcastGames(serverId);
+  res.status(201).json(game);
+});
+
+// --- Adicionar por link ----------------------------------------------------------
+
+/** Endereços do próprio app (o link não pode ser um deles; e é para eles que o site precisa deixar abrir). */
+function appOrigins(req: express.Request): string[] {
+  const out = new Set<string>();
+  for (const o of [PUBLIC_URL, req.get('origin'), `${req.protocol}://${req.get('host')}`]) {
+    if (o && URL.canParse(o)) out.add(new URL(o).origin);
+  }
+  return [...out];
+}
+
+/** O servidor busca o site a cada tentativa: no máximo 10 por minuto por pessoa. */
+const recentLinkChecks = new Map<string, number[]>();
+function linkRateLimit(userId: string) {
+  const now = Date.now();
+  const recent = (recentLinkChecks.get(userId) ?? []).filter((t) => now - t < 60_000);
+  if (recent.length >= 10) throw new HttpError(429, 'Calma! Espere um pouco antes de tentar outro link.');
+  recent.push(now);
+  recentLinkChecks.set(userId, recent);
+}
+
+activitiesRouter.post('/servers/:id/activities/link', async (req, res) => {
+  const serverId = param(req, 'id');
+  const me = currentUserId(req);
+  await requireMember(serverId, me);
+  const body = parse(
+    z.object({
+      url: z.string('Cole o link do jogo.').trim().min(1, 'Cole o link do jogo.').max(2000, 'O link é grande demais.'),
+      ...gameMeta,
+    }),
+    req.body,
+  );
+  const origins = appOrigins(req);
+  const url = parseGameLink(body.url, origins);
+  await precheckLinkGame(serverId, me, url.href);
+  // Só conta o que vai mesmo buscar o site.
+  linkRateLimit(me);
+  const link = await checkGameLink(url, origins);
+  const game = await createLinkGame(serverId, me, { name: body.name, description: body.description }, link);
   await audit(serverId, me, 'activity.create', { type: 'activity', id: game.id, name: game.name });
   await broadcastGames(serverId);
   res.status(201).json(game);

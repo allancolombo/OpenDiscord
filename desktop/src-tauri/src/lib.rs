@@ -7,6 +7,8 @@ mod capture;
 #[cfg(windows)]
 mod exe_icon;
 #[cfg(windows)]
+mod game_view;
+#[cfg(windows)]
 mod hotkeys;
 #[cfg(windows)]
 mod overlay;
@@ -41,7 +43,7 @@ pub(crate) const MAIN: &str = "main";
 /// (sons de entrar/sair, mensagem nova) e evita que o app seja "congelado"
 /// quando a janela está minimizada ou na bandeja durante uma chamada.
 #[cfg(desktop)]
-const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+pub(crate) const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
     --autoplay-policy=no-user-gesture-required \
     --disable-background-timer-throttling \
     --disable-backgrounding-occluded-windows \
@@ -76,7 +78,7 @@ fn same_origin(a: &Url, b: &Url) -> bool {
 
 /// Abre no navegador padrão. Só http(s) e mailto: outros esquemas vindos
 /// de uma página poderiam disparar programas instalados.
-fn open_outside<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+pub(crate) fn open_outside<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     if matches!(url.scheme(), "http" | "https" | "mailto") {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
@@ -138,7 +140,13 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
         .decorations(false)
         .shadow(true)
         .initialization_script(titlebar::PAGE_FLAG)
-        .on_page_load(|window, payload| titlebar::on_page_load(&window, payload.event()));
+        .on_page_load(|window, payload| {
+            titlebar::on_page_load(&window, payload.event());
+            // Recarregou: o jogo por cima do quadro da atividade (game_view.rs) fecha junto.
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                game_view::on_main_page_load(window.app_handle());
+            }
+        });
     let window = builder
         // A página sabe que está no app (e não mostra o convite "baixe o app para Windows").
         .initialization_script(PAGE_FLAG)
@@ -243,12 +251,14 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
-            // A página vem do servidor (remota): só ela, e só na janela principal, pode chamar os
-            // comandos do app (ler/gravar a configuração do ícone flutuante).
+            // A página vem do servidor (remota): só ela, e só na página principal, pode chamar os
+            // comandos do app (ler/gravar a configuração do ícone flutuante). Pela página (webview) e
+            // não pela janela: o jogo de uma atividade abre noutra página dentro desta janela
+            // (game_view.rs) e não pode chamar nada.
             let origin = server_url().origin().ascii_serialization();
             app.add_capability(
                 CapabilityBuilder::new("pagina-do-servidor")
@@ -257,7 +267,7 @@ pub fn run() {
                     // Tauri trata essa página como "local", não remota: sem isto os comandos são recusados.
                     // A janela principal só navega no servidor (on_navigation), então não abre mais nada.
                     .local(true)
-                    .window(MAIN)
+                    .webview(MAIN)
                     .permission("allow-overlay-settings")
                     .permission("allow-set-overlay-settings")
                     .permission("allow-set-overlay-call")
@@ -274,6 +284,10 @@ pub fn run() {
                     .permission("allow-capture-stop")
                     // Barra de título própria: arrastar, clique duplo para maximizar e os botões da janela.
                     .permission("allow-titlebar-ready")
+                    // Atividades por link que o site não deixa abrir num iframe (game_view.rs).
+                    .permission("allow-game-view-open")
+                    .permission("allow-game-view-place")
+                    .permission("allow-game-view-close")
                     .permission("core:window:allow-start-dragging")
                     .permission("core:window:allow-minimize")
                     .permission("core:window:allow-toggle-maximize")

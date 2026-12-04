@@ -2,7 +2,7 @@ import type { Socket } from 'socket.io-client';
 import { dropSelected } from './selection';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
 import { installPushToTalk } from './voice/ptt';
-import { consumeBotParam } from './botLinks';
+import { consumeBotParam, loadDefaultBot } from './botLinks';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { chatVisible, DM_SERVER, initialAppState, OAUTH_NAMES, openModal, toast, updateDetails, useApp, useOAuth, type AppState, type PendingFile } from './state';
 import type {
@@ -172,6 +172,7 @@ async function startSession(full: SelfUser, token: string) {
   void resumeVoiceAfterReload();
 
   // B2: link "/?bot=ID&permissoes=N" abre a tela de adicionar o bot.
+  loadDefaultBot();
   const botRequest = consumeBotParam();
   if (botRequest) openModal({ type: 'addBot', ...botRequest });
 

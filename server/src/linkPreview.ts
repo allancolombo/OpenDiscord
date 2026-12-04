@@ -109,17 +109,27 @@ interface Fetched {
   body: Buffer;
 }
 
-function requestOnce(url: URL, ip: { address: string; family: number }, deadline: number): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
+function requestOnce(
+  url: URL,
+  ip: { address: string; family: number },
+  deadline: number,
+  opts: { headersOnly?: boolean; userAgent?: string } = {},
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const mod = url.protocol === 'https:' ? https : http;
     const req = mod.request(
       url,
       {
         method: 'GET',
-        // Conecta no IP já verificado; o nome continua indo no Host e no SNI.
-        lookup: (_h, _o, cb) => (cb as (e: null, a: string, f: number) => void)(null, ip.address, ip.family),
+        // Conecta no IP já verificado; o nome continua indo no Host e no SNI. O Node 20+ pede a
+        // lista de endereços (all: true, para tentar IPv4 e IPv6); devolver um só dava
+        // "Invalid IP address: undefined" em todo site com nome.
+        lookup: (_h, o, cb) => {
+          if ((o as { all?: boolean }).all) (cb as (e: null, a: { address: string; family: number }[]) => void)(null, [ip]);
+          else (cb as (e: null, a: string, f: number) => void)(null, ip.address, ip.family);
+        },
         headers: {
-          'User-Agent': 'ConcordBot/1.0 (prévia de links)',
+          'User-Agent': opts.userAgent ?? 'ConcordBot/1.0 (prévia de links)',
           Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
           'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.6',
         },
@@ -127,8 +137,9 @@ function requestOnce(url: URL, ip: { address: string; family: number }, deadline
       },
       (res) => {
         const status = res.statusCode ?? 0;
-        if (status >= 300 && status < 400) {
-          res.resume();
+        if (opts.headersOnly || (status >= 300 && status < 400)) {
+          // Sem ler o corpo: fecha a conexão (resume() baixaria a página inteira à toa).
+          res.destroy();
           resolve({ status, headers: res.headers, body: Buffer.alloc(0) });
           return;
         }
@@ -175,6 +186,28 @@ async function safeFetch(start: string): Promise<Fetched | null> {
     return { url: url.toString(), contentType: String(res.headers['content-type'] ?? ''), body: res.body };
   }
   return null;
+}
+
+/**
+ * Só os cabeçalhos da página (as atividades por link conferem se o site deixa ser aberto
+ * num <iframe>). Mesmas regras da prévia: endereço público, cada redirecionamento conferido.
+ * Lança um erro se o site não responder.
+ */
+export async function probeUrl(start: string, userAgent: string): Promise<{ url: string; status: number; headers: http.IncomingHttpHeaders }> {
+  const deadline = Date.now() + TIMEOUT_MS;
+  let url = new URL(start);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (!/^https?:$/.test(url.protocol) || !ALLOWED_PORTS.has(url.port) || url.username || url.password) throw new Error('endereço não aceito');
+    const ip = await resolvePublic(url.hostname);
+    const res = await requestOnce(url, ip, deadline, { headersOnly: true, userAgent });
+    const loc = res.headers.location;
+    if (res.status >= 300 && res.status < 400 && loc) {
+      url = new URL(loc, url);
+      continue;
+    }
+    return { url: url.toString(), status: res.status, headers: res.headers };
+  }
+  throw new Error('redirecionamentos demais');
 }
 
 // ---------------------------------------------------------------------------

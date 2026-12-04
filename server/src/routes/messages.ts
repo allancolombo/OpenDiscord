@@ -8,6 +8,7 @@ import {
   MAX_UPLOAD_BYTES,
   removeFiles,
 } from '../attachments.js';
+import { isBot } from '../bots.js';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { getChannelAccess, loadSnapshot } from '../channel-perms.js';
@@ -68,14 +69,16 @@ async function mentionsFor(serverId: string | null, channelId: string, content: 
   return resolveMentions(content, (await loadSnapshot(serverId, [me]))!, channelId, me);
 }
 
-// Limite simples em memória: 8 mensagens a cada 5 segundos por usuário.
+// Limite simples em memória: 8 mensagens a cada 5 segundos por usuário. Bots contam canal a canal:
+// um bot fica em muitos servidores (o Lorito, em todos) e responde a muita gente ao mesmo tempo.
 const recentSends = new Map<string, number[]>();
-function rateLimit(userId: string) {
+function rateLimit(userId: string, channelId: string) {
+  const key = isBot(userId) ? `${userId}:${channelId}` : userId;
   const now = Date.now();
-  const recent = (recentSends.get(userId) ?? []).filter((t) => now - t < 5000);
+  const recent = (recentSends.get(key) ?? []).filter((t) => now - t < 5000);
   if (recent.length >= 8) throw new HttpError(429, 'Calma! Você está enviando mensagens rápido demais.');
   recent.push(now);
-  recentSends.set(userId, recent);
+  recentSends.set(key, recent);
 }
 
 /** Limites que o app precisa conhecer antes de enviar. */
@@ -158,7 +161,7 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
   if (body.attachments.length && !has(access, Perm.ATTACH_FILES)) {
     throw new HttpError(403, 'Você não tem permissão para anexar arquivos aqui.');
   }
-  rateLimit(me);
+  rateLimit(me, channel.id);
   await checkAutomod(channel, access, me, body.content);
   await slowmode(channel, access, me);
   const pending = channel.type === 'dm' && !channel.dm_group ? await applyMessageRequests(channel.id, me) : undefined;

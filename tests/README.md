@@ -94,8 +94,9 @@ O teste confere a criação da aplicação (token guardado como hash, sem login 
 privada, quem pode adicionar o bot e o que pode conceder, o evento `member:join`, o cargo do bot,
 a auditoria, as rotas bloqueadas para bots, DMs e amizades recusadas, mensagens pelo socket e pela
 API, a renovação do token derrubando a conexão, a saída do servidor apagando o cargo, a exclusão
-da aplicação e o limite de 10 por conta. Não testa o bot de exemplo `bots/lorito`: para ele,
-adicione-o a um servidor de teste e use os comandos de `bots/lorito/README.md` no canal.
+da aplicação e o limite de 10 por conta. Passa com o Lorito ligado (ele entra em todo servidor
+criado e não atrapalha as contagens) e com `LORITO=off`. Não testa os comandos do Lorito: para
+eles, use os de `bots/lorito/README.md` num canal de um servidor de teste.
 
 ## U8/U9 — insígnias e perfil personalizado
 
@@ -129,12 +130,16 @@ app: rode ele num banco próprio, não no mesmo deste teste.
 ## V13 — atividades (jogos na chamada)
 
 Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`. O teste só roda contra um
-servidor local (`127.0.0.1`, `localhost` ou `[::1]`).
+servidor local (`127.0.0.1`, `localhost` ou `[::1]`). O servidor sobe com
+`LINK_PREVIEW_ALLOW_PRIVATE=1`, porque o site dos jogos por link é local (o teste o abre em
+`127.0.0.2:8080`; outra porta com `ATIVIDADES_SITE_PORT`, que precisa ser 80, 443, 8080 ou 8443).
+Nunca ligue isso em produção.
 
 ```powershell
 docker run --detach --name opendiscord-v13-test -e POSTGRES_USER=opendiscord -e POSTGRES_PASSWORD=opendiscord -e POSTGRES_DB=opendiscord_v13_test -p 127.0.0.1:55442:5432 postgres:17
 $env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55442/opendiscord_v13_test'
 $env:UPLOADS_DIR = 'data/v13-test-uploads'
+$env:LINK_PREVIEW_ALLOW_PRIVATE = '1'
 node --import tsx server/src/index.ts --port=3330
 ```
 
@@ -150,9 +155,23 @@ descartada, lixo de sistema ignorado, ícone, compressão), as recusas (sem nome
 caminho para fora da pasta, nomes repetidos, zip quebrado, quem não é membro, limite por membro), os cabeçalhos dos arquivos do jogo (isolamento, cache), quem
 pode apagar, o registro de auditoria e a partida pelo socket: abrir, entrar, um jogo por canal,
 mensagens para todos e para um, limite de tamanho, quem pode encerrar, troca de anfitrião, apagar o
-jogo encerra a partida e sair da voz sai do jogo. A moldura do jogo e o SDK no navegador não entram
-aqui: teste à mão com duas contas numa chamada.
+jogo encerra a partida e sair da voz sai do jogo. Nos jogos por link: o que abre dentro e o que abre
+à parte (`X-Frame-Options`, `frame-ancestors` `'none'`, `*`, com o endereço do app e só de outro site),
+as recusas (link inválido, `ftp:`, `javascript:`, com usuário e senha, o próprio servidor também em
+outra porta, página que não existe também por redirecionamento, porta não aceita, link repetido,
+sem nome, quem não é membro, sem login), o limite por membro, o limite de 10 buscas por minuto e a
+partida com o link. A moldura do jogo e o SDK no navegador não entram aqui: teste à mão com duas
+contas numa chamada.
 Pare o servidor e o contêiner ao terminar.
+
+Sem banco nem servidor, o teste da busca de páginas pelo servidor (o site pelo nome, como a prévia de
+links e os jogos por link fazem) e da regra de `X-Frame-Options`/`frame-ancestors`:
+
+```powershell
+node --import tsx --test tests/link-fetch.mjs
+```
+
+Ele abre um site em `localhost:8080` (outra porta com `LINK_FETCH_PORT`: 80, 443, 8080 ou 8443).
 
 ## Conector do Claude local (superadmin)
 
