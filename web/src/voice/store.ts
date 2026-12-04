@@ -6,12 +6,14 @@ import {
   loadPttDelay,
   loadPttKey,
   loadQuality,
+  loadStreamBuffer,
   type InputMode,
   type NoiseMode,
   type StreamQuality,
 } from './settings';
 import { loadVadAuto, loadVadThreshold } from './vad';
 import type { NetStat } from './netStats';
+import type { StreamBufferMode } from './streamBuffer';
 import type { YoutubeState } from './youtube';
 import type { ActivitySession } from './activity';
 
@@ -39,6 +41,10 @@ export interface VoiceState {
   connStates: Record<string, RTCPeerConnectionState>;
   /** V5: qualidade da conexão com cada pessoa (socketId) */
   net: Record<string, NetStat>;
+  /** V14: folga (ms) da live de cada pessoa (socketId) que estou assistindo */
+  buffers: Record<string, number>;
+  /** V14: na minha live, quem (socketId) está recebendo em qualidade menor (nível 1 ou 2) */
+  sendLevels: Record<string, number>;
   /** tile em destaque: `${socketId}:user` ou `${socketId}:screen` */
   focus: string | null;
   /**
@@ -59,6 +65,8 @@ export interface VoiceState {
   /** preferências (salvas no navegador) */
   noise: NoiseMode;
   quality: StreamQuality;
+  /** V14: folga da live quando eu assisto */
+  streamBuffer: StreamBufferMode;
   /** modo de ruído realmente ativo no microfone agora (a IA pode cair para o padrão) */
   activeNoise: NoiseMode | null;
   /** dispositivos escolhidos ('' = padrão do sistema) */
@@ -95,6 +103,8 @@ export const idleVoice = {
   speaking: {},
   connStates: {},
   net: {},
+  buffers: {},
+  sendLevels: {},
   focus: null,
   watching: {},
   effects: {},
@@ -114,6 +124,7 @@ export const useVoice = create<VoiceState>(() => ({
   version: 0,
   noise: loadNoiseMode(),
   quality: loadQuality(),
+  streamBuffer: loadStreamBuffer(),
   inputDevice: loadDevice('input'),
   outputDevice: loadDevice('output'),
   cameraDevice: loadDevice('camera'),

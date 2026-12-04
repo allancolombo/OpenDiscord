@@ -6,7 +6,8 @@ import { setDesktopNotifications, useNotify } from '../notify';
 import { toast, useApp, type VoiceSettingsTab } from '../state';
 import { cls, errorMessage } from '../util';
 import { canPickOutput, deviceLabel, startMicTest, useDevices, type MicTest } from '../voice/devices';
-import { setDevice, setInputMode, setNoiseMode, setPttDelay, setPttKey, setStreamQuality, setVadAuto, setVadThreshold } from '../voice/engine';
+import { setDevice, setInputMode, setNoiseMode, setPttDelay, setPttKey, setStreamBuffer, setStreamQuality, setVadAuto, setVadThreshold } from '../voice/engine';
+import { STREAM_BUFFER_MODES } from '../voice/streamBuffer';
 import { addLevelSource, DB_MAX, DB_MIN, dbToUnit, liveLevel, VoiceGate } from '../voice/vad';
 import { setCapturingKey } from '../voice/ptt';
 import { keyLabel, NOISE_MODES, STREAM_PRESETS } from '../voice/settings';
@@ -89,6 +90,7 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
             <>
               <DeviceSettings kinds={['camera']} />
               <StreamQualitySettings />
+              <StreamBufferSettings />
             </>
           )}
           {tab === 'sounds' && <SoundSettings />}
@@ -298,6 +300,36 @@ function StreamQualitySettings() {
       <p className="field-note">
         {screen ? 'Aplicado na transmissão em andamento. ' : ''}A mídia vai direto do seu PC para cada pessoa
         assistindo: com muita gente ou upload fraco, escolha uma qualidade menor.
+      </p>
+    </div>
+  );
+}
+
+/** V14: folga da live quando eu assisto. */
+function StreamBufferSettings() {
+  const mode = useVoice((s) => s.streamBuffer);
+  return (
+    <div className="field">
+      <span>Atraso da live que você assiste</span>
+      <div className="choice-list">
+        {STREAM_BUFFER_MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            className={cls('choice', mode === m.id && 'active')}
+            onClick={() => setStreamBuffer(m.id)}
+          >
+            <span>
+              <strong>{m.label}</strong>
+              <small>{m.detail}</small>
+            </span>
+            {mode === m.id && <Check size={18} className="choice-check" />}
+          </button>
+        ))}
+      </div>
+      <p className="field-note">
+        Vale para a imagem e o som da tela; a voz da chamada continua sem atraso. Quem transmite também se ajusta:
+        se a sua internet estiver instável, a live chega para você em resolução menor, sem perder FPS.
       </p>
     </div>
   );

@@ -420,6 +420,7 @@ function Tile({
 /** O que está chegando de verdade: ajuda a saber se a lentidão é rede/CPU de quem transmite. */
 function StreamStats({ socketId, track }: { socketId: string; track: MediaStreamTrack }) {
   const [stats, setStats] = useState<{ width: number; height: number; fps: number; codec: string; mbps: number | null } | null>(null);
+  const buffer = useVoice((s) => s.buffers[socketId]);
   useEffect(() => {
     let alive = true;
     let prev: { bytes: number; at: number } | null = null;
@@ -442,9 +443,18 @@ function StreamStats({ socketId, track }: { socketId: string; track: MediaStream
   if (!stats || !stats.height) return null;
   const rate = stats.mbps === null ? '' : stats.mbps >= 1 ? ` · ${stats.mbps.toFixed(1).replace('.', ',')} Mbps` : ` · ${Math.round(stats.mbps * 1000)} kbps`;
   return (
-    <span className={cls('stream-stats', stats.fps > 0 && stats.fps < 12 && 'low')} title="O que está chegando agora: resolução, quadros por segundo, bitrate e codec">
+    <span
+      className={cls('stream-stats', stats.fps > 0 && stats.fps < 12 && 'low')}
+      title={
+        'O que está chegando agora: resolução, quadros por segundo, bitrate e codec.' +
+        (buffer !== undefined
+          ? ` Folga: a live espera ${buffer} ms antes de mostrar, conforme o ping e a perda com quem transmite, para dar tempo de os pacotes perdidos chegarem de novo e a imagem não travar (Configurações > Voz e vídeo).`
+          : '')
+      }
+    >
       {stats.height}p · {stats.fps} fps{rate}
       {stats.codec ? ` · ${stats.codec}` : ''}
+      {buffer !== undefined ? ` · folga ${buffer} ms` : ''}
     </span>
   );
 }
@@ -452,6 +462,7 @@ function StreamStats({ socketId, track }: { socketId: string; track: MediaStream
 /** Qualidade da própria transmissão; clicar abre a troca rápida (vale na hora). */
 function SelfStreamInfo() {
   const quality = useVoice((s) => s.quality);
+  const reduced = useVoice((s) => Object.keys(s.sendLevels).length);
   const preset = presetById(quality);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -524,6 +535,14 @@ function SelfStreamInfo() {
       >
         {preset.label} · {preset.height}p{preset.fps} <ChevronDown size={12} />
       </button>
+      {reduced > 0 && (
+        <span
+          className="stream-stats stream-reduced"
+          title="A internet de quem assiste está instável: para essa pessoa a live sai com resolução menor, no mesmo FPS, e volta sozinha quando melhora. As outras pessoas continuam na qualidade cheia."
+        >
+          {reduced === 1 ? '1 pessoa' : `${reduced} pessoas`} em resolução menor
+        </span>
+      )}
       {open &&
         createPortal(
           <div
