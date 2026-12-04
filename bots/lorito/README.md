@@ -30,6 +30,41 @@ pública de bots (`docs/specs/B2-bots.md`), então serve também de modelo para 
    `[lorito] conectado como @… em N servidor(es)`. Se o token for renovado ou o bot apagado, o
    Lorito avisa no terminal e fecha: coloque o token novo no `.env` e rode de novo.
 
+## Deixando ligado no Easypanel
+
+O `Dockerfile` desta pasta roda o Lorito num contêiner, ao lado do servidor do OpenDiscord. Faça os
+passos 1 e 2 acima no site publicado e depois, no projeto do Easypanel onde está o servidor:
+
+1. **Criar serviço › App**, com o nome `lorito`.
+2. **Fonte:** o mesmo repositório do GitHub do servidor, branch `master`. O caminho de build é a
+   **raiz** do repositório (`/`).
+3. **Build:** tipo **Dockerfile**, arquivo `bots/lorito/Dockerfile`.
+4. **Ambiente** (variáveis):
+
+   ```
+   LORITO_TOKEN=<o token do bot>
+   OPENDISCORD_URL=https://<o endereço público do site>
+   ```
+
+   Use o endereço **público**, o mesmo do navegador: é com ele que o `l!avatar` monta o link da
+   foto. `LORITO_PREFIX` é opcional; `LORITO_DATA` já vem como `/data/lorito.json`.
+5. **Montagens:** adicione um **Volume** (não "bind") com o caminho `/data`. Sem ele, sementes,
+   níveis e configurações somem a cada deploy.
+6. **Domínios e portas:** nenhum. O Lorito não recebe conexões, só conecta no servidor.
+7. **Implantar.** Nos logs do serviço deve aparecer `[lorito] conectado como @…`.
+
+Com o deploy automático ligado, o Lorito é recompilado a cada push no `master`. Quando o servidor do
+OpenDiscord é reimplantado, a conexão cai e o Lorito volta sozinho. Se o token estiver errado ou o
+bot for apagado, o Lorito fecha com uma mensagem clara no log (e o Easypanel tenta subir de novo):
+troque o `LORITO_TOKEN` e implante outra vez.
+
+Fora do Easypanel, o mesmo contêiner roda assim, a partir da raiz do repositório:
+
+```
+docker build -f bots/lorito/Dockerfile -t lorito .
+docker run -d --name lorito --restart unless-stopped -e LORITO_TOKEN=... -e OPENDISCORD_URL=https://... -v lorito-data:/data lorito
+```
+
 ## Comandos
 
 Use o prefixo (`l!ajuda`) ou mencione o Lorito (`@Lorito ajuda`). Mencionar sem comando mostra o

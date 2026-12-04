@@ -259,7 +259,8 @@ brincadeiras, sementes 🌻 com recompensa diária, níveis por conversa, boas-v
 2. Copie `bots/lorito/.env.example` para `bots/lorito/.env` e cole o token em `LORITO_TOKEN`.
 3. Com o servidor do app rodando: `npm run dev -w bots/lorito`.
 
-Veja `bots/lorito/README.md` para os comandos.
+Veja `bots/lorito/README.md` para os comandos e para deixá-lo ligado no Easypanel (há um
+`Dockerfile` em `bots/lorito`).
 
 ## Arquitetura
 

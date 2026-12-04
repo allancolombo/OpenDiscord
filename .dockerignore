@@ -9,3 +9,4 @@ Dockerfile
 docker-compose.yml
 .dockerignore
 desktop
+bots/lorito/data
