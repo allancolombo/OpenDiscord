@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import { api } from './api';
 import { ALL_PERMISSIONS, Perm } from './permissions';
+import type { User } from './types';
 
 /** Permissões sugeridas para um bot comum: ler, escrever, reagir, anexar e apagar mensagens. */
 export const DEFAULT_BOT_PERMISSIONS =
@@ -41,4 +42,32 @@ export function loadDefaultBot() {
     (bot) => useDefaultBot.setState({ bot }),
     () => {},
   );
+}
+
+// --- Autorização para criar bots ------------------------------------------------------
+
+/** none: nunca pediu · pending: esperando a administração · approved: pode criar · denied: recusado */
+export type BotAccessStatus = 'none' | 'pending' | 'approved' | 'denied';
+
+export interface BotAccess {
+  status: BotAccessStatus;
+  reason: string | null;
+  requestedAt: number | null;
+  decidedAt: number | null;
+}
+
+export interface BotRequest extends BotAccess {
+  user: User;
+  /** bots que a pessoa já tem */
+  bots: number;
+}
+
+/** `adminTick` muda quando chega ou é decidido um pedido (o painel de admin recarrega). */
+export const useBotAccess = create<{ access: BotAccess | null; adminTick: number }>(() => ({ access: null, adminTick: 0 }));
+
+export function loadBotAccess() {
+  return api<BotAccess>('/bots/access').then((access) => {
+    useBotAccess.setState({ access });
+    return access;
+  });
 }

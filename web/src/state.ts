@@ -21,8 +21,9 @@ export type VoiceSettingsTab =
   | 'notifications'
   | 'desktop'
   | 'turbo'
-  /** grupo Admin (só superadmin): jogos, Turbo, Claude e personalização */
+  /** grupo Admin (só superadmin): jogos, pedidos para criar bots, Turbo, Claude e personalização */
   | 'admin'
+  | 'adminBots'
   | 'adminTurbo'
   | 'adminClaude'
   | 'adminItems';
@@ -94,7 +95,7 @@ export interface AppState {
   myStatus: ChosenStatus;
   /** userId → jogo que a pessoa está jogando (detectado pelo app desktop e aprovado pelo admin) */
   activities: Record<string, { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null }>;
-  /** conta com acesso ao painel de admin (ADMIN_EMAILS no servidor) */
+  /** superadmin (users.is_superadmin): vê o grupo Admin das configurações */
   isAdmin: boolean;
   /** e-mail da conta (A1) */
   account: AccountEmail;

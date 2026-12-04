@@ -2,7 +2,7 @@ import type { Socket } from 'socket.io-client';
 import { dropSelected } from './selection';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
 import { installPushToTalk } from './voice/ptt';
-import { consumeBotParam, loadDefaultBot } from './botLinks';
+import { consumeBotParam, loadDefaultBot, useBotAccess, type BotAccess } from './botLinks';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { chatVisible, DM_SERVER, initialAppState, OAUTH_NAMES, openModal, toast, updateDetails, useApp, useOAuth, type AppState, type PendingFile } from './state';
 import type {
@@ -228,6 +228,17 @@ function wireSocket(socket: Socket) {
   socket.on('session:revoked', () => {
     logout({ remote: false });
     toast('Esta sessão foi encerrada em outro aparelho. Entre novamente.');
+  });
+  // Pedido para criar bots respondido pela administração (Meus bots libera na hora).
+  socket.on('bots:access', (access: BotAccess) => {
+    useBotAccess.setState({ access });
+    if (access.status === 'approved') toast('Pedido aprovado: você já pode criar bots em "Meus bots".');
+    else if (access.status === 'denied') toast('Seu pedido para criar bots foi recusado.');
+  });
+  // Para a administração: chegou (ou foi decidido) um pedido para criar bots.
+  socket.on('admin:botRequests', ({ kind }: { kind?: string }) => {
+    useBotAccess.setState((s) => ({ adminTick: s.adminTick + 1 }));
+    if (kind === 'new') toast('Novo pedido para criar bots: veja em Configurações > Admin > Bots.');
   });
   socket.on('connect_error', (err) => {
     if (err.message === 'unauthorized') {

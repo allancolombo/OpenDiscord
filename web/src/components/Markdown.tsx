@@ -113,7 +113,7 @@ function renderInlineNode(n: Inline, ctx: Ctx, key: string): ReactNode {
     case 'link': {
       const target = parseMessageLink(n.href);
       if (target) return <MessageLinkChip key={key} target={target} label={n.masked ? renderInlines(n.c, ctx, key) : null} />;
-      if (n.embed && IMAGE_URL.test(n.href)) ctx.images.push(n.href);
+      if (n.embed && isImageLink(n.href)) ctx.images.push(n.href);
       return (
         <a
           key={key}
@@ -239,6 +239,11 @@ function renderBlocks(blocks: Block[], ctx: Ctx, key: string): ReactNode[] {
 }
 
 const IMAGE_URL = /\.(png|jpe?g|gif|webp|avif)(\?.*)?$/i;
+/** Imagem guardada no Concord (foto de perfil, ícone, emoji): `/api/media/<id>`, sem extensão. */
+const MEDIA_URL = /^https?:\/\/[^/?#]+\/api\/media\/[A-Za-z0-9_-]+\/?(\?[^#]*)?$/i;
+
+/** Link que aparece como imagem embaixo da mensagem. */
+const isImageLink = (href: string) => IMAGE_URL.test(href) || MEDIA_URL.test(href);
 
 /** `suffix` (ex.: "(editado)") vai no fim do último parágrafo, na mesma linha. */
 /** Emoji do servidor (M13). Se foi apagado, a imagem falha e fica o :nome:. */

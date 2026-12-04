@@ -1023,11 +1023,35 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
-  // 58 a 63: conector do Claude, Turbo e insígnias. Na branch desenv eram 56 a 61 e colidiram com as
-  // 56 e 57 do master (atividades por link e Lorito); db.ts confere o nome nessa faixa e refaz o que
-  // faltar, por isso estas e as duas do master podem rodar mais de uma vez sem erro.
   {
     version: 58,
+    name: 'pedido para criar bots',
+    sql: `
+      -- Para criar bots, a pessoa pede autorização e a administração libera (painel de admin).
+      CREATE TABLE IF NOT EXISTS bot_access (
+        user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        reason     TEXT NOT NULL,
+        status     TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied')),
+        created_at BIGINT NOT NULL,
+        decided_at BIGINT,
+        decided_by TEXT REFERENCES users(id) ON DELETE SET NULL
+      );
+      CREATE INDEX IF NOT EXISTS bot_access_status_idx ON bot_access (status, created_at);
+      -- Quem já tinha bot continua podendo criar.
+      INSERT INTO bot_access (user_id, reason, status, created_at, decided_at)
+      SELECT DISTINCT a.owner_id, 'Já tinha bots antes do pedido de autorização.', 'approved',
+             (extract(epoch FROM now()) * 1000)::bigint, (extract(epoch FROM now()) * 1000)::bigint
+        FROM applications a JOIN users u ON u.id = a.owner_id
+       WHERE a.owner_id IS NOT NULL AND u.deleted_at IS NULL AND NOT u.is_bot
+      ON CONFLICT (user_id) DO NOTHING;
+    `,
+  },
+  // 59 a 64: conector do Claude, Turbo e insígnias. Na branch desenv foram 56 a 61 e depois 58 a 63,
+  // e bateram com as 56, 57 e 58 do master (atividades por link, Lorito e pedido para criar bots).
+  // De 56 a 63, migrate() em db.ts confere também o nome: gravada com outro nome, a migração roda de
+  // novo. Por isso todas dessa faixa podem rodar mais de uma vez sem erro.
+  {
+    version: 59,
     name: 'conector do Claude local e insígnias criadas pelo superadmin',
     sql: `
       -- Token do script que liga o painel ao Claude local do superadmin (o banco guarda só o hash).
@@ -1093,7 +1117,7 @@ CREATE TABLE notification_prefs (
     `,
   },
   {
-    version: 59,
+    version: 60,
     name: 'níveis dos itens de personalização e Turbo',
     sql: `
       -- Nível de cada item: normal (todo mundo), turbo (só quem tem Turbo usa; os outros veem bloqueado)
@@ -1109,7 +1133,7 @@ CREATE TABLE notification_prefs (
     `,
   },
   {
-    version: 60,
+    version: 61,
     name: 'período de resgate automático das insígnias criadas',
     sql: `
       -- Dentro do período (fim exclusivo), quem entra no Concord ganha a insígnia sozinho.
@@ -1124,7 +1148,7 @@ CREATE TABLE notification_prefs (
     `,
   },
   {
-    version: 61,
+    version: 62,
     name: 'símbolo em SVG e crédito do ícone nas insígnias criadas',
     sql: `
       -- Símbolo em SVG (do catálogo de ícones ou desenhado): o app pinta de branco por cima das duas cores.
@@ -1136,7 +1160,7 @@ CREATE TABLE notification_prefs (
     `,
   },
   {
-    version: 62,
+    version: 63,
     name: 'som de entrada na chamada de quem tem Turbo',
     sql: `
       -- Som próprio (WAV de até 2 s) que toca para a sala quando a pessoa com Turbo entra na
@@ -1145,7 +1169,7 @@ CREATE TABLE notification_prefs (
     `,
   },
   {
-    version: 63,
+    version: 64,
     name: 'prazo do Turbo dado pela administração',
     sql: `
       -- Até quando vale o Turbo (null: sem prazo). Vencido, o laço de cada minuto tira sozinho.

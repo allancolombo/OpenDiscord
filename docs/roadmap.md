@@ -12,11 +12,11 @@ Ideias combinadas para depois. Ao começar uma, ela vira spec em `docs/specs/`.
 
 - ~~Insígnia com período de resgate automático (pela skill do Claude)~~ **feito em 04/12/2026**:
   `criar_insignia`/`alterar_insignia` aceitam `inicio` e `fim` (horário de Brasília); quem entra no Concord
-  dentro do período ganha sozinho; a tela da insígnia mostra o período (migração 58).
+  dentro do período ganha sozinho; a tela da insígnia mostra o período (migração 61).
   - Depois: criar e editar o período também pelo painel (hoje é só pelo Claude).
 - ~~Ícones do catálogo nas insígnias~~ **feito em 04/12/2026**: `buscar_icone` no conector (Iconify, só coleções
   de licença livre; game-icons com crédito obrigatório), `icone`, `simbolo_svg`, `svg` e `credito` em
-  criar/alterar_insignia; o crédito aparece na tela da insígnia (migração 59).
+  criar/alterar_insignia; o crédito aparece na tela da insígnia (migração 62).
   - ~~Buscar e escolher o ícone pelo painel~~ **feito em 04/12/2026**: Admin > Personalização >
     "Catálogo de ícones" (busca em português ou inglês, filtro por coleção, prévia na insígnia com as cores)
     põe o ícone escolhido no pedido ao Claude.
@@ -28,9 +28,9 @@ Ideias combinadas para depois. Ao começar uma, ela vira spec em `docs/specs/`.
   bloqueado ("em breve"). Por enquanto só a administração dá e tira o Turbo.
 - ~~Espirro do turbo ao entrar na chamada~~ **feito em 04/12/2026**: quem tem Turbo entra com o som
   `web/public/sounds/turbo.mp3` no lugar do som de entrada, para a sala toda; dá para trocar por um som
-  próprio de até 2 s em Configurações > Turbo (migração 60).
+  próprio de até 2 s em Configurações > Turbo (migração 63).
 - ~~Turbo por prazo~~ **feito em 04/12/2026**: o painel e o `dar_turbo` aceitam dias (ou sem prazo);
-  vencido, sai sozinho (migração 61).
+  vencido, sai sozinho (migração 64).
   - Depois: avisar a pessoa uns dias antes do Turbo vencer.
 
 ## Chamadas e transmissão

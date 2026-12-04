@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Bell, Bot, Check, Gamepad2, Headphones, Keyboard, LoaderCircle, Mic, Monitor, Palette, Play, Video, Volume2, Zap } from 'lucide-react';
+import { Bell, Bot, BotMessageSquare, Check, Gamepad2, Headphones, Keyboard, LoaderCircle, Mic, Monitor, Palette, Play, Video, Volume2, Zap } from 'lucide-react';
 import { playSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
 import { setDesktopNotifications, useNotify } from '../notify';
 import { toast, useApp, type VoiceSettingsTab } from '../state';
@@ -18,6 +18,7 @@ import { AdminGamesPanel } from './AdminGames';
 import { AdminProfileItemsPanel } from './AdminProfileItems';
 import { AdminClaudePanel, ClaudeRequests } from './AdminClaude';
 import { AdminTurboPanel, TurboPanel } from './Turbo';
+import { AdminBotRequestsPanel } from './BotAccess';
 import { GamePicker } from './GamePicker';
 import { Modal } from './Modals';
 
@@ -36,6 +37,7 @@ const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode; admin?
   { id: 'turbo', label: 'Turbo', icon: <Zap size={16} /> },
   // Grupo Admin: só superadmin (users.is_superadmin).
   { id: 'admin', label: 'Games', icon: <Gamepad2 size={16} />, admin: true },
+  { id: 'adminBots', label: 'Bots', icon: <BotMessageSquare size={16} />, admin: true },
   { id: 'adminTurbo', label: 'Turbo', icon: <Zap size={16} />, admin: true },
   { id: 'adminClaude', label: 'Claude', icon: <Bot size={16} />, admin: true },
   { id: 'adminItems', label: 'Personalização', icon: <Palette size={16} />, admin: true },
@@ -98,6 +100,7 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
           )}
           {tab === 'turbo' && <TurboPanel />}
           {tab === 'admin' && isAdmin && <AdminGamesPanel />}
+          {tab === 'adminBots' && isAdmin && <AdminBotRequestsPanel />}
           {tab === 'adminTurbo' && isAdmin && <AdminTurboPanel />}
           {tab === 'adminClaude' && isAdmin && <AdminClaudePanel onOpenRequests={() => setTab('adminItems')} />}
           {tab === 'adminItems' && isAdmin && (

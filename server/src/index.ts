@@ -47,6 +47,7 @@ import { closeStaleSessions, loadGames } from './games.js';
 import { lookupPending, onGameLookupChange } from './gameLookup.js';
 import { refreshSuperadmins, startSuperadmins } from './superadmin.js';
 import { ensureLorito, startLorito, stopLorito } from './lorito.js';
+import { botAccessRouter } from './routes/botAccess.js';
 import { botStorageBody, botStorageRouter, STORAGE_PATH } from './routes/botStorage.js';
 
 await waitForDatabase();
@@ -101,7 +102,7 @@ app.use('/api', downloadRouter);
 // Conector do Claude local do superadmin: o script e o MCP usam o token do conector, não o login.
 app.use('/api/claude-link', claudeLinkRouter);
 app.use('/api/mcp', mcpRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

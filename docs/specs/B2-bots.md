@@ -1,7 +1,7 @@
 # B2 — Bots
 
-Qualquer conta pode criar até 10 aplicações em **Meus bots** (menu da própria conta, no canto da
-lista de canais). Cada aplicação tem um usuário-bot próprio, sem e-mail e sem senha, que aparece
+Quem a administração liberou (veja "Autorização para criar bots") pode criar até 10 aplicações em
+**Meus bots** (menu da própria conta, no canto da lista de canais). Cada aplicação tem um usuário-bot próprio, sem e-mail e sem senha, que aparece
 com a etiqueta **BOT** nas mensagens, na lista de membros e na ficha do membro (Configurações do
 servidor › Membros). O token secreto do bot só
 aparece ao criar ou renovar; o banco guarda o SHA-256. Renovar invalida o token anterior e derruba
@@ -11,6 +11,22 @@ público (qualquer gestor de servidor pode adicioná-lo pelo link) ou privado (s
 Apagar a aplicação tira o bot de todos os servidores, apaga a foto e desativa o usuário-bot; as
 mensagens antigas continuam no histórico com o nome "Bot excluído". Excluir a conta (A5) apaga
 também as aplicações dela.
+
+## Autorização para criar bots
+
+Criar bots depende de autorização (migração 58, tabela `bot_access`). Em **Meus bots**, quem ainda
+não pode vê o formulário **Peça autorização para criar bots** e conta para que é o bot (10 a 500
+caracteres). O pedido fica esperando; a administração (superadmins) vê os pedidos em
+**Configurações > Admin > Bots**, os que esperam primeiro, com o motivo
+e quantos bots a pessoa já tem, e aprova ou recusa. A pessoa recebe a resposta na hora
+(`bots:access`), com um aviso, e a tela libera a criação: o formulário, o token de cada bot e o guia
+**Como fazer, ligar e adicionar o seu bot**, com um exemplo em Node.js que responde `!ping`.
+
+- Recusado pode pedir de novo. Aprovado pode ser revogado; recusar ou revogar não apaga os bots
+  que a pessoa já tem, só impede criar outros.
+- Superadmins sempre podem criar. Quem já tinha bot antes da migração 58 entrou aprovado.
+- O bot é da conta de quem criou e só fica online enquanto o programa dele estiver rodando (no
+  computador da pessoa ou num servidor que ela contratar).
 
 ## Adicionar a um servidor
 
@@ -51,7 +67,15 @@ insígnias.
 ## Contrato
 
 - `GET /api/applications`: minhas aplicações, sem o token.
-- `POST /api/applications { name (2 a 32), description? }`: 201 com a aplicação e o `token`.
+- `POST /api/applications { name (2 a 32), description? }`: 201 com a aplicação e o `token`. Sem
+  autorização: 403.
+- `GET /api/bots/access`: `{ status, reason, requestedAt, decidedAt }`, com `status` `none`,
+  `pending`, `approved` ou `denied`.
+- `POST /api/bots/access { reason }`: 201 com o pedido esperando. Já esperando ou já aprovado: 409.
+- Só administração: `GET /api/admin/bot-requests` (até 200, os que esperam primeiro) e
+  `POST /api/admin/bot-requests/:userId { approve }` (aprovar, recusar ou revogar; 404 sem pedido).
+  Eventos: `bots:access` para a pessoa, `admin:botRequests { userId, kind: new | decided }` para a
+  administração.
 - `PATCH /api/applications/:id { name?, description?, public? }`; `PUT/DELETE /api/applications/:id/avatar`.
 - `POST /api/applications/:id/token`: novo `token`.
 - `DELETE /api/applications/:id`: 204.
@@ -84,12 +108,17 @@ de ninguém e que ninguém edita, renova ou apaga.
   Quando o servidor para, ou cai, o Lorito grava os dados e sai.
 - **Dados:** sementes, níveis e configurações ficam no armazenamento do bot (banco), então nada
   se perde a cada deploy.
+- **Foto:** um papagaio desenhado em SVG (`server/src/loritoAvatar.ts`). Ao subir, o servidor
+  transforma em PNG (sharp) e coloca como foto do bot, uma vez por versão do desenho
+  (`app_settings.lorito_avatar`). Para trocar, mude o SVG e aumente `AVATAR_VERSION`.
+- **Comandos de moderação e configuração:** só o dono do servidor e quem tem a permissão de cada
+  comando; os outros recebem 🚫 e o `l!ajuda` marca esses comandos com 🔒.
 - `LORITO=off` desliga tudo isso, por exemplo numa segunda cópia do servidor no mesmo banco (duas
   cópias com o Lorito ligado ficariam trocando o token uma da outra).
 
 ## Validação
 
-Implementado na migração 53. `tests/api-b2.mjs` valida 89 respostas e garantias de contrato: hash do
+Implementado na migração 53. `tests/api-b2.mjs` valida 100 respostas e garantias de contrato: hash do
 token, aplicação privada, quem pode adicionar e o que pode conceder, evento `member:join`, cargo do
 bot, auditoria, rotas bloqueadas, DMs e amizades recusadas, mensagens pelo socket e pela API,
 renovação derrubando a conexão, saída do servidor apagando o cargo, exclusão e o limite de 10.
@@ -104,3 +133,15 @@ de 5 MB, um bot não vê o do outro) e o limite de mensagens por canal. Por fim 
 religado: as sementes continuaram, o servidor de onde ele foi expulso continuou sem ele, adicionar
 de novo funcionou, e o processo voltou sozinho depois de derrubado. `tests/api-b2.mjs` continua
 passando com o Lorito ligado.
+
+Autorização para criar bots e foto do Lorito (migração 58): verificado num banco que já tinha bots,
+em duas partidas. Na primeira, a migração aprovou quem já tinha bot, quem nunca pediu levou 403 ao
+criar, o pedido ficou esperando (motivo curto: 400; pedir de novo: 409), o Lorito ganhou a foto
+(PNG em `/api/media`), o `l!avatar` mandou o link dela e o chat mostrou a imagem, e um membro comum
+levou 🚫 em todos os comandos de moderação e configuração enquanto o dono usava normalmente. Na
+segunda, a foto continuou a mesma, a administração viu o pedido e aprovou, a pessoa recebeu a
+resposta na hora e criou o bot, adicionou a um servidor dela, e o programa de exemplo do guia ligou,
+ficou online, respondeu `!ping` e ficou offline ao ser fechado. Revogar impediu criar outros sem
+derrubar o bot existente, e o pedido novo chegou à administração em tempo real. As telas (pedido,
+pedido enviado, liberação na hora, guia e painel da administração) foram conferidas no navegador.
+`tests/api-b2.mjs` cobre o pedido: 403 sem autorização, 400, 201, 409 e 403 no painel.
