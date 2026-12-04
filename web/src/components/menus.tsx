@@ -2,29 +2,39 @@
  * I2: o que cada menu de contexto oferece (pessoa, canal, servidor).
  * Cada função roda na hora de abrir, então lê permissões e estado atuais.
  */
-import { AtSign, Bell, BellOff, CheckCheck, Copy, Eye, EyeOff, LogOut, MessageSquare, Pencil, Phone, PhoneOff, MonitorUp, Settings, Trash, User as UserIcon, UserPlus } from 'lucide-react';
+import { AtSign, Bell, BellOff, CheckCheck, Copy, LogOut, MessageSquare, Pencil, Phone, Settings, Trash, UserPlus } from 'lucide-react';
 import {
+  acceptFriend,
+  banMember,
+  blockUser,
   confirmDeleteChannel,
   disconnectMember,
+  kickMember,
   moderateVoice,
   confirmDeleteServer,
   confirmLeaveServer,
   markChannelRead,
   markServerRead,
   openVoiceChannel,
+  removeRelationship,
+  sendFriendRequest,
+  setMemberRoles,
+  setMemberTimeout,
   setVoiceChat,
   startDm,
+  startDmCall,
   watchStream,
 } from '../actions';
-import { askForLive, setWatching } from '../voice/engine';
+import { askForLive, setWatching, toggleDeafen, toggleMute } from '../voice/engine';
 import { useVoice } from '../voice/store';
+import { setUserAudio, useStreamAudio, userAudioOf, useUserAudio } from '../voice/userAudio';
 import { UserVolumeControls } from './UserVolume';
 import { isMutedPref, prefOf, saveNotifPref, useNotifPrefs } from '../notifPrefs';
-import { accessOf, can, myAccess, outranks, Perm } from '../permissions';
+import { accessOf, can, canManageRole, isTimedOut, myAccess, outranks, Perm } from '../permissions';
 import { DM_SERVER, openModal, toast, useApp } from '../state';
-import type { Channel, ServerSummary, VoiceParticipant } from '../types';
+import type { Channel, ServerDetails, ServerSummary, VoiceParticipant } from '../types';
 import { errorMessage } from '../util';
-import { closeContextMenu, type MenuEntry } from './ContextMenu';
+import type { MenuEntry } from './ContextMenu';
 
 const fail = (err: unknown) => toast(errorMessage(err));
 
@@ -39,87 +49,253 @@ export function insertInComposer(text: string) {
   window.dispatchEvent(new CustomEvent('od:composer-insert', { detail: text }));
 }
 
-export function memberMenu(user: { id: string; username: string; displayName: string }, serverId: string | null): MenuEntry[] {
-  const s = useApp.getState();
-  const isMe = user.id === s.me?.id;
-  const inServer = !!serverId && serverId !== DM_SERVER;
-  return [
-    inServer && { label: 'Ver perfil', icon: <UserIcon size={15} />, onClick: () => openModal({ type: 'member', serverId: serverId!, userId: user.id }) },
-    !isMe && { label: 'Enviar mensagem', icon: <MessageSquare size={15} />, onClick: () => void startDm(user.id).catch(fail) },
-    inServer && { label: 'Mencionar', icon: <AtSign size={15} />, onClick: () => insertInComposer(`@${user.username} `) },
-    'sep',
-    { label: 'Copiar nome de usuário', icon: <Copy size={15} />, onClick: () => copy(user.username, 'Nome de usuário copiado.') },
-  ];
-}
+type MenuUser = { id: string; username: string; displayName: string; bot?: boolean };
+
+/** Onde a pessoa está na voz deste servidor (ou da conversa privada), se estiver. */
+const voiceOf = (details: ServerDetails | undefined, userId: string) =>
+  details ? Object.values(details.voice).flat().find((p) => p.userId === userId) : undefined;
+
+const TIMEOUTS: { label: string; ms: number }[] = [
+  { label: '60 segundos', ms: 60_000 },
+  { label: '5 minutos', ms: 5 * 60_000 },
+  { label: '10 minutos', ms: 10 * 60_000 },
+  { label: '1 hora', ms: 60 * 60_000 },
+  { label: '1 dia', ms: 24 * 60 * 60_000 },
+  { label: '1 semana', ms: 7 * 24 * 60 * 60_000 },
+];
+
+const run = (fn: () => Promise<unknown>, ok?: string) => void fn().then(() => ok && toast(ok)).catch(fail);
+
+/** Trocas de cargo em fila: cliques rápidos não desfazem um ao outro (a API recebe a lista inteira). */
+let roleQueue: Promise<unknown> = Promise.resolve();
 
 /**
- * Pessoa numa chamada (lista do canal ou quadro): o volume dela no topo, assistir à
- * live se estiver transmitindo, e depois as ações de sempre da pessoa.
+ * Menu de uma pessoa (clique direito no nome, na foto ou no quadro da chamada), na ordem
+ * do Discord. Mostra só o que existe aqui e o que o meu cargo permite.
+ * `p`: a pessoa na chamada, quando o menu vem da lista do canal de voz ou do quadro.
  */
-export function voiceMemberMenu(
-  user: { id: string; username: string; displayName: string },
-  p: VoiceParticipant,
-): MenuEntry[] {
-  const isMe = user.id === useApp.getState().me?.id || p.socketId === useVoice.getState().selfId;
-  const watching = !!useVoice.getState().watching[p.socketId];
-  const live = !isMe && p.screen;
-  return [
-    !isMe && { key: 'voice-volume', content: <UserVolumeControls userId={user.id} /> },
+export function memberMenu(user: MenuUser, serverId: string | null, p?: VoiceParticipant): MenuEntry[] {
+  const s = useApp.getState();
+  const v = useVoice.getState();
+  const isMe = user.id === s.me?.id || (!!p && p.socketId === v.selfId);
+  const details = serverId ? s.details[serverId] : undefined;
+  const inServer = !!details && serverId !== DM_SERVER;
+  const member = details?.members.find((m) => m.id === user.id);
+  const voice = p ?? voiceOf(details, user.id);
+  const rel = s.relationships[user.id]?.kind;
+  const blocked = rel === 'blocked';
+  const name = member?.displayName ?? user.displayName;
+
+  // Permissões sobre a pessoa (no servidor; numa conversa privada não há moderação).
+  const access = inServer ? myAccess(serverId) : null;
+  const above = !!access && (isMe || outranks(access, accessOf(details, user.id)));
+  const allow = (perm: number) => !!access && can(access, perm) && above;
+  const inMyCall = v.status === 'connected' && !!voice && voice.channelId === v.channelId;
+  const live = !isMe && !!voice?.screen;
+  const watching = !!voice && !!v.watching[voice.socketId];
+
+  const voiceItems: MenuEntry[] = voice && !isMe ? [
+    { key: 'voice-volume', content: <UserVolumeControls userId={user.id} compact /> },
+    {
+      label: 'Silenciar',
+      useChecked: () => useUserAudio((a) => userAudioOf(a, user.id).muted),
+      onClick: () => setUserAudio(user.id, { muted: !userAudioOf(useUserAudio.getState(), user.id).muted }),
+    },
     live && 'sep',
     live &&
       (watching
-        ? { label: 'Parar de assistir', icon: <EyeOff size={15} />, onClick: () => setWatching(p.socketId, false) }
-        : { label: 'Assistir transmissão', icon: <Eye size={15} />, onClick: () => watchStream(p.serverId, p.channelId, p.socketId) }),
-    live && watching && { key: 'stream-volume', content: <UserVolumeControls userId={user.id} kind="stream" /> },
-    ...voiceModeration(user.id, p, isMe),
-    !isMe && !p.screen && useVoice.getState().channelId === p.channelId && 'sep',
-    !isMe && !p.screen && useVoice.getState().channelId === p.channelId && { label: 'Pedir live', icon: <MonitorUp size={15} />, onClick: () => askForLive(p.socketId) },
-    'sep',
-    ...memberMenu(user, p.serverId),
+        ? { label: 'Parar de assistir', onClick: () => setWatching(voice.socketId, false) }
+        : { label: 'Assistir transmissão', onClick: () => watchStream(voice.serverId, voice.channelId, voice.socketId) }),
+    live && watching && { key: 'stream-volume', content: <UserVolumeControls userId={user.id} kind="stream" compact /> },
+    live && watching && {
+      label: 'Silenciar transmissão',
+      useChecked: () => useStreamAudio((a) => userAudioOf(a, user.id).muted),
+      onClick: () => setUserAudio(user.id, { muted: !userAudioOf(useStreamAudio.getState(), user.id).muted }, 'stream'),
+    },
+    inMyCall && !voice.screen && { label: 'Pedir live', onClick: () => askForLive(voice.socketId) },
+  ] : [];
+
+  // Apps: as atividades (jogos) da chamada em que estou, comigo ou com quem está nela.
+  const apps: MenuEntry = v.status === 'connected' && !!v.serverId && (isMe || inMyCall) && {
+    label: 'Apps',
+    submenu: [{ label: 'Atividades', onClick: () => openModal({ type: 'activities', serverId: v.serverId!, channelId: v.channelId }) }],
+  };
+
+  const friendItems: MenuEntry[] = isMe || user.bot || blocked ? [] : [
+    rel === 'friend' && {
+      label: 'Remover amizade',
+      onClick: () =>
+        openModal({
+          type: 'confirm',
+          title: `Remover ${name} dos amigos?`,
+          message: 'Vocês deixam de ser amigos. Dá para mandar outro pedido depois.',
+          confirmLabel: 'Remover amizade',
+          danger: true,
+          onConfirm: () => removeRelationship(user.id),
+        }),
+    },
+    rel === 'incoming' && { label: 'Aceitar pedido de amizade', onClick: () => run(() => acceptFriend(user.id), 'Pedido aceito.') },
+    rel === 'outgoing' && { label: 'Cancelar pedido de amizade', onClick: () => run(() => removeRelationship(user.id), 'Pedido cancelado.') },
+    !rel && { label: 'Adicionar amigo', onClick: () => run(() => sendFriendRequest(user.username), 'Pedido de amizade enviado.') },
   ];
+
+  const roles = inServer && member && access && can(access, Perm.MANAGE_ROLES)
+    ? details.roles.filter((r) => !r.isDefault).sort((a, b) => b.position - a.position)
+    : [];
+  const otherVoice = inServer && voice ? details.channels.filter((c) => c.type === 'voice' && c.id !== voice.channelId) : [];
+  const timedOut = isTimedOut(member);
+  const canTimeout = !isMe && allow(Perm.MODERATE_MEMBERS) && !can(accessOf(details, user.id), Perm.ADMINISTRATOR);
+  const modView = inServer && access && (can(access, Perm.MANAGE_ROLES) || can(access, Perm.KICK_MEMBERS) || can(access, Perm.BAN_MEMBERS));
+  const canNick = inServer && !!member && (isMe ? !!access && can(access, Perm.CHANGE_NICKNAME) : allow(Perm.MANAGE_NICKNAMES));
+  const serverVoice = inServer && !!voice;
+
+  return [
+    details?.members.some((m) => m.id === user.id) && { label: 'Perfil', onClick: () => openModal({ type: 'member', serverId: serverId!, userId: user.id }) },
+    inServer && { label: 'Mencionar', onClick: () => insertInComposer(`@${user.username} `) },
+    !isMe && !blocked && { label: 'Mensagem', onClick: () => void startDm(user.id).catch(fail) },
+    !isMe && !blocked && !user.bot && { label: 'Ligar', onClick: () => void startDm(user.id).then((dm) => startDmCall(dm.id)).catch(fail) },
+    'sep',
+    ...voiceItems,
+    isMe && { label: 'Silenciar', useChecked: () => useVoice((x) => x.muted || x.deafened), onClick: () => void toggleMute() },
+    isMe && { label: 'Desativar áudio', useChecked: () => useVoice((x) => x.deafened), onClick: toggleDeafen },
+    isMe && canNick && { label: 'Editar perfil por servidor', onClick: () => openModal({ type: 'nickname', serverId: serverId!, userId: user.id }) },
+    isMe && apps,
+    !isMe && 'sep',
+    !isMe && apps,
+    'sep',
+    ...friendItems,
+    !isMe && (blocked
+      ? { label: 'Desbloquear', onClick: () => run(() => removeRelationship(user.id), `${name} foi desbloqueado.`) }
+      : {
+          label: 'Bloquear',
+          onClick: () =>
+            openModal({
+              type: 'confirm',
+              title: `Bloquear ${name}?`,
+              message:
+                'A pessoa não vai conseguir mandar mensagem direta nem pedido de amizade para você, e a amizade (se houver) é desfeita. ' +
+                'As mensagens dela nos servidores aparecem recolhidas. Ela não é avisada.',
+              confirmLabel: 'Bloquear',
+              danger: true,
+              onConfirm: () => blockUser(user.id),
+            }),
+        }),
+    'sep',
+    // Eu: cargos e mover ficam antes da moderação (como no Discord).
+    ...(isMe ? [rolesEntry(), moveEntry(), 'sep' as const] : []),
+    modView && { label: 'Abrir na visualização de moderador', onClick: () => openModal({ type: 'serverSettings', serverId: serverId!, tab: 'members', member: user.id }) },
+    !isMe && canNick && { label: 'Alterar apelido', onClick: () => openModal({ type: 'nickname', serverId: serverId!, userId: user.id }) },
+    canTimeout && (timedOut
+      ? { label: `Remover castigo de ${name}`, danger: true, onClick: () => run(() => setMemberTimeout(serverId!, user.id, null), 'Castigo removido.') }
+      : {
+          label: `Castigar ${name}`,
+          danger: true,
+          submenu: TIMEOUTS.map((t) => ({
+            label: t.label,
+            onClick: () => run(() => setMemberTimeout(serverId!, user.id, Date.now() + t.ms), `${name} ficou de castigo por ${t.label}.`),
+          })),
+        }),
+    !isMe && allow(Perm.KICK_MEMBERS) && {
+      label: `Expulsar ${name}`,
+      danger: true,
+      onClick: () =>
+        openModal({
+          type: 'confirm',
+          title: `Expulsar ${name}?`,
+          message: 'A pessoa sai do servidor, mas pode voltar com um convite.',
+          confirmLabel: 'Expulsar',
+          danger: true,
+          onConfirm: () => kickMember(serverId!, user.id).then(() => toast(`${name} foi expulso.`)),
+        }),
+    },
+    !isMe && allow(Perm.BAN_MEMBERS) && {
+      label: `Banir ${name}`,
+      danger: true,
+      onClick: () =>
+        openModal({
+          type: 'confirm',
+          title: `Banir ${name}?`,
+          message: 'A pessoa sai do servidor e não consegue voltar. Para dar um motivo ou apagar as mensagens dela, use a visualização de moderador.',
+          confirmLabel: 'Banir',
+          danger: true,
+          onConfirm: () => banMember(serverId!, user.id).then(() => toast(`${name} foi banido.`)),
+        }),
+    },
+    !isMe && 'sep',
+    ...(!isMe ? [rolesEntry(), moveEntry()] : []),
+    serverVoice && allow(Perm.MUTE_MEMBERS) && {
+      label: 'Silenciar voz no servidor',
+      danger: true,
+      useChecked: () => useApp((x) => !!voiceOf(x.details[serverId!], user.id)?.serverMuted),
+      onClick: () => {
+        const now = voiceOf(useApp.getState().details[serverId!], user.id);
+        if (now) run(() => moderateVoice(serverId!, user.id, { mute: !now.serverMuted }));
+      },
+    },
+    serverVoice && allow(Perm.DEAFEN_MEMBERS) && {
+      label: 'Desativar áudio no servidor',
+      danger: true,
+      useChecked: () => useApp((x) => !!voiceOf(x.details[serverId!], user.id)?.serverDeafened),
+      onClick: () => {
+        const now = voiceOf(useApp.getState().details[serverId!], user.id);
+        if (now) run(() => moderateVoice(serverId!, user.id, { deaf: !now.serverDeafened }));
+      },
+    },
+    serverVoice && !isMe && allow(Perm.MOVE_MEMBERS) && {
+      label: 'Desconectar',
+      danger: true,
+      onClick: () => run(() => disconnectMember(serverId!, user.id), `${name} foi desconectado da chamada.`),
+    },
+    'sep',
+    { label: 'Copiar nome de usuário', onClick: () => copy(user.username, 'Nome de usuário copiado.') },
+  ];
+
+  function rolesEntry(): MenuEntry {
+    if (!roles.length || !access) return null;
+    return {
+      label: 'Cargos',
+      submenu: roles.map((role) => ({
+        label: role.name,
+        icon: <span className="role-dot" style={{ background: role.color ?? 'var(--text-3)' }} />,
+        disabled: !canManageRole(access, role),
+        useChecked: () => useApp((x) => !!x.details[serverId!]?.members.find((m) => m.id === user.id)?.roleIds.includes(role.id)),
+        onClick: () => {
+          const has = !!useApp.getState().details[serverId!]?.members.find((m) => m.id === user.id)?.roleIds.includes(role.id);
+          roleQueue = roleQueue
+            .then(() => {
+              const ids = useApp.getState().details[serverId!]?.members.find((m) => m.id === user.id)?.roleIds;
+              if (!ids) return;
+              return setMemberRoles(serverId!, user.id, has ? ids.filter((id) => id !== role.id) : [...new Set([...ids, role.id])]);
+            })
+            .catch(fail);
+        },
+      })),
+    };
+  }
+
+  function moveEntry(): MenuEntry {
+    // Mover: quem tem "Mover membros" (e cargo acima), ou eu mesmo.
+    if (!voice || !otherVoice.length || !(isMe || allow(Perm.MOVE_MEMBERS))) return null;
+    return {
+      label: 'Mover para',
+      submenu: otherVoice.map((c) => ({
+        label: c.name,
+        onClick: () => run(() => moderateVoice(serverId!, user.id, { channelId: c.id }), isMe ? `Você foi para ${c.name}.` : `${name} foi movido para ${c.name}.`),
+      })),
+    };
+  }
 }
 
-/** Quem tem "Mover membros" (e cargo acima): mover para outro canal de voz e desconectar da chamada. */
-function voiceModeration(userId: string, p: VoiceParticipant, isMe: boolean): MenuEntry[] {
-  if (p.serverId === DM_SERVER) return [];
-  const details = useApp.getState().details[p.serverId];
-  if (!details) return [];
-  const access = myAccess(p.serverId);
-  const allowed = isMe || (can(access, Perm.MOVE_MEMBERS) && outranks(access, accessOf(details, userId)));
-  if (!allowed) return [];
-  const others = details.channels.filter((c) => c.type === 'voice' && c.id !== p.channelId);
-  const run = (fn: () => Promise<unknown>, ok: string) => void fn().then(() => toast(ok)).catch(fail);
+/** Pessoa numa chamada (lista do canal ou quadro): o mesmo menu, com o volume e a live dela. */
+export function voiceMemberMenu(user: MenuUser, p: VoiceParticipant): MenuEntry[] {
+  return memberMenu(user, p.serverId, p);
+}
+
+/** "…" do cartão de perfil: o que não está no próprio cartão. */
+export function profileMoreMenu(user: MenuUser, serverId: string): MenuEntry[] {
   return [
-    'sep',
-    others.length > 0 && {
-      key: 'voice-move',
-      content: (
-        <select
-          className="voice-move menu-select"
-          value=""
-          aria-label="Mover para outro canal de voz"
-          onChange={(e) => {
-            const channelId = e.target.value;
-            const name = others.find((c) => c.id === channelId)?.name ?? '';
-            if (channelId) closeContextMenu();
-            if (channelId) run(() => moderateVoice(p.serverId, userId, { channelId }), `Movido para ${name}.`);
-          }}
-        >
-          <option value="">Mover para…</option>
-          {others.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      ),
-    },
-    {
-      label: isMe ? 'Sair da chamada' : 'Desconectar da chamada',
-      icon: <PhoneOff size={15} />,
-      danger: true,
-      onClick: () => run(() => disconnectMember(p.serverId, userId), isMe ? 'Você saiu da chamada.' : 'Desconectado da chamada.'),
-    },
+    serverId !== DM_SERVER && { label: 'Mencionar', icon: <AtSign size={15} />, onClick: () => insertInComposer(`@${user.username} `) },
+    { label: 'Copiar nome de usuário', icon: <Copy size={15} />, onClick: () => copy(user.username, 'Nome de usuário copiado.') },
   ];
 }
 

@@ -603,7 +603,7 @@ function MessageRow({
     ? () => openModal({ type: 'member', serverId: message.serverId, userId: member.id })
     : undefined;
   const rowRef = useRef<HTMLDivElement>(null);
-  const authorMenu = contextMenuProps(() => message.webhookId ? [] : memberMenu(author, message.serverId), author.displayName);
+  const authorMenu = contextMenuProps(() => message.webhookId ? [] : memberMenu(author, message.serverId), author.displayName, { hideTitle: true });
   const copy = (text: string, done: string) =>
     void navigator.clipboard
       .writeText(text)

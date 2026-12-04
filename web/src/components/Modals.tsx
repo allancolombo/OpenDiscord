@@ -12,7 +12,7 @@ import { closeModal, openModal, toast, useApp, type ModalState } from '../state'
 import type { ChannelType } from '../types';
 import { cls, errorMessage } from '../util';
 import { SLOWMODE_STEPS, slowmodeLabel } from '../slowmode';
-import { MemberModal, ServerSettingsModal } from './ServerSettings';
+import { MemberModal, NicknameModal, ServerSettingsModal } from './ServerSettings';
 import { VoiceSettingsModal } from './SettingsModals';
 import { ProfileModal } from './ProfileEditor';
 import { AccountModal } from './AccountModal';
@@ -66,9 +66,11 @@ export function ModalHost() {
     case 'account':
       return <AccountModal />;
     case 'serverSettings':
-      return <ServerSettingsModal serverId={modal.serverId} initialTab={modal.tab} />;
+      return <ServerSettingsModal serverId={modal.serverId} initialTab={modal.tab} initialMember={modal.member} />;
     case 'member':
       return <MemberModal serverId={modal.serverId} userId={modal.userId} />;
+    case 'nickname':
+      return <NicknameModal serverId={modal.serverId} userId={modal.userId} />;
     case 'badges':
       return <BadgesModal userId={modal.userId} badge={modal.badge} back={modal.back} />;
     case 'editChannel':

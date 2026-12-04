@@ -13,7 +13,16 @@ const useAudioOf = (userId: string, kind: AudioKind) => audioStore(kind)((s) => 
  * Slider 0–200% e "silenciar" de uma pessoa. Só afeta o que eu ouço.
  * `kind`: a voz da pessoa ou o áudio da transmissão de tela dela (ajustes separados).
  */
-export function UserVolumeControls({ userId, kind = 'voice' }: { userId: string; kind?: AudioKind }) {
+export function UserVolumeControls({
+  userId,
+  kind = 'voice',
+  compact,
+}: {
+  userId: string;
+  kind?: AudioKind;
+  /** só o slider (no menu de pessoas o "Silenciar" é um item próprio) */
+  compact?: boolean;
+}) {
   const ua = useAudioOf(userId, kind);
   const pct = Math.round(ua.volume * 100);
   const label = LABELS[kind];
@@ -32,11 +41,11 @@ export function UserVolumeControls({ userId, kind = 'voice' }: { userId: string;
         aria-label={label.volume}
         onChange={(e) => setUserAudio(userId, { volume: Number(e.target.value) / 100 }, kind)}
       />
-      <label className="user-volume-check">
+      {!compact && <label className="user-volume-check">
         <input type="checkbox" checked={ua.muted} onChange={(e) => setUserAudio(userId, { muted: e.target.checked }, kind)} />
         {label.mute}
-      </label>
-      {(pct !== 100 || ua.muted) && (
+      </label>}
+      {!compact && (pct !== 100 || ua.muted) && (
         <button type="button" className="btn ghost sm" onClick={() => setUserAudio(userId, { volume: 1, muted: false }, kind)}>
           Restaurar padrão
         </button>

@@ -63,7 +63,7 @@ function MemberRow({ m, details }: { m: Member; details: ServerDetails }) {
           className={cls('member', !m.online && 'offline', activity && 'in-game')}
           style={gameRowStyle(activity)}
           onClick={() => openModal({ type: 'member', serverId: details.server.id, userId: m.id })}
-          {...contextMenuProps(() => memberMenu(m, details.server.id), m.displayName)}
+          {...contextMenuProps(() => memberMenu(m, details.server.id), m.displayName, { hideTitle: true })}
         >
           <GameAvatar user={m} activity={activity} size={32} status={presenceOf(m)} />
           <span className="member-names">

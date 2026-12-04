@@ -22,8 +22,11 @@ export type ModalState =
   | { type: 'channelTopic'; channelId: string; serverId: string }
   | { type: 'notifications'; serverId: string; channelId?: string }
   | { type: 'invite'; serverId: string }
-  | { type: 'serverSettings'; serverId: string; tab?: ServerSettingsTab }
+  /** member: na aba Membros, já abre esta pessoa ("Abrir na visualização de moderador") */
+  | { type: 'serverSettings'; serverId: string; tab?: ServerSettingsTab; member?: string }
   | { type: 'member'; serverId: string; userId: string }
+  /** apelido neste servidor: o meu ("Editar perfil por servidor") ou o de outra pessoa */
+  | { type: 'nickname'; serverId: string; userId: string }
   /** U8: insígnias de alguém (badge = a que abre selecionada; back = volta para o cartão) */
   | { type: 'badges'; userId: string; badge?: BadgeId; back?: ModalState }
   | { type: 'profile' }

@@ -300,8 +300,8 @@ function Tile({
   return (
     <div
       ref={ref}
-      // Botão direito no quadro de outra pessoa: o mesmo menu da lista do canal (com o volume).
-      {...(!isSelf && member ? contextMenuProps(() => voiceMemberMenu(member, p), name) : {})}
+      // Botão direito no quadro: o mesmo menu da lista do canal (o meu tem silenciar e desativar áudio).
+      {...(member ? contextMenuProps(() => voiceMemberMenu(member, p), name, { hideTitle: true }) : {})}
       className={cls('tile', kind, speaking && kind === 'user' && 'speaking', focused && 'focused')}
       onClick={onClick}
       title={focused ? 'Clique para sair do destaque' : 'Clique para destacar'}
