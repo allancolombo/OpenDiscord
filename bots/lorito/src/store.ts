@@ -42,9 +42,22 @@ export class Store {
   private timer: NodeJS.Timeout | null = null;
 
   constructor(private readonly file: string) {
+    let raw: string;
     try {
-      this.data = { ...empty(), ...(JSON.parse(readFileSync(file, 'utf8')) as Partial<Data>) };
+      raw = readFileSync(file, 'utf8');
     } catch {
+      this.data = empty(); // primeira vez: ainda não há arquivo
+      return;
+    }
+    try {
+      this.data = { ...empty(), ...(JSON.parse(raw) as Partial<Data>) };
+    } catch {
+      // Arquivo estragado: guarda uma cópia em vez de sobrescrever por cima.
+      const backup = `${file}.estragado-${Date.now()}`;
+      console.error(`[lorito] ${file} não é um JSON válido; guardei uma cópia em ${backup} e comecei do zero.`);
+      try {
+        renameSync(file, backup);
+      } catch {}
       this.data = empty();
     }
   }
@@ -79,14 +92,19 @@ export class Store {
     }, 1000);
   }
 
+  /** Grava agora. Se falhar (disco cheio, pasta sem permissão), avisa e tenta de novo no próximo save. */
   flush() {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    mkdirSync(dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.data));
-    renameSync(tmp, this.file);
+    try {
+      mkdirSync(dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.data));
+      renameSync(tmp, this.file);
+    } catch (err) {
+      console.error(`[lorito] não consegui gravar ${this.file}: ${(err as Error).message}`);
+    }
   }
 }
