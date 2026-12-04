@@ -35,6 +35,8 @@ export interface UserRow {
   cs_expires: string | null;
   /** U9: personalização do perfil (validada por profileStyle.styleOf) */
   profile_style?: unknown;
+  /** foto do tema do perfil (Turbo) */
+  profile_bg_id?: string | null;
 }
 
 export interface ServerRow {

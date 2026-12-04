@@ -36,6 +36,9 @@ O nível nunca desce.
   aparece entre aspas com o nome de quem deu.
 - **Estrela Cadente**: ninguém dá. A cada minuto conectado, o servidor sorteia para cada pessoa online com chance
   de **1 em 1 bilhão (0,0000001%)**. `BADGE_STAR_ONE_IN` muda a chance, só para testes.
+- **Dev**: fica no perfil enquanto a conta estiver conectada ao GitHub, e sai quando desconecta. Não é
+  guardada: vem da conexão (`oauth_accounts`), como a do Turbo. Aparece logo depois da Turbo e pode ser
+  escondida. Conectar o GitHub também libera a criação de bots (B2).
 
 ### Administração
 

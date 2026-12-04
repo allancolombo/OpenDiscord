@@ -321,6 +321,10 @@ export interface UserProfile {
   turbo?: boolean;
   /** só no próprio perfil: o banner é GIF e não aparece porque GIF no banner é do Turbo */
   bannerHidden?: boolean;
+  /** foto do tema (Turbo): fundo do cartão, por baixo das cores do tema */
+  themeImageUrl?: string | null;
+  /** só no próprio perfil: tem foto do tema guardada que não aparece por falta do Turbo */
+  themeImageHidden?: boolean;
   /** U8: as ocultas só vêm no próprio perfil (com hidden: true) */
   badges: UserBadge[];
   /** U8: só no próprio perfil, valores atuais (ms; Colecionador em quantidade) também das insígnias que ainda não tem */

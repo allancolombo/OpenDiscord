@@ -14,9 +14,14 @@ do Concord.
 - **Nome de exibição**: o nome, a **fonte do nome** (Padrão, Serifada, Elegante, Arredondada, Máquina,
   Manuscrita, Pôster; todas fontes do sistema, nada é baixado) e a **cor do nome**: uma cor ou um degradê de duas
   cores, com seis degradês prontos.
-- **Banner**: cor ou imagem (como antes). Sem banner, o cartão usa a cor de cima do tema.
+- **Banner**: cor ou imagem (como antes). A imagem vale sempre. Sem imagem e com tema, o banner acompanha o
+  tema: usa a cor de cima dele (as bolinhas de cor mudam essa cor) ou, com a foto do tema, fica transparente e
+  a foto aparece ali também. A cor própria do banner fica guardada e volta quando o tema sai.
 - **Tema do perfil**: duas cores (em cima e embaixo) que pintam o cartão inteiro. Oito combinações prontas e as
   duas cores livres. Com cores claras o texto do cartão fica escuro; com escuras, claro.
+- **Foto no fundo do tema** (Turbo): uma foto (ou GIF animado de até 8 MB) que cobre o cartão inteiro. As cores
+  do tema viram um véu por cima, leve em cima e mais forte embaixo, para o texto continuar legível. Sem Turbo a
+  foto fica guardada e escondida (a própria pessoa vê o aviso e pode tirá-la); volta quando o Turbo volta.
 - **Efeito do perfil**: uma animação leve por cima do cartão: Estrelas, Neve, Brilho, Bolhas ou Vaga-lumes. Não
   pega cliques. Quem pede menos movimento no sistema vê tudo parado (decoração e efeito).
 - **Sobre você**: pronomes e bio.
@@ -37,8 +42,16 @@ dentro de Configurações saiu (estava duplicado).
 ## API
 
 - `PUT /api/me/profile-style` com o estilo completo → 200 com o estilo salvo; 400 para opção ou cor inválida.
+- `PUT /api/me/profile-background` (a imagem no corpo) → 200 com `themeImageUrl`; 403 sem Turbo; 413 acima de
+  2 MB (GIF até 8 MB). A imagem anterior é apagada. `DELETE` no mesmo caminho tira a foto (funciona sem Turbo).
+- O perfil público traz `themeImageUrl` (só com Turbo) e, para a própria pessoa, `themeImageHidden: true` quando
+  a foto está guardada mas escondida. A foto fica em `users.profile_bg_id` (migração 66), só gravado por essa rota.
 
 ## Teste
 
 `tests/api-u8.mjs`: salvar e ler o estilo, cores normalizadas, opções inválidas recusadas, insígnias ocultas fora do
 perfil público. A tela foi conferida no navegador (prévia, salvar sozinho, cartão visto por outra pessoa).
+
+`tests/api-perfil-github.mjs`: foto do tema só com Turbo (403 sem), PNG e GIF, a anterior apagada, escondida dos
+outros quando o Turbo sai, tirar sem Turbo. No navegador: banner vermelho com tema Grafite ficou cinza (a cor do
+tema), a foto na prévia e no cartão, e a linha do Turbo embaixo do banner some sobre a foto.

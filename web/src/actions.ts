@@ -2271,6 +2271,20 @@ export async function removeBanner() {
   if (me) profileCache.delete(me.id);
 }
 
+/** Foto do tema do perfil (Turbo): recortada no tamanho do cartão; GIF vai como veio (até 8 MB). */
+export async function uploadThemeImage(file: File) {
+  if (file.type === 'image/gif' && file.size > 8 * 1024 * 1024) throw new Error('GIF grande demais para o tema (máximo de 8 MB).');
+  await api('/me/profile-background', { method: 'PUT', file: file.type === 'image/gif' ? file : await coverImage(file, 680, 960) });
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
+}
+
+export async function removeThemeImage() {
+  await api('/me/profile-background', { method: 'DELETE' });
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
+}
+
 // ---------------------------------------------------------------------------
 // Status personalizado (U4)
 // ---------------------------------------------------------------------------

@@ -1,14 +1,17 @@
 /**
- * Autorização para criar bots: o pedido (em Meus bots), o guia de como fazer e ligar um bot (que
- * aparece depois de aprovado) e o painel da administração que aprova ou recusa os pedidos.
+ * Autorização para criar bots: o pedido (em Meus bots), o atalho de conectar o GitHub (libera na
+ * hora), o guia de como fazer e ligar um bot (que aparece depois de liberado) e o painel da
+ * administração que aprova ou recusa os pedidos.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, LoaderCircle, X } from 'lucide-react';
 import { api } from '../api';
+import { startOAuth } from '../actions';
 import { useBotAccess, type BotAccess, type BotRequest } from '../botLinks';
-import { toast } from '../state';
+import { toast, useOAuth } from '../state';
 import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
+import { OAuthIcon } from './OAuthIcon';
 
 const day = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString('pt-BR') : '');
 
@@ -22,6 +25,45 @@ function copy(text: string, what: string) {
 // ---------------------------------------------------------------------------
 // Pedido (Meus bots)
 // ---------------------------------------------------------------------------
+
+/** Atalho: conectar o GitHub libera criar bots na hora (e dá a insígnia Dev). Só se o servidor tiver o GitHub. */
+function GithubShortcut() {
+  const [configured, setConfigured] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api<{ providers: string[] }>('/auth/oauth/providers').then(
+      (r) => alive && setConfigured(r.providers.includes('github')),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!configured) return null;
+  const connect = async () => {
+    setBusy(true);
+    try {
+      await startOAuth('github', 'link');
+      // No app desktop a página fica: o navegador abre e o app espera a volta.
+      if (useOAuth.getState().waiting) setBusy(false);
+    } catch (err) {
+      toast(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="bot-access-github">
+      <p>
+        Tem conta no GitHub? Conecte ela ao Concord e a criação de bots libera na hora, sem esperar a aprovação. Você ganha
+        também a insígnia <strong>Dev</strong>. Desconectar depois tira as duas coisas (os bots que você já criou continuam).
+      </p>
+      <button type="button" className="btn" disabled={busy} onClick={() => void connect()}>
+        {busy ? <LoaderCircle size={16} className="spin" /> : <OAuthIcon provider="github" size={16} />} Conectar o GitHub
+      </button>
+    </div>
+  );
+}
 
 export function BotAccessRequest({ access }: { access: BotAccess }) {
   const [reason, setReason] = useState('');
@@ -37,6 +79,7 @@ export function BotAccessRequest({ access }: { access: BotAccess }) {
           criação do bot, com o token e o guia de como ligá-lo. Você recebe um aviso.
         </p>
         {access.reason && <blockquote className="bot-access-reason">{access.reason}</blockquote>}
+        <GithubShortcut />
       </div>
     );
   }
@@ -69,6 +112,7 @@ export function BotAccessRequest({ access }: { access: BotAccess }) {
         Para criar bots no Concord, a administração precisa liberar a sua conta. Conte para que é o bot. Quando o pedido for
         aprovado, você cria o bot aqui, recebe o token dele e um guia de como fazer e ligar o bot.
       </p>
+      {access.status === 'none' && <GithubShortcut />}
       {access.status === 'denied' && (
         <p className="form-error">
           Seu último pedido foi recusado{access.decidedAt ? ` em ${day(access.decidedAt)}` : ''}. Você pode pedir de novo,
@@ -257,8 +301,8 @@ export function AdminBotRequestsPanel() {
                 <div>
                   <strong>{r.user.displayName}</strong> <span className="dim small">@{r.user.username}</span>
                   <p className="small dim">
-                    <span className={cls('bot-access-status', r.status)}>{STATUS_LABEL[r.status]}</span> · pediu em{' '}
-                    {day(r.requestedAt)}
+                    <span className={cls('bot-access-status', r.status)}>{STATUS_LABEL[r.status]}</span>
+                    {r.via === 'github' ? ` pelo GitHub em ${day(r.decidedAt)}` : <> · pediu em {day(r.requestedAt)}</>}
                     {r.bots ? ` · ${r.bots === 1 ? '1 bot' : `${r.bots} bots`}` : ''}
                   </p>
                 </div>

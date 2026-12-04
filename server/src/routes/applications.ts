@@ -112,7 +112,7 @@ applicationsRouter.get('/applications', async (req, res) => {
 applicationsRouter.post('/applications', async (req, res) => {
   const me = currentUserId(req);
   if (!(await canCreateBots(me))) {
-    throw new HttpError(403, 'Para criar bots, peça autorização em "Meus bots" e espere a administração liberar.');
+    throw new HttpError(403, 'Para criar bots, conecte o GitHub ou peça autorização em "Meus bots" e espere a administração liberar.');
   }
   const body = parse(z.object({ name: appName, description: appDescription.optional() }), req.body);
   const count = await q.one<{ n: number }>(

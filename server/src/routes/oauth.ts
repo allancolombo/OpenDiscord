@@ -22,7 +22,9 @@ import { currentUserId, HttpError, param, parse } from '../http.js';
 import { detectImage, storeImage } from '../media.js';
 import { getUser } from '../repo.js';
 import { isReservedUsername } from '../superadmin.js';
+import { announce } from '../badges.js';
 import { AVATAR_COLORS, limiter, selfView } from './auth.js';
+import { dropBotsViaGithub, grantBotsViaGithub } from './botAccess.js';
 
 export const oauthRouter = Router();
 
@@ -477,6 +479,8 @@ oauthRouter.post('/finish', async (req, res) => {
     if (owner) email = null;
   }
   const userId = await createUser(identity, email);
+  // Conta criada pelo GitHub já nasce podendo criar bots (e com a insígnia Dev).
+  if (identity.provider === 'github') await grantBotsViaGithub(userId);
   res.status(201).json({ token: await createSession(userId, req), user: selfView((await getUser(userId))!), created: true });
 });
 
@@ -504,6 +508,11 @@ async function link(me: string, identity: Identity & { provider: OAuthProviderId
         throw new HttpError(409, `Sua conta já tem outra conta do ${name} conectada. Desconecte a atual antes.`);
       }
       throw err;
+    }
+    // GitHub conectado: libera criar bots na hora e dá a insígnia Dev (vale enquanto estiver conectado).
+    if (identity.provider === 'github') {
+      await grantBotsViaGithub(me);
+      announce(me, [{ id: 'dev', tier: 1 }]);
     }
   }
   return { provider: identity.provider, label: identity.label };
@@ -620,5 +629,7 @@ oauthRouter.delete('/accounts/:provider', requireAuth, async (req, res) => {
   }
   const n = await q.run('DELETE FROM oauth_accounts WHERE user_id = $1 AND provider = $2', me, id);
   if (!n) throw new HttpError(404, 'Essa conta não está conectada.');
+  // Sem o GitHub, sai a insígnia Dev e a liberação de bots que veio dele.
+  if (id === 'github') await dropBotsViaGithub(me);
   res.status(204).end();
 });

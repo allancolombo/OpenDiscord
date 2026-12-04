@@ -265,7 +265,7 @@ authRouter.post('/account/delete', requireAuth, async (req, res) => {
   await tx(async (t) => {
     await t.run(
       `UPDATE users SET username = $2, display_name = 'Conta excluída', password_hash = '!', email = NULL, email_verified = FALSE,
-              avatar_color = '#747f8d', avatar_id = NULL, banner_id = NULL, banner_color = NULL, bio = '', pronouns = '',
+              avatar_color = '#747f8d', avatar_id = NULL, banner_id = NULL, banner_color = NULL, profile_bg_id = NULL, bio = '', pronouns = '',
               cs_text = NULL, cs_emoji = NULL, cs_expires = NULL, disabled_at = NULL, deleted_at = $3
         WHERE id = $1`,
       me,
@@ -274,6 +274,7 @@ authRouter.post('/account/delete', requireAuth, async (req, res) => {
     );
     await deleteMedia(t, user.avatar_id ?? null);
     await deleteMedia(t, user.banner_id ?? null);
+    await deleteMedia(t, user.profile_bg_id ?? null);
     // A6: o Google/GitHub fica livre para criar ou conectar outra conta.
     await t.run('DELETE FROM oauth_accounts WHERE user_id = $1', me);
   });

@@ -9454,6 +9454,10 @@ img.emoji-footer-big.custom {
 .member-profile.turbo > .profile-banner {
   box-shadow: inset 0 -2px 0 var(--turbo-c);
 }
+/* Sobre a foto do tema o banner é transparente: a linha cortaria a foto no meio. */
+.member-profile.turbo > .profile-banner.see-through {
+  box-shadow: none;
+}
 .turbo-chip {
   display: inline-flex;
   align-items: center;
@@ -9580,6 +9584,62 @@ img.emoji-footer-big.custom {
   --text: #15171c;
   --text-2: #3d424d;
   --border: rgba(0, 0, 0, 0.14);
+}
+/* A prévia do editor pinta o tema igual ao cartão de verdade (antes ficava numa cor só). */
+.member-profile.profile-preview.themed {
+  border-color: color-mix(in srgb, var(--pf-primary) 60%, #fff 15%);
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.45)),
+    linear-gradient(180deg, var(--pf-primary), var(--pf-accent));
+}
+.member-profile.profile-preview.themed.tone-light {
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.3)),
+    linear-gradient(180deg, var(--pf-primary), var(--pf-accent));
+}
+/*
+ * Foto do tema (Turbo): cobre o cartão inteiro, banner incluído (sem imagem de banner ele fica
+ * transparente). As cores do tema viram um véu: leve em cima, para a foto aparecer, e mais forte
+ * embaixo, onde fica o texto.
+ */
+.member-profile.themed.has-bg,
+.member-profile.profile-preview.themed.has-bg {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--pf-primary) 18%, transparent),
+      color-mix(in srgb, var(--pf-primary) 45%, transparent) 34%,
+      color-mix(in srgb, var(--pf-accent) 84%, transparent) 70%
+    ),
+    var(--pf-bg) center / cover no-repeat,
+    var(--pf-accent);
+}
+.member-profile.themed.tone-light.has-bg,
+.member-profile.profile-preview.themed.tone-light.has-bg {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--pf-primary) 22%, transparent),
+      color-mix(in srgb, var(--pf-primary) 55%, transparent) 34%,
+      color-mix(in srgb, var(--pf-accent) 88%, transparent) 70%
+    ),
+    var(--pf-bg) center / cover no-repeat,
+    var(--pf-accent);
+}
+/* Com a foto no fundo, o anel em volta da foto de perfil fica translúcido (não vira um recorte sólido). */
+.member-profile.has-bg .member-card > .avatar,
+.member-profile.has-bg .member-card > .deco > .avatar {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--pf-accent) 65%, transparent);
+}
+.pe-theme-photo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.pe-theme-photo .btn.locked {
+  opacity: 0.7;
 }
 .member-profile.profile-preview.loading {
   background: var(--bg-hover);
@@ -10122,6 +10182,8 @@ img.emoji-footer-big.custom {
 .bot-access p { margin: 0; }
 .bot-access textarea { width: 100%; min-width: 0; resize: vertical; border-radius: 8px; border: 1px solid transparent; background: var(--bg-rail); color: var(--text); font: inherit; padding: 10px 12px; outline: none; transition: border-color 0.15s; }
 .bot-access textarea:focus { border-color: var(--accent); }
+.bot-access-github { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border-radius: 8px; background: var(--bg-rail); }
+.bot-access-github .btn { display: inline-flex; align-items: center; gap: 8px; }
 .bot-access-reason { margin: 0; padding: 6px 10px; border-left: 3px solid var(--border); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bot-access-status { font-weight: 600; }
 .bot-access-status.pending { color: var(--warning, #f0b232); }

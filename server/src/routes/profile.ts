@@ -68,9 +68,14 @@ export const profileExtras = (u: UserRow) => ({
   createdAt: Number(u.created_at),
   // U9 (sem os itens que a pessoa não pode mais usar: perdeu o Turbo, o nível mudou)
   style: visibleStyle(styleOf(u.profile_style), u.id),
+  /** foto do tema (Turbo): sem o plano não aparece, mas fica guardada e volta com ele */
+  themeImageUrl: canUseTier('turbo', u.id) ? mediaUrl(u.profile_bg_id ?? null) : null,
   /** tem o Turbo: o cartão ganha a borda e o selo */
   turbo: hasTurbo(u.id),
 });
+
+/** Só para a dona do perfil: tem foto do tema guardada que não aparece por falta do Turbo. */
+const themeImageHidden = (u: UserRow) => !!u.profile_bg_id && !canUseTier('turbo', u.id);
 
 /** GIF no banner é do Turbo: sem o plano, o banner animado não aparece (fica guardado; volta com o Turbo). */
 async function bannerLocked(u: UserRow): Promise<boolean> {
@@ -102,6 +107,35 @@ profileRouter.put('/me/banner', rawAvatar, async (req, res) => {
     const mediaId = await storeImage(t, req.body, me);
     await t.run('UPDATE users SET banner_id = $2 WHERE id = $1', me, mediaId);
     await deleteMedia(t, old?.banner_id ?? null);
+    return (await t.one<UserRow>('SELECT * FROM users WHERE id = $1', me))!;
+  });
+  res.json({ ...toPublicUser(user), ...profileExtras(user) });
+});
+
+/** Foto do tema do perfil: fundo do cartão, por baixo das cores do tema. Só com o Turbo (GIF até 8 MB). */
+profileRouter.put('/me/profile-background', rawAvatar, async (req, res) => {
+  const me = currentUserId(req);
+  if (!canUseTier('turbo', me)) throw new HttpError(403, 'A foto do tema é exclusiva do Turbo.');
+  if (Buffer.isBuffer(req.body) && req.body.length > MAX_IMAGE_BYTES && detectImage(req.body) !== 'image/gif') {
+    throw new HttpError(413, 'Imagem grande demais (máximo de 2 MB; GIF até 8 MB).');
+  }
+  const user = await tx(async (t) => {
+    const old = await t.one<{ profile_bg_id: string | null }>('SELECT profile_bg_id FROM users WHERE id = $1 FOR UPDATE', me);
+    const mediaId = await storeImage(t, req.body, me);
+    await t.run('UPDATE users SET profile_bg_id = $2 WHERE id = $1', me, mediaId);
+    await deleteMedia(t, old?.profile_bg_id ?? null);
+    return (await t.one<UserRow>('SELECT * FROM users WHERE id = $1', me))!;
+  });
+  res.json({ ...toPublicUser(user), ...profileExtras(user) });
+});
+
+/** Tirar a foto do tema (funciona mesmo sem o Turbo, para quem quer apagar a que ficou guardada). */
+profileRouter.delete('/me/profile-background', async (req, res) => {
+  const me = currentUserId(req);
+  const user = await tx(async (t) => {
+    const old = await t.one<{ profile_bg_id: string | null }>('SELECT profile_bg_id FROM users WHERE id = $1 FOR UPDATE', me);
+    await t.run('UPDATE users SET profile_bg_id = NULL WHERE id = $1', me);
+    await deleteMedia(t, old?.profile_bg_id ?? null);
     return (await t.one<UserRow>('SELECT * FROM users WHERE id = $1', me))!;
   });
   res.json({ ...toPublicUser(user), ...profileExtras(user) });
@@ -204,6 +238,7 @@ profileRouter.get('/users/:id/profile', async (req, res) => {
     user: toPublicUser(user),
     ...profileExtras(user),
     ...(hideBanner ? { bannerUrl: null, ...(id === me ? { bannerHidden: true } : {}) } : {}),
+    ...(id === me && themeImageHidden(user) ? { themeImageHidden: true } : {}),
     badges,
     steam: await steamSummary(id, id === me).catch(() => null),
     // Só no próprio perfil: progresso também das insígnias que ainda não tem.
