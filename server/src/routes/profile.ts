@@ -11,7 +11,8 @@ import { gameHistory } from '../games.js';
 import { isSuperadmin } from '../superadmin.js';
 import { announce, evaluateBadges, myProgress, userBadges } from '../badges.js';
 import { eventProgress } from '../badgeEvents.js';
-import { profileStyleSchema, styleOf } from '../profileStyle.js';
+import { profileStyleSchema, styleOf, styleViolation, visibleStyle } from '../profileStyle.js';
+import { canUseTier, hasTurbo } from '../turbo.js';
 
 export const profileRouter = Router();
 
@@ -64,14 +65,25 @@ export const profileExtras = (u: UserRow) => ({
   bannerColor: u.banner_color,
   bannerUrl: mediaUrl(u.banner_id),
   createdAt: Number(u.created_at),
-  // U9
-  style: styleOf(u.profile_style),
+  // U9 (sem os itens que a pessoa não pode mais usar: perdeu o Turbo, o nível mudou)
+  style: visibleStyle(styleOf(u.profile_style), u.id),
+  /** tem o Turbo: o cartão ganha a borda e o selo */
+  turbo: hasTurbo(u.id),
 });
+
+/** GIF no banner é do Turbo: sem o plano, o banner animado não aparece (fica guardado; volta com o Turbo). */
+async function bannerLocked(u: UserRow): Promise<boolean> {
+  if (!u.banner_id || canUseTier('turbo', u.id)) return false;
+  const media = await q.one<{ mime: string }>('SELECT mime FROM media WHERE id = $1', u.banner_id);
+  return media?.mime === 'image/gif';
+}
 
 /** U9: tema, decoração da foto, efeito, estilo do nome e insígnias ocultas (troca tudo de uma vez). */
 profileRouter.put('/me/profile-style', async (req, res) => {
   const me = currentUserId(req);
   const style = parse(profileStyleSchema, req.body ?? {});
+  const denied = styleViolation(style, me);
+  if (denied) throw new HttpError(403, denied);
   await q.run('UPDATE users SET profile_style = $2 WHERE id = $1', me, JSON.stringify(style));
   res.json(style);
 });
@@ -81,7 +93,9 @@ profileRouter.put('/me/banner', rawAvatar, async (req, res) => {
   const user = await tx(async (t) => {
     const old = await t.one<{ banner_id: string | null }>('SELECT banner_id FROM users WHERE id = $1 FOR UPDATE', me);
     // GIF animado pode ir até 8 MB (como a foto de perfil); o resto continua no limite normal.
-    if (Buffer.isBuffer(req.body) && detectImage(req.body) !== 'image/gif' && req.body.length > MAX_IMAGE_BYTES) {
+    const gif = Buffer.isBuffer(req.body) && detectImage(req.body) === 'image/gif';
+    if (gif && !canUseTier('turbo', me)) throw new HttpError(403, 'GIF animado no banner é exclusivo do Turbo.');
+    if (Buffer.isBuffer(req.body) && !gif && req.body.length > MAX_IMAGE_BYTES) {
       throw new HttpError(413, 'Imagem grande demais.');
     }
     const mediaId = await storeImage(t, req.body, me);
@@ -180,9 +194,11 @@ profileRouter.get('/users/:id/profile', async (req, res) => {
   const style = styleOf(user.profile_style);
   announce(id, await evaluateBadges(id));
   const badges = await userBadges(id, style.hiddenBadges, id === me);
+  const hideBanner = await bannerLocked(user);
   res.json({
     user: toPublicUser(user),
     ...profileExtras(user),
+    ...(hideBanner ? { bannerUrl: null, ...(id === me ? { bannerHidden: true } : {}) } : {}),
     badges,
     // Só no próprio perfil: progresso também das insígnias que ainda não tem.
     ...(id === me ? { progress: await myProgress(id), eventProgress: eventProgress(id) } : {}),

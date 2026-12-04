@@ -8892,9 +8892,11 @@ img.emoji-footer-big.custom {
   display: inline-grid;
   place-items: center;
   flex: none;
+  /* Camadas só entre elas: foto embaixo, moldura (anel, órbita ou imagem) por cima e a bolinha de status no topo */
+  isolation: isolate;
 }
-.deco > .avatar {
-  z-index: 1;
+.deco > .avatar > .avatar-status {
+  z-index: 4;
 }
 .deco-ring {
   position: absolute;
@@ -8989,8 +8991,67 @@ img.emoji-footer-big.custom {
   box-shadow: 0 0 8px 3px #8fb3ff;
 }
 
+/* Decorações do Turbo */
+.deco-relampago .deco-ring {
+  background: conic-gradient(from var(--deco-angle), #fff8c4, #ffd000 18%, #4dc9ff 34%, #fff8c4 50%, #ffd000 68%, #4dc9ff 84%, #fff8c4);
+  animation: deco-spin 1.8s linear infinite, deco-zap 2.6s steps(1) infinite;
+}
+@keyframes deco-zap {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 4px rgba(255, 208, 0, 0.8));
+  }
+  8% {
+    filter: drop-shadow(0 0 10px rgba(77, 201, 255, 1)) brightness(1.5);
+  }
+  12% {
+    filter: drop-shadow(0 0 3px rgba(255, 208, 0, 0.6));
+  }
+  55% {
+    filter: drop-shadow(0 0 9px rgba(255, 240, 150, 1)) brightness(1.35);
+  }
+  59% {
+    filter: drop-shadow(0 0 4px rgba(255, 208, 0, 0.8));
+  }
+}
+.deco-relampago .deco-orbit {
+  animation-duration: 1.4s;
+}
+.deco-relampago .deco-orbit > i {
+  background: #fffbe0;
+  box-shadow: 0 0 6px 3px #ffd000, 0 0 14px 5px rgba(77, 201, 255, 0.7);
+}
+.deco-prisma .deco-ring {
+  background: conic-gradient(from var(--deco-angle), #ff4d6d, #ffb703, #f4ff52, #3bf0a0, #3ad7ff, #7c5cff, #ff4df0, #ff4d6d);
+  animation: deco-spin 3s linear infinite, deco-prism 6s linear infinite;
+}
+@keyframes deco-prism {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 5px rgba(255, 77, 109, 0.75));
+  }
+  33% {
+    filter: drop-shadow(0 0 5px rgba(59, 240, 160, 0.75));
+  }
+  66% {
+    filter: drop-shadow(0 0 5px rgba(124, 92, 255, 0.85));
+  }
+}
+.deco-cometa .deco-ring {
+  background: conic-gradient(from var(--deco-angle), transparent 0 52%, rgba(143, 179, 255, 0.12) 62%, rgba(143, 179, 255, 0.55) 85%, #dfe8ff 97%, #fff 100%);
+  filter: drop-shadow(0 0 6px rgba(143, 179, 255, 0.9));
+  animation: deco-spin 2.2s linear infinite;
+}
+
 /* ---------- U9: efeitos do cartão ---------- */
 
+/*
+ * Cada partícula é um <i>. O movimento usa só transform e opacity (roda na GPU, sem recalcular o
+ * layout a cada quadro). Nas que caem ou sobem, o <i> é uma coluna da altura do cartão que desliza
+ * (translateY em % da própria altura = altura do cartão) e o desenho fica no ::before, que balança
+ * num ritmo próprio: os dois movimentos somados dão a curva solta, e cada partícula tem velocidade,
+ * tamanho e lado diferentes.
+ */
 .pf-effect {
   position: absolute;
   inset: 0;
@@ -9003,6 +9064,61 @@ img.emoji-footer-big.custom {
   position: absolute;
   display: block;
 }
+.pf-effect > i::before {
+  content: '';
+  position: absolute;
+}
+
+/* Balanço de um lado para o outro (o ::before), usado por várias */
+@keyframes pf-sway {
+  from {
+    translate: calc(var(--amp) * var(--sway) * -1) 0;
+  }
+  to {
+    translate: calc(var(--amp) * var(--sway)) 0;
+  }
+}
+
+/* Cai (neve, confete, pétalas): a coluna desce do topo até passar da borda de baixo */
+.pf-neve > i,
+.pf-confete > i,
+.pf-petalas > i {
+  left: var(--x);
+  top: 0;
+  width: 0;
+  height: 100%;
+  will-change: transform;
+  animation: pf-fall var(--fall) linear var(--delay) infinite;
+}
+.pf-neve > i::before,
+.pf-confete > i::before,
+.pf-petalas > i::before {
+  bottom: 100%;
+  left: 0;
+}
+@keyframes pf-fall {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(100% + 26px));
+  }
+}
+/* Sobe (bolhas, faíscas): a coluna sai de baixo */
+.pf-bolhas > i,
+.pf-faiscas > i {
+  left: var(--x);
+  bottom: 0;
+  width: 0;
+  height: 100%;
+  will-change: transform;
+}
+.pf-bolhas > i::before,
+.pf-faiscas > i::before {
+  top: 100%;
+  left: 0;
+}
+
 .pf-estrelas > i {
   left: var(--x);
   top: var(--y);
@@ -9010,93 +9126,289 @@ img.emoji-footer-big.custom {
   height: calc(3px * var(--s));
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 0 6px 1px rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 6px 1px rgba(255, 255, 255, 0.7);
   opacity: 0;
-  animation: pf-twinkle var(--d) ease-in-out var(--delay) infinite;
+  animation: pf-twinkle calc(var(--d) * 1.3) ease-in-out var(--delay) infinite;
 }
 @keyframes pf-twinkle {
   0%,
   100% {
-    opacity: 0;
-    transform: scale(0.4);
+    opacity: 0.05;
+    transform: scale(0.5);
   }
-  50% {
+  45%,
+  55% {
     opacity: 0.95;
     transform: scale(1);
   }
 }
+
+/* Neve: as maiores caem mais rápido e mais nítidas (dá profundidade) */
 .pf-neve > i {
-  left: var(--x);
-  top: -8px;
+  --fall: calc(var(--d) + (1.6 - var(--s)) * 5s);
+}
+.pf-neve > i::before {
+  --amp: calc(12px * var(--s));
   width: calc(5px * var(--s));
   height: calc(5px * var(--s));
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.85);
-  animation: pf-snow calc(var(--d) * 1.6) linear var(--delay) infinite;
+  background: radial-gradient(circle, #fff 45%, rgba(255, 255, 255, 0.35) 70%, transparent 72%);
+  opacity: calc(0.3 + var(--s) * 0.45);
+  animation: pf-sway calc(var(--d) * 0.55 + 1s) ease-in-out var(--delay) infinite alternate;
 }
-@keyframes pf-snow {
-  to {
-    top: 102%;
-    transform: translateX(18px);
-  }
-}
+
 .pf-brilho > i {
   inset: 0;
-  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.16) 47%, rgba(255, 255, 255, 0.05) 55%, transparent 65%);
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.14) 47%, rgba(255, 255, 255, 0.05) 55%, transparent 65%);
   transform: translateX(-110%);
-  animation: pf-sweep 6s ease-in-out var(--delay) infinite;
+  animation: pf-sweep 7s cubic-bezier(0.45, 0, 0.25, 1) var(--delay) infinite;
 }
 @keyframes pf-sweep {
-  55%,
+  60%,
   100% {
     transform: translateX(110%);
   }
 }
+
+/* Bolhas: sobem acelerando de leve, balançam e somem lá em cima */
 .pf-bolhas > i {
-  left: var(--x);
-  bottom: -16px;
+  --rise: calc(var(--d) * 1.3 + 2s);
+  animation: pf-rise var(--rise) cubic-bezier(0.35, 0, 0.75, 1) var(--delay) infinite;
+}
+@keyframes pf-rise {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(-100% - 26px));
+  }
+}
+.pf-bolhas > i::before {
+  --amp: calc(7px * var(--s));
   width: calc(12px * var(--s));
   height: calc(12px * var(--s));
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.5);
-  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.35), transparent 60%);
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.4), transparent 60%);
   opacity: 0;
-  animation: pf-rise calc(var(--d) * 1.4) ease-in var(--delay) infinite;
+  animation:
+    pf-sway calc(var(--d) * 0.3 + 0.9s) ease-in-out var(--delay) infinite alternate,
+    pf-bubble var(--rise) ease-in-out var(--delay) infinite;
 }
-@keyframes pf-rise {
-  10% {
-    opacity: 0.9;
-  }
-  to {
-    bottom: 102%;
+@keyframes pf-bubble {
+  0% {
     opacity: 0;
-    transform: translateX(-12px);
+    transform: scale(0.5);
+  }
+  14% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  80% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.2);
   }
 }
+
+/* Vagalumes: andam numa curva (x e y em ritmos diferentes) e piscam devagar */
 .pf-vagalumes > i {
   left: var(--x);
   top: var(--y);
   width: 5px;
   height: 5px;
+  animation:
+    pf-drift-x calc(var(--d) * 0.9 + 2s) ease-in-out var(--delay) infinite alternate,
+    pf-drift-y calc(var(--d) * 1.3 + 3s) ease-in-out var(--delay) infinite alternate;
+}
+.pf-vagalumes > i::before {
+  inset: 0;
   border-radius: 50%;
   background: #efff9a;
-  box-shadow: 0 0 10px 3px rgba(214, 255, 110, 0.55);
-  animation: pf-firefly var(--d) ease-in-out var(--delay) infinite alternate;
+  box-shadow: 0 0 10px 3px rgba(214, 255, 110, 0.5);
+  animation: pf-glow calc(var(--d) * 0.5 + 1.2s) ease-in-out var(--delay) infinite alternate;
 }
-@keyframes pf-firefly {
+@keyframes pf-drift-x {
   from {
-    opacity: 0.15;
-  }
-  50% {
-    opacity: 1;
+    translate: calc(var(--sway) * -16px) 0;
   }
   to {
-    opacity: 0.3;
-    transform: translate(calc(14px * var(--s)), calc(-18px * var(--s)));
+    translate: calc(var(--sway) * 16px) 0;
   }
 }
+@keyframes pf-drift-y {
+  from {
+    transform: translateY(calc(10px * var(--s)));
+  }
+  to {
+    transform: translateY(calc(-20px * var(--s)));
+  }
+}
+@keyframes pf-glow {
+  from {
+    opacity: 0.1;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Efeitos do Turbo */
+
+/* Confete: cai girando e virando (o papel some de lado e volta), cada um num ritmo */
+.pf-confete > i {
+  --fall: calc(var(--d) * 0.9 + 2.6s);
+}
+.pf-confete > i::before {
+  --amp: calc(16px * var(--s));
+  width: calc(6px * var(--s));
+  height: calc(10px * var(--s));
+  border-radius: 1.5px;
+  background: linear-gradient(160deg, hsl(var(--h) 95% 72%), hsl(var(--h) 88% 56%));
+  opacity: 0.92;
+  animation:
+    pf-sway calc(var(--d) * 0.35 + 0.7s) ease-in-out var(--delay) infinite alternate,
+    pf-tumble calc(var(--d) * 0.25 + 0.9s) linear var(--delay) infinite;
+}
+@keyframes pf-tumble {
+  from {
+    transform: rotate(calc(var(--sway) * 20deg)) rotateX(0deg) rotateY(0deg);
+  }
+  to {
+    transform: rotate(calc(var(--sway) * 380deg)) rotateX(360deg) rotateY(180deg);
+  }
+}
+
+/* Pétalas: descem como folha, em pêndulo (inclina nas pontas e sobe um pouco) */
+.pf-petalas > i {
+  --fall: calc(var(--d) * 1.3 + 4s);
+}
+.pf-petalas > i::before {
+  --amp: calc(28px * var(--s));
+  --swing: calc(var(--d) * 0.6 + 1.3s);
+  width: calc(12px * var(--s));
+  height: calc(9px * var(--s));
+  border-radius: 90% 0 90% 0;
+  background: linear-gradient(135deg, #fff0f6, #ffa8cb 55%, #f472b6);
+  box-shadow: 0 0 4px rgba(255, 158, 196, 0.45);
+  opacity: 0.9;
+  animation:
+    pf-sway var(--swing) ease-in-out var(--delay) infinite alternate,
+    pf-tilt var(--swing) ease-in-out var(--delay) infinite alternate,
+    pf-bob calc(var(--swing) / 2) ease-in-out var(--delay) infinite alternate;
+}
+@keyframes pf-tilt {
+  from {
+    rotate: calc(var(--sway) * 40deg);
+  }
+  to {
+    rotate: calc(var(--sway) * -40deg);
+  }
+}
+@keyframes pf-bob {
+  from {
+    transform: translateY(-5px) rotateY(0deg);
+  }
+  to {
+    transform: translateY(5px) rotateY(55deg);
+  }
+}
+
+/* Aurora boreal: três véus que andam, ondulam e respiram em ritmos diferentes */
+.pf-boreal > i {
+  left: -30%;
+  top: calc(-16% + var(--i) * 8%);
+  width: 160%;
+  height: 42%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(80, 255, 190, 0.6), rgba(60, 200, 255, 0.3) 45%, transparent 70%);
+  filter: blur(12px);
+  mix-blend-mode: screen;
+  animation:
+    pf-aurora-x calc(9s + var(--i) * 3s) ease-in-out calc(var(--i) * -3s) infinite alternate,
+    pf-aurora-wave calc(6s + var(--i) * 2.2s) ease-in-out calc(var(--i) * -1.7s) infinite alternate,
+    pf-aurora-glow calc(5s + var(--i) * 1.6s) ease-in-out calc(var(--i) * -2.4s) infinite alternate;
+}
+.pf-boreal > i:nth-child(2) {
+  background: radial-gradient(ellipse at center, rgba(175, 120, 255, 0.55), rgba(255, 100, 210, 0.25) 50%, transparent 72%);
+}
+.pf-boreal > i:nth-child(3) {
+  background: radial-gradient(ellipse at center, rgba(100, 225, 255, 0.48), rgba(80, 255, 180, 0.22) 50%, transparent 72%);
+}
+@keyframes pf-aurora-x {
+  from {
+    translate: -14% 0;
+  }
+  to {
+    translate: 14% 0;
+  }
+}
+@keyframes pf-aurora-wave {
+  from {
+    transform: scaleY(0.75) skewX(-14deg);
+  }
+  to {
+    transform: scaleY(1.2) skewX(14deg);
+  }
+}
+@keyframes pf-aurora-glow {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Faíscas: brasas que sobem freando, balançam e apagam */
+.pf-faiscas > i {
+  --rise: calc(var(--d) * 0.6 + 1.6s);
+  animation: pf-ember var(--rise) cubic-bezier(0.2, 0.6, 0.4, 1) var(--delay) infinite;
+}
+@keyframes pf-ember {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-78%);
+  }
+}
+.pf-faiscas > i::before {
+  --amp: calc(10px * var(--s));
+  width: calc(3.5px * var(--s));
+  height: calc(3.5px * var(--s));
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff6d6, #ffc061 60%, #ff8a1f);
+  box-shadow: 0 0 6px 2px rgba(255, 150, 40, 0.65);
+  opacity: 0;
+  animation:
+    pf-sway calc(var(--d) * 0.25 + 0.7s) ease-in-out var(--delay) infinite alternate,
+    pf-ember-fade var(--rise) ease-out var(--delay) infinite;
+}
+@keyframes pf-ember-fade {
+  0% {
+    opacity: 0;
+    transform: scale(1);
+  }
+  10% {
+    opacity: 1;
+  }
+  65% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pf-effect > i,
+  .pf-effect > i::before,
   .deco-ring,
   .deco-orbit,
   .badge-icon::after,
@@ -9106,13 +9418,65 @@ img.emoji-footer-big.custom {
     animation: none !important;
   }
   .pf-estrelas > i,
-  .pf-vagalumes > i {
+  .pf-vagalumes > i::before {
     opacity: 0.7;
   }
 }
 
 /* ---------- U9: cartão com tema, nome estilizado e prévia ---------- */
 
+/* Cartão de quem tem Turbo: borda com brilho que troca de cor e o selo ao lado do nome */
+@property --turbo-c {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ffd166;
+}
+@keyframes turbo-glow {
+  0%,
+  100% {
+    --turbo-c: #ffd166;
+  }
+  25% {
+    --turbo-c: #ff6b9a;
+  }
+  50% {
+    --turbo-c: #a78bfa;
+  }
+  75% {
+    --turbo-c: #22d3ee;
+  }
+}
+.member-profile.turbo {
+  border-color: var(--turbo-c) !important;
+  box-shadow: 0 0 0 1px var(--turbo-c), 0 0 26px color-mix(in srgb, var(--turbo-c) 40%, transparent), 0 12px 40px rgba(0, 0, 0, 0.45);
+  animation: turbo-glow 8s linear infinite;
+}
+.member-profile.turbo > .profile-banner {
+  box-shadow: inset 0 -2px 0 var(--turbo-c);
+}
+.turbo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 1px 7px 1px 5px;
+  border-radius: 999px;
+  vertical-align: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 16px;
+  text-transform: uppercase;
+  color: #1b1407;
+  background: linear-gradient(90deg, #ffd166, #ff9f43, #ff6b9a);
+  box-shadow: 0 0 10px rgba(255, 170, 80, 0.45);
+  -webkit-text-fill-color: #1b1407;
+}
+@media (prefers-reduced-motion: reduce) {
+  .member-profile.turbo {
+    animation: none;
+  }
+}
 .member-profile .member-card > .deco {
   margin-top: -48px;
 }
@@ -9125,6 +9489,44 @@ img.emoji-footer-big.custom {
 .styled-name.font-impacto {
   letter-spacing: 0.02em;
   font-weight: 400;
+}
+.styled-name.font-condensada,
+.pe-chip.font-condensada {
+  font-stretch: condensed;
+  font-weight: 600;
+}
+.styled-name.font-moderna {
+  letter-spacing: 0.01em;
+}
+.styled-name.font-gibi,
+.pe-chip.font-gibi {
+  font-weight: 700;
+}
+.styled-name.font-giz {
+  font-size: 1.06em;
+}
+/* Gabriola e as caligráficas do Mac têm letra pequena: aumenta para ficar do tamanho das outras */
+.styled-name.font-caligrafia,
+.pe-chip.font-caligrafia {
+  font-size: 1.32em;
+  font-weight: 400;
+  line-height: 1.05;
+}
+.styled-name.font-versalete,
+.pe-chip.font-versalete {
+  font-variant-caps: small-caps;
+  letter-spacing: 0.06em;
+}
+/* Letreiro: traço fino com brilho de néon (o filtro brilha também no degradê do nome) */
+.styled-name.font-letreiro {
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.6)) drop-shadow(0 0 7px rgba(110, 200, 255, 0.7));
+}
+.pe-chip.font-letreiro {
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 6px rgba(110, 200, 255, 0.85);
 }
 .member-profile.themed {
   --bg-main: color-mix(in srgb, var(--pf-primary) 70%, #000);
@@ -9553,7 +9955,7 @@ img.emoji-footer-big.custom {
 
 /* U9: itens enviados pelo superadmin */
 .deco.deco-custom { position: relative; display: inline-grid; place-items: center; width: var(--deco-size); height: var(--deco-size); }
-.deco.deco-custom > .deco-img { position: absolute; inset: calc(var(--deco-size) * -0.2); width: calc(var(--deco-size) * 1.4); height: calc(var(--deco-size) * 1.4); object-fit: contain; pointer-events: none; }
+.deco.deco-custom > .deco-img { position: absolute; z-index: 2; inset: calc(var(--deco-size) * -0.2); width: calc(var(--deco-size) * 1.4); height: calc(var(--deco-size) * 1.4); object-fit: contain; pointer-events: none; }
 .pf-effect.pf-custom > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .admin-items { margin-top: 24px; }
 .admin-item-new { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
@@ -9562,6 +9964,137 @@ img.emoji-footer-big.custom {
 .admin-item-preview { flex: 0 0 120px; display: grid; place-items: center; min-height: 48px; overflow: hidden; }
 .admin-item-swatch { display: inline-block; width: 56px; height: 28px; border-radius: 6px; border: 1px solid var(--border); }
 .admin-item-effect { max-width: 110px; max-height: 60px; border-radius: 6px; background: #0003; }
+
+/* Insígnias criadas pelo superadmin: com imagem, a própria imagem é o ícone (sem moldura). */
+.badge-icon.custom.image { clip-path: none; background: none; }
+.badge-icon.custom.image::before { display: none; }
+.badge-icon.custom.image > img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+/*
+ * Símbolo em SVG (catálogo de ícones ou desenhado): o formato do desenho, em branco, com a mesma sombra
+ * dos símbolos da lista. A sombra fica no de fora: no elemento com máscara ela seria cortada.
+ */
+.badge-icon > .badge-symbol {
+  position: relative;
+  z-index: 1;
+  display: block;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
+}
+.badge-symbol > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+  -webkit-mask: var(--badge-symbol) center / contain no-repeat;
+  mask: var(--badge-symbol) center / contain no-repeat;
+}
+.badge-credit {
+  max-width: 460px;
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--text-3, var(--text-2));
+  opacity: 0.8;
+}
+
+/* Painel do superadmin: Claude da própria máquina */
+.admin-claude { margin-top: 24px; }
+.admin-claude h3 { display: flex; align-items: center; gap: 6px; }
+.claude-link-status { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--bg-hover); color: var(--text-2); font-size: 13px; }
+.claude-link-status.on { color: var(--text); }
+.claude-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); }
+.claude-link-status.on .claude-dot, .claude-dot.on { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 25%, transparent); }
+.claude-setup, .claude-skill { margin: 0 0 12px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+.claude-setup > summary, .claude-skill > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+.claude-steps { margin: 10px 0 4px; padding-left: 20px; display: grid; gap: 12px; font-size: 13px; }
+.claude-steps .admin-item-new { margin: 6px 0 0; }
+.claude-steps .btn { margin-top: 6px; }
+.claude-secret { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.claude-secret code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--accent); font-family: var(--mono); font-size: 12px; }
+.claude-secret .field-note { flex-basis: 100%; margin: 0; color: var(--yellow); }
+.claude-cmd { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; }
+.claude-cmd pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.claude-tokens { margin-top: 10px; }
+.claude-tokens .admin-item-row { flex-wrap: wrap; }
+.claude-token-meta { flex: 1; min-width: 160px; font-size: 12px; }
+.claude-chat { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+.claude-empty { margin: 0; padding: 14px; font-size: 13px; }
+.claude-jobs { list-style: none; margin: 0; padding: 10px; display: grid; gap: 10px; max-height: 460px; overflow-y: auto; }
+.claude-job { border-radius: 8px; background: var(--bg-hover); padding: 10px 12px; display: grid; gap: 8px; }
+.claude-job.active { box-shadow: inset 3px 0 0 var(--accent); }
+.claude-ask-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.claude-ask-head .admin-status { margin-left: auto; }
+.claude-ask p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.claude-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.claude-file { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 6px; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border); }
+.claude-file .icon-btn { width: 18px; height: 18px; }
+.claude-out { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-left: 10px; border-left: 2px solid var(--border); font-size: 13px; }
+.claude-out > p { margin: 0; display: flex; align-items: center; gap: 6px; }
+.claude-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.claude-tool { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--text); }
+.claude-error { color: var(--red); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.claude-log { color: var(--text-3); font-style: italic; font-size: 12px; }
+.claude-result { display: grid; gap: 4px; }
+.claude-result > .dim { font-size: 11px; }
+.claude-job-actions { display: flex; justify-content: flex-end; }
+.claude-compose { border-top: 1px solid var(--border); padding: 10px; display: grid; gap: 8px; }
+.claude-thread { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.claude-input, .claude-skill-text { width: 100%; box-sizing: border-box; resize: vertical; background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: inherit; padding: 8px 10px; }
+.claude-input:focus, .claude-skill-text:focus { outline: none; border-color: var(--accent); }
+.claude-skill-text { font-family: var(--mono); font-size: 12px; margin: 6px 0 8px; }
+.claude-compose-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.claude-spacer { flex: 1; }
+
+/* Personalização: atalhos de pedido e o nível dos itens novos */
+.claude-link-status > span:nth-child(2) { flex: 1; }
+.claude-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.claude-presets .pe-chip { font-size: 13px; }
+.claude-tier { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.claude-tier select, .admin-tier { height: 28px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: inherit; font-size: 12px; padding: 0 6px; }
+.admin-tier.tier-turbo { border-color: color-mix(in srgb, var(--yellow) 60%, var(--border)); color: var(--yellow); }
+.admin-tier.tier-superadmin { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); color: var(--accent); }
+
+/* Configurações: título do grupo Admin no menu de abas */
+.settings-nav-heading { margin: 14px 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+
+/* Editor de perfil: selo do nível nos itens (Turbo / só administração) */
+.pe-tile, .pe-chip, .pe-swatch { position: relative; }
+.pe-tier { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; color: #1b1407; background: var(--yellow); box-shadow: 0 0 0 2px var(--bg-main); pointer-events: none; }
+.pe-tier.admin { background: var(--accent); color: #fff; }
+.pe-tier.locked { background: var(--bg-active); color: var(--yellow); }
+.pe-tile.locked .pe-tile-art, .pe-swatch.locked { opacity: 0.55; filter: saturate(0.7); }
+.pe-chip.locked { opacity: 0.6; }
+
+/* Configurações > Turbo */
+.turbo-panel { display: grid; gap: 14px; max-width: 560px; }
+.turbo-hero { display: flex; align-items: center; gap: 14px; padding: 18px; border-radius: 12px; background: linear-gradient(135deg, color-mix(in srgb, var(--yellow) 30%, var(--bg-input)), var(--bg-input) 70%); border: 1px solid color-mix(in srgb, var(--yellow) 35%, var(--border)); }
+.turbo-hero h3 { margin: 0 0 2px; font-size: 18px; }
+.turbo-hero p { margin: 0; color: var(--text-2); font-size: 13px; }
+.turbo-mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--yellow); color: #1b1407; flex: none; }
+.turbo-status { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 8px; background: var(--bg-hover); color: var(--text-2); font-size: 13px; }
+.turbo-status.on { color: var(--text); background: color-mix(in srgb, var(--yellow) 14%, var(--bg-hover)); }
+.turbo-status.on > svg { color: var(--yellow); }
+.turbo-status.admin > svg { color: var(--accent); }
+.turbo-perks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.turbo-perks li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--bg-input); font-size: 14px; }
+.turbo-perks li > svg { color: var(--yellow); flex: none; }
+.turbo-perks li > span:nth-child(2) { flex: 1; }
+.turbo-perks li > .dim { font-size: 12px; }
+.turbo-buy { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.turbo-sound { display: grid; gap: 10px; padding: 12px; border-radius: 8px; background: var(--bg-input); }
+.turbo-sound-head { display: flex; align-items: flex-start; gap: 10px; }
+.turbo-sound-head > svg { color: var(--yellow); flex: none; margin-top: 2px; }
+.turbo-sound-head > div { display: grid; gap: 2px; font-size: 14px; }
+.turbo-sound-head .dim { font-size: 12px; }
+.turbo-sound-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.turbo-sound-actions > .spacer { flex: 1; }
+.turbo-sound-new { display: grid; gap: 8px; }
+.turbo-buy .dim { font-size: 13px; }
+.admin-turbo .turbo-icon { color: var(--yellow); flex: none; }
+.turbo-days { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex-basis: 100%; font-size: 13px; }
+.turbo-days-input { display: inline-flex; align-items: center; gap: 6px; }
+.turbo-days-input input { width: 72px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font: inherit; }
+.turbo-days-input.off { opacity: 0.45; }
+.pe-locked-note { display: flex; align-items: center; gap: 5px; color: var(--yellow); }
+.pe-turbo-inline { color: var(--yellow); vertical-align: -1px; }
 
 /* B2: bots */
 .bot-badge {
@@ -9883,4 +10416,128 @@ img.emoji-footer-big.custom {
   .act-bar-btn span {
     display: none;
   }
+}
+
+/* ---------- Catálogo de ícones (Admin > Personalização) ---------- */
+.icon-catalog {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-input);
+}
+.icon-catalog-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.icon-catalog-head > .dim {
+  font-size: 12px;
+}
+.icon-catalog-head > .icon-btn {
+  margin-left: auto;
+}
+.icon-catalog-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-main);
+}
+.icon-catalog-search > input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+.icon-catalog-note,
+.icon-catalog-empty {
+  margin: 0;
+  font-size: 12px;
+}
+.icon-catalog-sets,
+.icon-catalog-suggest {
+  margin: 0;
+}
+.icon-catalog-suggest > .dim {
+  align-self: center;
+  font-size: 12px;
+}
+.icon-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.icon-catalog-item {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--bg-main);
+  color: var(--text);
+  cursor: pointer;
+}
+.icon-catalog-item:hover {
+  border-color: var(--border);
+  background: var(--bg-hover);
+}
+.icon-catalog-item.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.icon-catalog-item > span {
+  width: 26px;
+  height: 26px;
+  background: currentColor;
+  -webkit-mask: var(--ic) center / contain no-repeat;
+  mask: var(--ic) center / contain no-repeat;
+}
+.icon-catalog-picked {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.icon-catalog-info {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+.icon-catalog-info > strong {
+  font-size: 14px;
+  text-transform: capitalize;
+}
+.icon-catalog-colors {
+  display: flex;
+  gap: 12px;
+  margin-top: 4px;
+}
+.icon-catalog-colors > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.icon-catalog-colors input[type='color'] {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
 }

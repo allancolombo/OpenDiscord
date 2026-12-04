@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Bell, Check, Gamepad2, Headphones, Keyboard, LoaderCircle, Mic, Monitor, Play, Video, Volume2 } from 'lucide-react';
+import { Bell, Bot, Check, Gamepad2, Headphones, Keyboard, LoaderCircle, Mic, Monitor, Palette, Play, Video, Volume2, Zap } from 'lucide-react';
 import { playSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
 import { setDesktopNotifications, useNotify } from '../notify';
 import { toast, useApp, type VoiceSettingsTab } from '../state';
@@ -16,6 +16,8 @@ import { Logo } from './Logo';
 import { ShortcutsTable } from './QuickSwitcher';
 import { AdminGamesPanel } from './AdminGames';
 import { AdminProfileItemsPanel } from './AdminProfileItems';
+import { AdminClaudePanel, ClaudeRequests } from './AdminClaude';
+import { AdminTurboPanel, TurboPanel } from './Turbo';
 import { GamePicker } from './GamePicker';
 import { Modal } from './Modals';
 
@@ -23,7 +25,7 @@ import { Modal } from './Modals';
 // Voz, vídeo e sons
 // ---------------------------------------------------------------------------
 
-const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode }[] = [
+const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode; admin?: boolean }[] = [
   { id: 'voice', label: 'Voz', icon: <Mic size={16} /> },
   { id: 'video', label: 'Vídeo e tela', icon: <Video size={16} /> },
   { id: 'sounds', label: 'Sons', icon: <Volume2 size={16} /> },
@@ -31,31 +33,45 @@ const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode }[] = [
   { id: 'notifications', label: 'Notificações', icon: <Bell size={16} /> },
   // Só dentro do app para Windows.
   { id: 'desktop', label: 'App desktop', icon: <Monitor size={16} /> },
-  // Só para quem está em ADMIN_EMAILS no servidor.
-  { id: 'admin', label: 'Admin: jogos', icon: <Gamepad2 size={16} /> },
+  { id: 'turbo', label: 'Turbo', icon: <Zap size={16} /> },
+  // Grupo Admin: só superadmin (users.is_superadmin).
+  { id: 'admin', label: 'Games', icon: <Gamepad2 size={16} />, admin: true },
+  { id: 'adminTurbo', label: 'Turbo', icon: <Zap size={16} />, admin: true },
+  { id: 'adminClaude', label: 'Claude', icon: <Bot size={16} />, admin: true },
+  { id: 'adminItems', label: 'Personalização', icon: <Palette size={16} />, admin: true },
 ];
 
 export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: VoiceSettingsTab }) {
   const isAdmin = useApp((s) => s.isAdmin);
-  const tabs = VOICE_TABS.filter((t) => (t.id !== 'desktop' || isDesktopApp()) && (t.id !== 'admin' || isAdmin));
+  const tabs = VOICE_TABS.filter((t) => (t.id !== 'desktop' || isDesktopApp()) && (!t.admin || isAdmin));
   const [tab, setTab] = useState<VoiceSettingsTab>(tabs.some((t) => t.id === initialTab) ? initialTab : 'voice');
+  const tabButton = (t: (typeof VOICE_TABS)[number]) => (
+    <button
+      key={t.id}
+      type="button"
+      role="tab"
+      aria-selected={tab === t.id}
+      className={cls('settings-tab with-icon', tab === t.id && 'active')}
+      onClick={() => setTab(t.id)}
+    >
+      {t.icon}
+      {t.label}
+    </button>
+  );
+  const adminTabs = tabs.filter((t) => t.admin);
   return (
     <Modal title="Configurações" subtitle="As mudanças valem na hora, inclusive no meio da chamada." wide className="tabbed">
       <div className="settings-layout">
         <nav className="settings-nav" role="tablist" aria-label="Seções das configurações">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              className={cls('settings-tab with-icon', tab === t.id && 'active')}
-              onClick={() => setTab(t.id)}
-            >
-              {t.icon}
-              {t.label}
-            </button>
-          ))}
+          {tabs.filter((t) => !t.admin).map(tabButton)}
+          {adminTabs.length > 0 && (
+            <>
+              <div className="settings-nav-heading" role="presentation">
+                Admin
+              </div>
+              {adminTabs.map(tabButton)}
+            </>
+          )}
         </nav>
         <div className="settings-body" role="tabpanel">
           {tab === 'voice' && (
@@ -80,9 +96,13 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
               <GamePicker />
             </>
           )}
-          {tab === 'admin' && isAdmin && (
+          {tab === 'turbo' && <TurboPanel />}
+          {tab === 'admin' && isAdmin && <AdminGamesPanel />}
+          {tab === 'adminTurbo' && isAdmin && <AdminTurboPanel />}
+          {tab === 'adminClaude' && isAdmin && <AdminClaudePanel onOpenRequests={() => setTab('adminItems')} />}
+          {tab === 'adminItems' && isAdmin && (
             <>
-              <AdminGamesPanel />
+              <ClaudeRequests onSetup={() => setTab('adminClaude')} />
               <AdminProfileItemsPanel />
             </>
           )}

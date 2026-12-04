@@ -996,4 +996,127 @@ CREATE TABLE notification_prefs (
       CREATE INDEX profile_items_kind_idx ON profile_items (kind, position);
     `,
   },
+  {
+    version: 56,
+    name: 'conector do Claude local e insígnias criadas pelo superadmin',
+    sql: `
+      -- Token do script que liga o painel ao Claude local do superadmin (o banco guarda só o hash).
+      CREATE TABLE claude_tokens (
+        id           TEXT PRIMARY KEY,
+        user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name         TEXT NOT NULL,
+        token_hash   TEXT NOT NULL UNIQUE,
+        last4        TEXT NOT NULL,
+        created_at   BIGINT NOT NULL,
+        last_used_at BIGINT,
+        revoked_at   BIGINT
+      );
+      CREATE INDEX claude_tokens_user_idx ON claude_tokens (user_id);
+      -- Pedidos feitos no painel. O script pega (running), manda a saída do Claude (output) e fecha.
+      -- thread_id junta os pedidos de uma conversa (o primeiro é o próprio id); session_id é a
+      -- sessão do Claude Code, para continuar a conversa com --resume.
+      CREATE TABLE claude_jobs (
+        id          TEXT PRIMARY KEY,
+        user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        thread_id   TEXT NOT NULL,
+        prompt      TEXT NOT NULL,
+        files       JSONB NOT NULL DEFAULT '[]'::jsonb,
+        status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'done', 'error', 'canceled')),
+        token_id    TEXT REFERENCES claude_tokens(id) ON DELETE SET NULL,
+        session_id  TEXT,
+        output      JSONB NOT NULL DEFAULT '[]'::jsonb,
+        error       TEXT,
+        created_at  BIGINT NOT NULL,
+        started_at  BIGINT,
+        seen_at     BIGINT,
+        finished_at BIGINT
+      );
+      CREATE INDEX claude_jobs_user_idx ON claude_jobs (user_id, created_at DESC);
+      CREATE INDEX claude_jobs_pending_idx ON claude_jobs (user_id, created_at) WHERE status = 'pending';
+      -- Arquivos anexados ao pedido (fonte ou imagem); as ferramentas copiam para media ao usar.
+      CREATE TABLE claude_files (
+        id         TEXT PRIMARY KEY,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name       TEXT NOT NULL,
+        mime       TEXT NOT NULL,
+        size       INT NOT NULL,
+        data       BYTEA NOT NULL,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX claude_files_user_idx ON claude_files (user_id, created_at DESC);
+      -- Insígnias criadas pelo superadmin (dadas à mão). id "c_<nome>"; o ícone é uma imagem
+      -- (media_id) ou um símbolo da lista fixa do app (glyph) com duas cores.
+      CREATE TABLE custom_badges (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        description TEXT NOT NULL,
+        how         TEXT NOT NULL,
+        glyph       TEXT,
+        color1      TEXT NOT NULL,
+        color2      TEXT NOT NULL,
+        media_id    TEXT REFERENCES media(id) ON DELETE SET NULL,
+        enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+        position    INT NOT NULL DEFAULT 0,
+        created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at  BIGINT NOT NULL
+      );
+    `,
+  },
+  {
+    version: 57,
+    name: 'níveis dos itens de personalização e Turbo',
+    sql: `
+      -- Nível de cada item: normal (todo mundo), turbo (só quem tem Turbo usa; os outros veem bloqueado)
+      -- e superadmin (só a administração vê e usa).
+      ALTER TABLE profile_items ADD COLUMN tier TEXT NOT NULL DEFAULT 'normal' CHECK (tier IN ('normal', 'turbo', 'superadmin'));
+      -- Turbo: a assinatura ainda não abriu; por enquanto só a administração dá.
+      CREATE TABLE turbo_members (
+        user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        granted_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+        note       TEXT,
+        granted_at BIGINT NOT NULL
+      );
+    `,
+  },
+  {
+    version: 58,
+    name: 'período de resgate automático das insígnias criadas',
+    sql: `
+      -- Dentro do período (fim exclusivo), quem entra no Concord ganha a insígnia sozinho.
+      ALTER TABLE custom_badges ADD COLUMN claim_start BIGINT;
+      ALTER TABLE custom_badges ADD COLUMN claim_end BIGINT;
+      ALTER TABLE custom_badges ADD CONSTRAINT custom_badges_claim CHECK (
+        (claim_start IS NULL AND claim_end IS NULL) OR (claim_start IS NOT NULL AND claim_end IS NOT NULL AND claim_end > claim_start)
+      );
+    `,
+  },
+  {
+    version: 59,
+    name: 'símbolo em SVG e crédito do ícone nas insígnias criadas',
+    sql: `
+      -- Símbolo em SVG (do catálogo de ícones ou desenhado): o app pinta de branco por cima das duas cores.
+      ALTER TABLE custom_badges ADD COLUMN symbol_media_id TEXT REFERENCES media(id) ON DELETE SET NULL;
+      -- De onde veio ("game-icons:dragon-head"), se veio do catálogo.
+      ALTER TABLE custom_badges ADD COLUMN symbol_ref TEXT;
+      -- Crédito que a licença do ícone pede (aparece na tela da insígnia).
+      ALTER TABLE custom_badges ADD COLUMN credit TEXT;
+    `,
+  },
+  {
+    version: 60,
+    name: 'som de entrada na chamada de quem tem Turbo',
+    sql: `
+      -- Som próprio (WAV de até 2 s) que toca para a sala quando a pessoa com Turbo entra na
+      -- chamada; vazio = o espirro do turbo padrão. Fica guardado se o Turbo acabar.
+      ALTER TABLE users ADD COLUMN turbo_sound_media_id TEXT REFERENCES media(id) ON DELETE SET NULL;
+    `,
+  },
+  {
+    version: 61,
+    name: 'prazo do Turbo dado pela administração',
+    sql: `
+      -- Até quando vale o Turbo (null: sem prazo). Vencido, o laço de cada minuto tira sozinho.
+      ALTER TABLE turbo_members ADD COLUMN expires_at BIGINT;
+    `,
+  },
 ];

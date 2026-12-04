@@ -317,6 +317,10 @@ export interface UserProfile {
   createdAt: number;
   /** U9 */
   style: ProfileStyle;
+  /** tem o Concord Turbo: o cartão ganha a borda e o selo */
+  turbo?: boolean;
+  /** só no próprio perfil: o banner é GIF e não aparece porque GIF no banner é do Turbo */
+  bannerHidden?: boolean;
   /** U8: as ocultas só vêm no próprio perfil (com hidden: true) */
   badges: UserBadge[];
   /** U8: só no próprio perfil, valores atuais (ms; Colecionador em quantidade) também das insígnias que ainda não tem */
@@ -374,6 +378,11 @@ export interface BadgeDef {
   grantable?: boolean;
   /** U10: a data (chave e ano), a janela em ms (fim exclusivo) e a regra */
   event?: { key: string; year: number; first: boolean; start: number; end: number; rule: EventRule };
+  /** criada pelo superadmin ("c_..."): símbolo da lista fixa ou imagem, e as duas cores */
+  /** criadas pelo superadmin: imagem, senão símbolo em SVG (pintado de branco), senão símbolo da lista */
+  icon?: { glyph: string | null; colors: [string, string]; image: string | null; symbol?: string | null; credit?: string | null };
+  /** criada com período de resgate: quem entra no Concord nele ganha sozinho (fim exclusivo) */
+  claim?: { start: number; end: number };
 }
 
 export interface BadgeCatalog {

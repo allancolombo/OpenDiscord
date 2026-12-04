@@ -13,7 +13,19 @@ export const DM_SERVER = '@me';
 export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit' | 'insights' | 'webhooks';
 
 /** Abas das configurações de voz, vídeo, sons e notificações. */
-export type VoiceSettingsTab = 'voice' | 'video' | 'sounds' | 'shortcuts' | 'notifications' | 'desktop' | 'admin';
+export type VoiceSettingsTab =
+  | 'voice'
+  | 'video'
+  | 'sounds'
+  | 'shortcuts'
+  | 'notifications'
+  | 'desktop'
+  | 'turbo'
+  /** grupo Admin (só superadmin): jogos, Turbo, Claude e personalização */
+  | 'admin'
+  | 'adminTurbo'
+  | 'adminClaude'
+  | 'adminItems';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }

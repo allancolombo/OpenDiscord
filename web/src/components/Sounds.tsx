@@ -395,7 +395,7 @@ function SoundForm({
  * início/fim, arrastar o meio move a janela, clicar fora leva a janela até ali.
  * A janela nunca passa da duração máxima do servidor.
  */
-function SoundTrimmer({
+export function SoundTrimmer({
   buffer,
   maxSec,
   range,

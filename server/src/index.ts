@@ -21,6 +21,12 @@ import { invitesRouter } from './routes/invites.js';
 import { inboxRouter } from './routes/inbox.js';
 import { profileRouter } from './routes/profile.js';
 import { loadProfileItems } from './profileItems.js';
+import { loadCustomBadges } from './customBadges.js';
+import { startClaudeLink } from './claudeLink.js';
+import { claudeAdminRouter, claudeLinkRouter, mcpRouter } from './routes/claude.js';
+import { turboRouter } from './routes/turbo.js';
+import { loadTurbo, startTurbo } from './turbo.js';
+import { clearLockedStyle } from './profileStyle.js';
 import { rolesRouter } from './routes/roles.js';
 import { readsRouter } from './routes/reads.js';
 import { auditRouter } from './routes/audit.js';
@@ -47,6 +53,9 @@ await initJwtSecret();
 await loadBots();
 await loadGames();
 await loadProfileItems();
+await loadCustomBadges();
+await loadTurbo();
+startTurbo(clearLockedStyle);
 loadBuiltinGames();
 onGameLookupChange((exe) => void rt.gameChanged(exe).catch(() => undefined));
 void lookupPending();
@@ -54,6 +63,7 @@ await closeStaleSessions();
 await refreshSuperadmins();
 startSuperadmins();
 startBadges();
+startClaudeLink();
 await ensureUploadsDir();
 void importDiskAttachments().catch((err) => console.error("[anexos] falha ao levar arquivos para o banco", err));
 
@@ -64,6 +74,8 @@ setInterval(runSweep, 60 * 60 * 1000).unref();
 
 const app = express();
 app.disable('x-powered-by');
+// O conector do Claude manda SVGs desenhados (até 512 KB) dentro do JSON da ferramenta.
+app.use('/api/mcp', express.json({ limit: '1mb' }));
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', async (_req, res) => {
@@ -80,7 +92,10 @@ app.use('/api/auth/oauth', oauthRouter);
 app.use('/api/auth', authRouter);
 app.use('/api', webhookPublicRouter);
 app.use('/api', downloadRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, activitiesRouter);
+// Conector do Claude local do superadmin: o script e o MCP usam o token do conector, não o login.
+app.use('/api/claude-link', claudeLinkRouter);
+app.use('/api/mcp', mcpRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, activitiesRouter, claudeAdminRouter, turboRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

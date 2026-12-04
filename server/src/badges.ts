@@ -7,11 +7,14 @@
  * ("natal-2026"), e o Colecionador de Datas sobe de nível conforme a pessoa junta essas.
  *
  * O catálogo daqui é a única fonte: o app recebe nomes, descrições e limites por GET /badges.
+ * As criadas pelo superadmin (pelo painel ou pelo Claude) vêm de customBadges.ts.
  */
 import { randomInt } from 'node:crypto';
 import type { EventRule } from './badgeCalendar.js';
 import { catalogEditions, checkEvents, eventEdition, eventNow } from './badgeEvents.js';
 import { isBot } from './bots.js';
+import { checkClaimBadges, customBadgeDef, customBadgeDefs } from './customBadges.js';
+import { turboCount, turboSince } from './turbo.js';
 import { BADGE_STAR_ONE_IN, BETA_ENDS_AT } from './config.js';
 import { q } from './db.js';
 import * as rt from './realtime.js';
@@ -41,6 +44,10 @@ export interface BadgeDef {
   grantable?: boolean;
   /** event: a data, a janela (ms, fim exclusivo) e a regra */
   event?: { key: string; year: number; first: boolean; start: number; end: number; rule: EventRule };
+  /** criada pelo superadmin (customBadges.ts): símbolo da lista fixa ou imagem, e as duas cores */
+  icon?: { glyph: string | null; colors: [string, string]; image: string | null; symbol?: string | null; credit?: string | null };
+  /** criada com período de resgate: quem entra no Concord nele ganha sozinho (fim exclusivo) */
+  claim?: { start: number; end: number };
 }
 
 const hours = (...h: number[]) => h.map((x) => x * HOUR);
@@ -115,6 +122,13 @@ export const BADGES: BadgeDef[] = [
     kind: 'special',
     how: 'Ninguém dá esta insígnia. A cada minuto conectado, o servidor sorteia com chance de 0,0000001% (1 em 1 bilhão).',
   },
+  {
+    id: 'turbo',
+    name: 'Turbo',
+    description: 'Tem o Concord Turbo.',
+    kind: 'special',
+    how: 'Fica no perfil enquanto a pessoa tiver o Concord Turbo (Configurações > Turbo). Sai quando o Turbo acaba.',
+  },
 ];
 
 const byId = new Map(BADGES.map((b) => [b.id, b]));
@@ -135,10 +149,13 @@ function eventDef(id: string): BadgeDef | undefined {
   };
 }
 
-export const badgeDef = (id: string) => byId.get(id) ?? eventDef(id);
+export const badgeDef = (id: string) => byId.get(id) ?? customBadgeDef(id) ?? eventDef(id);
 
-/** O catálogo do app: as fixas e as datas desde o lançamento até daqui a um ano. */
-export const catalogBadges = (): BadgeDef[] => [...BADGES, ...catalogEditions().map((e) => eventDef(e.id)!)];
+/**
+ * O catálogo do app: as fixas, as criadas pelo superadmin e as datas desde o lançamento até daqui
+ * a um ano.
+ */
+export const catalogBadges = (): BadgeDef[] => [...BADGES, ...customBadgeDefs(), ...catalogEditions().map((e) => eventDef(e.id)!)];
 
 /** Insígnias de data no SQL: só elas terminam em "-" e quatro dígitos. */
 const EVENT_SQL = "badge ~ '^[a-z-]+-[0-9]{4}$'";
@@ -275,8 +292,13 @@ export async function userBadges(userId: string, hidden: string[], viewerIsOwner
       ...(viewerIsOwner ? { hidden: isHidden } : {}),
     });
   }
+  // Turbo: não fica em user_badges, vale enquanto a pessoa tiver o plano (e vem primeiro).
+  const since = turboSince(userId);
+  if (since !== null && (viewerIsOwner || !hidden.includes('turbo'))) {
+    out.push({ id: 'turbo', tier: 1, grantedAt: since, ...(viewerIsOwner ? { hidden: hidden.includes('turbo') } : {}) });
+  }
   // As fixas na ordem do catálogo; depois as datas, da mais antiga para a mais nova.
-  const rank = (b: UserBadge) => order.get(b.id) ?? BADGES.length;
+  const rank = (b: UserBadge) => (b.id === 'turbo' ? -1 : (order.get(b.id) ?? BADGES.length));
   const start = (b: UserBadge) => eventEdition(b.id)?.start ?? 0;
   return out.sort((a, b) => rank(a) - rank(b) || start(a) - start(b));
 }
@@ -289,7 +311,7 @@ export async function myProgress(userId: string) {
 /** Quantas pessoas têm cada insígnia (raridade). */
 export async function badgeHolders(): Promise<Record<string, number>> {
   const rows = await q.all<{ badge: string; n: string }>('SELECT badge, COUNT(*) AS n FROM user_badges WHERE tier > 0 GROUP BY badge');
-  return Object.fromEntries(rows.map((r) => [r.badge, Number(r.n)]));
+  return { ...Object.fromEntries(rows.map((r) => [r.badge, Number(r.n)])), turbo: turboCount() };
 }
 
 /** Dá (ou atualiza o recado de) uma insígnia especial. Devolve se ela é nova para a pessoa. */
@@ -380,16 +402,29 @@ async function tick() {
   await flushTimes();
   await rollStars();
   const connected = rt.connectedUserIds();
-  const won = await checkEvents(connected, true).catch((err) => {
-    console.error('[insígnias] datas', err);
-    return new Map<string, string[]>();
-  });
+  const won = await automatic(connected, true);
   for (const userId of ticks % 5 === 1 ? connected : [...won.keys()]) await settle(userId, won.get(userId) ?? []);
 }
 
-/** Entrou numa data comemorativa: ganha na hora (sem esperar o minuto). */
+/** Datas comemorativas e insígnias criadas com período de resgate aberto: pessoa → ganhas agora. */
+async function automatic(userIds: string[], measure: boolean): Promise<Map<string, string[]>> {
+  const [events, claims] = await Promise.all([
+    checkEvents(userIds, measure).catch((err) => {
+      console.error('[insígnias] datas', err);
+      return new Map<string, string[]>();
+    }),
+    checkClaimBadges(userIds).catch((err) => {
+      console.error('[insígnias] resgate', err);
+      return new Map<string, string[]>();
+    }),
+  ]);
+  for (const [u, ids] of claims) events.set(u, [...(events.get(u) ?? []), ...ids]);
+  return events;
+}
+
+/** Entrou numa data comemorativa ou num período de resgate: ganha na hora (sem esperar o minuto). */
 async function onConnect(userId: string) {
-  const won = await checkEvents([userId], false);
+  const won = await automatic([userId], false);
   const events = won.get(userId);
   if (events?.length) await settle(userId, events);
 }

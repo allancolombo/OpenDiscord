@@ -6,35 +6,87 @@
  */
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
+  Anchor,
   Award,
+  Beer,
+  Bell,
+  Bird,
+  BookOpen,
+  Bot,
+  Brain,
+  Bug,
   Cake,
   CalendarClock,
   CalendarHeart,
+  Camera,
+  Cat,
   Check,
   ChevronLeft,
   Clock,
+  CloudLightning,
+  Code,
+  Coffee,
+  Compass,
+  Crosshair,
+  Crown,
+  Dice5,
+  Dog,
   Drama,
   Egg,
   Eye,
   EyeOff,
+  Fish,
+  Flag,
   Flame,
   FlaskConical,
+  Flower,
   Gamepad2,
+  Gem,
   Ghost,
+  Gift,
   Glasses,
+  Globe,
+  Hammer,
+  Handshake,
   Headphones,
   Heart,
+  Infinity as InfinityIcon,
+  Joystick,
+  Key,
+  Leaf,
   LoaderCircle,
   Lock,
+  Medal,
+  Mic,
+  Moon,
+  Mountain,
+  Music,
+  Palette,
   PartyPopper,
+  Pizza,
+  Puzzle,
   Rocket,
+  Shield,
+  Skull,
+  Smile,
+  Snowflake,
   Sparkles,
   Sprout,
+  Star,
+  Sun,
+  Sword,
+  Swords,
+  Target,
+  Terminal,
+  ThumbsUp,
   ToyBrick,
   TreePine,
+  Trophy,
+  Waves,
   Wifi,
   Wine,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   badgeDef,
@@ -71,6 +123,7 @@ const GLYPHS: Record<string, typeof Award> = {
   beta: FlaskConical,
   honor: Award,
   star: Sparkles,
+  turbo: Zap,
 };
 
 /** Cores de cada nível (claro, escuro): ferro, bronze, prata, ouro, turquesa, safira, ametista, rubi. */
@@ -89,6 +142,7 @@ const SPECIAL_COLORS: Record<string, [string, string]> = {
   beta: ['#86f5bb', '#13764b'],
   honor: ['#ffe38a', '#c4472f'],
   star: ['#c4d0ff', '#2b1d6b'],
+  turbo: ['#fff1a8', '#c2410c'],
 };
 
 /** U10: símbolo e cores de cada data comemorativa (a chave vem antes do ano no id). */
@@ -109,16 +163,82 @@ const EVENTS: Record<string, { glyph: typeof Award; colors: [string, string] }> 
   aniversario: { glyph: Cake, colors: ['#ffe1f0', '#7c3aed'] },
 };
 
+/**
+ * Símbolos das insígnias criadas pelo superadmin (pelo painel ou pelo Claude). É o espelho de
+ * BADGE_GLYPHS em server/src/customBadges.ts: mude as duas juntas.
+ */
+const CUSTOM_GLYPHS: Record<string, typeof Award> = {
+  award: Award, trophy: Trophy, medal: Medal, crown: Crown, gem: Gem, star: Star, sparkles: Sparkles, heart: Heart,
+  flame: Flame, zap: Zap, rocket: Rocket, shield: Shield, sword: Sword, swords: Swords, target: Target,
+  crosshair: Crosshair, flag: Flag, gift: Gift, cake: Cake, 'party-popper': PartyPopper, music: Music,
+  headphones: Headphones, mic: Mic, 'gamepad-2': Gamepad2, joystick: Joystick, 'dice-5': Dice5, puzzle: Puzzle,
+  ghost: Ghost, skull: Skull, bot: Bot, brain: Brain, code: Code, terminal: Terminal, bug: Bug, cat: Cat, dog: Dog,
+  bird: Bird, fish: Fish, leaf: Leaf, flower: Flower, 'tree-pine': TreePine, sprout: Sprout, sun: Sun, moon: Moon,
+  snowflake: Snowflake, 'cloud-lightning': CloudLightning, mountain: Mountain, waves: Waves, coffee: Coffee,
+  pizza: Pizza, beer: Beer, camera: Camera, palette: Palette, 'book-open': BookOpen, hammer: Hammer, key: Key,
+  bell: Bell, 'thumbs-up': ThumbsUp, smile: Smile, handshake: Handshake, infinity: InfinityIcon, anchor: Anchor,
+  compass: Compass, globe: Globe, egg: Egg, drama: Drama, glasses: Glasses, clock: Clock,
+  'calendar-heart': CalendarHeart, wifi: Wifi, 'flask-conical': FlaskConical,
+};
+
 /** "virada-call-2027" → "virada-call" (null se não for de data comemorativa). */
 const eventKey = (id: string) => /^([a-z]+(?:-[a-z]+)*)-\d{4}$/.exec(id)?.[1] ?? null;
+/** Criada pelo superadmin. */
+const isCustom = (id: string) => id.startsWith('c_');
 
 function colorsOf(id: BadgeId, tier: number): [string, string] {
+  if (isCustom(id)) return useBadgeCatalog.getState()?.badges.find((b) => b.id === id)?.icon?.colors ?? ['#d9dee7', '#4b5563'];
   const key = eventKey(id);
   if (key) return EVENTS[key]?.colors ?? ['#d9dee7', '#4b5563'];
   return SPECIAL_COLORS[id] ?? TIER_COLORS[Math.min(Math.max(tier, 1), 8) - 1];
 }
 
 export function BadgeIcon({ id, tier, size = 22, locked }: { id: BadgeId; tier: number; size?: number; locked?: boolean }) {
+  const custom = useBadgeCatalog((c) => (isCustom(id) ? c?.badges.find((b) => b.id === id)?.icon : undefined));
+  if (isCustom(id)) return <CustomBadgeIcon id={id} icon={custom} size={size} locked={locked} />;
+  return <BuiltinBadgeIcon id={id} tier={tier} size={size} locked={locked} />;
+}
+
+/**
+ * Insígnia criada pelo superadmin: a imagem enviada, senão o símbolo com as duas cores. O símbolo em
+ * SVG (catálogo de ícones ou desenhado) vira máscara: o formato dele pintado de branco, como os da lista.
+ */
+function CustomBadgeIcon({ id, icon, size, locked }: { id: BadgeId; icon: BadgeDef['icon']; size: number; locked?: boolean }) {
+  const [c1, c2] = icon?.colors ?? ['#d9dee7', '#4b5563'];
+  const Glyph = (icon?.glyph && CUSTOM_GLYPHS[icon.glyph]) || Award;
+  return (
+    <span
+      className={cls('badge-icon special custom', `badge-${id}`, icon?.image && 'image', locked && 'locked')}
+      style={{ width: size, height: size, '--badge-c1': c1, '--badge-c2': c2 } as CSSProperties}
+      aria-hidden
+    >
+      {icon?.image ? (
+        <img src={icon.image} alt="" draggable={false} />
+      ) : icon?.symbol ? (
+        <span
+          className="badge-symbol"
+          style={{ width: Math.round(size * 0.56), height: Math.round(size * 0.56), '--badge-symbol': `url("${icon.symbol}")` } as CSSProperties}
+        >
+          <i />
+        </span>
+      ) : (
+        <Glyph size={Math.round(size * 0.5)} strokeWidth={2.4} />
+      )}
+      {locked && size >= 32 && (
+        <span className="badge-lock">
+          <Lock size={Math.round(size * 0.26)} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Prévia de uma insígnia criada que ainda não existe (catálogo de ícones do painel). */
+export function BadgePreview({ symbol, colors, size = 64 }: { symbol: string; colors: [string, string]; size?: number }) {
+  return <CustomBadgeIcon id="c_previa" icon={{ glyph: null, colors, image: null, symbol }} size={size} />;
+}
+
+function BuiltinBadgeIcon({ id, tier, size, locked }: { id: BadgeId; tier: number; size: number; locked?: boolean }) {
   const key = eventKey(id);
   // A primeira edição de uma data (Primeiro Natal, Primeira Virada, 1 Ano) tem aro dourado.
   const first = useBadgeCatalog((c) => !!key && !!c?.badges.find((b) => b.id === id)?.event?.first);
@@ -170,6 +290,11 @@ export function BadgeRow({ badges, userId, back }: { badges: UserBadge[]; userId
 }
 
 const date = (at: number) => new Date(at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' });
+/** Data e hora do período de resgate, no horário de Brasília (o servidor conta nele). */
+const claimDate = (at: number) =>
+  new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+/** O fim é exclusivo: mostra o último minuto que ainda vale. */
+const claimText = (c: { start: number; end: number }) => `Resgate de ${claimDate(c.start)} a ${claimDate(c.end - 60_000)}`;
 
 /** Relógio das datas que anda sozinho (a tela de "termina em…" se atualiza). */
 function useEventNow(every = 30_000) {
@@ -378,6 +503,27 @@ export function BadgesModal({ userId, badge, back }: { userId: string; badge?: B
   );
 }
 
+/** Insígnia criada com período de resgate: começa em, aberto (termina em) ou acabou. */
+function ClaimStatus({ claim, owned, now: tick }: { claim: { start: number; end: number }; owned: boolean; now: number }) {
+  // O servidor conta no relógio de verdade (o `now` das datas só faz a tela se atualizar).
+  void tick;
+  const now = Date.now();
+  if (owned) return null;
+  if (now < claim.start) {
+    return (
+      <div className="badge-progress badge-event-status">
+        <CalendarClock size={16} /> O resgate começa em <b>{spanText(claim.start - now)}</b>
+      </div>
+    );
+  }
+  if (now >= claim.end) return <div className="badge-progress badge-event-status dim">O período de resgate já acabou.</div>;
+  return (
+    <div className="badge-progress badge-event-status">
+      <CalendarClock size={16} /> Resgate aberto: quem entra no Concord ganha. Termina em <b>{spanText(claim.end - now)}</b>
+    </div>
+  );
+}
+
 /** U10: situação da data na tela de detalhes (começa em, acontecendo com progresso, já passou). */
 function EventStatus({ def, owned, progress, isMe, now }: { def: BadgeDef; owned: boolean; progress: number | undefined; isMe: boolean; now: number }) {
   const e = def.event!;
@@ -496,6 +642,7 @@ function BadgeDetail({
       <div className="badge-facts">
         {tiered && (badge || isMe) && <span>{formatBadgeValue(def, value)}</span>}
         {isEvent && <span>{eventDateText(def.event!)}</span>}
+        {def.claim && <span>{claimText(def.claim)}</span>}
         {badge && <span>Desde {date(badge.grantedAt)}</span>}
         <span className={cls('badge-rarity', holders <= 3 && 'rare')}>
           {holders === 0 ? 'Ninguém tem ainda' : holders === 1 ? '1 pessoa tem' : `${holders.toLocaleString('pt-BR')} pessoas têm`}
@@ -510,6 +657,7 @@ function BadgeDetail({
       )}
 
       {isEvent && (isMe || isAdmin) && <EventStatus def={def} owned={!!badge} progress={progress} isMe={isMe} now={now} />}
+      {def.claim && <ClaimStatus claim={def.claim} owned={!!badge} now={now} />}
 
       {tiered && (badge || isMe) && (
         <div className="badge-progress">
@@ -534,6 +682,7 @@ function BadgeDetail({
       )}
 
       <p className="badge-how">{def.how}</p>
+      {def.icon?.credit && <p className="badge-credit">Ícone: {def.icon.credit}</p>}
 
       {tiered && (
         <ol className="badge-ladder">

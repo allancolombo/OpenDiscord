@@ -39,9 +39,11 @@ import type {
 } from './types';
 import { coverImage, squareImage } from './image';
 import { can, myAccess, Perm } from './permissions';
-import { playSound } from './sounds';
+import { armTurboJoin, playSound } from './sounds';
 import { mentionsUser } from './mentions';
 import { pushBadgeNotice } from './badges';
+import { loadProfileItems } from './profileItems';
+import { setTurboStatus, type TurboStatus } from './turbo';
 import { toPlainText as plainText } from './markdown';
 import { applyNotifPref, loadNotifPrefs, shouldNotify, type NotifPref } from './notifPrefs';
 import { notifyMessage, setNotificationOpener, setNotificationRule } from './notify';
@@ -318,6 +320,15 @@ function wireSocket(socket: Socket) {
     useApp.setState((s) => ({ pinsRev: { ...s.pinsRev, [channelId]: (s.pinsRev[channelId] ?? 0) + 1 } })),
   );
   socket.on('status:self', ({ status }: { status: ChosenStatus }) => useApp.setState({ myStatus: status }));
+  // Turbo dado ou tirado pela administração: o editor de perfil libera ou bloqueia na hora.
+  socket.on('turbo:changed', (status: TurboStatus) => {
+    setTurboStatus(status);
+    void loadProfileItems(true);
+  });
+  // Quem tem Turbo entrou na chamada (eu ou outra pessoa): a entrada que vem logo depois espirra.
+  socket.on('voice:turbo-join', ({ socketId, sound }: { socketId: string; sound: string | null }) => armTurboJoin(socketId === socket.id, sound));
+  // Estou transmitindo e alguém começou a assistir (o servidor avisa só quem transmite).
+  socket.on('voice:viewer-joined', () => playSound('viewerJoin'));
   // U8: ganhei uma insígnia (ou subi de nível): aviso na tela e o meu perfil é lido de novo.
   socket.on('badge:unlocked', ({ badge, tier }: { badge: BadgeId; tier: number }) => {
     const me = useApp.getState().me;
