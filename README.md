@@ -121,6 +121,7 @@ Copie `server/.env.example` para `server/.env`:
 | `MAIL_FROM` | `Concord <no-reply@localhost>` | Remetente dos e-mails |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o Google** (veja abaixo) |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o GitHub** (veja abaixo) |
+| `STEAM_API_KEY` | vazio | Liga a conexão com a Steam (conquistas e platinas no perfil). Chave em https://steamcommunity.com/dev/apikey. Exige "Detalhes de jogo" públicos no perfil da Steam de cada pessoa |
 | `BETA_ENDS_AT` | vazio (beta aberto) | Data ISO em que o beta acaba, ex.: `2027-03-01T00:00:00-03:00`. Quem criar conta depois não ganha a insígnia **Pioneiro do Beta** |
 | `BADGE_STAR_ONE_IN` | `1000000000` | Chance da insígnia **Estrela Cadente**: 1 em N por minuto conectado. Só mude para testar |
 

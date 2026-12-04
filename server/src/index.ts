@@ -20,6 +20,7 @@ import { automodRouter } from './routes/automod.js';
 import { invitesRouter } from './routes/invites.js';
 import { inboxRouter } from './routes/inbox.js';
 import { profileRouter } from './routes/profile.js';
+import { steamPublicRouter, steamRouter } from './routes/steam.js';
 import { loadProfileItems } from './profileItems.js';
 import { loadCustomBadges } from './customBadges.js';
 import { startClaudeLink } from './claudeLink.js';
@@ -92,6 +93,7 @@ app.get('/api/health', async (_req, res) => {
 // B2: token de bot só passa nas rotas liberadas para bots.
 app.use('/api', botGate);
 app.use('/api/media', mediaPublicRouter);
+app.use('/api/steam', steamPublicRouter);
 app.use('/api/attachments', attachmentsPublicRouter);
 // Atividades: arquivos dos jogos e o SDK (o <iframe> do jogo não manda login).
 app.use('/api/activities', activitiesPublicRouter);
@@ -102,7 +104,7 @@ app.use('/api', downloadRouter);
 // Conector do Claude local do superadmin: o script e o MCP usam o token do conector, não o login.
 app.use('/api/claude-link', claudeLinkRouter);
 app.use('/api/mcp', mcpRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter);
+app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

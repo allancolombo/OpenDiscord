@@ -16,6 +16,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { createSession, hasPassword, NO_PASSWORD, optionalUserId, requireAuth } from '../auth.js';
 import { OAUTH_CREDENTIALS, PUBLIC_URL, type OAuthProviderId } from '../config.js';
+import { linkSteam, steamEnabled, steamLoginUrl, steamPersona, SteamError, verifySteamLogin } from '../steam.js';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { detectImage, storeImage } from '../media.js';
@@ -27,7 +28,8 @@ export const oauthRouter = Router();
 
 /** Quem a pessoa é no provedor (guardado na entrada em andamento até a página terminar). */
 interface Identity {
-  provider: OAuthProviderId;
+  /** steam: só para conectar (conquistas no perfil), nunca para entrar */
+  provider: OAuthProviderId | 'steam';
   id: string;
   /** só e-mail confirmado no provedor; null se não houver */
   email: string | null;
@@ -217,7 +219,7 @@ const sameHash = (a: string, b: string) => a.length === b.length && timingSafeEq
 
 interface FlowRow {
   state_hash: string;
-  provider: OAuthProviderId;
+  provider: OAuthProviderId | 'steam';
   intent: 'login' | 'link';
   client: 'web' | 'desktop';
   user_id: string | null;
@@ -240,11 +242,16 @@ oauthRouter.get('/providers', (_req, res) => {
 
 /** Começa a entrada (ou a conexão de uma conta, `intent: link`, que exige estar logado). */
 oauthRouter.post('/:provider/begin', async (req, res) => {
-  const { id, provider, creds } = providerFrom(req);
+  const steam = param(req, 'provider') === 'steam';
+  if (steam && !steamEnabled()) throw new HttpError(404, 'A Steam não está ativada neste servidor.');
+  const target = steam ? null : providerFrom(req);
+  const id = target?.id ?? 'steam';
   const body = parse(
     z.object({ intent: z.enum(['login', 'link']).default('login'), client: z.enum(['web', 'desktop']).default('web') }),
     req.body ?? {},
   );
+  // A Steam só conecta (conquistas no perfil): não dá para entrar no Concord com ela.
+  if (steam && body.intent !== 'link') throw new HttpError(400, 'A Steam só pode ser conectada a uma conta que já existe.');
   beginLimit(`ip:${req.ip}`);
   let userId: string | null = null;
   if (body.intent === 'link') {
@@ -270,7 +277,9 @@ oauthRouter.post('/:provider/begin', async (req, res) => {
     Date.now() + FLOW_TTL,
   );
   res.json({
-    url: provider.authorizeUrl({ clientId: creds.clientId, redirectUri: redirectUri(id), state, challenge: sha(providerVerifier) }),
+    url: target
+      ? target.provider.authorizeUrl({ clientId: target.creds.clientId, redirectUri: redirectUri(target.id), state, challenge: sha(providerVerifier) })
+      : steamLoginUrl(state),
     verifier,
   });
 });
@@ -280,13 +289,17 @@ oauthRouter.get('/:provider/callback', async (req, res) => {
   res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
   const id = param(req, 'provider');
   const state = typeof req.query.state === 'string' ? req.query.state : '';
-  const flow = isProvider(id) && state ? await q.one<FlowRow>('SELECT * FROM oauth_flows WHERE state_hash = $1 AND provider = $2', sha(state), id) : null;
+  const flow = (isProvider(id) || id === 'steam') && state ? await q.one<FlowRow>('SELECT * FROM oauth_flows WHERE state_hash = $1 AND provider = $2', sha(state), id) : null;
   if (!flow || flow.identity || Number(flow.expires_at) < Date.now()) {
     sendPage(res, 400, {
       title: 'Esta entrada expirou',
       text: 'O link de entrada venceu ou já foi usado. Volte ao Concord e tente de novo.',
       button: { href: `${PUBLIC_URL}/`, label: 'Ir para o Concord' },
     });
+    return;
+  }
+  if (flow.provider === 'steam') {
+    await steamCallback(req, res, flow, state);
     return;
   }
   const provider = PROVIDERS[flow.provider];
@@ -320,6 +333,36 @@ oauthRouter.get('/:provider/callback', async (req, res) => {
     deliver(res, flow.client, { error: message });
   }
 });
+
+/** Volta da Steam (OpenID 2.0): confere com a própria Steam e guarda o SteamID na entrada em andamento. */
+async function steamCallback(req: Request, res: Response, flow: FlowRow, state: string) {
+  try {
+    let steamId: string | null;
+    try {
+      steamId = await verifySteamLogin(req.query as Record<string, unknown>, state);
+    } catch (err) {
+      console.warn(`[oauth] Steam: ${err instanceof SteamError ? err.message : String(err)}`);
+      throw new OAuthError('Não foi possível confirmar o login na Steam. Tente de novo.', true);
+    }
+    if (!steamId) throw new OAuthError('Você cancelou a entrada na Steam.', true);
+    const p = await steamPersona(steamId);
+    const identity: Identity = { provider: 'steam', id: steamId, email: null, name: p.persona || null, login: null, avatarUrl: p.avatarUrl, label: p.persona || steamId };
+    const oneTime = secret();
+    const n = await q.run(
+      'UPDATE oauth_flows SET identity = $2, code_hash = $3, expires_at = $4 WHERE state_hash = $1 AND identity IS NULL',
+      flow.state_hash,
+      JSON.stringify(identity),
+      sha(oneTime),
+      Date.now() + CODE_TTL,
+    );
+    if (!n) throw new OAuthError('Esta entrada já foi usada. Tente de novo.', true);
+    deliver(res, flow.client, { code: oneTime });
+  } catch (err) {
+    await q.run('DELETE FROM oauth_flows WHERE state_hash = $1 AND identity IS NULL', flow.state_hash);
+    if (!(err instanceof OAuthError)) console.error('[oauth] falha na volta da Steam', err);
+    deliver(res, flow.client, { error: err instanceof OAuthError && err.forUser ? err.message : 'Não foi possível falar com a Steam. Tente de novo em instantes.' });
+  }
+}
 
 /** Entrega o código (ou o erro) a quem começou: a página web ou o app desktop. */
 function deliver(res: Response, client: 'web' | 'desktop', result: { code: string } | { error: string }) {
@@ -382,12 +425,18 @@ oauthRouter.post('/finish', async (req, res) => {
     throw new HttpError(400, 'Esta entrada venceu ou não foi começada nesta janela. Tente de novo.');
   }
   const identity = flow.identity;
+  if (identity.provider === 'steam') {
+    const me = await optionalUserId(req);
+    if (!me || me !== flow.user_id) throw new HttpError(401, 'Entre na sua conta de novo para conectar.');
+    res.json({ linked: await linkSteam(me, identity.id, identity.label) });
+    return;
+  }
   const name = PROVIDERS[identity.provider].name;
 
   if (flow.intent === 'link') {
     const me = await optionalUserId(req);
     if (!me || me !== flow.user_id) throw new HttpError(401, 'Entre na sua conta de novo para conectar.');
-    res.json({ linked: await link(me, identity, name) });
+    res.json({ linked: await link(me, identity as Identity & { provider: OAuthProviderId }, name) });
     return;
   }
 
@@ -431,7 +480,7 @@ oauthRouter.post('/finish', async (req, res) => {
   res.status(201).json({ token: await createSession(userId, req), user: selfView((await getUser(userId))!), created: true });
 });
 
-async function link(me: string, identity: Identity, name: string) {
+async function link(me: string, identity: Identity & { provider: OAuthProviderId }, name: string) {
   const other = await q.one<{ user_id: string }>(
     'SELECT user_id FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2',
     identity.provider,

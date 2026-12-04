@@ -65,6 +65,7 @@ import { EmojiPicker } from '../emoji/EmojiPicker';
 import { BadgeRow } from './Badges';
 import { DecoratedAvatar, ProfileEffect, StyledName, themeProps, TurboChip } from './ProfileCard';
 import { BotTag } from './Bots';
+import { PlatinumPill, SteamProfileSection } from './Steam';
 
 const ROLE_COLORS = [
   '#f0545c', '#ff8a4c', '#f5b83d', '#3ecf8e', '#22b8cf', '#5b8cff',
@@ -1176,6 +1177,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
               {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
             </div>
             {profile?.pronouns && <div className="dim small profile-pronouns">{profile.pronouns}</div>}
+            <PlatinumPill steam={profile?.steam} />
             {profile && <BadgeRow badges={profile.badges} userId={member.id} back={{ type: 'member', serverId, userId }} />}
           </div>
         </div>
@@ -1192,6 +1194,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
         <StatusLine user={member} className="card-status" />
         {profile && <ProfileDetails profile={profile} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />}
         <GameHistory user={member} separateStatus collection />
+        {profile?.steam && <SteamProfileSection steam={profile.steam} userId={member.id} isMe={member.id === meId} back={{ type: 'member', serverId, userId }} />}
         {canRoles ? (
           <div className="field profile-roles">
             <span>Cargos</span>

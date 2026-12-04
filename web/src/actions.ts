@@ -44,6 +44,7 @@ import { mentionsUser } from './mentions';
 import { pushBadgeNotice } from './badges';
 import { loadProfileItems } from './profileItems';
 import { setTurboStatus, type TurboStatus } from './turbo';
+import { loadSteam, useSteam } from './steam';
 import { toPlainText as plainText } from './markdown';
 import { applyNotifPref, loadNotifPrefs, shouldNotify, type NotifPref } from './notifPrefs';
 import { notifyMessage, setNotificationOpener, setNotificationRule } from './notify';
@@ -1729,7 +1730,8 @@ export async function resetPassword(token: string, password: string) {
 
 const OAUTH_KEY = 'concord.oauth';
 type OAuthIntent = 'login' | 'link';
-type PendingOAuth = { provider: OAuthProvider; intent: OAuthIntent; verifier: string; at: number };
+/** steam: só conecta (conquistas no perfil); a espera e o aviso ficam com web/src/steam.ts */
+type PendingOAuth = { provider: OAuthProvider | 'steam'; intent: OAuthIntent; verifier: string; at: number };
 /** Cópia em memória, se o sessionStorage não estiver disponível. */
 let pendingOAuth: PendingOAuth | null = null;
 
@@ -1783,14 +1785,15 @@ export async function loadOAuthProviders() {
 }
 
 /** Vai para o Google/GitHub. No app desktop, abre no navegador padrão e fica esperando a volta. */
-export async function startOAuth(provider: OAuthProvider, intent: OAuthIntent = 'login') {
+export async function startOAuth(provider: OAuthProvider | 'steam', intent: OAuthIntent = 'login') {
   const desktop = inNativeApp();
   const res = await api<{ url: string; verifier: string }>(`/auth/oauth/${provider}/begin`, {
     method: 'POST',
     body: { intent, client: desktop ? 'desktop' : 'web' },
   });
   writePendingOAuth({ provider, intent, verifier: res.verifier, at: Date.now() });
-  useOAuth.setState({ error: null, waiting: desktop ? provider : null });
+  if (provider === 'steam') useSteam.setState({ waiting: desktop });
+  else useOAuth.setState({ error: null, waiting: desktop ? provider : null });
   // No app, sair do servidor abre o navegador padrão em vez de trocar a página (o Google não deixa
   // entrar dentro de apps); na web, a página vai para o provedor e volta com /?oauth=.
   window.location.assign(res.url);
@@ -1800,6 +1803,7 @@ export async function startOAuth(provider: OAuthProvider, intent: OAuthIntent = 
 export function cancelOAuthWait() {
   writePendingOAuth(null);
   useOAuth.setState({ waiting: null });
+  useSteam.setState({ waiting: false });
 }
 
 /** Troca o código que voltou do provedor pela sessão (entrar) ou pela conta conectada. */
@@ -1807,7 +1811,14 @@ async function finishOAuth(code: string) {
   const pending = readPendingOAuth();
   writePendingOAuth(null);
   useOAuth.setState({ waiting: null, error: null });
+  useSteam.setState({ waiting: false });
   if (!pending) throw new Error('Esta entrada não foi começada nesta janela. Tente de novo.');
+  if (pending.provider === 'steam') {
+    await api('/auth/oauth/finish', { method: 'POST', body: { code, verifier: pending.verifier } });
+    toast('Steam conectada. Buscando seus jogos e conquistas…');
+    void loadSteam({ untilSynced: true });
+    return;
+  }
   const name = OAUTH_NAMES[pending.provider];
   if (pending.intent === 'link') {
     await api('/auth/oauth/finish', { method: 'POST', body: { code, verifier: pending.verifier } });

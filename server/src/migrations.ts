@@ -1176,4 +1176,44 @@ CREATE TABLE notification_prefs (
       ALTER TABLE turbo_members ADD COLUMN IF NOT EXISTS expires_at BIGINT;
     `,
   },
+  {
+    version: 65,
+    name: 'conquistas da Steam',
+    sql: `
+      -- Conta da Steam ligada (pelo login da Steam, que só devolve o SteamID). Uma por usuário.
+      CREATE TABLE steam_accounts (
+        user_id      TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        steam_id     TEXT NOT NULL UNIQUE,
+        persona      TEXT NOT NULL DEFAULT '',
+        avatar_url   TEXT,
+        profile_url  TEXT,
+        level        INT,
+        linked_at    BIGINT NOT NULL,
+        synced_at    BIGINT,
+        -- pending: ainda não sincronizou; ok; private: "Detalhes de jogo" fechados na Steam; error: a Steam falhou
+        sync_status  TEXT NOT NULL DEFAULT 'pending' CHECK (sync_status IN ('pending', 'ok', 'private', 'error')),
+        show_profile BOOLEAN NOT NULL DEFAULT TRUE,
+        show_badge   BOOLEAN NOT NULL DEFAULT FALSE
+      );
+      -- Jogos da biblioteca com o progresso de conquistas. Platina = todas as conquistas (total > 0).
+      CREATE TABLE steam_games (
+        user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        appid          INT NOT NULL,
+        name           TEXT NOT NULL,
+        playtime_min   INT NOT NULL DEFAULT 0,
+        last_played    BIGINT,
+        achieved       INT NOT NULL DEFAULT 0,
+        total          INT NOT NULL DEFAULT 0,
+        -- quando fez 100% (a conquista mais recente)
+        completed_at   BIGINT,
+        -- conquista mais rara do jogo e quantos % dos jogadores têm (só nas platinas)
+        rarest_name    TEXT,
+        rarest_percent REAL,
+        -- última vez que as conquistas deste jogo foram buscadas
+        fetched_at     BIGINT,
+        PRIMARY KEY (user_id, appid)
+      );
+      CREATE INDEX steam_games_completed_idx ON steam_games (user_id, completed_at) WHERE completed_at IS NOT NULL;
+    `,
+  },
 ];

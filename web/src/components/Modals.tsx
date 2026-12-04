@@ -23,6 +23,7 @@ import { QuickSwitcher, ShortcutsModal } from './QuickSwitcher';
 import { AppearanceModal } from './AppearanceModal';
 import { AttachmentViewer } from './AttachmentViewer';
 import { BadgesModal } from './Badges';
+import { SteamModal } from './Steam';
 import { AddBotModal, DeveloperModal } from './Bots';
 import { ActivitiesModal } from './Activities';
 
@@ -73,6 +74,8 @@ export function ModalHost() {
       return <NicknameModal serverId={modal.serverId} userId={modal.userId} />;
     case 'badges':
       return <BadgesModal userId={modal.userId} badge={modal.badge} back={modal.back} />;
+    case 'steam':
+      return <SteamModal userId={modal.userId} back={modal.back} />;
     case 'editChannel':
       return <EditChannelModal serverId={modal.serverId} channelId={modal.channelId} />;
     case 'notifications':

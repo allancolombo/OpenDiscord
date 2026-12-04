@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Bell, Bot, BotMessageSquare, Check, Gamepad2, Headphones, Keyboard, LoaderCircle, Mic, Monitor, Palette, Play, Video, Volume2, Zap } from 'lucide-react';
+import { Bell, Bot, BotMessageSquare, Check, Gamepad2, Headphones, Keyboard, Link2, LoaderCircle, Mic, Monitor, Palette, Play, Video, Volume2, Zap } from 'lucide-react';
 import { playSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
 import { setDesktopNotifications, useNotify } from '../notify';
 import { toast, useApp, type VoiceSettingsTab } from '../state';
@@ -21,6 +21,7 @@ import { AdminTurboPanel, TurboPanel } from './Turbo';
 import { AdminBotRequestsPanel } from './BotAccess';
 import { GamePicker } from './GamePicker';
 import { Modal } from './Modals';
+import { SteamConnections } from './Steam';
 
 // ---------------------------------------------------------------------------
 // Voz, vídeo e sons
@@ -32,6 +33,7 @@ const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode; admin?
   { id: 'sounds', label: 'Sons', icon: <Volume2 size={16} /> },
   { id: 'shortcuts', label: 'Atalhos', icon: <Keyboard size={16} /> },
   { id: 'notifications', label: 'Notificações', icon: <Bell size={16} /> },
+  { id: 'connections', label: 'Conexões', icon: <Link2 size={16} /> },
   // Só dentro do app para Windows.
   { id: 'desktop', label: 'App desktop', icon: <Monitor size={16} /> },
   { id: 'turbo', label: 'Turbo', icon: <Zap size={16} /> },
@@ -92,6 +94,7 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
           {tab === 'sounds' && <SoundSettings />}
           {tab === 'shortcuts' && <ShortcutSettings />}
           {tab === 'notifications' && <DesktopNotificationSettings />}
+          {tab === 'connections' && <SteamConnections />}
           {tab === 'desktop' && (
             <>
               <OverlaySettingsPanel />
