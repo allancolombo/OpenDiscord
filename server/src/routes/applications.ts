@@ -32,6 +32,7 @@ import {
 } from '../repo.js';
 import { isReservedUsername } from '../superadmin.js';
 import { AVATAR_COLORS } from './auth.js';
+import { canCreateBots } from './botAccess.js';
 import { rawImage } from './profile.js';
 
 export const applicationsRouter = Router();
@@ -110,6 +111,9 @@ applicationsRouter.get('/applications', async (req, res) => {
 
 applicationsRouter.post('/applications', async (req, res) => {
   const me = currentUserId(req);
+  if (!(await canCreateBots(me))) {
+    throw new HttpError(403, 'Para criar bots, peça autorização em "Meus bots" e espere a administração liberar.');
+  }
   const body = parse(z.object({ name: appName, description: appDescription.optional() }), req.body);
   const count = await q.one<{ n: number }>(
     `SELECT count(*)::int AS n FROM applications a JOIN users u ON u.id = a.id WHERE a.owner_id = $1 AND u.deleted_at IS NULL`,

@@ -51,6 +51,9 @@ const store = await Store.open(ON_SERVER ? serverStorage(client) : fileStorage(D
 
 // --- Comandos ------------------------------------------------------------------------
 
+/** Moderação e Configuração: o dono do servidor sempre pode; os outros, só com a permissão do comando. */
+const LOCK_NOTE = '🔒 Moderação e Configuração: só o dono do servidor e quem tem a permissão de cada comando.';
+
 const helpCommand: Command = {
   name: 'ajuda',
   aliases: ['help', 'comandos'],
@@ -74,8 +77,9 @@ const helpCommand: Command = {
     if (category) {
       const lines = commands
         .filter((c) => c.category === category.name)
-        .map((c) => `\`${ctx.prefix}${c.name}${c.usage ? ` ${c.usage}` : ''}\` · ${c.description}`);
-      return ctx.reply(`## ${category.emoji} ${category.name}\n${lines.join('\n')}`);
+        .map((c) => `${c.perm ? '🔒 ' : ''}\`${ctx.prefix}${c.name}${c.usage ? ` ${c.usage}` : ''}\` · ${c.description}`);
+      const locked = commands.some((c) => c.category === category.name && c.perm);
+      return ctx.reply(`## ${category.emoji} ${category.name}\n${lines.join('\n')}${locked ? `\n${LOCK_NOTE}` : ''}`);
     }
     const lines = CATEGORIES.map((c) => {
       const names = commands.filter((x) => x.category === c.name).map((x) => `\`${x.name}\``);
@@ -86,6 +90,7 @@ const helpCommand: Command = {
         '## 🦜 Comandos do Lorito',
         `Prefixo aqui: \`${ctx.prefix}\` (ou me mencione). Detalhes: \`${ctx.prefix}ajuda <comando>\` ou \`${ctx.prefix}ajuda <categoria>\`.`,
         ...lines,
+        LOCK_NOTE,
       ].join('\n'),
     );
   },
@@ -136,7 +141,9 @@ async function runCommand(message: Message, serverId: string, body: string, pref
   if (!command) return;
 
   if (command.perm && !client.can(serverId, author.id, command.perm)) {
-    await reply(`🚫 Você precisa da permissão **${PERM_NAMES[command.perm] ?? 'especial'}** para usar \`${prefix}${command.name}\`.`);
+    await reply(
+      `🚫 \`${prefix}${command.name}\` é só para o dono do servidor e para quem tem a permissão **${PERM_NAMES[command.perm] ?? 'especial'}**.`,
+    );
     return;
   }
   if (command.cooldownMs) {

@@ -78,7 +78,8 @@ $env:B2_BASE_URL = 'http://127.0.0.1:3310'
 node tests/api-b2.mjs
 ```
 
-O teste confere a criação da aplicação (token guardado como hash, sem login por senha), aplicação
+O teste confere o pedido de autorização para criar bots (403 sem ela, pedido esperando, 409 ao
+pedir de novo), a criação da aplicação (token guardado como hash, sem login por senha), aplicação
 privada, quem pode adicionar o bot e o que pode conceder, o evento `member:join`, o cargo do bot,
 a auditoria, as rotas bloqueadas para bots, DMs e amizades recusadas, mensagens pelo socket e pela
 API, a renovação do token derrubando a conexão, a saída do servidor apagando o cargo, a exclusão
