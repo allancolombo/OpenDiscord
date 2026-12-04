@@ -35,7 +35,7 @@ o banco não estava acessível aqui e o app instalado na máquina estava na vers
 - [ ] Enviar GIF animado no banner continua animado no cartão (até 8 MB).
 
 ### Painel de personalização (superadmin)
-Fica em Configurações > Admin, abaixo dos jogos.
+Fica em Configurações > Admin > Personalização.
 - [ ] Fonte: enviar WOFF2/TTF; aparece em Editar perfil > Fonte do nome e no cartão dos outros.
 - [ ] Tema e degradê: aparecem nas cores do editor.
 - [ ] Decoração: imagem/GIF transparente aparece em volta da foto (tamanho 1,4× a foto;

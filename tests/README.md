@@ -31,6 +31,18 @@ reinício, timeout, recarga durante indisponibilidade, preservação de mute/dea
 cancelamento por saída/expulsão e respostas atrasadas. Não requer banco ou microfone.
 Não substitui o teste de áudio entre navegadores com o servidor real.
 
+## Indicador de quem fala
+
+```powershell
+node --test tests/speaking-meter.mjs
+```
+
+Carrega `web/src/voice/speaking.ts` direto no Node (24 ou superior, que remove os tipos
+sozinho) e lê fala sintética do jeito que o motor lê o `AnalyserNode`. Confere que fala baixa
+(-42 dB, comum com a supressão por IA, que desliga o ganho automático) e palavras curtas
+acendem o verde, que ele não pisca entre as sílabas, que silêncio e ruído residual não acendem
+e que mutar apaga na hora. Não requer navegador, banco ou microfone.
+
 ## B1 — webhooks de entrada
 
 Use Node.js compatível com o projeto, dependências instaladas (`npm ci`) e um PostgreSQL
@@ -113,7 +125,8 @@ chamada, o progresso (só para a própria pessoa), insígnias ocultas, a valida�
 Honraria como superadmin (e a recusa para quem não é), o evento `badge:unlocked`, a contagem de quem tem, a
 Estrela Cadente e a gravação do tempo em `user_stats`. Também confere a tela inicial: um jogo só conta no servidor
 da chamada em que a pessoa está. Demora até uns 2 minutos, porque espera o sorteio e a gravação do minuto.
-Pare o servidor e o contêiner ao terminar.
+Pare o servidor e o contêiner ao terminar. O `api-u8.mjs` espera o catálogo só com as insígnias do
+app: rode ele num banco próprio, não no mesmo deste teste.
 
 ## V13 — atividades (jogos na chamada)
 
@@ -160,3 +173,54 @@ node --import tsx --test tests/link-fetch.mjs
 ```
 
 Ele abre um site em `localhost:8080` (outra porta com `LINK_FETCH_PORT`: 80, 443, 8080 ou 8443).
+
+## Conector do Claude local (superadmin)
+
+Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`. O teste só roda contra um
+servidor local.
+
+```powershell
+docker run --detach --name opendiscord-claude-test -e POSTGRES_USER=opendiscord -e POSTGRES_PASSWORD=opendiscord -e POSTGRES_DB=opendiscord_claude_test -p 127.0.0.1:55443:5432 postgres:17
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55443/opendiscord_claude_test'
+$env:UPLOADS_DIR = 'data/claude-test-uploads'
+$env:ICONIFY_API = 'http://127.0.0.1:3399'
+node --import tsx server/src/index.ts --port=3312
+```
+
+Em outro terminal:
+
+```powershell
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55443/opendiscord_claude_test'
+$env:CLAUDE_BASE_URL = 'http://127.0.0.1:3312'
+node tests/api-claude.mjs
+```
+
+O teste confere o token (só superadmin gera, aparece uma vez, o banco guarda o hash, revogar e perder
+o superadmin cortam na hora; cada superadmin tem os seus tokens, pedidos e skill), o conector MCP em
+`/api/mcp` (autenticação, versão do protocolo, notificação, lote, lista de ferramentas e prompt), os
+anexos, as ferramentas de itens (tema, degradê, decoração, efeito, fonte, esconder, excluir), os níveis
+(normal, Turbo bloqueado para quem não tem, superadmin escondido dos outros; o servidor recusa aplicar
+item de outro nível e tira do perfil quando o Turbo sai ou o nível muda), o Turbo (dar e tirar pelo
+painel e pelo conector, evento `turbo:changed`; prazo em dias, de 1 a 3650, ou sem prazo, e o Turbo
+saindo sozinho quando vence, o que espera o laço de cada minuto; som de entrada na chamada: WAV de até
+2 s medido pelo cabeçalho, trocar e voltar ao espirro, guardado sem Turbo, e o `voice:turbo-join` que
+chega para a sala toda antes da entrada, uma vez a cada 15 s e nunca para quem não tem Turbo; aviso
+`voice:viewer-joined` só para quem transmite quando alguém começa a assistir; efeitos, decorações e fontes Turbo que vêm no app; selo
+e insígnia Turbo no perfil, escondível; GIF no banner só com Turbo, guardado e escondido quando o Turbo
+sai e de volta quando ele volta), SVG desenhado (CSP de entrega, `xmlns` acrescentado,
+recusa de script, eventos, links externos e afins, SVG grande pelo conector) e as insígnias (criar com
+símbolo ou imagem, id sem repetir, catálogo, dar e tirar, esconder no perfil, desativar, excluir, ícones
+do catálogo (`buscar_icone` contra um Iconify falso que o teste sobe na porta 3399: só coleções liberadas,
+o ícone guardado no banco, o crédito obrigatório do game-icons, SVG desenhado como símbolo ou imagem; e o
+catálogo do painel, `/admin/icons`: prévias prontas, um pedido por coleção, cache, apelidos, filtro por
+coleção, só para a administração), e o
+período de resgate automático: datas no horário de Brasília, quem conecta no período ganha, período
+futuro não dá, tirada pela administração não volta).
+Depois roda o script de
+verdade (`server/claude/opendiscord-claude.mjs`) com um Claude falso (`tests/fake-claude.mjs`): fila
+antes do script conectar, argumentos e skill passados ao Claude, o tema criado pelo conector, a saída
+ao vivo no socket, continuação da conversa (`--resume`), skill trocada no painel, cancelar, erro do
+Claude e o script parando quando o token é revogado. Demora até 1 minuto e meio, porque espera a
+lista de superadmins ser relida. Não usa o Claude Code de verdade: para isso, gere um token em
+Configurações > Admin > Claude, rode o script e faça um pedido.
+Pare o servidor e o contêiner ao terminar.

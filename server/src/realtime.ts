@@ -11,6 +11,7 @@ import { audit, memberTarget } from './audit.js';
 import { getChannel, getMessage, getUser, insertSystemMessage, listChannels, serverIdsForUser } from './repo.js';
 import { approvedGame, cleanColor, cleanExe, closeSession, iconFromApp, openSession, seenGame } from './games.js';
 import { getGame } from './activities.js';
+import { hasTurbo, turboSound } from './turbo.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -54,6 +55,9 @@ const soundTimes = new Map<string, number[]>();
 /** Último "pedir live" de cada par (quem pediu → para quem), para não virar spam. */
 const liveAsks = new Map<string, number>();
 const LIVE_ASK_COOLDOWN_MS = 30_000;
+/** "quem assiste>quem transmite" → quando avisou que começou a assistir (um aviso a cada 10 s por par). */
+const viewerPings = new Map<string, number>();
+const VIEWER_PING_EVERY_MS = 10_000;
 
 /**
  * Assistir juntos (YouTube): um vídeo por canal de voz. O servidor só guarda o estado
@@ -169,6 +173,24 @@ async function refreshPresence(userId: string) {
 const activeSince = new Map<string, number>();
 /** socketId → desde quando conta o tempo em chamada desta conexão. */
 const voiceSince = new Map<string, number>();
+
+/**
+ * Espirro do Turbo: quem tem Turbo entra na chamada fazendo barulho. O aviso vai para a sala toda
+ * (a pessoa também) antes da resposta do voice:join e do voice:peer-joined, e o app troca o som de
+ * entrada pelo espirro (ou pelo som próprio da pessoa, `sound`). Uma vez a cada 15 s por pessoa,
+ * para não virar buzina de quem entra e sai.
+ */
+const TURBO_JOIN_EVERY = 15_000;
+const turboJoinAt = new Map<string, number>();
+function turboJoin(socket: Socket, userId: string, channelId: string) {
+  if (!hasTurbo(userId)) return;
+  const now = Date.now();
+  if (now - (turboJoinAt.get(userId) ?? 0) < TURBO_JOIN_EVERY) return;
+  turboJoinAt.set(userId, now);
+  const payload = { socketId: socket.id, userId, sound: turboSound(userId) };
+  socket.emit('voice:turbo-join', payload);
+  socket.to(voiceRoom(channelId)).emit('voice:turbo-join', payload);
+}
 /** Tempo ainda não gravado em user_stats (ms), por pessoa. */
 const unsavedOnline = new Map<string, number>();
 const unsavedVoice = new Map<string, number>();
@@ -1072,6 +1094,7 @@ async function handleConnection(socket: Socket) {
       voiceSince.set(socket.id, Date.now());
       void socket.join(voiceRoom(channel.id));
       if (!isDm) logVoice(scope, userId, 'voice.join', channel.id);
+      turboJoin(socket, userId, channel.id);
 
       reply({
         ok: true,
@@ -1338,6 +1361,17 @@ async function handleConnection(socket: Socket) {
       if (!next.includes(target.socketId)) next.push(target.socketId);
     }
     if (next.length === p.watching.length && next.every((id) => p.watching.includes(id))) return;
+    // Quem transmite ouve um aviso quando alguém começa a assistir (só ele; quem abre e fecha
+    // a live sem parar não vira buzina: um aviso por pessoa a cada 10 s).
+    const now = Date.now();
+    for (const id of next) {
+      if (p.watching.includes(id)) continue;
+      const key = `${socket.id}>${id}`;
+      if (now - (viewerPings.get(key) ?? 0) < VIEWER_PING_EVERY_MS) continue;
+      viewerPings.set(key, now);
+      socket.to(id).emit('voice:viewer-joined', { socketId: socket.id, userId: p.userId });
+    }
+    if (viewerPings.size > 5000) for (const [k, t] of viewerPings) if (now - t > VIEWER_PING_EVERY_MS) viewerPings.delete(k);
     p.watching = next;
     broadcastVoice(p.serverId, p.channelId);
   });

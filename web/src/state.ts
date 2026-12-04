@@ -13,7 +13,20 @@ export const DM_SERVER = '@me';
 export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit' | 'insights' | 'webhooks';
 
 /** Abas das configurações de voz, vídeo, sons e notificações. */
-export type VoiceSettingsTab = 'voice' | 'video' | 'sounds' | 'shortcuts' | 'notifications' | 'desktop' | 'admin';
+export type VoiceSettingsTab =
+  | 'voice'
+  | 'video'
+  | 'sounds'
+  | 'shortcuts'
+  | 'notifications'
+  | 'desktop'
+  | 'turbo'
+  /** grupo Admin (só superadmin): jogos, pedidos para criar bots, Turbo, Claude e personalização */
+  | 'admin'
+  | 'adminBots'
+  | 'adminTurbo'
+  | 'adminClaude'
+  | 'adminItems';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }
@@ -82,7 +95,7 @@ export interface AppState {
   myStatus: ChosenStatus;
   /** userId → jogo que a pessoa está jogando (detectado pelo app desktop e aprovado pelo admin) */
   activities: Record<string, { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null }>;
-  /** conta com acesso ao painel de admin (ADMIN_EMAILS no servidor) */
+  /** superadmin (users.is_superadmin): vê o grupo Admin das configurações */
   isAdmin: boolean;
   /** e-mail da conta (A1) */
   account: AccountEmail;

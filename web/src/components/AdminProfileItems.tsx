@@ -1,20 +1,33 @@
 /**
  * Painel do superadmin: itens de personalização do perfil (U9) gravados no banco.
  * Fonte (arquivo WOFF2/WOFF/TTF/OTF), tema (duas cores), degradê do nome, decoração da foto e
- * efeito do cartão (imagem PNG/GIF/WEBP; GIF continua animado). Todos aparecem no editor de perfil.
+ * efeito do cartão (imagem PNG/GIF/WEBP ou SVG; GIF e SVG continuam animados). Todos aparecem no
+ * editor de perfil, conforme o nível: normal (todos), turbo (bloqueado para quem não tem Turbo) ou
+ * superadmin (só a administração vê).
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Eye, EyeOff, LoaderCircle, Plus, Trash, Upload } from 'lucide-react';
 import { api } from '../api';
 import { fontFamilyOf, loadProfileItems, type ProfileItem, type ProfileItemKind } from '../profileItems';
 import { toast, useApp } from '../state';
+import { TIER_LABEL, type ItemTier } from '../turbo';
 import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
 
 const KINDS: { id: ProfileItemKind; label: string; file?: string; hint: string }[] = [
   { id: 'font', label: 'Fontes', file: '.woff2,.woff,.ttf,.otf', hint: 'Fonte do nome de exibição. WOFF2, WOFF, TTF ou OTF (até 8 MB).' },
-  { id: 'decoration', label: 'Decorações', file: 'image/png,image/gif,image/webp', hint: 'Moldura por cima da foto: imagem quadrada com fundo transparente (PNG, GIF animado ou WEBP). A foto fica no meio, ocupando ~80%.' },
-  { id: 'effect', label: 'Efeitos', file: 'image/png,image/gif,image/webp', hint: 'Imagem por cima do cartão inteiro (GIF animado com fundo transparente funciona melhor).' },
+  {
+    id: 'decoration',
+    label: 'Decorações',
+    file: 'image/png,image/gif,image/webp,.svg,image/svg+xml',
+    hint: 'Moldura por cima da foto: imagem quadrada com fundo transparente (PNG, GIF animado, WEBP ou SVG). A foto fica no meio, ocupando ~70%.',
+  },
+  {
+    id: 'effect',
+    label: 'Efeitos',
+    file: 'image/png,image/gif,image/webp,.svg,image/svg+xml',
+    hint: 'Imagem por cima do cartão inteiro (GIF animado ou SVG com fundo transparente funcionam melhor).',
+  },
   { id: 'theme', label: 'Temas', hint: 'Cores do cartão: em cima e embaixo.' },
   { id: 'gradient', label: 'Degradês do nome', hint: 'Degradê pronto para a cor do nome.' },
 ];
@@ -37,6 +50,7 @@ export function AdminProfileItemsPanel() {
   const [label, setLabel] = useState('');
   const [c1, setC1] = useState('#10b4af');
   const [c2, setC2] = useState('#7c5cff');
+  const [tier, setTier] = useState<ItemTier>('normal');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -79,7 +93,7 @@ export function AdminProfileItemsPanel() {
         file = await pickFile(meta.file);
         if (!file) throw new Error('Nenhum arquivo escolhido.');
       }
-      const item = await api<ProfileItem>('/admin/profile-items', { method: 'POST', body: { kind, label: name, data } });
+      const item = await api<ProfileItem>('/admin/profile-items', { method: 'POST', body: { kind, label: name, data, tier } });
       if (file) {
         try {
           await api(`/admin/profile-items/${item.id}/file`, { method: 'PUT', file });
@@ -95,8 +109,11 @@ export function AdminProfileItemsPanel() {
 
   return (
     <div className="admin-games admin-items">
-      <h3>Personalização do perfil</h3>
-      <p className="field-note">Itens que todo mundo pode escolher em Editar perfil, além dos que já vêm no app. Fica tudo gravado no banco.</p>
+      <h3>Itens cadastrados</h3>
+      <p className="field-note">
+        Itens de Editar perfil, além dos que já vêm no app. O nível diz quem usa: Normal (todos), Turbo (os outros veem bloqueado) ou SuperAdmin (só a
+        administração vê).
+      </p>
       <div className="admin-filters">
         {KINDS.map((k) => (
           <button key={k.id} type="button" className={cls('admin-filter', kind === k.id && 'active')} onClick={() => setKind(k.id)}>
@@ -115,6 +132,7 @@ export function AdminProfileItemsPanel() {
             <span className="admin-item-swatch" style={{ background: `linear-gradient(${kind === 'theme' ? '180deg' : '90deg'}, ${c1}, ${c2})` }} />
           </>
         )}
+        <TierSelect value={tier} onChange={setTier} />
         <button type="button" className="btn primary sm" disabled={busy} onClick={() => void add()}>
           {busy ? <LoaderCircle size={14} className="spin" /> : meta.file ? <Upload size={14} /> : <Plus size={14} />}
           {meta.file ? 'Enviar arquivo e adicionar' : 'Adicionar'}
@@ -161,6 +179,11 @@ export function AdminProfileItemsPanel() {
                   }}
                 />
                 {!it.url && meta.file && <span className="admin-status pending">sem arquivo</span>}
+                <TierSelect
+                  value={it.tier ?? 'normal'}
+                  disabled={busy}
+                  onChange={(t) => void run(() => api(`/admin/profile-items/${it.id}`, { method: 'PATCH', body: { tier: t } }), `Nível: ${TIER_LABEL[t]}.`)}
+                />
                 {meta.file && (
                   <button
                     type="button"
@@ -202,6 +225,18 @@ export function AdminProfileItemsPanel() {
         </ul>
       )}
     </div>
+  );
+}
+
+function TierSelect({ value, onChange, disabled }: { value: ItemTier; onChange: (t: ItemTier) => void; disabled?: boolean }) {
+  return (
+    <select className={cls('admin-tier', `tier-${value}`)} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as ItemTier)} aria-label="Nível do item">
+      {(Object.keys(TIER_LABEL) as ItemTier[]).map((t) => (
+        <option key={t} value={t}>
+          {TIER_LABEL[t]}
+        </option>
+      ))}
+    </select>
   );
 }
 

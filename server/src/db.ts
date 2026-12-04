@@ -108,6 +108,13 @@ export async function waitForDatabase() {
   }
 }
 
+/**
+ * Números que o master e a branch desenv usaram para migrações diferentes (ver migrations.ts). Um
+ * banco que rodou a desenv tem essas versões gravadas com outro nome; nessa faixa, nome diferente
+ * quer dizer "ainda não rodou", e a migração roda de novo (todas daqui podem rodar mais de uma vez).
+ */
+const RENUMBERED = { from: 56, to: 63 };
+
 /** Aplica as migrações pendentes. O advisory lock evita corrida entre duas instâncias. */
 export async function migrate() {
   const client = await pool.connect();
@@ -116,21 +123,30 @@ export async function migrate() {
     await client.query(
       'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at BIGINT NOT NULL)',
     );
-    const done = new Set(
-      (await client.query<{ version: number }>('SELECT version FROM schema_migrations')).rows.map((r) => r.version),
+    const done = new Map(
+      (await client.query<{ version: number; name: string }>('SELECT version, name FROM schema_migrations')).rows.map(
+        (r) => [r.version, r.name],
+      ),
     );
     for (const m of MIGRATIONS) {
-      if (done.has(m.version)) continue;
+      const recorded = done.get(m.version);
+      const redo =
+        recorded !== undefined && recorded !== m.name && m.version >= RENUMBERED.from && m.version <= RENUMBERED.to;
+      if (recorded !== undefined && !redo) continue;
       await client.query('BEGIN');
       try {
         await client.query(m.sql);
-        await client.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)', [
-          m.version,
-          m.name,
-          Date.now(),
-        ]);
+        await client.query(
+          'INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3) ' +
+            'ON CONFLICT (version) DO UPDATE SET name = EXCLUDED.name, applied_at = EXCLUDED.applied_at',
+          [m.version, m.name, Date.now()],
+        );
         await client.query('COMMIT');
-        console.log(`[db] migração ${m.version} aplicada: ${m.name}`);
+        console.log(
+          redo
+            ? `[db] migração ${m.version} aplicada de novo (estava gravada como "${recorded}"): ${m.name}`
+            : `[db] migração ${m.version} aplicada: ${m.name}`,
+        );
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
         throw err;

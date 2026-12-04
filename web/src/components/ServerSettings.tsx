@@ -63,7 +63,7 @@ import { closeContextMenu, openMenuAt } from './ContextMenu';
 import { profileMoreMenu } from './menus';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import { BadgeRow } from './Badges';
-import { DecoratedAvatar, ProfileEffect, StyledName, themeProps } from './ProfileCard';
+import { DecoratedAvatar, ProfileEffect, StyledName, themeProps, TurboChip } from './ProfileCard';
 import { BotTag } from './Bots';
 
 const ROLE_COLORS = [
@@ -1143,7 +1143,7 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const theme = themeProps(style);
 
   return (
-    <Modal title={member.displayName} hideTitle className={cls('member-profile', theme.className)} style={theme.style}>
+    <Modal title={member.displayName} hideTitle className={cls('member-profile', theme.className, profile?.turbo && 'turbo')} style={theme.style}>
       <ProfileEffect effect={style?.effect} />
       <div className={cls('profile-banner', !profile && 'loading')}
         style={{ background: profile?.bannerUrl ? `center / cover no-repeat url(${profile.bannerUrl})` : (profile?.bannerColor ?? style?.theme?.primary ?? '#59406a') }} />
@@ -1168,7 +1168,8 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
           <DecoratedAvatar user={member} size={88} status={presenceOf(member)} decoration={style?.decoration} />
           <div className="member-card-info">
             <div className="member-card-name">
-              <StyledName style={style}>{member.displayName}</StyledName> <BotTag user={member} />{' '}
+              <StyledName style={style}>{member.displayName}</StyledName> <BotTag user={member} />
+              {profile?.turbo && <TurboChip />}{' '}
               {isOwner && <Crown size={16} className="owner-crown" />}
             </div>
             <div className="dim">

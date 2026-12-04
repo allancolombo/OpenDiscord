@@ -14,6 +14,8 @@ export interface ProfileItem {
   url: string | null;
   position: number;
   enabled: boolean;
+  /** quem pode usar: normal (todos), turbo (quem tem Turbo; os outros veem bloqueado), superadmin */
+  tier?: 'normal' | 'turbo' | 'superadmin';
 }
 
 export const useProfileItems = create<{ items: ProfileItem[]; loaded: boolean }>(() => ({ items: [], loaded: false }));

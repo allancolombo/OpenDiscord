@@ -1,7 +1,9 @@
 /**
  * Sons do app. Entrar e sair da chamada (você ou outra pessoa) tocam os áudios de
  * public/sounds; os demais são sintetizados na hora com Web Audio, cada um com um
- * timbre próprio e curto: mutar, ensurdecer, transmissão e mensagem.
+ * timbre próprio e curto: mutar, ensurdecer, transmissão e mensagem. Quem tem Turbo entra na
+ * chamada com o espirro do turbo (public/sounds/turbo.mp3) ou com o som próprio dele, no lugar do
+ * som de entrada, para a sala toda.
  */
 import { create } from 'zustand';
 import { readLocal, writeLocal } from './util';
@@ -21,7 +23,8 @@ export type SoundId =
   | 'disconnect'
   | 'ring'
   | 'pttOn'
-  | 'pttOff';
+  | 'pttOff'
+  | 'viewerJoin';
 
 export type SoundCategory = 'calls' | 'controls' | 'stream' | 'messages';
 
@@ -40,13 +43,14 @@ const CATEGORY_OF: Record<SoundId, SoundCategory> = {
   pttOff: 'controls',
   streamStart: 'stream',
   streamStop: 'stream',
+  viewerJoin: 'stream',
   message: 'messages',
 };
 
 export const SOUND_CATEGORIES: { id: SoundCategory; label: string; detail: string; sample: SoundId }[] = [
   { id: 'calls', label: 'Entradas e saídas', detail: 'Quando você ou outra pessoa entra ou sai da chamada.', sample: 'peerJoin' },
   { id: 'controls', label: 'Microfone e áudio', detail: 'Ao silenciar/ativar o microfone, ensurdecer e apertar/soltar a tecla de falar.', sample: 'mute' },
-  { id: 'stream', label: 'Transmissão', detail: 'Ao iniciar e encerrar a transmissão de tela.', sample: 'streamStart' },
+  { id: 'stream', label: 'Transmissão', detail: 'Ao iniciar e encerrar a transmissão de tela e quando alguém começa a assistir a sua.', sample: 'streamStart' },
   { id: 'messages', label: 'Mensagens', detail: 'Mensagem nova em canal que não está aberto.', sample: 'message' },
 ];
 
@@ -149,6 +153,11 @@ const SOUNDS: Record<SoundId, Note[]> = {
     { freq: 783.99, at: 0.07, dur: 0.1 },
     { freq: 523.25, at: 0.14, dur: 0.24 },
   ],
+  // alguém começou a assistir a minha transmissão: "plim" curto que sobe, só para quem transmite
+  viewerJoin: [
+    { freq: 880, to: 1318.5, at: 0, dur: 0.08, gain: 0.55 },
+    { freq: 1318.5, at: 0.08, dur: 0.22, type: 'triangle', gain: 0.6 },
+  ],
   message: [
     { freq: 987.77, to: 1318.5, at: 0, dur: 0.07, gain: 0.8 },
     { freq: 1318.5, at: 0.06, dur: 0.14, gain: 0.5 },
@@ -167,6 +176,9 @@ const SOUNDS: Record<SoundId, Note[]> = {
     { freq: 330, to: 165, at: 0.02, dur: 0.3, type: 'triangle', gain: 0.5 },
   ],
 };
+
+/** Espirro do turbo: o som de entrada de quem tem Turbo e não escolheu um próprio. */
+export const TURBO_SOUND = '/sounds/turbo.mp3';
 
 /** Sons que vêm de arquivo (em vez das notas sintetizadas acima). */
 const SAMPLES: Partial<Record<SoundId, string>> = {
@@ -196,7 +208,7 @@ function sample(ac: AudioContext, url: string): Promise<AudioBuffer | null> {
 /** Baixa os áudios antes do primeiro uso, para o som de entrar não atrasar. */
 export function preloadSounds() {
   const ac = audio();
-  if (ac) for (const url of new Set(Object.values(SAMPLES))) void sample(ac, url!);
+  if (ac) for (const url of new Set([...Object.values(SAMPLES), TURBO_SOUND])) void sample(ac, url!);
 }
 
 function playSample(ac: AudioContext, id: SoundId, url: string, volume: number) {
@@ -212,12 +224,39 @@ function playSample(ac: AudioContext, id: SoundId, url: string, volume: number) 
   });
 }
 
+/**
+ * Entradas de quem tem Turbo: o servidor manda voice:turbo-join para a sala logo antes da entrada
+ * (antes do voice:peer-joined dos outros e da resposta do voice:join de quem entrou), e o próximo
+ * som de entrada daquele tipo vira o espirro (ou o som próprio da pessoa). Cada aviso vale por
+ * alguns segundos (a entrada pode esperar a chamada terminar de conectar) e serve a uma entrada
+ * só, na ordem em que chegaram.
+ */
+const turboJoins: Record<'join' | 'peerJoin', { until: number; url: string }[]> = { join: [], peerJoin: [] };
+export function armTurboJoin(self: boolean, sound: string | null) {
+  const url = sound ?? TURBO_SOUND;
+  turboJoins[self ? 'join' : 'peerJoin'].push({ until: performance.now() + 5000, url });
+  const ac = audio();
+  if (ac) void sample(ac, url); // já vai baixando enquanto a entrada chega
+}
+function takeTurboJoin(id: 'join' | 'peerJoin'): string | null {
+  const list = turboJoins[id];
+  while (list.length && list[0]!.until < performance.now()) list.shift();
+  return list.shift()?.url ?? null;
+}
+
+/** Toca o som de entrada do Turbo (o próprio ou o espirro), para ouvir antes de escolher. */
+export function previewTurboSound(url: string | null) {
+  const ac = audio();
+  if (ac) playSample(ac, 'join', url ?? TURBO_SOUND, Math.max(useSounds.getState().volume, 0.3));
+}
+
 export function playSound(id: SoundId, opts: { force?: boolean } = {}) {
   const settings = useSounds.getState();
+  const turbo = id === 'join' || id === 'peerJoin' ? takeTurboJoin(id) : null;
   if (!opts.force && (!settings.enabled || !settings.categories[CATEGORY_OF[id]])) return;
   const ac = audio();
   if (!ac || settings.volume <= 0) return;
-  const url = SAMPLES[id];
+  const url = turbo ?? SAMPLES[id];
   if (url) return playSample(ac, id, url, settings.volume);
   playSynth(ac, id, settings.volume);
 }

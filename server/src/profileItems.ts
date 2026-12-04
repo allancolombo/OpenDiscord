@@ -6,13 +6,20 @@
  * - gradient: degradê do nome (from/to);
  * - decoration: imagem (PNG/GIF/WEBP, de preferência quadrada e transparente) por cima da foto;
  * - effect: imagem (PNG/GIF/WEBP) por cima do cartão inteiro.
+ * Decoração e efeito também aceitam SVG (o Claude desenha, inclusive animado): ver svg.ts.
  * O perfil guarda "c:<id>" no campo correspondente (nameFont, decoration, effect).
+ *
+ * Nível (tier): normal (todo mundo), turbo (só quem tem Turbo usa; os outros veem bloqueado) e
+ * superadmin (só a administração vê e usa). Ver turbo.ts.
  */
 import { z } from 'zod';
 import { newId, q, type Queries } from './db.js';
 import { HttpError } from './http.js';
 import { detectImage } from './media.js';
 import { mediaUrl } from './repo.js';
+import { isSuperadmin } from './superadmin.js';
+import { checkSvg, looksLikeSvg } from './svg.js';
+import { TIERS, type Tier } from './turbo.js';
 
 export const ITEM_KINDS = ['font', 'theme', 'gradient', 'decoration', 'effect'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
@@ -27,6 +34,7 @@ type Row = {
   media_id: string | null;
   position: number;
   enabled: boolean;
+  tier: Tier;
 };
 
 export type ProfileItem = {
@@ -37,6 +45,7 @@ export type ProfileItem = {
   url: string | null;
   position: number;
   enabled: boolean;
+  tier: Tier;
 };
 
 const toItem = (r: Row): ProfileItem => ({
@@ -47,29 +56,40 @@ const toItem = (r: Row): ProfileItem => ({
   url: mediaUrl(r.media_id),
   position: r.position,
   enabled: r.enabled,
+  tier: r.tier ?? 'normal',
 });
 
-/** id → tipo dos itens ativos (para validar o perfil sem ir ao banco). */
-const active = new Map<string, ItemKind>();
+/** id → tipo e nível dos itens ativos (para validar o perfil sem ir ao banco). */
+const active = new Map<string, { kind: ItemKind; tier: Tier }>();
 
 export async function loadProfileItems() {
   active.clear();
   for (const r of await q.all<Row>('SELECT * FROM profile_items WHERE enabled AND (media_id IS NOT NULL OR kind = ANY($1))', ['theme', 'gradient'])) {
-    active.set(r.id, r.kind);
+    active.set(r.id, { kind: r.kind, tier: r.tier ?? 'normal' });
   }
 }
 
 /** "c:<id>" de um item ativo deste tipo? */
 export function isCustomItem(value: string, kind: ItemKind): boolean {
-  return value.startsWith('c:') && active.get(value.slice(2)) === kind;
+  return value.startsWith('c:') && active.get(value.slice(2))?.kind === kind;
 }
 
-export async function listProfileItems(all = false): Promise<ProfileItem[]> {
+/** Nível de um item ativo ("c:<id>"); null se não for item cadastrado ou não estiver ativo. */
+export function customItemTier(value: string | null | undefined): Tier | null {
+  return value?.startsWith('c:') ? (active.get(value.slice(2))?.tier ?? null) : null;
+}
+
+/**
+ * Catálogo: com `all`, tudo (painel do superadmin); sem, só os ativos, e os de nível superadmin só
+ * para quem é superadmin (`viewer`). Os de nível turbo vão para todo mundo (aparecem bloqueados).
+ */
+export async function listProfileItems(all = false, viewer: string | null = null): Promise<ProfileItem[]> {
   const rows = await q.all<Row>(
     `SELECT * FROM profile_items ${all ? '' : 'WHERE enabled AND (media_id IS NOT NULL OR kind = ANY($1))'} ORDER BY kind, position, created_at`,
     ...(all ? [] : [['theme', 'gradient']]),
   );
-  return rows.map(toItem);
+  const items = rows.map(toItem);
+  return all || (viewer && isSuperadmin(viewer)) ? items : items.filter((i) => i.tier !== 'superadmin');
 }
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida').transform((c) => c.toLowerCase());
@@ -85,10 +105,12 @@ export const createSchema = z.object({
   kind: z.enum(ITEM_KINDS),
   label: z.string().trim().min(1, 'Dê um nome ao item').max(40, 'Nome muito longo'),
   data: z.record(z.string(), z.unknown()).default({}),
+  tier: z.enum(TIERS).default('normal'),
 });
 
 export const changeSchema = z.object({
   label: z.string().trim().min(1).max(40).optional(),
+  tier: z.enum(TIERS).optional(),
   enabled: z.boolean().optional(),
   position: z.number().int().min(0).max(10_000).optional(),
   data: z.record(z.string(), z.unknown()).optional(),
@@ -99,8 +121,8 @@ export async function createItem(body: z.output<typeof createSchema>, userId: st
   if (!data.success) throw new HttpError(400, data.error.issues[0]?.message ?? 'Dados inválidos.');
   const pos = await q.one<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM profile_items WHERE kind = $1', body.kind);
   const row = await q.one<Row>(
-    `INSERT INTO profile_items (id, kind, label, data, position, enabled, created_by, created_at)
-     VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7) RETURNING *`,
+    `INSERT INTO profile_items (id, kind, label, data, position, enabled, created_by, created_at, tier)
+     VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, $8) RETURNING *`,
     newId(),
     body.kind,
     body.label,
@@ -108,6 +130,7 @@ export async function createItem(body: z.output<typeof createSchema>, userId: st
     pos?.n ?? 0,
     userId,
     Date.now(),
+    body.tier,
   );
   await loadProfileItems();
   return toItem(row!);
@@ -123,12 +146,13 @@ export async function changeItem(id: string, body: z.output<typeof changeSchema>
     data = parsed.data;
   }
   const row = await q.one<Row>(
-    'UPDATE profile_items SET label = $2, enabled = $3, position = $4, data = $5 WHERE id = $1 RETURNING *',
+    'UPDATE profile_items SET label = $2, enabled = $3, position = $4, data = $5, tier = $6 WHERE id = $1 RETURNING *',
     id,
     body.label ?? old.label,
     body.enabled ?? old.enabled,
     body.position ?? old.position,
     JSON.stringify(data),
+    body.tier ?? old.tier ?? 'normal',
   );
   await loadProfileItems();
   return row ? toItem(row) : null;
@@ -156,12 +180,20 @@ export async function setItemFile(t: Queries, id: string, body: unknown, userId:
   if (!row) throw new HttpError(404, 'Item não encontrado.');
   if (!FILE_KINDS.includes(row.kind)) throw new HttpError(400, 'Este tipo de item não usa arquivo.');
   if (!Buffer.isBuffer(body) || body.length === 0) throw new HttpError(400, 'Envie o arquivo.');
-  const mime = row.kind === 'font' ? detectFont(body) : detectImage(body);
+  let data: Buffer = body;
+  let mime = row.kind === 'font' ? detectFont(body) : detectImage(body);
+  // Decoração e efeito também podem ser SVG (conferido e normalizado em svg.ts).
+  if (!mime && row.kind !== 'font' && looksLikeSvg(body)) {
+    const svg = checkSvg(body);
+    if (!svg.ok) throw new HttpError(400, svg.error);
+    data = svg.data;
+    mime = 'image/svg+xml';
+  }
   if (!mime) {
-    throw new HttpError(400, row.kind === 'font' ? 'Fonte não suportada. Use WOFF2, WOFF, TTF ou OTF.' : 'Imagem não suportada. Use PNG, GIF ou WEBP.');
+    throw new HttpError(400, row.kind === 'font' ? 'Fonte não suportada. Use WOFF2, WOFF, TTF ou OTF.' : 'Imagem não suportada. Use PNG, GIF, WEBP ou SVG.');
   }
   const mediaId = newId();
-  await t.run('INSERT INTO media (id, owner_id, mime, size, data, created_at) VALUES ($1, $2, $3, $4, $5, $6)', mediaId, userId, mime, body.length, body, Date.now());
+  await t.run('INSERT INTO media (id, owner_id, mime, size, data, created_at) VALUES ($1, $2, $3, $4, $5, $6)', mediaId, userId, mime, data.length, data, Date.now());
   const updated = await t.one<Row>('UPDATE profile_items SET media_id = $2 WHERE id = $1 RETURNING *', id, mediaId);
   return { item: toItem(updated!), old: row.media_id };
 }

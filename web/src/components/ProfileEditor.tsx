@@ -4,7 +4,7 @@
  * direita o cartão como os outros vão ver. A personalização salva sozinha logo depois de mudar.
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Check, Eye, EyeOff, ImagePlus, KeyRound, LoaderCircle, LogOut, Medal, Trash } from 'lucide-react';
+import { Check, Eye, EyeOff, ImagePlus, KeyRound, LoaderCircle, Lock, LogOut, Medal, ShieldCheck, Trash, Zap } from 'lucide-react';
 import {
   loadProfile,
   logout,
@@ -18,7 +18,8 @@ import {
 } from '../actions';
 import { badgeLabel, ensureBadgeCatalog, useBadgeCatalog } from '../badges';
 import { pickImageFile } from '../image';
-import { fontFamilyOf, itemsOf, loadProfileItems, useProfileItems } from '../profileItems';
+import { customId, fontFamilyOf, itemsOf, loadProfileItems, useProfileItems, type ProfileItem } from '../profileItems';
+import { canUseItem, loadTurbo, tierOf, useTurbo, type TurboStatus } from '../turbo';
 import { closeModal, openModal, toast, useApp } from '../state';
 import type { ProfileStyle, User, UserProfile } from '../types';
 import { cls, errorMessage } from '../util';
@@ -36,6 +37,7 @@ import {
   StyledName,
   THEME_PRESETS,
   themeProps,
+  TurboChip,
 } from './ProfileCard';
 
 const BANNER_COLORS = ['#5865f2', '#3ba55d', '#faa61a', '#ed4245', '#eb459e', '#9b59b6', '#1abc9c', '#2c2f33'];
@@ -48,6 +50,14 @@ export function ProfileModal() {
   // Itens cadastrados pelo superadmin (aparecem depois dos que vêm no app).
   const catalog = useProfileItems((s) => s.items);
   useEffect(() => void loadProfileItems(), []);
+  // Itens de nível Turbo aparecem para todo mundo, mas só quem tem Turbo aplica.
+  const turbo = useTurbo((s) => s.status);
+  useEffect(() => void loadTurbo(true), []);
+  /** Aplica o item, ou avisa que é do Turbo. */
+  const pick = (item: Pick<ProfileItem, 'tier'>, apply: () => void) => {
+    if (canUseItem(item, turbo)) apply();
+    else toast('Este item é exclusivo do Turbo. Veja em Configurações > Turbo.');
+  };
   const customDecos = itemsOf(catalog, 'decoration');
   const customFonts = itemsOf(catalog, 'font');
   const customEffects = itemsOf(catalog, 'effect');
@@ -62,6 +72,28 @@ export function ProfileModal() {
   const [saving, setSaving] = useState<'idle' | 'saving' | 'saved'>('idle');
   const pending = useRef<ProfileStyle | null>(null);
   const timer = useRef<number | undefined>(undefined);
+
+  // Perdeu o Turbo (ou o item mudou de nível) com o editor aberto: o servidor já tirou do perfil;
+  // aqui solta também, senão a próxima mudança mandaria o item bloqueado e seria recusada.
+  useEffect(() => {
+    if (!turbo) return;
+    const locked = (value: string | null | undefined) => {
+      const id = customId(value);
+      const item = id ? catalog.find((i) => i.id === id) : undefined;
+      if (item) return !canUseItem(item, turbo);
+      const builtin = [...DECORATIONS, ...EFFECTS, ...NAME_FONTS].find((o) => !!o.id && o.id === value);
+      return !!builtin && !canUseItem(builtinTier(builtin), turbo);
+    };
+    const unlock = (cur: ProfileStyle): ProfileStyle => {
+      const patch: Partial<ProfileStyle> = {};
+      if (locked(cur.decoration)) patch.decoration = null;
+      if (locked(cur.effect)) patch.effect = null;
+      if (locked(cur.nameFont)) patch.nameFont = null;
+      return Object.keys(patch).length > 0 ? { ...cur, ...patch } : cur;
+    };
+    setStyle(unlock);
+    if (pending.current) pending.current = unlock(pending.current);
+  }, [turbo, catalog]);
 
   useEffect(() => {
     ensureBadgeCatalog();
@@ -165,13 +197,30 @@ export function ProfileModal() {
                   <Tile active={!style.decoration} label="Nenhuma" onClick={() => changeStyle({ decoration: null })}>
                     <Avatar user={me} size={40} />
                   </Tile>
-                  {DECORATIONS.map((d) => (
-                    <Tile key={d.id} active={style.decoration === d.id} label={d.label} onClick={() => changeStyle({ decoration: d.id })}>
-                      <DecoratedAvatar user={me} size={40} decoration={d.id} />
-                    </Tile>
-                  ))}
+                  {DECORATIONS.map((d) => {
+                    const tier = builtinTier(d);
+                    return (
+                      <Tile
+                        key={d.id}
+                        active={style.decoration === d.id}
+                        label={d.label}
+                        onClick={() => pick(tier, () => changeStyle({ decoration: d.id }))}
+                        mark={<TierMark item={tier} status={turbo} />}
+                        locked={!canUseItem(tier, turbo)}
+                      >
+                        <DecoratedAvatar user={me} size={40} decoration={d.id} />
+                      </Tile>
+                    );
+                  })}
                   {customDecos.map((d) => (
-                    <Tile key={d.id} active={style.decoration === `c:${d.id}`} label={d.label} onClick={() => changeStyle({ decoration: `c:${d.id}` })}>
+                    <Tile
+                      key={d.id}
+                      active={style.decoration === `c:${d.id}`}
+                      label={d.label}
+                      onClick={() => pick(d, () => changeStyle({ decoration: `c:${d.id}` }))}
+                      mark={<TierMark item={d} status={turbo} />}
+                      locked={!canUseItem(d, turbo)}
+                    >
                       <DecoratedAvatar user={me} size={40} decoration={`c:${d.id}`} />
                     </Tile>
                   ))}
@@ -194,30 +243,35 @@ export function ProfileModal() {
                 <small className="field-note">Usuário de login: @{me.username}</small>
                 <div className="pe-sub">Fonte do nome</div>
                 <div className="pe-chips" role="radiogroup" aria-label="Fonte do nome">
-                  {NAME_FONTS.map((f) => (
-                    <button
-                      key={f.id ?? 'padrao'}
-                      type="button"
-                      role="radio"
-                      aria-checked={(style.nameFont ?? null) === f.id}
-                      className={cls('pe-chip', (style.nameFont ?? null) === f.id && 'active')}
-                      style={f.family ? { fontFamily: f.family } : undefined}
-                      onClick={() => changeStyle({ nameFont: f.id })}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
+                  {NAME_FONTS.map((f) => {
+                    const tier = builtinTier(f);
+                    return (
+                      <button
+                        key={f.id ?? 'padrao'}
+                        type="button"
+                        role="radio"
+                        aria-checked={(style.nameFont ?? null) === f.id}
+                        className={cls('pe-chip', f.id && `font-${f.id}`, (style.nameFont ?? null) === f.id && 'active', !canUseItem(tier, turbo) && 'locked')}
+                        style={f.family ? { fontFamily: f.family } : undefined}
+                        onClick={() => pick(tier, () => changeStyle({ nameFont: f.id }))}
+                      >
+                        {f.label}
+                        <TierMark item={tier} status={turbo} />
+                      </button>
+                    );
+                  })}
                   {customFonts.map((f) => (
                     <button
                       key={f.id}
                       type="button"
                       role="radio"
                       aria-checked={style.nameFont === `c:${f.id}`}
-                      className={cls('pe-chip', style.nameFont === `c:${f.id}` && 'active')}
+                      className={cls('pe-chip', style.nameFont === `c:${f.id}` && 'active', !canUseItem(f, turbo) && 'locked')}
                       style={{ fontFamily: fontFamilyOf(f.id) }}
-                      onClick={() => changeStyle({ nameFont: `c:${f.id}` })}
+                      onClick={() => pick(f, () => changeStyle({ nameFont: `c:${f.id}` }))}
                     >
                       {f.label}
+                      <TierMark item={f} status={turbo} />
                     </button>
                   ))}
                 </div>
@@ -248,12 +302,14 @@ export function ProfileModal() {
                       <button
                         key={it.id}
                         type="button"
-                        className={cls('pe-swatch', sameColor(style.nameColor, g) && 'active')}
+                        className={cls('pe-swatch', sameColor(style.nameColor, g) && 'active', !canUseItem(it, turbo) && 'locked')}
                         style={{ background: `linear-gradient(90deg, ${g.from}, ${g.to})` }}
-                        onClick={() => changeStyle({ nameColor: g })}
+                        onClick={() => pick(it, () => changeStyle({ nameColor: g }))}
                         aria-label={it.label}
-                        title={it.label}
-                      />
+                        title={tierTitle(it)}
+                      >
+                        <TierMark item={it} status={turbo} />
+                      </button>
                     );
                   })}
                 </div>
@@ -299,17 +355,32 @@ export function ProfileModal() {
                       }
                     />
                   ))}
-                  <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void pickImageFile().then((file) => file && run(() => uploadBanner(file)))}>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void pickImageFile().then((file) => {
+                        if (!file) return;
+                        // GIF animado no banner é do Turbo (o servidor confere de novo).
+                        if (file.type === 'image/gif' && !canUseItem({ tier: 'turbo' }, turbo)) {
+                          toast('GIF animado no banner é exclusivo do Turbo. Veja em Configurações > Turbo.');
+                          return;
+                        }
+                        void run(() => uploadBanner(file));
+                      })
+                    }
+                  >
                     <ImagePlus size={14} /> Imagem
                   </button>
-                  {(profile.bannerUrl || profile.bannerColor) && (
+                  {(profile.bannerUrl || profile.bannerColor || profile.bannerHidden) && (
                     <button
                       type="button"
                       className="btn ghost sm"
                       disabled={busy}
                       onClick={() =>
                         void run(async () => {
-                          if (profile.bannerUrl) await removeBanner();
+                          if (profile.bannerUrl || profile.bannerHidden) await removeBanner();
                           await saveProfileDetails({ bannerColor: null });
                         })
                       }
@@ -318,7 +389,15 @@ export function ProfileModal() {
                     </button>
                   )}
                 </div>
-                <small className="field-note">A imagem é recortada em 680×240; GIF animado continua animado (até 8 MB). Sem banner, ele usa a cor de cima do tema.</small>
+                {profile.bannerHidden && (
+                  <small className="field-note pe-locked-note">
+                    <Lock size={12} /> Seu banner é um GIF animado: ele só aparece com o Turbo. Escolha outra imagem ou uma cor.
+                  </small>
+                )}
+                <small className="field-note">
+                  A imagem é recortada em 680×240. GIF animado (até 8 MB) é do Turbo <Zap size={11} className="pe-turbo-inline" />. Sem banner, ele usa a cor
+                  de cima do tema.
+                </small>
               </Section>
 
               <Section title="Tema do perfil" hint="Duas cores que pintam o seu cartão de cima a baixo.">
@@ -349,12 +428,18 @@ export function ProfileModal() {
                       <button
                         key={it.id}
                         type="button"
-                        className={cls('pe-swatch tall', style.theme?.primary === t.primary && style.theme?.accent === t.accent && 'active')}
+                        className={cls(
+                          'pe-swatch tall',
+                          style.theme?.primary === t.primary && style.theme?.accent === t.accent && 'active',
+                          !canUseItem(it, turbo) && 'locked',
+                        )}
                         style={{ background: `linear-gradient(180deg, ${t.primary}, ${t.accent})` }}
-                        onClick={() => changeStyle({ theme: t })}
+                        onClick={() => pick(it, () => changeStyle({ theme: t }))}
                         aria-label={`Tema ${it.label}`}
-                        title={it.label}
-                      />
+                        title={tierTitle(it)}
+                      >
+                        <TierMark item={it} status={turbo} />
+                      </button>
                     );
                   })}
                 </div>
@@ -377,15 +462,32 @@ export function ProfileModal() {
                   <Tile active={!style.effect} label="Nenhum" onClick={() => changeStyle({ effect: null })}>
                     <span className="pe-effect-box" style={effectBox(style)} />
                   </Tile>
-                  {EFFECTS.map((e) => (
-                    <Tile key={e.id} active={style.effect === e.id} label={e.label} onClick={() => changeStyle({ effect: e.id })}>
-                      <span className="pe-effect-box" style={effectBox(style)}>
-                        <ProfileEffect effect={e.id} />
-                      </span>
-                    </Tile>
-                  ))}
+                  {EFFECTS.map((e) => {
+                    const tier = builtinTier(e);
+                    return (
+                      <Tile
+                        key={e.id}
+                        active={style.effect === e.id}
+                        label={e.label}
+                        onClick={() => pick(tier, () => changeStyle({ effect: e.id }))}
+                        mark={<TierMark item={tier} status={turbo} />}
+                        locked={!canUseItem(tier, turbo)}
+                      >
+                        <span className="pe-effect-box" style={effectBox(style)}>
+                          <ProfileEffect effect={e.id} />
+                        </span>
+                      </Tile>
+                    );
+                  })}
                   {customEffects.map((e) => (
-                    <Tile key={e.id} active={style.effect === `c:${e.id}`} label={e.label} onClick={() => changeStyle({ effect: `c:${e.id}` })}>
+                    <Tile
+                      key={e.id}
+                      active={style.effect === `c:${e.id}`}
+                      label={e.label}
+                      onClick={() => pick(e, () => changeStyle({ effect: `c:${e.id}` }))}
+                      mark={<TierMark item={e} status={turbo} />}
+                      locked={!canUseItem(e, turbo)}
+                    >
                       <span className="pe-effect-box" style={effectBox(style)}>
                         <ProfileEffect effect={`c:${e.id}`} />
                       </span>
@@ -460,12 +562,52 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-function Tile({ active, label, onClick, children }: { active: boolean; label: string; onClick: () => void; children: ReactNode }) {
+function Tile({
+  active,
+  label,
+  onClick,
+  children,
+  mark,
+  locked,
+}: {
+  active: boolean;
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+  mark?: ReactNode;
+  locked?: boolean;
+}) {
   return (
-    <button type="button" role="radio" aria-checked={active} className={cls('pe-tile', active && 'active')} onClick={onClick}>
+    <button type="button" role="radio" aria-checked={active} className={cls('pe-tile', active && 'active', locked && 'locked')} onClick={onClick}>
       <span className="pe-tile-art">{children}</span>
       <span className="pe-tile-label">{label}</span>
+      {mark}
     </button>
+  );
+}
+
+/** Nível de uma decoração ou efeito que vem no app. */
+const builtinTier = (o: { turbo?: true }): Pick<ProfileItem, 'tier'> => ({ tier: o.turbo ? 'turbo' : 'normal' });
+
+const tierTitle = (item: ProfileItem) =>
+  tierOf(item) === 'turbo' ? `${item.label} (Turbo)` : tierOf(item) === 'superadmin' ? `${item.label} (só administração)` : item.label;
+
+/** Selo do nível no item: raio do Turbo (com cadeado se a pessoa não tem) ou escudo da administração. */
+function TierMark({ item, status }: { item: Pick<ProfileItem, 'tier'>; status: TurboStatus | null }) {
+  const tier = tierOf(item);
+  if (tier === 'normal') return null;
+  if (tier === 'superadmin') {
+    return (
+      <span className="pe-tier admin" title="Só a administração vê e usa">
+        <ShieldCheck size={10} />
+      </span>
+    );
+  }
+  const locked = !canUseItem(item, status);
+  return (
+    <span className={cls('pe-tier turbo', locked && 'locked')} title={locked ? 'Exclusivo do Turbo' : 'Turbo'}>
+      {locked ? <Lock size={10} /> : <Zap size={10} />}
+    </span>
   );
 }
 
@@ -525,7 +667,7 @@ function ProfilePreview({ me, profile, style, name, bio, pronouns }: { me: User;
   const badges = profile.badges.map((b) => ({ ...b, hidden: style.hiddenBadges.includes(b.id) }));
   const since = new Date(profile.createdAt).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
   return (
-    <div className={cls('member-profile profile-preview', theme.className)} style={theme.style}>
+    <div className={cls('member-profile profile-preview', theme.className, profile.turbo && 'turbo')} style={theme.style}>
       <ProfileEffect effect={style.effect} />
       <div
         className="profile-banner"
@@ -537,6 +679,7 @@ function ProfilePreview({ me, profile, style, name, bio, pronouns }: { me: User;
           <div className="member-card-info">
             <div className="member-card-name">
               <StyledName style={style}>{name}</StyledName>
+              {profile.turbo && <TurboChip />}
             </div>
             <div className="dim">@{me.username}</div>
             {pronouns && <div className="dim small profile-pronouns">{pronouns}</div>}

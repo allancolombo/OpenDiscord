@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { q, tx } from '../db.js';
 import { deleteMedia } from '../media.js';
 import { changeItem, changeSchema, createItem, createSchema, deleteItem, listProfileItems, loadProfileItems, setItemFile } from '../profileItems.js';
+import { iconPreviews, iconSets, searchIcons } from '../iconCatalog.js';
 import { MAX_IMAGE_BYTES } from '../config.js';
 
 /** Fonte ou imagem (GIF de decoração/efeito) de um item de personalização. */
@@ -21,8 +22,22 @@ export const adminRouter = Router();
 // ---------------------------------------------------------------------------
 
 /** Para o editor de perfil de todo mundo: só os ativos. */
-adminRouter.get('/profile-items', async (_req, res) => {
-  res.json(await listProfileItems());
+adminRouter.get('/profile-items', async (req, res) => {
+  res.json(await listProfileItems(false, currentUserId(req)));
+});
+
+// Catálogo de ícones (Admin > Personalização): busca no Iconify pelo servidor, com a prévia de cada
+// ícone pronta; o navegador não fala com o Iconify. Sem busca, só a lista de coleções.
+const iconQuery = z.object({ q: z.string().max(60).optional(), set: z.string().max(40).optional() });
+adminRouter.get('/admin/icons', requireAdmin, async (req, res) => {
+  const { q: query, set } = parse(iconQuery, req.query);
+  if (!query?.trim()) {
+    res.json({ icons: [], sets: iconSets() });
+    return;
+  }
+  const hits = await searchIcons(query, { set: set || undefined, limit: 60 });
+  const svgs = await iconPreviews(hits);
+  res.json({ icons: hits.filter((h) => svgs.has(h.id)).map((h) => ({ ...h, svg: svgs.get(h.id) })), sets: iconSets() });
 });
 
 adminRouter.get('/admin/profile-items', requireAdmin, async (_req, res) => {

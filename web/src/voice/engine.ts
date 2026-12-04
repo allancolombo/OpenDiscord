@@ -46,6 +46,7 @@ import { tuneRemoteDescription } from './sdp';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
+import { levelDb, newSpeakingState, SPEAK_WINDOW, updateSpeaking, type SpeakingState } from './speaking';
 
 type Slot = 'mic' | 'cam' | 'screenVideo' | 'screenAudio';
 const SLOTS: Slot[] = ['mic', 'cam', 'screenVideo', 'screenAudio'];
@@ -77,11 +78,10 @@ interface Meter {
   track: MediaStreamTrack;
   source: MediaStreamAudioSourceNode;
   analyser: AnalyserNode;
-  data: Uint8Array<ArrayBuffer>;
-  lastLoud: number;
-  /** nível suavizado (para o verde não piscar entre as sílabas) */
-  level: number;
-  on: boolean;
+  data: Float32Array<ArrayBuffer>;
+  speak: SpeakingState;
+  /** última leitura (dB), para conferir no console em desenvolvimento */
+  db: number;
 }
 
 const peers = new Map<string, Peer>();
@@ -981,6 +981,20 @@ if (import.meta.env.DEV) {
   (window as unknown as { __odVoice?: object }).__odVoice = {
     expireAfk: () => (lastVoiceActivity = 0),
     gateDb: () => lastGateDb,
+    // Indicador de quem fala: último nível lido de cada faixa e se o verde está aceso.
+    // No console: setInterval(() => console.table(__odVoice.speakLevels()), 500)
+    speakLevels: () =>
+      [...meters.values()].map((m) => {
+        const p = findParticipant(m.owner);
+        const name = p && useApp.getState().details[p.serverId]?.members.find((x) => x.id === p.userId)?.displayName;
+        return {
+          quem: m.owner === state().selfId ? 'eu' : (name ?? m.owner),
+          db: Math.round(m.db),
+          verde: m.speak.on,
+          faixaLigada: m.track.enabled,
+          audio: audioCtx?.state ?? 'sem contexto',
+        };
+      }),
   };
 }
 
@@ -1346,9 +1360,9 @@ function ensureMeter(owner: string, track: MediaStreamTrack) {
   if (meters.has(key)) return;
   const source = audioCtx.createMediaStreamSource(new MediaStream([track]));
   const analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 512;
+  analyser.fftSize = SPEAK_WINDOW;
   source.connect(analyser);
-  meters.set(key, { owner, track, source, analyser, data: new Uint8Array(analyser.fftSize), lastLoud: 0, level: 0, on: false });
+  meters.set(key, { owner, track, source, analyser, data: new Float32Array(SPEAK_WINDOW), speak: newSpeakingState(), db: -120 });
 }
 
 /**
@@ -1365,36 +1379,34 @@ function audibleToMe(socketId: string, selfId: string | undefined) {
   return !ua.muted && ua.volume > 0;
 }
 
-const SPEAK_ON = 0.018;
-const SPEAK_OFF = 0.009;
-const SPEAK_HOLD_MS = 450;
+let lastResumeTry = 0;
 
 function tickSpeaking() {
   const now = performance.now();
   const loud: Record<string, boolean> = {};
   const selfId = getSocket()?.id;
+  // Contexto parado (sem clique depois de recarregar, o sistema tomou o áudio): o medidor
+  // repetiria para sempre o último trecho lido. Ninguém acende até ele voltar a rodar.
+  const ctx = audioCtx;
+  const running = ctx?.state === 'running';
+  if (ctx && !running && ctx.state !== 'closed' && navigator.userActivation?.hasBeenActive !== false && now - lastResumeTry > 2000) {
+    lastResumeTry = now;
+    void ctx.resume().catch(() => {});
+  }
   for (const [key, m] of meters) {
     if (m.track.readyState === 'ended') {
       m.source.disconnect();
       meters.delete(key);
       continue;
     }
-    m.analyser.getByteTimeDomainData(m.data);
-    let sum = 0;
-    for (const v of m.data) {
-      const x = (v - 128) / 128;
-      sum += x * x;
+    let db = -120;
+    if (running) {
+      m.analyser.getFloatTimeDomainData(m.data);
+      db = levelDb(m.data);
     }
-    const rms = m.track.enabled ? Math.sqrt(sum / m.data.length) : 0;
-    // Sobe rápido e desce devagar; liga num nível e só desliga bem abaixo dele (histerese) e
-    // depois de um tempo em silêncio. Antes era um limite único com 300 ms: com a voz mais baixa
-    // (filtro de ruído) o verde piscava ou nem aparecia.
-    m.level = rms > m.level ? m.level * 0.4 + rms * 0.6 : m.level * 0.75 + rms * 0.25;
-    if (m.level > (m.on ? SPEAK_OFF : SPEAK_ON)) {
-      m.on = true;
-      m.lastLoud = now;
-    } else if (now - m.lastLoud > SPEAK_HOLD_MS) m.on = false;
-    if (m.on && audibleToMe(m.owner, selfId)) loud[m.owner] = true;
+    m.db = db;
+    // Minha faixa desligada (mutado, tecla solta, portão de voz fechado) apaga na hora.
+    if (updateSpeaking(m.speak, db, now, m.track.enabled) && audibleToMe(m.owner, selfId)) loud[m.owner] = true;
   }
   if (selfId && loud[selfId]) lastVoiceActivity = Date.now();
   checkAfk();

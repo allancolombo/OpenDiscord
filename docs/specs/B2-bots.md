@@ -17,7 +17,7 @@ também as aplicações dela.
 Criar bots depende de autorização (migração 58, tabela `bot_access`). Em **Meus bots**, quem ainda
 não pode vê o formulário **Peça autorização para criar bots** e conta para que é o bot (10 a 500
 caracteres). O pedido fica esperando; a administração (superadmins) vê os pedidos em
-**Configurações › Administração › Pedidos para criar bots**, os que esperam primeiro, com o motivo
+**Configurações > Admin > Bots**, os que esperam primeiro, com o motivo
 e quantos bots a pessoa já tem, e aprova ou recusa. A pessoa recebe a resposta na hora
 (`bots:access`), com um aviso, e a tela libera a criação: o formulário, o token de cada bot e o guia
 **Como fazer, ligar e adicionar o seu bot**, com um exemplo em Node.js que responde `!ping`.

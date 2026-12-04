@@ -3,6 +3,7 @@
  * e as peças do cartão que usam elas: foto com decoração, nome estilizado, efeito e tema.
  */
 import type { CSSProperties, ReactNode } from 'react';
+import { Zap } from 'lucide-react';
 import type { ProfileStyle } from '../types';
 import { cls } from '../util';
 import { Avatar } from './Avatar';
@@ -17,32 +18,58 @@ export const EMPTY_STYLE: ProfileStyle = {
   hiddenBadges: [],
 };
 
-export const DECORATIONS: { id: string; label: string }[] = [
+/** `turbo`: só quem tem Turbo aplica (espelho de TURBO_BUILTINS em server/src/profileStyle.ts). */
+export const DECORATIONS: { id: string; label: string; turbo?: true }[] = [
   { id: 'aurora', label: 'Aurora' },
   { id: 'brasa', label: 'Brasa' },
   { id: 'gelo', label: 'Gelo' },
   { id: 'ouro', label: 'Ouro' },
   { id: 'neon', label: 'Neon' },
   { id: 'orbita', label: 'Órbita' },
+  { id: 'relampago', label: 'Relâmpago', turbo: true },
+  { id: 'prisma', label: 'Prisma', turbo: true },
+  { id: 'cometa', label: 'Cometa', turbo: true },
 ];
 
-export const EFFECTS: { id: string; label: string }[] = [
+export const EFFECTS: { id: string; label: string; turbo?: true }[] = [
   { id: 'estrelas', label: 'Estrelas' },
   { id: 'neve', label: 'Neve' },
   { id: 'brilho', label: 'Brilho' },
   { id: 'bolhas', label: 'Bolhas' },
   { id: 'vagalumes', label: 'Vaga-lumes' },
+  { id: 'confete', label: 'Confete', turbo: true },
+  { id: 'petalas', label: 'Pétalas', turbo: true },
+  { id: 'boreal', label: 'Aurora boreal', turbo: true },
+  { id: 'faiscas', label: 'Faíscas', turbo: true },
 ];
 
-/** Fontes do sistema (nada baixado): cada uma tem alternativas para quem não tiver a primeira. */
-export const NAME_FONTS: { id: string | null; label: string; family?: string }[] = [
+/**
+ * Fontes do sistema (nada baixado): cada uma lista a do Windows, a do Mac e a do Android, para quem
+ * não tiver a primeira. Ajustes de tamanho e brilho ficam em `.styled-name.font-<id>` (styles.css).
+ * As `turbo` são só de quem tem Turbo (espelho de TURBO_BUILTINS no servidor).
+ */
+export const NAME_FONTS: { id: string | null; label: string; family?: string; turbo?: true }[] = [
   { id: null, label: 'Padrão' },
   { id: 'serifa', label: 'Serifada', family: "Georgia, 'Times New Roman', serif" },
   { id: 'elegante', label: 'Elegante', family: "'Palatino Linotype', 'Book Antiqua', Palatino, serif" },
+  { id: 'classica', label: 'Clássica', family: "Didot, 'Bodoni 72', 'Bodoni MT', Constantia, 'Noto Serif Display', serif" },
   { id: 'arredondada', label: 'Arredondada', family: "'Trebuchet MS', 'Segoe UI Rounded', Verdana, sans-serif" },
+  { id: 'moderna', label: 'Moderna', family: "Bahnschrift, 'DIN Alternate', 'Avenir Next', Futura, Roboto, sans-serif" },
+  {
+    id: 'condensada',
+    label: 'Condensada',
+    family: "'Bahnschrift Condensed', Bahnschrift, 'Arial Narrow', 'Avenir Next Condensed', 'Roboto Condensed', sans-serif-condensed, sans-serif",
+  },
   { id: 'mono', label: 'Máquina', family: 'var(--mono)' },
+  { id: 'datilografia', label: 'Datilografia', family: "'American Typewriter', 'Courier New', 'Cutive Mono', serif-monospace, monospace" },
   { id: 'manuscrita', label: 'Manuscrita', family: "'Segoe Script', 'Brush Script MT', 'Comic Sans MS', cursive" },
+  { id: 'caneta', label: 'Caneta', family: "'Segoe Print', 'Bradley Hand', Noteworthy, 'Comic Neue', casual, cursive" },
+  { id: 'giz', label: 'Giz', family: "'Ink Free', 'Chalkboard SE', Chalkduster, casual, cursive" },
+  { id: 'gibi', label: 'Gibi', family: "'Comic Sans MS', 'Chalkboard SE', 'Comic Neue', casual, cursive" },
   { id: 'impacto', label: 'Pôster', family: "Impact, 'Arial Black', 'Segoe UI Black', sans-serif" },
+  { id: 'caligrafia', label: 'Caligrafia', family: "Gabriola, 'Snell Roundhand', 'Apple Chancery', 'Dancing Script', cursive", turbo: true },
+  { id: 'versalete', label: 'Versalete', family: "Copperplate, 'Copperplate Gothic Bold', Constantia, Georgia, serif", turbo: true },
+  { id: 'letreiro', label: 'Letreiro', family: "'Segoe UI', 'Avenir Next', Roboto, system-ui, sans-serif", turbo: true },
 ];
 
 /** Combinações prontas de tema (em cima, embaixo). */
@@ -116,6 +143,15 @@ export function nameCss(style: ProfileStyle | null | undefined): CSSProperties {
   return out;
 }
 
+/** Selo ao lado do nome de quem tem Turbo. */
+export function TurboChip() {
+  return (
+    <span className="turbo-chip" title="Concord Turbo">
+      <Zap size={11} strokeWidth={2.6} aria-hidden /> Turbo
+    </span>
+  );
+}
+
 export function StyledName({ style, children, className }: { style: ProfileStyle | null | undefined; children: ReactNode; className?: string }) {
   return (
     <span className={cls('styled-name', style?.nameFont && `font-${style.nameFont}`, className)} style={nameCss(style)}>
@@ -149,7 +185,7 @@ export function DecoratedAvatar({ decoration, ...props }: AvatarProps & { decora
     <span className={cls('deco', `deco-${decoration}`)} style={{ '--deco-size': `${size}px` } as CSSProperties}>
       {avatar}
       <span className="deco-ring" aria-hidden />
-      {decoration === 'orbita' && (
+      {(decoration === 'orbita' || decoration === 'relampago') && (
         <span className="deco-orbit" aria-hidden>
           <i />
         </span>
@@ -164,7 +200,7 @@ const seeded = (i: number, k: number) => {
   return x - Math.floor(x);
 };
 
-const PARTICLES: Record<string, number> = { estrelas: 22, neve: 26, brilho: 2, bolhas: 14, vagalumes: 12 };
+const PARTICLES: Record<string, number> = { estrelas: 22, neve: 26, brilho: 2, bolhas: 14, vagalumes: 12, confete: 28, petalas: 14, boreal: 3, faiscas: 20 };
 
 /** Animação por cima do cartão (não pega cliques; parada para quem pede menos movimento). */
 export function ProfileEffect({ effect }: { effect: string | null | undefined }) {
@@ -193,6 +229,10 @@ export function ProfileEffect({ effect }: { effect: string | null | undefined })
               '--d': `${(3 + seeded(i, 3) * 5).toFixed(2)}s`,
               '--delay': `${(-seeded(i, 4) * 8).toFixed(2)}s`,
               '--s': (0.6 + seeded(i, 5) * 0.9).toFixed(2),
+              // cor (confete) e lado do balanço (pétalas)
+              '--h': Math.round(seeded(i, 6) * 360),
+              '--sway': seeded(i, 7) > 0.5 ? 1 : -1,
+              '--i': i,
             } as CSSProperties
           }
         />

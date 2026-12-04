@@ -21,7 +21,9 @@ mediaPublicRouter.get('/:id', async (req, res) => {
     'Content-Type': row.mime,
     'Cache-Control': 'public, max-age=31536000, immutable',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; sandbox",
+    // SVG (decoração/efeito desenhados) precisa do próprio CSS para animar; script nunca.
+    'Content-Security-Policy':
+      row.mime === 'image/svg+xml' ? "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox" : "default-src 'none'; sandbox",
     'Cross-Origin-Resource-Policy': 'same-origin',
   });
   res.send(row.data);

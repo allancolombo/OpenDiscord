@@ -32,6 +32,8 @@ COPY --from=build /app/web/dist web/dist
 COPY --from=build /app/bots/lorito/dist bots/lorito/dist
 # Atividades: o SDK dos jogos e os jogos de fábrica (Choque de Aura).
 COPY server/activities server/activities
+# Conector do Claude: o script que o superadmin baixa no painel e roda na própria máquina.
+COPY server/claude server/claude
 # Instalador do app desktop (npm run release:desktop): download no site e atualização automática.
 COPY releases releases
 

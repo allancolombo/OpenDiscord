@@ -227,7 +227,7 @@ e `tests/README.md`.
 ## Bots
 
 Em **Meus bots** (menu da sua conta, embaixo da lista de canais) você pede autorização para criar
-bots; quando a administração aprova (em Configurações › Administração), você cria até 10 bots e
+bots; quando a administração aprova (em Configurações > Admin > Bots), você cria até 10 bots e
 recebe um guia de como programar, ligar e adicionar cada um. Cada um
 tem um usuário próprio, com a etiqueta **BOT**, e um token que aparece uma vez só (dá para gerar
 outro, o que derruba o antigo). Monte ali o **link para adicionar**, escolhendo as permissões, e
