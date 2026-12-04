@@ -690,6 +690,31 @@ export function voiceServerOf(userId: string): string | null {
   return null;
 }
 
+// --- Datas comemorativas (U10) -------------------------------------------------------
+
+/** Quem está numa chamada agora (fora do canal de ausentes) e quantas pessoas há nela. */
+export function voiceNow(): Map<string, { channelId: string; people: number }> {
+  const byChannel = new Map<string, Set<string>>();
+  for (const p of voice.values()) {
+    if (p.afk) continue;
+    let users = byChannel.get(p.channelId);
+    if (!users) byChannel.set(p.channelId, (users = new Set()));
+    users.add(p.userId);
+  }
+  const out = new Map<string, { channelId: string; people: number }>();
+  for (const [channelId, users] of byChannel) for (const userId of users) out.set(userId, { channelId, people: users.size });
+  return out;
+}
+
+/** Jogando um jogo reconhecido agora, sem estar ausente (vale também para quem está invisível). */
+export function isPlaying(userId: string): boolean {
+  for (const id of socketsByUser.get(userId) ?? []) {
+    const exe = gameBySocket.get(id);
+    if (exe && approvedGame(exe) && !idleSinceBySocket.has(id)) return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Socket.IO
 // ---------------------------------------------------------------------------
@@ -1161,12 +1186,19 @@ async function handleConnection(socket: Socket) {
   for (const id of serverIds) void socket.join(serverRoom(id));
   if (cameOnline || !lastPresence.has(userId)) await refreshPresence(userId);
   socket.emit('activity:all', await activitiesFor(userId));
+  for (const hook of connectHooks) hook(userId);
 }
 
 /** Avisos de "a pessoa ficou sem nenhuma conexão" (S5: acesso temporário). */
 const offlineHooks: ((userId: string) => void)[] = [];
 export function onUserOffline(hook: (userId: string) => void) {
   offlineHooks.push(hook);
+}
+
+/** Avisos de "uma conexão da pessoa ficou pronta" (já na sala dela: o que for emitido chega). */
+const connectHooks: ((userId: string) => void)[] = [];
+export function onUserConnect(hook: (userId: string) => void) {
+  connectHooks.push(hook);
 }
 
 /** Presença vai para os servidores da pessoa e para os amigos dela (D2). */

@@ -79,9 +79,11 @@ try {
   const catalog = await request('/badges', { token: ana.token });
   equal(catalog.tiers.length, 8);
   equal(catalog.tiers[0], 'Novato');
-  equal(catalog.badges.map((b) => b.id), ['games', 'online', 'voice', 'age', 'beta', 'honor', 'star']);
+  // U10: depois das fixas vêm as datas comemorativas (natal-2026…), que dependem do dia.
+  const fixed = catalog.badges.filter((b) => b.kind !== 'event');
+  equal(fixed.map((b) => b.id), ['games', 'online', 'voice', 'age', 'collector', 'beta', 'honor', 'star']);
   equal(catalog.badges.find((b) => b.id === 'games').thresholds[0], 10 * HOUR);
-  equal(catalog.badges.filter((b) => b.grantable).map((b) => b.id), ['beta', 'honor']);
+  equal(fixed.filter((b) => b.grantable).map((b) => b.id), ['beta', 'honor']);
 
   // --- Beta automática e progresso só no próprio perfil ------------------------
   let mine = await request(`/users/${ana.user.id}/profile`, { token: ana.token });

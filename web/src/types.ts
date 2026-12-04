@@ -315,8 +315,10 @@ export interface UserProfile {
   style: ProfileStyle;
   /** U8: as ocultas só vêm no próprio perfil (com hidden: true) */
   badges: UserBadge[];
-  /** U8: só no próprio perfil, valores atuais (ms) também das insígnias que ainda não tem */
+  /** U8: só no próprio perfil, valores atuais (ms; Colecionador em quantidade) também das insígnias que ainda não tem */
   progress?: Record<TieredBadgeId, number>;
+  /** U10: só no próprio perfil, tempo (ms) já medido nas datas de minutos acontecendo agora */
+  eventProgress?: Record<string, number>;
   mutualServers: { id: string; name: string; iconUrl: string | null }[];
   mutualFriends: User[];
 }
@@ -331,9 +333,9 @@ export interface ProfileStyle {
   hiddenBadges: BadgeId[];
 }
 
-/** U8: insígnias. */
-export type TieredBadgeId = 'games' | 'online' | 'voice' | 'age';
-export type BadgeId = TieredBadgeId | 'beta' | 'honor' | 'star';
+/** U8: insígnias. As de data comemorativa (U10) são "chave-ano", ex.: natal-2026. */
+export type TieredBadgeId = 'games' | 'online' | 'voice' | 'age' | 'collector';
+export type BadgeId = string;
 
 export interface UserBadge {
   id: BadgeId;
@@ -349,16 +351,25 @@ export interface UserBadge {
   hidden?: boolean;
 }
 
+/** U10: o que é preciso fazer dentro da janela da data. */
+export type EventRule =
+  | { kind: 'online' }
+  | { kind: 'voice'; minutes: number }
+  | { kind: 'pair'; minutes: number }
+  | { kind: 'game'; minutes: number };
+
 export interface BadgeDef {
   id: BadgeId;
   name: string;
   description: string;
-  kind: 'tiered' | 'special';
-  /** de nível: valor (ms) de cada nível */
+  kind: 'tiered' | 'special' | 'event';
+  /** de nível: valor (ms, ou quantidade) de cada nível */
   thresholds?: number[];
-  unit?: 'hours' | 'days';
+  unit?: 'hours' | 'days' | 'count';
   how: string;
   grantable?: boolean;
+  /** U10: a data (chave e ano), a janela em ms (fim exclusivo) e a regra */
+  event?: { key: string; year: number; first: boolean; start: number; end: number; rule: EventRule };
 }
 
 export interface BadgeCatalog {
@@ -366,6 +377,8 @@ export interface BadgeCatalog {
   badges: BadgeDef[];
   /** quantas pessoas têm cada uma */
   holders: Partial<Record<BadgeId, number>>;
+  /** U10: hora no relógio das datas quando o catálogo saiu do servidor */
+  eventNow: number;
 }
 
 /** MD6: regra do filtro automático. */

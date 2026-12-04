@@ -160,3 +160,20 @@ export const BETA_ENDS_AT: number | null = (() => {
  * 1 em BADGE_STAR_ONE_IN. O padrão (1 bilhão) dá 0,0000001%. Só mude para testar.
  */
 export const BADGE_STAR_ONE_IN = Math.max(1, Math.floor(Number(process.env.BADGE_STAR_ONE_IN ?? 1_000_000_000) || 1_000_000_000));
+
+/**
+ * U10, só para testes: o relógio das datas comemorativas começa neste momento (ISO, ex.:
+ * 2026-12-24T22:00:00-03:00) quando o servidor sobe e daí anda junto com o relógio de verdade.
+ * Vazio = hora certa. Nunca defina em produção.
+ */
+export const BADGE_EVENT_CLOCK_OFFSET: number = (() => {
+  const raw = process.env.BADGE_EVENT_CLOCK?.trim();
+  if (!raw) return 0;
+  const at = Date.parse(raw);
+  if (Number.isNaN(at)) {
+    console.warn(`[insígnias] BADGE_EVENT_CLOCK inválido (${raw}); as datas usam a hora certa.`);
+    return 0;
+  }
+  console.warn(`[insígnias] BADGE_EVENT_CLOCK=${raw}: as datas comemorativas usam um relógio de teste.`);
+  return at - Date.now();
+})();

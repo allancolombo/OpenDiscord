@@ -3,11 +3,14 @@
  * espelho das opções que o app desenha (web/src/components/ProfileCard.tsx): mude as duas juntas.
  */
 import { z } from 'zod';
+import { isEventId } from './badgeCalendar.js';
 
 export const DECORATIONS = ['aurora', 'brasa', 'gelo', 'ouro', 'neon', 'orbita'] as const;
 export const EFFECTS = ['estrelas', 'neve', 'brilho', 'bolhas', 'vagalumes'] as const;
 export const NAME_FONTS = ['serifa', 'mono', 'arredondada', 'manuscrita', 'impacto', 'elegante'] as const;
-const BADGE_IDS = ['games', 'online', 'voice', 'age', 'beta', 'honor', 'star'] as const;
+const BADGE_IDS: readonly string[] = ['games', 'online', 'voice', 'age', 'collector', 'beta', 'honor', 'star'];
+/** Fixas ou de data comemorativa ("natal-2026"). */
+const badgeId = z.string().refine((id) => BADGE_IDS.includes(id) || isEventId(id), 'Insígnia desconhecida');
 
 const hex = z
   .string()
@@ -26,7 +29,11 @@ export const profileStyleSchema = z.object({
   /** cor do nome (com `to`, um degradê) */
   nameColor: z.object({ from: hex, to: hex.nullable().default(null) }).nullable().default(null),
   /** insígnias que não aparecem para os outros (U8) */
-  hiddenBadges: z.array(z.enum(BADGE_IDS)).max(BADGE_IDS.length).default([]),
+  hiddenBadges: z
+    .array(badgeId)
+    .max(200)
+    .default([])
+    .transform((ids) => [...new Set(ids)]),
 });
 
 export type ProfileStyle = z.output<typeof profileStyleSchema>;

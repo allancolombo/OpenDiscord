@@ -3,9 +3,14 @@
  * três são especiais: a do beta (automática), a Honraria (só a administração dá) e a Estrela
  * Cadente (sorteada pelo próprio servidor, 1 em 1 bilhão por minuto conectado).
  *
+ * U10: as datas comemorativas (badgeCalendar.ts / badgeEvents.ts) são uma insígnia por edição
+ * ("natal-2026"), e o Colecionador de Datas sobe de nível conforme a pessoa junta essas.
+ *
  * O catálogo daqui é a única fonte: o app recebe nomes, descrições e limites por GET /badges.
  */
 import { randomInt } from 'node:crypto';
+import type { EventRule } from './badgeCalendar.js';
+import { catalogEditions, checkEvents, eventEdition, eventNow } from './badgeEvents.js';
 import { BADGE_STAR_ONE_IN, BETA_ENDS_AT } from './config.js';
 import { q } from './db.js';
 import * as rt from './realtime.js';
@@ -16,21 +21,25 @@ const DAY = 24 * HOUR;
 /** Níveis das insígnias que sobem com o tempo (o mesmo nome em todas). */
 export const TIERS = ['Novato', 'Aprendiz', 'Veterano', 'Experiente', 'Mestre', 'Grão-Mestre', 'Lenda', 'Imortal'];
 
-export type BadgeId = 'games' | 'online' | 'voice' | 'age' | 'beta' | 'honor' | 'star';
+/** As fixas; as datas comemorativas são "chave-ano" (natal-2026). */
+export type TieredBadgeId = 'games' | 'online' | 'voice' | 'age' | 'collector';
+export type BadgeId = string;
 
 export interface BadgeDef {
   id: BadgeId;
   name: string;
   description: string;
-  kind: 'tiered' | 'special';
-  /** tiered: valor (ms) para chegar em cada nível, em ordem; o índice + 1 é o nível */
+  kind: 'tiered' | 'special' | 'event';
+  /** tiered: valor (ms, ou quantidade) para chegar em cada nível, em ordem; o índice + 1 é o nível */
   thresholds?: number[];
   /** tiered: em que unidade mostrar os valores */
-  unit?: 'hours' | 'days';
+  unit?: 'hours' | 'days' | 'count';
   /** como se ganha (tela da insígnia) */
   how: string;
   /** a administração pode dar e tirar */
   grantable?: boolean;
+  /** event: a data, a janela (ms, fim exclusivo) e a regra */
+  event?: { key: string; year: number; first: boolean; start: number; end: number; rule: EventRule };
 }
 
 const hours = (...h: number[]) => h.map((x) => x * HOUR);
@@ -74,6 +83,15 @@ export const BADGES: BadgeDef[] = [
     how: 'Conta sozinho desde o dia em que você criou a conta.',
   },
   {
+    id: 'collector',
+    name: 'Colecionador de Datas',
+    description: 'Insígnias de datas comemorativas conquistadas.',
+    kind: 'tiered',
+    thresholds: [3, 10, 25],
+    unit: 'count',
+    how: 'Cada data comemorativa (Natal, Virada, Carnaval…) dá uma insígnia que só existe naquela janela. Junte várias para subir de nível.',
+  },
+  {
     id: 'beta',
     name: 'Pioneiro do Beta',
     description: 'Esteve no Concord durante o beta.',
@@ -99,7 +117,30 @@ export const BADGES: BadgeDef[] = [
 ];
 
 const byId = new Map(BADGES.map((b) => [b.id, b]));
-export const badgeDef = (id: string) => byId.get(id as BadgeId);
+const order = new Map(BADGES.map((b, i) => [b.id, i]));
+
+/** Uma edição de data comemorativa como insígnia. A administração só dá as que já começaram. */
+function eventDef(id: string): BadgeDef | undefined {
+  const e = eventEdition(id);
+  if (!e) return undefined;
+  return {
+    id: e.id,
+    name: e.name,
+    description: e.description,
+    kind: 'event',
+    how: e.how,
+    grantable: e.start <= eventNow(),
+    event: { key: e.key, year: e.year, first: e.first, start: e.start, end: e.end, rule: e.rule },
+  };
+}
+
+export const badgeDef = (id: string) => byId.get(id) ?? eventDef(id);
+
+/** O catálogo do app: as fixas e as datas desde o lançamento até daqui a um ano. */
+export const catalogBadges = (): BadgeDef[] => [...BADGES, ...catalogEditions().map((e) => eventDef(e.id)!)];
+
+/** Insígnias de data no SQL: só elas terminam em "-" e quatro dígitos. */
+const EVENT_SQL = "badge ~ '^[a-z-]+-[0-9]{4}$'";
 
 export interface BadgeRow {
   user_id: string;
@@ -132,9 +173,9 @@ export function tierFor(def: BadgeDef, value: number): number {
 }
 
 /** Valores atuais das insígnias de nível (banco + o que ainda está em memória). */
-export async function badgeValues(userId: string): Promise<Record<'games' | 'online' | 'voice' | 'age', number> | null> {
+export async function badgeValues(userId: string): Promise<Record<TieredBadgeId, number> | null> {
   const now = Date.now();
-  const [user, stats, games] = await Promise.all([
+  const [user, stats, games, events] = await Promise.all([
     q.one<{ created_at: number }>('SELECT created_at FROM users WHERE id = $1', userId),
     q.one<{ online_ms: number; voice_ms: number }>('SELECT online_ms, voice_ms FROM user_stats WHERE user_id = $1', userId),
     // Só jogos reconhecidos (aprovados); sessão aberta conta até agora.
@@ -145,6 +186,7 @@ export async function badgeValues(userId: string): Promise<Record<'games' | 'onl
       userId,
       now,
     ),
+    q.one<{ n: string }>(`SELECT COUNT(*) AS n FROM user_badges WHERE user_id = $1 AND tier > 0 AND ${EVENT_SQL}`, userId),
   ]);
   if (!user) return null;
   const live = rt.liveTimes(userId);
@@ -153,6 +195,7 @@ export async function badgeValues(userId: string): Promise<Record<'games' | 'onl
     online: Number(stats?.online_ms ?? 0) + live.onlineMs,
     voice: Number(stats?.voice_ms ?? 0) + live.voiceMs,
     age: Math.max(0, now - Number(user.created_at)),
+    collector: Number(events?.n ?? 0),
   };
 }
 
@@ -208,7 +251,6 @@ export async function userBadges(userId: string, hidden: string[], viewerIsOwner
     q.all<BadgeRow>('SELECT * FROM user_badges WHERE user_id = $1 AND tier > 0', userId),
     badgeValues(userId),
   ]);
-  const order = new Map(BADGES.map((b, i) => [b.id, i]));
   const giverIds = [...new Set(rows.map((r) => r.granted_by).filter((x): x is string => !!x))];
   const givers = new Map(
     giverIds.length
@@ -230,12 +272,15 @@ export async function userBadges(userId: string, hidden: string[], viewerIsOwner
       ...(viewerIsOwner ? { hidden: isHidden } : {}),
     });
   }
-  return out.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  // As fixas na ordem do catálogo; depois as datas, da mais antiga para a mais nova.
+  const rank = (b: UserBadge) => order.get(b.id) ?? BADGES.length;
+  const start = (b: UserBadge) => eventEdition(b.id)?.start ?? 0;
+  return out.sort((a, b) => rank(a) - rank(b) || start(a) - start(b));
 }
 
 /** Progresso da própria pessoa (também nas insígnias que ainda não tem). */
 export async function myProgress(userId: string) {
-  return (await badgeValues(userId)) ?? { games: 0, online: 0, voice: 0, age: 0 };
+  return (await badgeValues(userId)) ?? { games: 0, online: 0, voice: 0, age: 0, collector: 0 };
 }
 
 /** Quantas pessoas têm cada insígnia (raridade). */
@@ -314,21 +359,39 @@ async function rollStars() {
 
 let ticks = 0;
 
-/** A cada minuto: grava os tempos e sorteia a estrela; a cada 5, confere os níveis de quem está conectado. */
+/** Avisa as datas ganhas e confere os níveis (o Colecionador sobe junto). */
+async function settle(userId: string, events: string[]) {
+  const unlocked = await evaluateBadges(userId).catch((err) => {
+    console.error('[insígnias] avaliar', err);
+    return [];
+  });
+  announce(userId, [...events.map((id) => ({ id, tier: 1 })), ...unlocked]);
+}
+
+/**
+ * A cada minuto: grava os tempos, sorteia a estrela e confere as datas comemorativas; a cada 5,
+ * confere os níveis de quem está conectado.
+ */
 async function tick() {
   ticks++;
   await flushTimes();
   await rollStars();
-  if (ticks % 5 !== 1) return;
-  for (const userId of rt.connectedUserIds()) {
-    const unlocked = await evaluateBadges(userId).catch((err) => {
-      console.error('[insígnias] avaliar', err);
-      return [];
-    });
-    announce(userId, unlocked);
-  }
+  const connected = rt.connectedUserIds();
+  const won = await checkEvents(connected, true).catch((err) => {
+    console.error('[insígnias] datas', err);
+    return new Map<string, string[]>();
+  });
+  for (const userId of ticks % 5 === 1 ? connected : [...won.keys()]) await settle(userId, won.get(userId) ?? []);
+}
+
+/** Entrou numa data comemorativa: ganha na hora (sem esperar o minuto). */
+async function onConnect(userId: string) {
+  const won = await checkEvents([userId], false);
+  const events = won.get(userId);
+  if (events?.length) await settle(userId, events);
 }
 
 export function startBadges() {
   setInterval(() => void tick().catch((err) => console.error('[insígnias]', err)), 60_000).unref();
+  rt.onUserConnect((userId) => void onConnect(userId).catch((err) => console.error('[insígnias] datas ao conectar', err)));
 }

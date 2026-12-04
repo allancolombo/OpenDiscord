@@ -1,21 +1,60 @@
 /**
  * U8: insígnias. O ícone (moldura com a cor do nível e o símbolo da insígnia), a fileira do
- * cartão de perfil, a janela com os detalhes e o aviso de insígnia nova.
+ * cartão de perfil, a janela com os detalhes e o aviso de insígnia nova. U10: as datas
+ * comemorativas (medalha redonda; a primeira edição tem aro dourado), as seções "Acontecendo
+ * agora" e "Próximas datas" e o aviso de que uma data com regra começou.
  */
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { Award, Check, ChevronLeft, Eye, EyeOff, FlaskConical, Gamepad2, Headphones, LoaderCircle, Lock, Sparkles, Sprout, Wifi, X } from 'lucide-react';
+import {
+  Award,
+  Cake,
+  CalendarClock,
+  CalendarHeart,
+  Check,
+  ChevronLeft,
+  Clock,
+  Drama,
+  Egg,
+  Eye,
+  EyeOff,
+  Flame,
+  FlaskConical,
+  Gamepad2,
+  Ghost,
+  Glasses,
+  Headphones,
+  Heart,
+  LoaderCircle,
+  Lock,
+  PartyPopper,
+  Rocket,
+  Sparkles,
+  Sprout,
+  ToyBrick,
+  TreePine,
+  Wifi,
+  Wine,
+  X,
+} from 'lucide-react';
 import {
   badgeDef,
+  badgeLabel,
   dismissBadgeNotice,
   ensureBadgeCatalog,
+  eventClock,
+  eventDateText,
+  eventPhase,
   formatBadgeValue,
   grantBadge,
   loadBadgeCatalog,
+  pushEventHint,
   revokeBadge,
+  ruleText,
+  spanText,
   tierName,
   useBadgeCatalog,
   useBadgeNotices,
-  badgeLabel,
+  wasHinted,
 } from '../badges';
 import { forgetProfile, loadProfile, saveProfileStyle } from '../actions';
 import { openModal, toast, useApp, type ModalState } from '../state';
@@ -23,11 +62,12 @@ import type { BadgeCatalog, BadgeDef, BadgeId, UserBadge, UserProfile } from '..
 import { cls, errorMessage } from '../util';
 import { Modal } from './Modals';
 
-const GLYPHS: Record<BadgeId, typeof Award> = {
+const GLYPHS: Record<string, typeof Award> = {
   games: Gamepad2,
   online: Wifi,
   voice: Headphones,
   age: Sprout,
+  collector: CalendarHeart,
   beta: FlaskConical,
   honor: Award,
   star: Sparkles,
@@ -45,27 +85,53 @@ const TIER_COLORS: [string, string][] = [
   ['#ff9aad', '#b0123a'],
 ];
 
-const SPECIAL_COLORS: Partial<Record<BadgeId, [string, string]>> = {
+const SPECIAL_COLORS: Record<string, [string, string]> = {
   beta: ['#86f5bb', '#13764b'],
   honor: ['#ffe38a', '#c4472f'],
   star: ['#c4d0ff', '#2b1d6b'],
 };
 
+/** U10: símbolo e cores de cada data comemorativa (a chave vem antes do ano no id). */
+const EVENTS: Record<string, { glyph: typeof Award; colors: [string, string] }> = {
+  natal: { glyph: TreePine, colors: ['#b9f3c6', '#1d6b3a'] },
+  ceia: { glyph: Wine, colors: ['#ffc2cf', '#8e1b3a'] },
+  virada: { glyph: PartyPopper, colors: ['#fff0a3', '#a86f08'] },
+  'virada-call': { glyph: Clock, colors: ['#dfe5ff', '#1e2a78'] },
+  carnaval: { glyph: Drama, colors: ['#ffd0f4', '#8d1aa0'] },
+  pascoa: { glyph: Egg, colors: ['#fff0d4', '#9a6526'] },
+  'orgulho-nerd': { glyph: Glasses, colors: ['#c6f1ff', '#1767a3'] },
+  namorados: { glyph: Heart, colors: ['#ffc4d6', '#c2185b'] },
+  arraia: { glyph: Flame, colors: ['#ffd28a', '#c2410c'] },
+  'fim-do-beta': { glyph: Rocket, colors: ['#b9ffd9', '#0f766e'] },
+  'dia-do-gamer': { glyph: Gamepad2, colors: ['#d8c7ff', '#4c1d95'] },
+  criancas: { glyph: ToyBrick, colors: ['#fff3a3', '#1d4ed8'] },
+  bruxas: { glyph: Ghost, colors: ['#ffd9a8', '#3b0764'] },
+  aniversario: { glyph: Cake, colors: ['#ffe1f0', '#7c3aed'] },
+};
+
+/** "virada-call-2027" → "virada-call" (null se não for de data comemorativa). */
+const eventKey = (id: string) => /^([a-z]+(?:-[a-z]+)*)-\d{4}$/.exec(id)?.[1] ?? null;
+
 function colorsOf(id: BadgeId, tier: number): [string, string] {
+  const key = eventKey(id);
+  if (key) return EVENTS[key]?.colors ?? ['#d9dee7', '#4b5563'];
   return SPECIAL_COLORS[id] ?? TIER_COLORS[Math.min(Math.max(tier, 1), 8) - 1];
 }
 
 export function BadgeIcon({ id, tier, size = 22, locked }: { id: BadgeId; tier: number; size?: number; locked?: boolean }) {
-  const Glyph = GLYPHS[id] ?? Award;
+  const key = eventKey(id);
+  // A primeira edição de uma data (Primeiro Natal, Primeira Virada, 1 Ano) tem aro dourado.
+  const first = useBadgeCatalog((c) => !!key && !!c?.badges.find((b) => b.id === id)?.event?.first);
+  const Glyph = (key ? EVENTS[key]?.glyph : GLYPHS[id]) ?? Award;
   const [c1, c2] = colorsOf(id, tier);
-  const special = id in SPECIAL_COLORS;
+  const shape = key ? 'event' : id in SPECIAL_COLORS ? 'special' : 'tiered';
   return (
     <span
-      className={cls('badge-icon', special ? 'special' : 'tiered', `badge-${id}`, !special && `tier-${tier}`, locked && 'locked')}
+      className={cls('badge-icon', shape, key ? `badge-ev-${key}` : `badge-${id}`, shape === 'tiered' && `tier-${tier}`, first && 'first', locked && 'locked')}
       style={{ width: size, height: size, '--badge-c1': c1, '--badge-c2': c2 } as CSSProperties}
       aria-hidden
     >
-      <Glyph size={Math.round(size * 0.5)} strokeWidth={2.4} />
+      <Glyph size={Math.round(size * (key ? 0.46 : 0.5))} strokeWidth={2.4} />
       {locked && size >= 32 && (
         <span className="badge-lock">
           <Lock size={Math.round(size * 0.26)} />
@@ -105,6 +171,34 @@ export function BadgeRow({ badges, userId, back }: { badges: UserBadge[]; userId
 
 const date = (at: number) => new Date(at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' });
 
+/** Relógio das datas que anda sozinho (a tela de "termina em…" se atualiza). */
+function useEventNow(every = 30_000) {
+  const [now, setNow] = useState(eventClock);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(eventClock()), every);
+    return () => window.clearInterval(t);
+  }, [every]);
+  return now;
+}
+
+/** Linha das listas de datas: medalha, nome e uma linha de detalhe. */
+function EventItem({ def, active, locked, sub, live, onSelect }: { def: BadgeDef; active: boolean; locked: boolean; sub: string; live?: boolean; onSelect: () => void }) {
+  return (
+    <li>
+      <button type="button" className={cls('badges-list-item', active && 'active')} onClick={onSelect} aria-pressed={active}>
+        <BadgeIcon id={def.id} tier={1} size={34} locked={locked} />
+        <span className="badges-list-text">
+          <span className="badges-list-name truncate">{def.name}</span>
+          <span className="badges-list-sub">
+            {live && <span className="badges-live-dot" aria-hidden />}
+            {sub}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 /** Janela "Insígnias": as da pessoa à esquerda e os detalhes da escolhida à direita. */
 export function BadgesModal({ userId, badge, back }: { userId: string; badge?: BadgeId; back?: ModalState }) {
   const me = useApp((s) => s.me);
@@ -114,6 +208,7 @@ export function BadgesModal({ userId, badge, back }: { userId: string; badge?: B
   const [catalog, setCatalog] = useState<BadgeCatalog | null>(null);
   const [selected, setSelected] = useState<BadgeId | null>(badge ?? null);
   const [error, setError] = useState<string | null>(null);
+  const now = useEventNow();
 
   async function reload() {
     try {
@@ -131,13 +226,29 @@ export function BadgesModal({ userId, badge, back }: { userId: string; badge?: B
   }, [userId]);
 
   const owned = useMemo(() => new Map((profile?.badges ?? []).map((b) => [b.id, b])), [profile]);
+  const events = useMemo(() => (catalog?.badges ?? []).filter((d) => d.kind === 'event'), [catalog]);
+  // Só a própria pessoa vê o que está acontecendo e o que vem por aí.
+  const live = isMe ? events.filter((d) => !owned.has(d.id) && eventPhase(d, now) === 'live') : [];
+  const upcoming = isMe ? events.filter((d) => eventPhase(d, now) === 'soon').slice(0, 8) : [];
   const locked = useMemo(() => {
     if (!catalog) return [];
     // Para desbloquear: a própria pessoa vê tudo que falta; a administração vê o que pode dar.
-    return catalog.badges.filter((d) => !owned.has(d.id) && (isMe || (isAdmin && d.grantable)));
+    return catalog.badges.filter((d) => d.kind !== 'event' && !owned.has(d.id) && (isMe || (isAdmin && d.grantable)));
   }, [catalog, owned, isMe, isAdmin]);
+  // Administração: datas que já começaram e a pessoa não tem (para quem ficou de fora por algum problema).
+  const adminEvents = isAdmin ? events.filter((d) => d.grantable && !owned.has(d.id) && !live.includes(d)) : [];
 
-  const current = selected ?? profile?.badges[0]?.id ?? locked[0]?.id ?? null;
+  // Enquanto uma data de minutos acontece, o progresso se atualiza sozinho.
+  const measuring = live.some((d) => d.event?.rule.kind !== 'online');
+  useEffect(() => {
+    if (!measuring) return;
+    const t = window.setInterval(() => void reload(), 60_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [measuring, userId]);
+
+  const current = selected ?? profile?.badges[0]?.id ?? live[0]?.id ?? locked[0]?.id ?? null;
+  const currentDef = catalog && current ? badgeDef(catalog, current) : undefined;
   const name = profile?.user.displayName ?? '';
   const title = isMe ? 'Suas insígnias' : `Insígnias de ${name}`;
 
@@ -179,6 +290,24 @@ export function BadgesModal({ userId, badge, back }: { userId: string; badge?: B
                   </button>
                 ))}
               </div>
+              {live.length > 0 && (
+                <>
+                  <h3 className="badges-subtitle">Acontecendo agora</h3>
+                  <ul className="badges-list">
+                    {live.map((d) => (
+                      <EventItem
+                        key={d.id}
+                        def={d}
+                        active={current === d.id}
+                        locked={false}
+                        live
+                        sub={`Termina em ${spanText(d.event!.end - now)}`}
+                        onSelect={() => setSelected(d.id)}
+                      />
+                    ))}
+                  </ul>
+                </>
+              )}
               {locked.length > 0 && (
                 <>
                   <h3 className="badges-subtitle">{isMe ? 'Para desbloquear' : 'Pode dar (administração)'}</h3>
@@ -198,21 +327,46 @@ export function BadgesModal({ userId, badge, back }: { userId: string; badge?: B
                   </div>
                 </>
               )}
+              {upcoming.length > 0 && (
+                <>
+                  <h3 className="badges-subtitle">Próximas datas</h3>
+                  <ul className="badges-list">
+                    {upcoming.map((d) => (
+                      <EventItem key={d.id} def={d} active={current === d.id} locked sub={eventDateText(d.event!)} onSelect={() => setSelected(d.id)} />
+                    ))}
+                  </ul>
+                </>
+              )}
+              {adminEvents.length > 0 && (
+                <>
+                  <h3 className="badges-subtitle">Datas (administração)</h3>
+                  <ul className="badges-list">
+                    {adminEvents.map((d) => (
+                      <EventItem key={d.id} def={d} active={current === d.id} locked sub={eventDateText(d.event!)} onSelect={() => setSelected(d.id)} />
+                    ))}
+                  </ul>
+                </>
+              )}
             </>
           )}
         </aside>
         <section className="badges-detail">
-          {profile && catalog && current ? (
+          {profile && catalog && currentDef ? (
             <BadgeDetail
-              key={current}
-              def={badgeDef(catalog, current)!}
+              key={currentDef.id}
+              def={currentDef}
               catalog={catalog}
-              badge={owned.get(current) ?? null}
-              progress={profile.progress?.[current as keyof NonNullable<UserProfile['progress']>]}
+              badge={owned.get(currentDef.id) ?? null}
+              progress={
+                currentDef.kind === 'event'
+                  ? profile.eventProgress?.[currentDef.id]
+                  : profile.progress?.[currentDef.id as keyof NonNullable<UserProfile['progress']>]
+              }
               profile={profile}
               isMe={isMe}
               isAdmin={isAdmin}
               userId={userId}
+              now={now}
               onChanged={reload}
             />
           ) : (
@@ -221,6 +375,50 @@ export function BadgesModal({ userId, badge, back }: { userId: string; badge?: B
         </section>
       </div>
     </Modal>
+  );
+}
+
+/** U10: situação da data na tela de detalhes (começa em, acontecendo com progresso, já passou). */
+function EventStatus({ def, owned, progress, isMe, now }: { def: BadgeDef; owned: boolean; progress: number | undefined; isMe: boolean; now: number }) {
+  const e = def.event!;
+  const phase = eventPhase(def, now);
+  if (owned) return null;
+  if (phase === 'soon') {
+    return (
+      <div className="badge-progress badge-event-status">
+        <CalendarClock size={16} /> Começa em <b>{spanText(e.start - now)}</b>
+      </div>
+    );
+  }
+  if (phase === 'over') {
+    return <div className="badge-progress badge-event-status dim">Esta data já passou.</div>;
+  }
+  const rule = e.rule;
+  const minutes = rule.kind === 'online' ? 0 : rule.minutes;
+  const done = Math.floor((progress ?? 0) / 60_000);
+  const pct = minutes > 0 ? Math.min(100, ((progress ?? 0) / (minutes * 60_000)) * 100) : 0;
+  return (
+    <div className="badge-progress">
+      <div className="badge-progress-head">
+        <span>
+          <span className="badges-live-dot" aria-hidden /> Acontecendo agora · termina em <b>{spanText(e.end - now)}</b>
+        </span>
+      </div>
+      {isMe && minutes > 0 && (
+        <>
+          <div className="badge-progress-head">
+            <span>{ruleText(def)}</span>
+            <span className="dim">
+              {Math.min(done, minutes)} de {minutes} min
+            </span>
+          </div>
+          <div className="badge-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(pct)}>
+            <span style={{ width: `${pct}%`, background: colorsOf(def.id, 1)[0] }} />
+          </div>
+        </>
+      )}
+      {isMe && minutes === 0 && <div className="dim small">{ruleText(def)} para ganhar.</div>}
+    </div>
   );
 }
 
@@ -233,6 +431,7 @@ function BadgeDetail({
   isMe,
   isAdmin,
   userId,
+  now,
   onChanged,
 }: {
   def: BadgeDef;
@@ -243,11 +442,13 @@ function BadgeDetail({
   isMe: boolean;
   isAdmin: boolean;
   userId: string;
+  now: number;
   onChanged: () => Promise<void>;
 }) {
   const tier = badge?.tier ?? 0;
   const value = badge?.value ?? progress ?? 0;
   const tiered = def.kind === 'tiered';
+  const isEvent = def.kind === 'event';
   const thresholds = def.thresholds ?? [];
   const next = tiered && tier < thresholds.length ? thresholds[tier] : null;
   const prev = tiered && tier > 0 ? thresholds[tier - 1] : 0;
@@ -255,6 +456,8 @@ function BadgeDetail({
   const holders = catalog.holders[def.id] ?? 0;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(badge?.note ?? '');
+  // Data acontecendo agora: a medalha aparece colorida (dá para ganhar), sem cadeado.
+  const lockedHero = !badge && !(isEvent && eventPhase(def, now) === 'live');
 
   async function run(fn: () => Promise<unknown>, done?: string) {
     setBusy(true);
@@ -284,13 +487,15 @@ function BadgeDetail({
   return (
     <div className={cls('badge-detail', `badge-detail-${def.id}`)}>
       <div className="badge-hero" style={{ '--badge-glow': colorsOf(def.id, Math.max(tier, 1))[0] } as CSSProperties}>
-        <BadgeIcon id={def.id} tier={Math.max(tier, 1)} size={104} locked={!badge} />
+        <BadgeIcon id={def.id} tier={Math.max(tier, 1)} size={104} locked={lockedHero} />
       </div>
       <div className="badge-kicker">{def.description}</div>
       <h3 className="badge-title">{tiered ? (badge ? tierName(catalog, def, tier) : def.name) : def.name}</h3>
       {tiered && badge && <div className="badge-sub">{def.name}</div>}
+      {isEvent && def.event?.first && <div className="badge-first">Primeira edição</div>}
       <div className="badge-facts">
         {tiered && (badge || isMe) && <span>{formatBadgeValue(def, value)}</span>}
+        {isEvent && <span>{eventDateText(def.event!)}</span>}
         {badge && <span>Desde {date(badge.grantedAt)}</span>}
         <span className={cls('badge-rarity', holders <= 3 && 'rare')}>
           {holders === 0 ? 'Ninguém tem ainda' : holders === 1 ? '1 pessoa tem' : `${holders.toLocaleString('pt-BR')} pessoas têm`}
@@ -303,6 +508,8 @@ function BadgeDetail({
           {badge.grantedBy && <footer>— {badge.grantedBy}</footer>}
         </blockquote>
       )}
+
+      {isEvent && (isMe || isAdmin) && <EventStatus def={def} owned={!!badge} progress={progress} isMe={isMe} now={now} />}
 
       {tiered && (badge || isMe) && (
         <div className="badge-progress">
@@ -402,28 +609,64 @@ function BadgeDetail({
   );
 }
 
-/** Aviso "Insígnia nova!" no canto da tela (um por vez). */
+/**
+ * U10: quando começa uma data que pede mais do que entrar (chamada, chamada a dois, jogo), avisa
+ * uma vez neste computador. Confere a cada minuto, então pega também a data que começa com o
+ * app aberto (a Ceia na Call às 22h, por exemplo).
+ */
+function useEventHints(userId: string | undefined) {
+  useEffect(() => {
+    if (!userId) return;
+    let stop = false;
+    async function check() {
+      const c = await loadBadgeCatalog().catch(() => null);
+      if (!c || stop) return;
+      useBadgeCatalog.setState(c, true);
+      const now = eventClock();
+      const candidates = c.badges.filter((d) => d.event && d.event.rule.kind !== 'online' && eventPhase(d, now) === 'live' && !wasHinted(d.id));
+      if (!candidates.length) return;
+      const p = await loadProfile(userId!).catch(() => null);
+      if (!p || stop) return;
+      for (const d of candidates) if (!p.badges.some((b) => b.id === d.id)) pushEventHint(d.id);
+    }
+    void check();
+    const t = window.setInterval(() => void check(), 60_000);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [userId]);
+}
+
+/** Aviso "Insígnia nova!" (ou "Data comemorativa!") no canto da tela, um por vez. */
 export function BadgeNoticeHost() {
   const notices = useBadgeNotices();
   const catalog = useBadgeCatalog();
   const me = useApp((s) => s.me);
+  useEventHints(me?.id);
   const n = notices[0];
   useEffect(() => {
     if (!n) return;
-    const t = window.setTimeout(() => dismissBadgeNotice(n.key), 9000);
+    const t = window.setTimeout(() => dismissBadgeNotice(n.key), n.hint ? 14_000 : 9000);
     return () => window.clearTimeout(t);
   }, [n]);
   if (!n || !me) return null;
   const def = badgeDef(catalog, n.badge);
   const tiered = def?.kind === 'tiered';
+  const end = def?.event?.end;
   return (
-    <div className="badge-notice" role="status" key={n.key}>
+    <div className={cls('badge-notice', n.hint && 'hint')} role="status" key={n.key}>
       <div className="badge-notice-icon">
         <BadgeIcon id={n.badge} tier={n.tier} size={52} />
       </div>
       <div className="badge-notice-text">
-        <span className="badge-notice-kicker">{tiered && n.tier > 1 ? 'Subiu de nível!' : 'Insígnia nova!'}</span>
+        <span className="badge-notice-kicker">{n.hint ? 'Data comemorativa!' : tiered && n.tier > 1 ? 'Subiu de nível!' : 'Insígnia nova!'}</span>
         <strong>{def ? (tiered ? `${def.name} · ${tierName(catalog, def, n.tier)}` : def.name) : 'Insígnia'}</strong>
+        {n.hint && def && (
+          <span className="badge-notice-sub">
+            {ruleText(def)} para ganhar{end ? ` (termina em ${spanText(end - eventClock())})` : ''}.
+          </span>
+        )}
         <button
           type="button"
           className="link-btn"

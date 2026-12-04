@@ -8310,6 +8310,25 @@ img.emoji-footer-big.custom {
     transform: translateX(120%);
   }
 }
+/* U10: datas comemorativas são medalhas redondas; a primeira edição ganha aro dourado e brilho. */
+.badge-icon.event {
+  clip-path: circle(50%);
+}
+.badge-icon.event::before {
+  inset: 11%;
+}
+.badge-icon.event.first {
+  background: conic-gradient(from 200deg, #fff3b8, #d9a21b, #fffbe6, #b07d12, #ffe38a, #fff3b8);
+}
+.badge-icon.event.first::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.5) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: badge-shine 5s ease-in-out infinite;
+}
 .badge-icon.locked {
   filter: grayscale(1) brightness(0.55);
 }
@@ -8420,6 +8439,79 @@ img.emoji-footer-big.custom {
   top: 4px;
   right: 4px;
   color: var(--text-3);
+}
+.badges-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 0;
+}
+.badges-list-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 2px solid transparent;
+  text-align: left;
+}
+.badges-list-item:hover {
+  background: var(--bg-active);
+}
+.badges-list-item.active {
+  border-color: var(--accent);
+}
+.badges-list-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.badges-list-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+.badges-list-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.badges-live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--red);
+  vertical-align: 1px;
+  animation: badges-live 1.6s ease-in-out infinite;
+}
+@keyframes badges-live {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 25%, transparent);
+  }
+}
+.badge-first {
+  margin-top: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #3b2a00;
+  background: linear-gradient(90deg, #ffe38a, #e0aa2a);
+}
+.badge-event-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
 }
 .badges-detail {
   padding: 30px 28px 24px;
@@ -8662,6 +8754,13 @@ img.emoji-footer-big.custom {
   align-self: flex-start;
   margin-top: 2px;
   font-size: 13px;
+}
+.badge-notice.hint .badge-notice-kicker {
+  color: var(--yellow);
+}
+.badge-notice-sub {
+  font-size: 12.5px;
+  color: var(--text-2);
 }
 .badge-notice > .icon-btn {
   align-self: flex-start;
