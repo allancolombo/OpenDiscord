@@ -90,7 +90,7 @@ export function ModalHost() {
     case 'developer':
       return <DeveloperModal />;
     case 'addBot':
-      return <AddBotModal applicationId={modal.applicationId} permissions={modal.permissions} />;
+      return <AddBotModal applicationId={modal.applicationId} permissions={modal.permissions} serverId={modal.serverId} />;
   }
 }
 

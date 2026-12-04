@@ -15,6 +15,7 @@ import { deleteMedia, storeImage } from '../media.js';
 import { broadcastUserUpdate } from '../membership.js';
 import { ALL_PERMISSIONS } from '../perm-flags.js';
 import { getAccess, has, Perm, requireGrantable, requirePerm } from '../permissions.js';
+import { LORITO_NAME, LORITO_PERMISSIONS, loritoBotId } from '../lorito.js';
 import * as rt from '../realtime.js';
 import {
   getMessage,
@@ -47,11 +48,13 @@ const appDescription = z.string().trim().max(400, 'A descrição pode ter no má
 
 interface ApplicationRow {
   id: string;
-  owner_id: string;
+  /** null: o Lorito, que é do próprio Concord (`builtin`) */
+  owner_id: string | null;
   name: string;
   description: string;
   token_hash: string;
   public: boolean;
+  builtin: boolean;
   created_at: string;
 }
 
@@ -217,12 +220,18 @@ applicationsRouter.delete('/applications/:id', async (req, res) => {
 
 // --- Adicionar o bot a um servidor --------------------------------------------------
 
+/** O bot que vem em todo servidor (o Lorito): o menu do servidor oferece trazê-lo de volta. */
+applicationsRouter.get('/applications/default', (_req, res) => {
+  const id = loritoBotId();
+  res.json(id ? { id, name: LORITO_NAME, permissions: LORITO_PERMISSIONS } : null);
+});
+
 /** Tela "Adicionar bot": dados da aplicação e os servidores em que posso adicioná-lo. */
 applicationsRouter.get('/applications/:id/authorize', async (req, res) => {
   const me = currentUserId(req);
   const app = await findApplication(param(req, 'id'));
   if (!app || (!app.public && app.owner_id !== me)) throw new HttpError(404, 'Bot não encontrado.');
-  const [bot, owner] = await Promise.all([getUser(app.id), getUser(app.owner_id)]);
+  const [bot, owner] = await Promise.all([getUser(app.id), app.owner_id ? getUser(app.owner_id) : null]);
   const rows = await q.all<ServerRow>(
     `SELECT s.* FROM servers s JOIN members m ON m.server_id = s.id
       WHERE m.user_id = $1 ORDER BY m.sort_position NULLS LAST, m.joined_at`,

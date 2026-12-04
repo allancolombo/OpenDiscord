@@ -40,11 +40,15 @@ import { flushTimes, startBadges } from './badges.js';
 import { closeStaleSessions, loadGames } from './games.js';
 import { lookupPending, onGameLookupChange } from './gameLookup.js';
 import { refreshSuperadmins, startSuperadmins } from './superadmin.js';
+import { ensureLorito, startLorito, stopLorito } from './lorito.js';
+import { botStorageBody, botStorageRouter, STORAGE_PATH } from './routes/botStorage.js';
 
 await waitForDatabase();
 await migrate();
 await initJwtSecret();
 await loadBots();
+// Lorito, o bot que vem em todo servidor (o programa dele liga depois que o servidor estiver ouvindo).
+await ensureLorito();
 await loadGames();
 await loadProfileItems();
 loadBuiltinGames();
@@ -64,6 +68,8 @@ setInterval(runSweep, 60 * 60 * 1000).unref();
 
 const app = express();
 app.disable('x-powered-by');
+// Armazenamento dos bots: corpo maior, lido só depois de conferir o token do bot.
+app.use(`/api${STORAGE_PATH}`, requireAuth, ...botStorageBody);
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', async (_req, res) => {
@@ -80,7 +86,7 @@ app.use('/api/auth/oauth', oauthRouter);
 app.use('/api/auth', authRouter);
 app.use('/api', webhookPublicRouter);
 app.use('/api', downloadRouter);
-app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, activitiesRouter);
+app.use('/api', requireAuth, profileRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, botStorageRouter, activitiesRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });
@@ -106,17 +112,21 @@ initRealtime(httpServer);
 
 httpServer.listen(PORT, () => {
   console.log(`[opendiscord] servidor ouvindo em http://localhost:${PORT}`);
+  startLorito();
 });
 
 // Encerramento limpo (docker stop, Ctrl+C).
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     console.log(`[opendiscord] ${signal} recebido, encerrando…`);
-    httpServer.close();
-    // U8: grava o tempo online/em chamada que ainda está em memória.
-    void flushTimes()
-      .catch((err) => console.error('[insígnias] gravar tempos', err))
-      .finally(() => void pool.end().finally(() => process.exit(0)));
-    setTimeout(() => process.exit(0), 3000).unref();
+    // Primeiro o Lorito, que ainda grava os dados dele por este servidor.
+    void stopLorito().finally(() => {
+      httpServer.close();
+      // U8: grava o tempo online/em chamada que ainda está em memória.
+      void flushTimes()
+        .catch((err) => console.error('[insígnias] gravar tempos', err))
+        .finally(() => void pool.end().finally(() => process.exit(0)));
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
   });
 }

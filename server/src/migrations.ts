@@ -1006,4 +1006,21 @@ CREATE TABLE notification_prefs (
       ALTER TABLE activity_games ADD COLUMN embed BOOLEAN NOT NULL DEFAULT TRUE;
     `,
   },
+  {
+    version: 57,
+    name: 'Lorito, o bot padrão',
+    sql: `
+      -- O bot que vem em todo servidor é do próprio Concord: aplicação sem dono, marcada "builtin"
+      -- (só pode haver uma).
+      ALTER TABLE applications ALTER COLUMN owner_id DROP NOT NULL;
+      ALTER TABLE applications ADD COLUMN builtin BOOLEAN NOT NULL DEFAULT FALSE;
+      CREATE UNIQUE INDEX applications_builtin_idx ON applications (builtin) WHERE builtin;
+      -- Dados que um bot guarda no servidor (o Lorito: sementes, níveis e configurações), em JSON.
+      CREATE TABLE bot_storage (
+        bot_id     TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        data       TEXT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+    `,
+  },
 ];

@@ -121,6 +121,12 @@ export const OAUTH_CREDENTIALS: Partial<Record<OAuthProviderId, { clientId: stri
   return out;
 })();
 
+/**
+ * Lorito, o bot que vem em todo servidor: o servidor cria o bot e roda o programa dele
+ * (bots/lorito). "off" desliga (ex.: numa segunda cópia do servidor apontando para o mesmo banco).
+ */
+export const LORITO_ENABLED = process.env.LORITO !== 'off';
+
 /** Prévia de links (M7): "off" desliga a busca das páginas. */
 export const LINK_PREVIEWS = process.env.LINK_PREVIEWS !== 'off';
 /**
