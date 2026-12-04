@@ -18,6 +18,7 @@ import {
 } from '../actions';
 import { badgeLabel, ensureBadgeCatalog, useBadgeCatalog } from '../badges';
 import { pickImageFile } from '../image';
+import { fontFamilyOf, itemsOf, loadProfileItems, useProfileItems } from '../profileItems';
 import { closeModal, openModal, toast, useApp } from '../state';
 import type { ProfileStyle, User, UserProfile } from '../types';
 import { cls, errorMessage } from '../util';
@@ -44,6 +45,14 @@ const sameColor = (a: { from: string; to: string | null } | null, b: { from: str
 
 export function ProfileModal() {
   const me = useApp((s) => s.me)!;
+  // Itens cadastrados pelo superadmin (aparecem depois dos que vêm no app).
+  const catalog = useProfileItems((s) => s.items);
+  useEffect(() => void loadProfileItems(), []);
+  const customDecos = itemsOf(catalog, 'decoration');
+  const customFonts = itemsOf(catalog, 'font');
+  const customEffects = itemsOf(catalog, 'effect');
+  const customThemes = itemsOf(catalog, 'theme');
+  const customGradients = itemsOf(catalog, 'gradient');
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [style, setStyle] = useState<ProfileStyle>(EMPTY_STYLE);
   const [name, setName] = useState(me.displayName);
@@ -161,6 +170,11 @@ export function ProfileModal() {
                       <DecoratedAvatar user={me} size={40} decoration={d.id} />
                     </Tile>
                   ))}
+                  {customDecos.map((d) => (
+                    <Tile key={d.id} active={style.decoration === `c:${d.id}`} label={d.label} onClick={() => changeStyle({ decoration: `c:${d.id}` })}>
+                      <DecoratedAvatar user={me} size={40} decoration={`c:${d.id}`} />
+                    </Tile>
+                  ))}
                 </div>
               </Section>
 
@@ -193,6 +207,19 @@ export function ProfileModal() {
                       {f.label}
                     </button>
                   ))}
+                  {customFonts.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={style.nameFont === `c:${f.id}`}
+                      className={cls('pe-chip', style.nameFont === `c:${f.id}` && 'active')}
+                      style={{ fontFamily: fontFamilyOf(f.id) }}
+                      onClick={() => changeStyle({ nameFont: `c:${f.id}` })}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
                 </div>
                 <div className="pe-sub">Cor do nome</div>
                 <div className="pe-swatches">
@@ -215,6 +242,20 @@ export function ProfileModal() {
                       aria-label={`Degradê de ${g.from} para ${g.to}`}
                     />
                   ))}
+                  {customGradients.map((it) => {
+                    const g = { from: String(it.data.from), to: String(it.data.to) };
+                    return (
+                      <button
+                        key={it.id}
+                        type="button"
+                        className={cls('pe-swatch', sameColor(style.nameColor, g) && 'active')}
+                        style={{ background: `linear-gradient(90deg, ${g.from}, ${g.to})` }}
+                        onClick={() => changeStyle({ nameColor: g })}
+                        aria-label={it.label}
+                        title={it.label}
+                      />
+                    );
+                  })}
                 </div>
                 <div className="pe-colors">
                   <ColorField
@@ -277,7 +318,7 @@ export function ProfileModal() {
                     </button>
                   )}
                 </div>
-                <small className="field-note">A imagem é recortada em 680×240. Sem banner, ele usa a cor de cima do tema.</small>
+                <small className="field-note">A imagem é recortada em 680×240; GIF animado continua animado (até 8 MB). Sem banner, ele usa a cor de cima do tema.</small>
               </Section>
 
               <Section title="Tema do perfil" hint="Duas cores que pintam o seu cartão de cima a baixo.">
@@ -302,6 +343,20 @@ export function ProfileModal() {
                       title={t.label}
                     />
                   ))}
+                  {customThemes.map((it) => {
+                    const t = { primary: String(it.data.primary), accent: String(it.data.accent) };
+                    return (
+                      <button
+                        key={it.id}
+                        type="button"
+                        className={cls('pe-swatch tall', style.theme?.primary === t.primary && style.theme?.accent === t.accent && 'active')}
+                        style={{ background: `linear-gradient(180deg, ${t.primary}, ${t.accent})` }}
+                        onClick={() => changeStyle({ theme: t })}
+                        aria-label={`Tema ${it.label}`}
+                        title={it.label}
+                      />
+                    );
+                  })}
                 </div>
                 <div className="pe-colors">
                   <ColorField
@@ -326,6 +381,13 @@ export function ProfileModal() {
                     <Tile key={e.id} active={style.effect === e.id} label={e.label} onClick={() => changeStyle({ effect: e.id })}>
                       <span className="pe-effect-box" style={effectBox(style)}>
                         <ProfileEffect effect={e.id} />
+                      </span>
+                    </Tile>
+                  ))}
+                  {customEffects.map((e) => (
+                    <Tile key={e.id} active={style.effect === `c:${e.id}`} label={e.label} onClick={() => changeStyle({ effect: `c:${e.id}` })}>
+                      <span className="pe-effect-box" style={effectBox(style)}>
+                        <ProfileEffect effect={`c:${e.id}`} />
                       </span>
                     </Tile>
                   ))}

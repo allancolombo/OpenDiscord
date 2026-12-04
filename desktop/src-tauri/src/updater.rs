@@ -3,7 +3,7 @@
 //! assinado, instala em silêncio e reabre. Nunca no meio de uma chamada: espera ela acabar.
 //! O instalador só é aceito se a assinatura bater com a chave pública do tauri.conf.json.
 
-use std::time::Duration;
+use std::{sync::Mutex, time::Duration};
 
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::UpdaterExt;
@@ -48,17 +48,65 @@ async fn check(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     };
     let version = update.version.clone();
+    // Já baixada antes (o laço roda de novo a cada 4 h): não baixa outra vez.
+    if PENDING.lock().map(|p| p.as_ref().is_some_and(|(u, _)| u.version == version)).unwrap_or(false) {
+        return Ok(());
+    }
     log(&format!("versão nova {version} (atual {}), baixando", update.current_version));
     let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
-    // Não derruba ninguém de uma chamada: instala quando ela acabar.
+    log(&format!("baixado ({} bytes); pronto para instalar", bytes.len()));
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((update, bytes));
+    // A página mostra o botão "Atualizar" na barra de cima.
+    announce(app, Some(&version));
+    // Sozinho, só fora de chamada (a pessoa pode instalar antes pelo botão).
     while crate::overlay::in_call() {
         tokio_sleep(Duration::from_secs(15)).await;
     }
-    log(&format!("baixado ({} bytes), instalando", bytes.len()));
-    notify(app, &format!("Atualizando o Concord para a versão {version}…"));
-    tokio_sleep(Duration::from_millis(1500)).await;
+    install(app)
+}
+
+/// Atualização baixada esperando para instalar (e os bytes do instalador).
+static PENDING: Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>> = Mutex::new(None);
+
+fn install(app: &AppHandle) -> Result<(), String> {
+    let Some((update, bytes)) = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take() else { return Ok(()) };
+    log(&format!("instalando {}", update.version));
+    notify(app, &format!("Atualizando o Concord para a versão {}…", update.version));
+    std::thread::sleep(Duration::from_millis(1200));
     update.install(bytes).map_err(|e| e.to_string())?;
     app.restart();
+}
+
+fn announce(app: &AppHandle, version: Option<&str>) {
+    if let Some(main) = app.get_webview_window(crate::MAIN) {
+        let json = serde_json::to_string(&version).unwrap_or_default();
+        let _ = main.eval(format!("window.__concordUpdate&&window.__concordUpdate({json})"));
+    }
+}
+
+/// Versão do executável instalado e a atualização já baixada (se houver).
+#[derive(serde::Serialize)]
+pub struct AppInfo {
+    version: String,
+    update: Option<String>,
+}
+
+#[tauri::command]
+pub fn app_info(app: AppHandle) -> AppInfo {
+    let update = PENDING.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
+    AppInfo { version: app.package_info().version.to_string(), update }
+}
+
+/// Botão "Atualizar" da barra de cima: instala agora (mesmo em chamada) e reabre.
+#[tauri::command]
+pub fn install_update(app: AppHandle) -> Result<(), String> {
+    std::thread::spawn(move || {
+        if let Err(e) = install(&app) {
+            log(&format!("erro ao instalar: {e}"));
+            notify(&app, &format!("Não foi possível atualizar: {e}"));
+        }
+    });
+    Ok(())
 }
 
 fn notify(app: &AppHandle, text: &str) {

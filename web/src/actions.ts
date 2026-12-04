@@ -2219,7 +2219,9 @@ export async function saveProfileDetails(patch: { bio?: string; pronouns?: strin
 }
 
 export async function uploadBanner(file: File) {
-  await api('/me/banner', { method: 'PUT', file: await coverImage(file) });
+  // GIF vai como veio para continuar animado (o recorte é feito na exibição, com cover).
+  if (file.type === 'image/gif' && file.size > 8 * 1024 * 1024) throw new Error('GIF grande demais para o banner (máximo de 8 MB).');
+  await api('/me/banner', { method: 'PUT', file: file.type === 'image/gif' ? file : await coverImage(file) });
   const me = useApp.getState().me;
   if (me) profileCache.delete(me.id);
 }

@@ -76,10 +76,14 @@ profileRouter.put('/me/profile-style', async (req, res) => {
   res.json(style);
 });
 
-profileRouter.put('/me/banner', rawImage, async (req, res) => {
+profileRouter.put('/me/banner', rawAvatar, async (req, res) => {
   const me = currentUserId(req);
   const user = await tx(async (t) => {
     const old = await t.one<{ banner_id: string | null }>('SELECT banner_id FROM users WHERE id = $1 FOR UPDATE', me);
+    // GIF animado pode ir até 8 MB (como a foto de perfil); o resto continua no limite normal.
+    if (Buffer.isBuffer(req.body) && detectImage(req.body) !== 'image/gif' && req.body.length > MAX_IMAGE_BYTES) {
+      throw new HttpError(413, 'Imagem grande demais.');
+    }
     const mediaId = await storeImage(t, req.body, me);
     await t.run('UPDATE users SET banner_id = $2 WHERE id = $1', me, mediaId);
     await deleteMedia(t, old?.banner_id ?? null);

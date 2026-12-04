@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { isEventId } from './badgeCalendar.js';
+import { isCustomItem, type ItemKind } from './profileItems.js';
 
 export const DECORATIONS = ['aurora', 'brasa', 'gelo', 'ouro', 'neon', 'orbita'] as const;
 export const EFFECTS = ['estrelas', 'neve', 'brilho', 'bolhas', 'vagalumes'] as const;
@@ -17,15 +18,19 @@ const hex = z
   .regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida')
   .transform((c) => c.toLowerCase());
 
+/** Um dos que vêm no código ou um item cadastrado pelo superadmin ("c:<id>"). */
+const option = (builtins: readonly string[], kind: ItemKind, what: string) =>
+  z.string().refine((v) => builtins.includes(v) || isCustomItem(v, kind), `${what} indisponível`);
+
 export const profileStyleSchema = z.object({
   /** cores do cartão: em cima (primary) e embaixo (accent) */
   theme: z.object({ primary: hex, accent: hex }).nullable().default(null),
   /** moldura animada em volta da foto */
-  decoration: z.enum(DECORATIONS).nullable().default(null),
+  decoration: option(DECORATIONS, 'decoration', 'Decoração').nullable().default(null),
   /** animação por cima do cartão */
-  effect: z.enum(EFFECTS).nullable().default(null),
+  effect: option(EFFECTS, 'effect', 'Efeito').nullable().default(null),
   /** fonte do nome de exibição no cartão */
-  nameFont: z.enum(NAME_FONTS).nullable().default(null),
+  nameFont: option(NAME_FONTS, 'font', 'Fonte').nullable().default(null),
   /** cor do nome (com `to`, um degradê) */
   nameColor: z.object({ from: hex, to: hex.nullable().default(null) }).nullable().default(null),
   /** insígnias que não aparecem para os outros (U8) */

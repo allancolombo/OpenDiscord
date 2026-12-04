@@ -243,7 +243,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -263,6 +263,8 @@ pub fn run() {
                     .permission("allow-set-overlay-call")
                     .permission("allow-set-global-keys")
                     .permission("allow-current-game")
+                    .permission("allow-app-info")
+                    .permission("allow-install-update")
                     .permission("allow-set-game-whitelist")
                     .permission("allow-game-candidates")
                     .permission("allow-idle-ms")

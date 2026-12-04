@@ -15,6 +15,7 @@ import { desktopOverlay, isDesktopApp, OVERLAY_POSITIONS, OVERLAY_SIZES, type Ov
 import { Logo } from './Logo';
 import { ShortcutsTable } from './QuickSwitcher';
 import { AdminGamesPanel } from './AdminGames';
+import { AdminProfileItemsPanel } from './AdminProfileItems';
 import { GamePicker } from './GamePicker';
 import { Modal } from './Modals';
 
@@ -79,7 +80,12 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
               <GamePicker />
             </>
           )}
-          {tab === 'admin' && isAdmin && <AdminGamesPanel />}
+          {tab === 'admin' && isAdmin && (
+            <>
+              <AdminGamesPanel />
+              <AdminProfileItemsPanel />
+            </>
+          )}
         </div>
       </div>
     </Modal>

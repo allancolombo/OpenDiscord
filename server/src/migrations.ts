@@ -927,4 +927,24 @@ CREATE TABLE notification_prefs (
       ON CONFLICT (exe) DO UPDATE SET forced = TRUE;
     `,
   },
+  {
+    version: 53,
+    name: 'itens de personalização do perfil',
+    sql: `
+      -- U9: fontes, temas, degradês, decorações e efeitos cadastrados pelo superadmin.
+      -- Arquivo (fonte ou imagem) em media; o perfil guarda "c:<id>".
+      CREATE TABLE profile_items (
+        id         TEXT PRIMARY KEY,
+        kind       TEXT NOT NULL CHECK (kind IN ('font', 'theme', 'gradient', 'decoration', 'effect')),
+        label      TEXT NOT NULL,
+        data       JSONB NOT NULL DEFAULT '{}'::jsonb,
+        media_id   TEXT REFERENCES media(id) ON DELETE SET NULL,
+        position   INT NOT NULL DEFAULT 0,
+        enabled    BOOLEAN NOT NULL DEFAULT TRUE,
+        created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX profile_items_kind_idx ON profile_items (kind, position);
+    `,
+  },
 ];

@@ -9437,3 +9437,31 @@ img.emoji-footer-big.custom {
   background: color-mix(in srgb, var(--green) 12%, transparent);
 }
 .voice-user[draggable='true'] { cursor: grab; }
+
+/* Barra de título: versão do executável e botão de atualizar */
+.titlebar-version {
+  font-size: 11px;
+  opacity: 0.55;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.titlebar-btn.titlebar-update {
+  color: var(--green);
+  animation: titlebar-update-pulse 2s ease-in-out infinite;
+}
+@keyframes titlebar-update-pulse {
+  50% { filter: drop-shadow(0 0 4px var(--green)); }
+}
+
+/* U9: itens enviados pelo superadmin */
+.deco.deco-custom { position: relative; display: inline-grid; place-items: center; width: var(--deco-size); height: var(--deco-size); }
+.deco.deco-custom > .deco-img { position: absolute; inset: calc(var(--deco-size) * -0.2); width: calc(var(--deco-size) * 1.4); height: calc(var(--deco-size) * 1.4); object-fit: contain; pointer-events: none; }
+.pf-effect.pf-custom > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.admin-items { margin-top: 24px; }
+.admin-item-new { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
+.admin-item-row { display: flex; align-items: center; gap: 10px; }
+.admin-item.off { opacity: 0.55; }
+.admin-item-preview { flex: 0 0 120px; display: grid; place-items: center; min-height: 48px; overflow: hidden; }
+.admin-item-swatch { display: inline-block; width: 56px; height: 28px; border-radius: 6px; border: 1px solid var(--border); }
+.admin-item-effect { max-width: 110px; max-height: 60px; border-radius: 6px; background: #0003; }

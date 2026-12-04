@@ -6,6 +6,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import type { ProfileStyle } from '../types';
 import { cls } from '../util';
 import { Avatar } from './Avatar';
+import { customId, ensureFont, fontFamilyOf, loadProfileItems, useProfileItems } from '../profileItems';
 
 export const EMPTY_STYLE: ProfileStyle = {
   theme: null,
@@ -93,8 +94,16 @@ export function themeProps(style: ProfileStyle | null | undefined): { themed: bo
 /** Fonte e cor do nome. */
 export function nameCss(style: ProfileStyle | null | undefined): CSSProperties {
   const out: CSSProperties = {};
-  const font = NAME_FONTS.find((f) => f.id && f.id === style?.nameFont);
-  if (font?.family) out.fontFamily = font.family;
+  const custom = customId(style?.nameFont);
+  if (custom) {
+    // Catálogo ainda não veio (cartão de outra pessoa): busca; a fonte entra quando chegar.
+    if (!useProfileItems.getState().loaded) void loadProfileItems();
+    ensureFont(custom);
+    out.fontFamily = fontFamilyOf(custom);
+  } else {
+    const font = NAME_FONTS.find((f) => f.id && f.id === style?.nameFont);
+    if (font?.family) out.fontFamily = font.family;
+  }
   const c = style?.nameColor;
   if (c?.to) {
     out.backgroundImage = `linear-gradient(90deg, ${c.from}, ${c.to})`;
@@ -120,8 +129,22 @@ type AvatarProps = Parameters<typeof Avatar>[0];
 /** Foto com a decoração escolhida (moldura animada em volta). */
 export function DecoratedAvatar({ decoration, ...props }: AvatarProps & { decoration?: string | null }) {
   const avatar = <Avatar {...props} />;
-  if (!decoration || !DECORATIONS.some((d) => d.id === decoration)) return avatar;
   const size = props.size ?? 32;
+  // Decoração enviada pelo superadmin: imagem por cima da foto, um pouco maior que ela.
+  const customDeco = useProfileItems((s) => {
+    const id = customId(decoration);
+    return id ? s.items.find((i) => i.id === id && i.kind === 'decoration') : undefined;
+  });
+  if (customId(decoration) && !useProfileItems.getState().loaded) void loadProfileItems();
+  if (customDeco?.url) {
+    return (
+      <span className="deco deco-custom" style={{ '--deco-size': `${size}px` } as CSSProperties}>
+        {avatar}
+        <img className="deco-img" src={customDeco.url} alt="" aria-hidden draggable={false} />
+      </span>
+    );
+  }
+  if (!decoration || !DECORATIONS.some((d) => d.id === decoration)) return avatar;
   return (
     <span className={cls('deco', `deco-${decoration}`)} style={{ '--deco-size': `${size}px` } as CSSProperties}>
       {avatar}
@@ -145,6 +168,18 @@ const PARTICLES: Record<string, number> = { estrelas: 22, neve: 26, brilho: 2, b
 
 /** Animação por cima do cartão (não pega cliques; parada para quem pede menos movimento). */
 export function ProfileEffect({ effect }: { effect: string | null | undefined }) {
+  const custom = useProfileItems((s) => {
+    const id = customId(effect);
+    return id ? s.items.find((i) => i.id === id && i.kind === 'effect') : undefined;
+  });
+  if (customId(effect) && !useProfileItems.getState().loaded) void loadProfileItems();
+  if (custom?.url) {
+    return (
+      <div className="pf-effect pf-custom" aria-hidden>
+        <img src={custom.url} alt="" draggable={false} />
+      </div>
+    );
+  }
   if (!effect || !PARTICLES[effect]) return null;
   return (
     <div className={cls('pf-effect', `pf-${effect}`)} aria-hidden>

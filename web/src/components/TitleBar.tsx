@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, AtSign, CircleHelp, Copy, Hash, Minus, Square, Users, Volume2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, AtSign, CircleHelp, Copy, Download, Hash, Minus, Square, Users, Volume2, X } from 'lucide-react';
 import { dmTitle, goHome, openDm, selectChannel, selectServer } from '../actions';
 import { DM_SERVER, openModal, useApp } from '../state';
 import { cls } from '../util';
@@ -184,12 +184,56 @@ function useWindowDrag() {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Versão do executável e atualização pronta para instalar
+// ---------------------------------------------------------------------------
+
+type AppInfo = { version: string; update: string | null };
+
+function useAppInfo(): AppInfo | null {
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void desktopInvoke<AppInfo>('app_info')
+      .then((i) => alive && setInfo(i))
+      .catch(() => undefined); // app antigo: sem versão nem botão
+    // O app avisa quando termina de baixar uma versão nova.
+    const w = window as unknown as { __concordUpdate?: (v: string | null) => void };
+    w.__concordUpdate = (update) => setInfo((i) => (i ? { ...i, update } : i));
+    return () => {
+      alive = false;
+      delete w.__concordUpdate;
+    };
+  }, []);
+  return info;
+}
+
+function UpdateButton({ version }: { version: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className="titlebar-btn titlebar-update"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void desktopInvoke('install_update').catch(() => setBusy(false));
+      }}
+      title={`Atualizar para a versão ${version} (o Concord reabre sozinho)`}
+      aria-label={`Atualizar o Concord para a versão ${version}`}
+    >
+      <Download size={16} />
+    </button>
+  );
+}
+
 function TitleBarInner() {
   const me = useApp((s) => s.me);
   const { back, forward } = useNavState();
   const { icon, title } = useCurrentTitle();
   const maximized = useMaximized();
   const drag = useWindowDrag();
+  const info = useAppInfo();
 
   useEffect(() => {
     startHistory();
@@ -228,15 +272,21 @@ function TitleBarInner() {
         <span className="truncate">{title}</span>
       </div>
       <div className="titlebar-side right">
+        {info?.update && <UpdateButton version={info.update} />}
         {me && (
           <>
             <InboxButton compact />
             <button type="button" className="titlebar-btn" onClick={() => openModal({ type: 'shortcuts' })} title="Ajuda e atalhos (Ctrl+/)" aria-label="Ajuda e atalhos">
               <CircleHelp size={16} />
             </button>
-            <span className="titlebar-sep" aria-hidden />
           </>
         )}
+        {info && (
+          <span className="titlebar-version" title="Versão do app instalado">
+            v{info.version}
+          </span>
+        )}
+        <span className="titlebar-sep" aria-hidden />
         <button type="button" className="titlebar-win" onClick={() => win('minimize')} title="Minimizar" aria-label="Minimizar">
           <Minus size={16} />
         </button>

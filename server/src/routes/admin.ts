@@ -1,8 +1,13 @@
 /** Painel de admin: validar os jogos que o app desktop detectou. */
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { q } from '../db.js';
+import { q, tx } from '../db.js';
+import { deleteMedia } from '../media.js';
+import { changeItem, changeSchema, createItem, createSchema, deleteItem, listProfileItems, loadProfileItems, setItemFile } from '../profileItems.js';
 import { MAX_IMAGE_BYTES } from '../config.js';
+
+/** Fonte ou imagem (GIF de decoração/efeito) de um item de personalização. */
+const MAX_PROFILE_ITEM_BYTES = 8 * 1024 * 1024;
 import { cleanColor, cleanExe, iconFromApp, seenGame, clearIcon, deleteGame, isAdmin, listGames, setIcon, updateGame } from '../games.js';
 import { reloadGame } from '../games.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
@@ -10,6 +15,56 @@ import * as rt from '../realtime.js';
 import { applyCandidate, deleteAlias, findCandidates, listAliases, lookupGame, saveAlias, type Candidate } from '../gameLookup.js';
 
 export const adminRouter = Router();
+
+// ---------------------------------------------------------------------------
+// U9: itens de personalização do perfil (fontes, temas, degradês, decorações, efeitos)
+// ---------------------------------------------------------------------------
+
+/** Para o editor de perfil de todo mundo: só os ativos. */
+adminRouter.get('/profile-items', async (_req, res) => {
+  res.json(await listProfileItems());
+});
+
+adminRouter.get('/admin/profile-items', requireAdmin, async (_req, res) => {
+  res.json(await listProfileItems(true));
+});
+
+adminRouter.post('/admin/profile-items', requireAdmin, async (req, res) => {
+  res.json(await createItem(parse(createSchema, req.body), currentUserId(req)));
+});
+
+adminRouter.patch('/admin/profile-items/:id', requireAdmin, async (req, res) => {
+  const item = await changeItem(param(req, 'id'), parse(changeSchema, req.body));
+  if (!item) throw new HttpError(404, 'Item não encontrado.');
+  res.json(item);
+});
+
+adminRouter.put(
+  '/admin/profile-items/:id/file',
+  requireAdmin,
+  express.raw({ type: () => true, limit: MAX_PROFILE_ITEM_BYTES }),
+  async (req, res) => {
+    const id = param(req, 'id');
+    const item = await tx(async (t) => {
+      const { item, old } = await setItemFile(t, id, req.body, currentUserId(req));
+      await deleteMedia(t, old);
+      return item;
+    });
+    await loadProfileItems();
+    res.json(item);
+  },
+);
+
+adminRouter.delete('/admin/profile-items/:id', requireAdmin, async (req, res) => {
+  const id = param(req, 'id');
+  const media = await tx((t) => deleteItem(t, id).then(async (m) => {
+    if (m) await deleteMedia(t, m);
+    return m;
+  }));
+  if (media === undefined) throw new HttpError(404, 'Item não encontrado.');
+  await loadProfileItems();
+  res.status(204).end();
+});
 
 async function requireAdmin(req: Request, _res: Response, next: NextFunction) {
   if (!(await isAdmin(currentUserId(req)))) throw new HttpError(403, 'Só para administradores.');

@@ -78,6 +78,9 @@ interface Meter {
   analyser: AnalyserNode;
   data: Uint8Array<ArrayBuffer>;
   lastLoud: number;
+  /** nível suavizado (para o verde não piscar entre as sílabas) */
+  level: number;
+  on: boolean;
 }
 
 const peers = new Map<string, Peer>();
@@ -217,7 +220,7 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   const queued = pending;
   pending = [];
   queued.forEach((fn) => fn());
-  speakTimer = window.setInterval(tickSpeaking, 100);
+  speakTimer = window.setInterval(tickSpeaking, 50);
   netTimer = window.setInterval(() => void tickNet(), 2000);
   playSound('join');
   if (res.serverDeafened) toast('Um moderador ensurdeceu você neste servidor.');
@@ -1340,7 +1343,7 @@ function ensureMeter(owner: string, track: MediaStreamTrack) {
   const analyser = audioCtx.createAnalyser();
   analyser.fftSize = 512;
   source.connect(analyser);
-  meters.set(key, { owner, track, source, analyser, data: new Uint8Array(analyser.fftSize), lastLoud: 0 });
+  meters.set(key, { owner, track, source, analyser, data: new Uint8Array(analyser.fftSize), lastLoud: 0, level: 0, on: false });
 }
 
 /**
@@ -1356,6 +1359,10 @@ function audibleToMe(socketId: string, selfId: string | undefined) {
   const ua = userAudioOf(useUserAudio.getState(), p.userId);
   return !ua.muted && ua.volume > 0;
 }
+
+const SPEAK_ON = 0.018;
+const SPEAK_OFF = 0.009;
+const SPEAK_HOLD_MS = 450;
 
 function tickSpeaking() {
   const now = performance.now();
@@ -1373,9 +1380,16 @@ function tickSpeaking() {
       const x = (v - 128) / 128;
       sum += x * x;
     }
-    const rms = Math.sqrt(sum / m.data.length);
-    if (rms > 0.03 && m.track.enabled) m.lastLoud = now;
-    if (now - m.lastLoud < 300 && audibleToMe(m.owner, selfId)) loud[m.owner] = true;
+    const rms = m.track.enabled ? Math.sqrt(sum / m.data.length) : 0;
+    // Sobe rápido e desce devagar; liga num nível e só desliga bem abaixo dele (histerese) e
+    // depois de um tempo em silêncio. Antes era um limite único com 300 ms: com a voz mais baixa
+    // (filtro de ruído) o verde piscava ou nem aparecia.
+    m.level = rms > m.level ? m.level * 0.4 + rms * 0.6 : m.level * 0.75 + rms * 0.25;
+    if (m.level > (m.on ? SPEAK_OFF : SPEAK_ON)) {
+      m.on = true;
+      m.lastLoud = now;
+    } else if (now - m.lastLoud > SPEAK_HOLD_MS) m.on = false;
+    if (m.on && audibleToMe(m.owner, selfId)) loud[m.owner] = true;
   }
   if (selfId && loud[selfId]) lastVoiceActivity = Date.now();
   checkAfk();
