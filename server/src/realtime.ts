@@ -46,6 +46,9 @@ const SOUND_BURST = 10;
 const SOUND_WINDOW_MS = 10_000;
 /** socketId -> quando tocou os últimos efeitos (fora do participante: não vai para os clientes) */
 const soundTimes = new Map<string, number[]>();
+/** Último "pedir live" de cada par (quem pediu → para quem), para não virar spam. */
+const liveAsks = new Map<string, number>();
+const LIVE_ASK_COOLDOWN_MS = 30_000;
 
 /**
  * Assistir juntos (YouTube): um vídeo por canal de voz. O servidor só guarda o estado
@@ -1144,6 +1147,28 @@ async function handleConnection(socket: Socket) {
       reply({ ok: true });
     }),
   );
+
+  // Pedir live: avisa alguém do mesmo canal que querem ver a tela dele.
+  socket.on('voice:ask-live', (payload: unknown, ack: unknown) => {
+    const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
+    const me = voice.get(socket.id);
+    const to = str(field(payload, 'to'));
+    const target = to ? voice.get(to) : undefined;
+    if (!me || !target || target.socketId === socket.id || target.channelId !== me.channelId || !io) {
+      return reply({ error: 'Essa pessoa não está mais na chamada.' });
+    }
+    if (target.screen) return reply({ error: 'Essa pessoa já está transmitindo.' });
+    const key = `${socket.id}>${target.socketId}`;
+    const now = Date.now();
+    const last = liveAsks.get(key) ?? 0;
+    if (now - last < LIVE_ASK_COOLDOWN_MS) {
+      return reply({ error: `Você já pediu. Espere ${Math.ceil((LIVE_ASK_COOLDOWN_MS - (now - last)) / 1000)} s.` });
+    }
+    liveAsks.set(key, now);
+    if (liveAsks.size > 5000) for (const [k, t] of liveAsks) if (now - t > LIVE_ASK_COOLDOWN_MS) liveAsks.delete(k);
+    io.to(target.socketId).emit('voice:live-request', { socketId: socket.id, userId });
+    reply({ ok: true });
+  });
 
   // Repassa ofertas/respostas SDP e candidatos ICE entre dois sockets do mesmo canal.
   socket.on('voice:signal', (payload: unknown) => {

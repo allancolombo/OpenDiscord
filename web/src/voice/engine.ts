@@ -771,6 +771,13 @@ export async function toggleScreen() {
   }
 }
 
+/** Pede para alguém do mesmo canal abrir uma live. */
+export function askForLive(socketId: string) {
+  getSocket()?.emit('voice:ask-live', { to: socketId }, (res: { ok?: boolean; error?: string }) => {
+    toast(res?.error ?? 'Pedido de live enviado.');
+  });
+}
+
 let native: NativeScreen | null = null;
 
 async function startNative(sources: Awaited<ReturnType<typeof nativeSources>> & object) {
@@ -1534,6 +1541,14 @@ export function attachVoiceSocket(socket: Socket) {
       if (!prev && next && !mine) playSound('streamStart');
     },
   );
+  // Alguém da chamada pediu para eu transmitir a tela.
+  socket.on('voice:live-request', ({ userId }: { socketId: string; userId: string }) => {
+    if (state().status !== 'connected' || state().screen) return;
+    const u = useApp.getState().details[state().serverId ?? '']?.members.find((m) => m.id === userId);
+    const name = u?.nickname || u?.displayName || u?.username || 'Alguém';
+    toast(`📺 ${name} pediu para você abrir uma live. Use o botão de transmitir tela.`);
+    playSound('streamStart');
+  });
   // Painel de sons: alguém da chamada (ou eu) tocou um efeito.
   socket.on('voice:sound', ({ socketId, userId, soundId }: { socketId: string; userId: string; soundId: string }) => {
     if (state().status !== 'connected' || typeof soundId !== 'string') return;

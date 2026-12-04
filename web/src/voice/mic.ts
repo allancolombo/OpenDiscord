@@ -6,13 +6,15 @@
  * - "standard": supressor embutido do navegador (WebRTC).
  * - "off": sem supressão.
  *
- * Cancelamento de eco e ganho automático ficam ligados em todos os modos.
+ * Cancelamento de eco fica ligado em todos os modos; o ganho automático, só fora da IA.
  */
 import { loadRnnoise, RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppressor';
 import rnnoiseWorkletUrl from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url';
 import rnnoiseWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url';
 import rnnoiseSimdWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url';
 import type { NoiseMode } from './settings';
+
+const noiseGateUrl = new URL('./noiseGate.worklet.js', import.meta.url).href;
 
 export interface MicPipeline {
   /** faixa enviada na chamada (já processada) */
@@ -31,11 +33,11 @@ export const setMicFallbackHandler = (fn: () => void) => {
   onDeviceFallback = fn;
 };
 
-async function captureRaw(browserNoiseSuppression: boolean, deviceId: string): Promise<MediaStreamTrack> {
+async function captureRaw(browserNoiseSuppression: boolean, deviceId: string, autoGain = true): Promise<MediaStreamTrack> {
   const constraints = (id: string): MediaTrackConstraints => ({
     ...(id ? { deviceId: { exact: id } } : {}),
     echoCancellation: true,
-    autoGainControl: true,
+    autoGainControl: autoGain,
     noiseSuppression: browserNoiseSuppression,
     channelCount: 1,
     sampleRate: 48_000,
@@ -60,18 +62,29 @@ export async function createMic(ctx: AudioContext, mode: NoiseMode, deviceId = '
   }
 
   // Na IA o filtro do navegador fica desligado: os dois juntos deixam a voz metálica.
-  const raw = await captureRaw(false, deviceId);
+  // Ganho automático também desligado: no silêncio ele aumenta o volume e traz para frente as
+  // vozes do fundo (TV, outra pessoa, jogo), que o RNNoise deixa passar por serem voz.
+  const raw = await captureRaw(false, deviceId, false);
   try {
     wasmBinary ??= loadRnnoise({ url: rnnoiseWasmUrl, simdUrl: rnnoiseSimdWasmUrl });
     const binary = await wasmBinary;
     if (!workletLoaded.has(ctx)) {
       await ctx.audioWorklet.addModule(rnnoiseWorkletUrl);
+      await ctx.audioWorklet.addModule(noiseGateUrl);
       workletLoaded.add(ctx);
     }
     const source = ctx.createMediaStreamSource(new MediaStream([raw]));
     const rnnoise = new RnnoiseWorkletNode(ctx, { maxChannels: 1, wasmBinary: binary });
+    // Corta o grave abaixo de 90 Hz (zumbido, mesa, ventilador) antes da IA.
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 90;
+    const gate = new AudioWorkletNode(ctx, 'noise-gate', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    // Sem o ganho automático do navegador, um ganho fixo leve compensa o volume.
+    const makeup = ctx.createGain();
+    makeup.gain.value = 1.6;
     const destination = ctx.createMediaStreamDestination();
-    source.connect(rnnoise).connect(destination);
+    source.connect(highpass).connect(rnnoise).connect(gate).connect(makeup).connect(destination);
     const track = destination.stream.getAudioTracks()[0]!;
     // Se o microfone for desconectado, a faixa processada também "acaba".
     raw.addEventListener('ended', () => track.stop());
@@ -80,7 +93,10 @@ export async function createMic(ctx: AudioContext, mode: NoiseMode, deviceId = '
       mode: 'ai',
       dispose() {
         source.disconnect();
+        highpass.disconnect();
         rnnoise.disconnect();
+        gate.disconnect();
+        makeup.disconnect();
         rnnoise.destroy();
         track.stop();
         raw.stop();

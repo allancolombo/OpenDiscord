@@ -1552,7 +1552,8 @@ a.menu-item {
   font-size: calc(var(--av) * 0.38) !important;
 }
 .tile-avatar .avatar.speaking {
-  box-shadow: 0 0 0 3px #171b24, 0 0 0 6px var(--green);
+  /* No quadro da chamada só a borda do card acende (.tile.speaking), não a da foto. */
+  box-shadow: none;
 }
 .tile-placeholder {
   position: absolute;

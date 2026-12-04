@@ -385,20 +385,27 @@ function limiter(ac: AudioContext): AudioNode {
   return bus.node;
 }
 
-/** Saída de um efeito: volume + compressor leve (efeitos diferentes saem parecidos) → limitador. */
+/**
+ * Saída de um efeito: compressor leve (efeitos diferentes saem parecidos) → volume → limitador.
+ * O volume vem DEPOIS do compressor: antes dele, o compressor desfazia o ajuste (baixar para 30%
+ * quase não mudava nada e subir também não).
+ */
 function output(ac: AudioContext, gain: number, scale: number) {
-  const master = ac.createGain();
-  master.gain.value = Math.min(2, gain) * scale;
+  const input = ac.createGain();
+  input.gain.value = scale;
   const comp = ac.createDynamicsCompressor();
   comp.threshold.value = -18;
   comp.ratio.value = 4;
-  master.connect(comp).connect(limiter(ac));
+  const volume = ac.createGain();
+  volume.gain.value = Math.max(0, Math.min(2, gain));
+  input.connect(comp).connect(volume).connect(limiter(ac));
   return {
-    master,
+    master: input,
     release: (afterSec: number) =>
       window.setTimeout(() => {
-        master.disconnect();
+        input.disconnect();
         comp.disconnect();
+        volume.disconnect();
       }, (afterSec + 0.5) * 1000),
   };
 }

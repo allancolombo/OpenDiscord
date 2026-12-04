@@ -2,7 +2,7 @@
  * I2: o que cada menu de contexto oferece (pessoa, canal, servidor).
  * Cada função roda na hora de abrir, então lê permissões e estado atuais.
  */
-import { AtSign, Bell, BellOff, CheckCheck, Copy, Eye, EyeOff, LogOut, MessageSquare, Pencil, Phone, Settings, Trash, User as UserIcon, UserPlus } from 'lucide-react';
+import { AtSign, Bell, BellOff, CheckCheck, Copy, Eye, EyeOff, LogOut, MessageSquare, Pencil, Phone, MonitorUp, Settings, Trash, User as UserIcon, UserPlus } from 'lucide-react';
 import {
   confirmDeleteChannel,
   confirmDeleteServer,
@@ -14,7 +14,7 @@ import {
   startDm,
   watchStream,
 } from '../actions';
-import { setWatching } from '../voice/engine';
+import { askForLive, setWatching } from '../voice/engine';
 import { useVoice } from '../voice/store';
 import { UserVolumeControls } from './UserVolume';
 import { isMutedPref, prefOf, saveNotifPref, useNotifPrefs } from '../notifPrefs';
@@ -69,6 +69,8 @@ export function voiceMemberMenu(
         ? { label: 'Parar de assistir', icon: <EyeOff size={15} />, onClick: () => setWatching(p.socketId, false) }
         : { label: 'Assistir transmissão', icon: <Eye size={15} />, onClick: () => watchStream(p.serverId, p.channelId, p.socketId) }),
     live && watching && { key: 'stream-volume', content: <UserVolumeControls userId={user.id} kind="stream" /> },
+    !isMe && !p.screen && useVoice.getState().channelId === p.channelId && 'sep',
+    !isMe && !p.screen && useVoice.getState().channelId === p.channelId && { label: 'Pedir live', icon: <MonitorUp size={15} />, onClick: () => askForLive(p.socketId) },
     'sep',
     ...memberMenu(user, p.serverId),
   ];

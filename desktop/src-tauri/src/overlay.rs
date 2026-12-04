@@ -9,7 +9,8 @@
 //!
 //! "Jogo" = a janela em primeiro plano é de outro programa, cobre o monitor inteiro (tela cheia
 //! ou janela sem borda) e não é de um programa conhecido que não é jogo (navegador, player de
-//! vídeo, Office, área de trabalho remota…). Jogos em janela não mostram o ícone.
+//! vídeo, Office, área de trabalho remota…). Jogos em janela (executável numa pasta de jogos: Steam, Epic, Riot…) contam como "jogando",
+//! mas não mostram o ícone.
 
 use std::{
     borrow::Cow,
@@ -626,7 +627,7 @@ fn watch(bubble: HWND) {
                 }
             }
         }
-        let game = if demo { monitor_of(unsafe { GetDesktopWindow() }) } else { found.filter(|_| enabled()).map(|f| f.monitor) };
+        let game = if demo { monitor_of(unsafe { GetDesktopWindow() }) } else { found.filter(|f| f.fullscreen && enabled()).map(|f| f.monitor) };
         match game {
             Some(monitor) => {
                 // Só depois de ~3 s no jogo (não pisca ao trocar de janela).
@@ -669,6 +670,8 @@ fn hide(bubble: HWND) {
 /// Jogo em primeiro plano: monitor, processo, executável (se der para ler) e título da janela.
 struct Found {
     monitor: RECT,
+    /// Tela cheia / sem borda (só aí aparece o ícone por cima). Em janela conta só como "jogando".
+    fullscreen: bool,
     pid: u32,
     exe: Option<String>,
     title: String,
@@ -676,14 +679,15 @@ struct Found {
 
 fn foreground_game() -> Option<Found> {
     let hwnd = unsafe { GetForegroundWindow() };
-    let monitor = game_monitor(hwnd)?;
+    let (monitor, fullscreen) = game_monitor(hwnd)?;
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-    Some(Found { monitor, pid, exe: process_name(pid), title: window_title(hwnd) })
+    Some(Found { monitor, fullscreen, pid, exe: process_name(pid), title: window_title(hwnd) })
 }
 
-/// Se `hwnd` for um jogo (ver o topo do arquivo), o retângulo do monitor dele.
-fn game_monitor(hwnd: HWND) -> Option<RECT> {
+/// Se `hwnd` for um jogo (ver o topo do arquivo), o retângulo do monitor dele e se está em tela cheia.
+/// Em janela, só conta se o executável estiver numa pasta de jogos (Steam, Epic, Riot…).
+fn game_monitor(hwnd: HWND) -> Option<(RECT, bool)> {
     unsafe {
         if hwnd.is_invalid() || hwnd == GetShellWindow() || hwnd == GetDesktopWindow() {
             return None;
@@ -707,13 +711,14 @@ fn game_monitor(hwnd: HWND) -> Option<RECT> {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         let maximized_with_caption = IsZoomed(hwnd).as_bool() && style & WS_CAPTION.0 == WS_CAPTION.0;
         if !is_fullscreen(&rect, &monitor, maximized_with_caption) {
-            return None;
+            let windowed_game = process_path(pid).is_some_and(|p| is_game_path(&p) && !is_known_non_game(p.rsplit(['\\', '/']).next().unwrap_or("")));
+            return windowed_game.then_some((monitor, false));
         }
 
         // Sem conseguir ler o nome (alguns jogos com anti-cheat protegem o processo): conta como jogo.
         match process_name(pid) {
             Some(exe) if is_known_non_game(&exe) => None,
-            _ => Some(monitor),
+            _ => Some((monitor, true)),
         }
     }
 }
@@ -735,6 +740,22 @@ fn is_fullscreen(window: &RECT, monitor: &RECT, maximized_with_caption: bool) ->
         && window.top <= monitor.top + SLACK
         && window.right >= monitor.right - SLACK
         && window.bottom >= monitor.bottom - SLACK
+}
+
+/// Pastas onde as lojas instalam jogos: o que roda de lá é jogo mesmo em modo janela.
+const GAME_DIRS: &[&str] = &[
+    r"\steamapps\common\", r"\epic games\", r"\riot games\", r"\xboxgames\",
+    r"\gog galaxy\games\", r"\gog games\", r"\ubisoft game launcher\games\", r"\ea games\",
+    r"\origin games\", r"\battle.net\", r"\blizzard entertainment\", r"\rockstar games\",
+    r"\minecraft", r"\roblox\versions\", r"\games\", r"\jogos\",
+];
+
+fn is_game_path(path: &str) -> bool {
+    let p = path.to_lowercase().replace('/', "\\");
+    // Lojas/launchers em si não são jogo.
+    const LAUNCHERS: &[&str] = &["steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "riotclientservices.exe", "riotclientux.exe", "battle.net.exe", "eadesktop.exe", "galaxyclient.exe", "upc.exe", "robloxstudiobeta.exe"];
+    let exe = p.rsplit('\\').next().unwrap_or("");
+    !LAUNCHERS.contains(&exe) && GAME_DIRS.iter().any(|d| p.contains(d))
 }
 
 fn is_known_non_game(exe: &str) -> bool {
