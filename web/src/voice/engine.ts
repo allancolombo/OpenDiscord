@@ -28,6 +28,7 @@ import {
   saveDevice,
   saveNoiseMode,
   saveQuality,
+  saveStreamBuffer,
   type DeviceKind,
   type NoiseMode,
   type StreamPreset,
@@ -44,6 +45,16 @@ import { fromServer, parseYoutube } from './youtube';
 import { activityAfterJoin, attachActivitySocket, type ActivitySession } from './activity';
 import { tuneRemoteDescription } from './sdp';
 import { readNetStats, type Counters, type NetStat } from './netStats';
+import {
+  nextBuffer,
+  nextSend,
+  sendEncoding,
+  type BufferReading,
+  type BufferState,
+  type SendLevel,
+  type SendState,
+  type StreamBufferMode,
+} from './streamBuffer';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
 import { levelDb, newSpeakingState, SPEAK_WINDOW, updateSpeaking, type SpeakingState } from './speaking';
@@ -71,6 +82,11 @@ interface Peer {
   iceTimer?: number;
   /** V5: contadores da última leitura de estatísticas */
   netCounters?: Counters;
+  /** V14: folga da live dessa pessoa que estou assistindo, e os contadores da leitura anterior */
+  buffer?: BufferState;
+  bufferCounters?: { lost: number; received: number; freezes: number; frames: number };
+  /** V14: nível da cópia da minha live que vai para essa pessoa */
+  send?: SendState;
 }
 
 interface Meter {
@@ -709,11 +725,17 @@ function stopCamera() {
 // Transmissão de tela
 // ---------------------------------------------------------------------------
 
-const screenEncoding = (p: StreamPreset): RTCRtpEncodingParameters => ({
-  maxBitrate: p.maxBitrate,
-  maxFramerate: p.fps,
-  scaleResolutionDownBy: 1,
-});
+const screenEncoding = (p: StreamPreset): RTCRtpEncodingParameters => sendEncoding(p, 0);
+
+/** V14: o envio da tela para uma pessoa, com o nível dela (resolução e bitrate menores se a conexão está ruim). */
+const screenEncodingFor = (peer: Peer): RTCRtpEncodingParameters =>
+  sendEncoding(presetById(state().quality), peer.send?.level ?? 0);
+
+function applyScreenEncoding() {
+  for (const peer of peers.values()) {
+    if (peer.senders.screenVideo) void applyEncoding(peer.senders.screenVideo, screenEncodingFor(peer));
+  }
+}
 
 /** Sob aperto: texto nítido segura a resolução; os outros seguram o FPS. */
 const screenDegradation = (p: StreamPreset): RTCDegradationPreference =>
@@ -770,7 +792,7 @@ export async function toggleScreen() {
     setSlot('screenVideo', video);
     setSlot('screenAudio', audio);
     // Envios já existentes (de uma transmissão anterior) recebem o preset atual.
-    applyEncodingToAll('screenVideo', screenEncoding(preset));
+    applyScreenEncoding();
     useVoice.setState({ screen: true, localScreen: new MediaStream([video]) });
     sendUpdate();
     playSound('streamStart');
@@ -807,7 +829,7 @@ async function startNative(sources: Awaited<ReturnType<typeof nativeSources>> & 
     video.contentHint = preset.hint;
     setSlot('screenVideo', video);
     setSlot('screenAudio', cap.audioTrack);
-    applyEncodingToAll('screenVideo', screenEncoding(preset));
+    applyScreenEncoding();
     useVoice.setState({ screen: true, localScreen: new MediaStream([video]) });
     sendUpdate();
     playSound('streamStart');
@@ -824,6 +846,8 @@ function stopScreen() {
     cap.stop();
   }
   const wasStreaming = state().screen;
+  // A próxima live começa na qualidade cheia para todo mundo.
+  for (const peer of peers.values()) peer.send = undefined;
   setSlot('screenVideo', null);
   setSlot('screenAudio', null);
   const { focus, selfId } = state();
@@ -850,7 +874,7 @@ export async function setStreamQuality(quality: StreamQuality) {
   } catch (err) {
     console.warn('[voz] applyConstraints', err);
   }
-  applyEncodingToAll('screenVideo', screenEncoding(preset));
+  applyScreenEncoding();
   // Texto nítido usa outro codec: renegocia para trocar sem parar a transmissão.
   if (hintChanged) {
     for (const peer of peers.values()) {
@@ -1085,7 +1109,7 @@ function createPeer(remoteId: string): Peer {
   pc.onsignalingstatechange = () => {
     if (pc.signalingState !== 'stable') return;
     if (peer.senders.mic) void applyEncoding(peer.senders.mic, micEncoding());
-    if (peer.senders.screenVideo && tracks.screenVideo) void applyEncoding(peer.senders.screenVideo, screenEncoding(presetById(state().quality)));
+    if (peer.senders.screenVideo && tracks.screenVideo) void applyEncoding(peer.senders.screenVideo, screenEncodingFor(peer));
   };
 
   pc.onconnectionstatechange = () => {
@@ -1334,20 +1358,145 @@ export async function inboundVideoStats(
 
 async function tickNet() {
   const net: Record<string, NetStat> = {};
+  const buffers: Record<string, number> = {};
+  const sendLevels: Record<string, number> = {};
+  const now = Date.now();
   await Promise.all(
     [...peers.values()].map(async (peer) => {
       if (peer.pc.connectionState !== 'connected') return;
       try {
-        const { stat, counters } = readNetStats(await peer.pc.getStats(), peer.netCounters);
+        const report = await peer.pc.getStats();
+        const { stat, counters } = readNetStats(report, peer.netCounters);
         peer.netCounters = counters;
         net[peer.id] = stat;
+        const target = tuneWatchBuffer(peer, report, stat, now);
+        if (target !== null) buffers[peer.id] = target;
+        const level = await tuneSend(peer, stat.rtt);
+        if (level > 0) sendLevels[peer.id] = level;
       } catch {
         /* conexão fechou no meio da leitura */
       }
     }),
   );
   if (state().status === 'idle') return;
-  useVoice.setState({ net });
+  useVoice.setState({ net, buffers, sendLevels });
+}
+
+// ---------------------------------------------------------------------------
+// Live em internet instável (V14, regras em streamBuffer.ts)
+// ---------------------------------------------------------------------------
+
+/** Os dois nomes que o Chromium já teve para a folga (o padrão e o antigo, em segundos). */
+type BufferedReceiver = { jitterBufferTarget?: number | null; playoutDelayHint?: number | null };
+
+/** Folga pedida ao navegador, em ms (null = a dele). undefined: navegador sem suporte. */
+function receiverBuffer(receiver: RTCRtpReceiver): number | null | undefined {
+  const r = receiver as unknown as BufferedReceiver;
+  if ('jitterBufferTarget' in r) return r.jitterBufferTarget ?? null;
+  // Chromium antigo: só o playoutDelayHint, em segundos.
+  if ('playoutDelayHint' in r) return r.playoutDelayHint == null ? null : Math.round(r.playoutDelayHint * 1000);
+  return undefined;
+}
+
+function setReceiverBuffer(receiver: RTCRtpReceiver, ms: number | null) {
+  const r = receiver as unknown as BufferedReceiver;
+  try {
+    if ('jitterBufferTarget' in r) r.jitterBufferTarget = ms;
+    else if ('playoutDelayHint' in r) r.playoutDelayHint = ms === null ? null : ms / 1000;
+  } catch (err) {
+    console.warn('[voz] folga da live', err);
+  }
+}
+
+/** Vídeo e som da live dessa pessoa, se estou assistindo. A voz dela não entra: a conversa continua sem atraso. */
+function watchedScreenReceivers(peer: Peer): RTCRtpReceiver[] {
+  const screenId = findParticipant(peer.id)?.screenStreamId;
+  if (!screenId || !state().watching[peer.id]) return [];
+  const out: RTCRtpReceiver[] = [];
+  for (const [t, streamId] of peer.recv) {
+    if (streamId !== screenId) continue;
+    if (t.currentDirection === 'recvonly' || t.currentDirection === 'sendrecv') out.push(t.receiver);
+  }
+  return out;
+}
+
+/** Quem assiste: recalcula a folga da live dessa pessoa e aplica no vídeo e no som. Devolve a folga (ms) ou null. */
+function tuneWatchBuffer(peer: Peer, report: RTCStatsReport, net: NetStat, now: number): number | null {
+  const receivers = watchedScreenReceivers(peer);
+  const video = receivers.find((r) => r.track.kind === 'video');
+  if (!video || !receivers.some((r) => receiverBuffer(r) !== undefined)) {
+    peer.buffer = undefined;
+    peer.bufferCounters = undefined;
+    return null;
+  }
+  let inbound: Record<string, unknown> | undefined;
+  report.forEach((s: Record<string, unknown>) => {
+    if (s.type === 'inbound-rtp' && s.kind === 'video' && s.trackIdentifier === video.track.id) inbound = s;
+  });
+  if (!inbound) return peer.buffer?.target ?? null;
+  const lost = Number(inbound.packetsLost ?? 0);
+  const received = Number(inbound.packetsReceived ?? 0);
+  const freezes = Number(inbound.freezeCount ?? 0);
+  const frames = Number(inbound.framesReceived ?? 0);
+  const prev = peer.bufferCounters;
+  peer.bufferCounters = { lost, received, freezes, frames };
+  const dLost = prev ? Math.max(0, lost - prev.lost) : 0;
+  const dReceived = prev ? Math.max(0, received - prev.received) : 0;
+  const dFrames = prev ? Math.max(0, frames - prev.frames) : 0;
+  const reading: BufferReading = {
+    rtt: net.rtt,
+    // Variação de atraso da rede lida no áudio (pacotes pequenos e regulares). A do vídeo vem
+    // inflada pelo tamanho dos quadros: os pacotes de um quadro grande chegam espalhados.
+    jitter: net.jitter,
+    loss: dLost + dReceived > 0 ? (dLost / (dLost + dReceived)) * 100 : 0,
+    freezes: prev ? Math.max(0, freezes - prev.freezes) : 0,
+    fps: Number(inbound.framesPerSecond ?? 0),
+    packetsPerFrame: dFrames > 0 ? (dLost + dReceived) / dFrames : 0,
+  };
+  peer.buffer = nextBuffer(state().streamBuffer, reading, peer.buffer ?? null, now) ?? undefined;
+  const want = peer.buffer?.target ?? null;
+  for (const r of receivers) {
+    const current = receiverBuffer(r);
+    if (current === undefined) continue;
+    const differs = want === null ? current !== null : current === null || Math.abs(current - want) >= 10;
+    if (differs) setReceiverBuffer(r, want);
+  }
+  return want;
+}
+
+/**
+ * Quem transmite: ajusta a cópia da live que vai para essa pessoa pela perda e pelo ping que ela
+ * relata. Devolve o nível (0 = qualidade cheia).
+ */
+async function tuneSend(peer: Peer, rtt: number | null): Promise<SendLevel> {
+  const sender = peer.senders.screenVideo;
+  const live = !!sender && !!tracks.screenVideo && sender.track === tracks.screenVideo;
+  const t = live ? peer.pc.getTransceivers().find((x) => x.sender === sender) : undefined;
+  if (!sender || !live || (t?.currentDirection !== 'sendonly' && t?.currentDirection !== 'sendrecv')) {
+    // Não está assistindo (ou a live acabou): da próxima vez começa na qualidade cheia.
+    const had = peer.send?.level ?? 0;
+    peer.send = undefined;
+    if (had && sender && live) await applyEncoding(sender, screenEncodingFor(peer));
+    return 0;
+  }
+  const remote = { loss: 0, rtt: null as number | null };
+  (await sender.getStats()).forEach((s: Record<string, unknown>) => {
+    if (s.type !== 'remote-inbound-rtp' || s.kind !== 'video') return;
+    remote.loss = Math.max(remote.loss, Number(s.fractionLost ?? 0) * 100);
+    if (typeof s.roundTripTime === 'number') remote.rtt = Math.round(s.roundTripTime * 1000);
+  });
+  const before = peer.send?.level ?? 0;
+  peer.send = nextSend({ rtt: rtt ?? remote.rtt, loss: remote.loss }, peer.send ?? null);
+  if (peer.send.level !== before) await applyEncoding(sender, screenEncodingFor(peer));
+  return peer.send.level;
+}
+
+/** V14: folga da live quando eu assisto. Vale na hora. */
+export function setStreamBuffer(mode: StreamBufferMode) {
+  saveStreamBuffer(mode);
+  useVoice.setState({ streamBuffer: mode });
+  for (const peer of peers.values()) peer.buffer = undefined;
+  if (state().status !== 'idle') void tickNet();
 }
 
 // ---------------------------------------------------------------------------

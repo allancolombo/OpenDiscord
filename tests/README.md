@@ -43,6 +43,19 @@ sozinho) e lê fala sintética do jeito que o motor lê o `AnalyserNode`. Confer
 acendem o verde, que ele não pisca entre as sílabas, que silêncio e ruído residual não acendem
 e que mutar apaga na hora. Não requer navegador, banco ou microfone.
 
+## Folga da transmissão (V14)
+
+```powershell
+node --test tests/stream-buffer.mjs
+```
+
+Carrega `web/src/voice/streamBuffer.ts` direto no Node (24 ou superior). Confere a folga de quem
+assiste (perto do mínimo numa internet boa; com perda, um ping por reenvio que a perda pede; sobe
+na hora, segura depois de travar, desce no máximo 10% por leitura; limites de cada modo) e a cópia
+de quem transmite (baixa depois de 2 leituras ruins, sobe um nível por vez, mesmo FPS, texto nítido
+segura a resolução). Não requer navegador, banco ou microfone. O resultado em navegador, com rede
+ruim simulada, está em `docs/specs/V14-folga-da-transmissao.md`.
+
 ## B1 — webhooks de entrada
 
 Use Node.js compatível com o projeto, dependências instaladas (`npm ci`) e um PostgreSQL

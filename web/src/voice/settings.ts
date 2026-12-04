@@ -1,4 +1,5 @@
 import { readLocal, writeLocal } from '../util';
+import { isStreamBufferMode, type StreamBufferMode } from './streamBuffer';
 
 // ---------------------------------------------------------------------------
 // Qualidade da transmissão de tela
@@ -140,6 +141,14 @@ export function loadNoiseMode(): NoiseMode {
 }
 
 export const saveQuality = (q: StreamQuality) => writeLocal(QUALITY_KEY, q);
+
+/** V14: folga da live quando eu assisto. */
+const STREAM_BUFFER_KEY = 'opendiscord.streamBuffer';
+export function loadStreamBuffer(): StreamBufferMode {
+  const v = readLocal(STREAM_BUFFER_KEY);
+  return isStreamBufferMode(v) ? v : 'auto';
+}
+export const saveStreamBuffer = (m: StreamBufferMode) => writeLocal(STREAM_BUFFER_KEY, m);
 
 // ---------------------------------------------------------------------------
 // Dispositivos ('' = padrão do sistema)

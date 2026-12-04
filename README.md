@@ -173,7 +173,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 - **Cargos com permissões** (estilo Discord): `@everyone`, cargos com cor, ordem e destaque na lista de membros; expulsar, banir/desbanir e desconectar da chamada
 - Categorias de canal (criar, recolher, mover canais entre elas) e arrastar para reordenar canais, categorias e servidores
 - Canais de texto: histórico com rolagem infinita, responder, reações, seletor de emoji, anexos (arrastar, colar ou escolher), menções (@pessoa, @cargo, #canal) com contador de menções não vistas, editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
-- Canais de voz: escolha de microfone, saída de áudio e câmera, teste de microfone, **supressão de ruído por IA** (RNNoise), volume por pessoa e silenciar para mim, ensurdecer, moderação (silenciar, ensurdecer e mover pessoas), indicador de fala, câmera e **transmissão de tela** com presets de qualidade
+- Canais de voz: escolha de microfone, saída de áudio e câmera, teste de microfone, **supressão de ruído por IA** (RNNoise), volume por pessoa e silenciar para mim, ensurdecer, moderação (silenciar, ensurdecer e mover pessoas), indicador de fala, câmera e **transmissão de tela** com presets de qualidade e **folga pelo ping** (quem assiste segura a live o necessário para não travar numa internet instável; quem transmite manda uma cópia menor, no mesmo FPS, para quem está com a conexão ruim)
 - **Sons** de entrar/sair, mutar, ensurdecer, transmissão e mensagem nova (com volume e liga/desliga por tipo)
 - **Bots**: crie os seus em Meus bots, adicione a servidores por link e programe com a mesma API do app; inclui o bot de exemplo **Lorito** (`docs/specs/B2-bots.md`)
 
