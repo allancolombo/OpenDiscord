@@ -161,6 +161,15 @@ O container não recebeu a `DATABASE_URL` e caiu no padrão de desenvolvimento. 
 
 Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde está tentando conectar; senha ou banco errados encerram o app com a explicação.
 
+### Deploy parado na migração ("esperando uma tabela ocupada" / "esperando outra instância terminar as migrações")
+
+Ao subir, o servidor aplica as migrações novas do banco. Se alguma conexão segura o que a migração precisa, ele avisa no log quem é (pid, programa, estado e há quanto tempo a transação está aberta), desiste sem alterar nada e sai. Num deploy sem interrupção, a versão anterior continua no ar.
+
+- **Tabela ocupada** (desiste em 15 s): quase sempre uma transação esquecida aberta num console (`idle in transaction`). Feche-a ou derrube com `SELECT pg_terminate_backend(<pid>);` e suba de novo.
+- **Lock das migrações** (desiste em 60 s): outra instância está migrando agora, ou ficou presa a conexão de um container que morreu no meio. Se nenhuma estiver subindo, derrube o pid indicado.
+
+Para o Postgres derrubar sozinho as transações esquecidas abertas: `ALTER DATABASE <banco> SET idle_in_transaction_session_timeout = '10min';`
+
 ## Funcionalidades
 
 - Contas com usuário/senha (scrypt + JWT) ou **entrando com o Google e o GitHub**, **foto de perfil**, nome de exibição e apelido por servidor
