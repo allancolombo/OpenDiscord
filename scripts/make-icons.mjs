@@ -74,6 +74,31 @@ async function masked(source, shape) {
     .toBuffer();
 }
 
+/**
+ * Silhueta branca do balão rosa, sobre fundo transparente: o ícone pequeno das notificações na
+ * barra de status do Android (que só usa o canal alfa da imagem).
+ */
+async function badge() {
+  const S = 512;
+  const { data, info } = await sharp(path.join(root, 'scripts/logo-source.png')).resize(S, S).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const alpha = Buffer.alloc(S * S * 4);
+  for (let i = 0; i < S * S; i++) {
+    const [r, g, b] = [data[i * info.channels], data[i * info.channels + 1], data[i * info.channels + 2]];
+    const clamp = (v) => Math.max(0, Math.min(1, v));
+    // Rosa do logo: vermelho alto e verde baixo. Os cantos cinza-claros da imagem ficam de fora.
+    const pink = r > 180 && g > 180 && b > 180 ? 0 : clamp((r - g - 60) / 60) * clamp((r - 120) / 60);
+    alpha.set([255, 255, 255, Math.round(pink * 255)], i * 4);
+  }
+  const art = await sharp(await sharp(alpha, { raw: { width: S, height: S, channels: 4 } }).png().toBuffer())
+    .trim({ threshold: 1 })
+    .toBuffer({ resolveWithObject: true });
+  const side = Math.round(Math.max(art.info.width, art.info.height) * 1.12);
+  return sharp({ create: { width: side, height: side, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: art.data, gravity: 'center' }])
+    .png()
+    .toBuffer();
+}
+
 const png = (source, size) => sharp(source).resize(size, size, { kernel: 'lanczos3' }).png({ compressionLevel: 9 }).toBuffer();
 
 /** .ico com PNGs dentro (aceito pelo Windows Vista em diante). */
@@ -121,6 +146,7 @@ out('web/public/icon-192.png', await png(rounded, 192));
 out('web/public/icon-512.png', await png(rounded, 512));
 out('web/public/icon-maskable-512.png', await png(maskable, 512));
 out('web/public/apple-touch-icon.png', await png(full, 180));
+out('web/public/badge-96.png', await png(await badge(), 96));
 
 // Desktop (Tauri): janela, barra de tarefas, bandeja (usa o ícone da janela), instalador e overlay.
 out('desktop/src-tauri/icons/32x32.png', await png(rounded, 32));

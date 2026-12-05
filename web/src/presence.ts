@@ -64,20 +64,32 @@ function activity() {
   idleTimer = window.setTimeout(() => report(true), IDLE_MS);
 }
 
+/**
+ * Conta ao servidor se o app está na tela. Escondido (outra aba, celular em outro app ou
+ * bloqueado), o servidor passa a mandar push para os aparelhos com notificações ligadas.
+ */
+function reportVisible() {
+  watching?.emit('presence:visible', { visible: !document.hidden });
+}
+
 export function watchIdle(socket: Socket) {
   watching = socket;
-  // Depois de reconectar, o servidor não sabe se estávamos ausentes.
+  // Depois de reconectar, o servidor não sabe se estávamos ausentes nem se o app está escondido.
   socket.on('connect', () => {
     if (useApp.getState().idle) socket.emit('presence:idle', { idle: true });
+    if (document.hidden) socket.emit('presence:visible', { visible: false });
   });
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'focus']) {
     window.addEventListener(ev, activity, { passive: true });
   }
+  document.addEventListener('visibilitychange', reportVisible);
   activity();
+  if (document.hidden) reportVisible();
 }
 
 export function stopIdleWatch() {
   watching = null;
   window.clearTimeout(idleTimer);
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'focus']) window.removeEventListener(ev, activity);
+  document.removeEventListener('visibilitychange', reportVisible);
 }

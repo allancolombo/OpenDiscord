@@ -3,7 +3,8 @@
  * public/sounds; os demais são sintetizados na hora com Web Audio, cada um com um
  * timbre próprio e curto: mutar, ensurdecer, transmissão e mensagem. Quem tem Turbo entra na
  * chamada com o espirro do turbo (public/sounds/turbo.mp3) ou com o som próprio dele, no lugar do
- * som de entrada, para a sala toda.
+ * som de entrada, para a sala toda, 60% mais baixo que os outros sons. Quem não quer ouvir desliga
+ * "Entrada Turbo" em Configurações > Sons e ouve o som de entrada normal.
  */
 import { create } from 'zustand';
 import { readLocal, writeLocal } from './util';
@@ -59,6 +60,8 @@ export interface SoundSettings {
   /** 0 a 1 */
   volume: number;
   categories: Record<SoundCategory, boolean>;
+  /** Entrada Turbo: ouvir o som especial de quem tem Turbo (desligado: o som de entrada normal) */
+  turboJoin: boolean;
 }
 
 const KEY = 'opendiscord.sounds';
@@ -66,6 +69,7 @@ const DEFAULTS: SoundSettings = {
   enabled: true,
   volume: 0.6,
   categories: { calls: true, controls: true, stream: true, messages: true },
+  turboJoin: true,
 };
 
 function load(): SoundSettings {
@@ -179,6 +183,8 @@ const SOUNDS: Record<SoundId, Note[]> = {
 
 /** Espirro do turbo: o som de entrada de quem tem Turbo e não escolheu um próprio. */
 export const TURBO_SOUND = '/sounds/turbo.mp3';
+/** A entrada Turbo toca 60% mais baixo que os outros sons (o espirro e os sons próprios são altos). */
+const TURBO_VOLUME = 0.4;
 
 /** Sons que vêm de arquivo (em vez das notas sintetizadas acima). */
 const SAMPLES: Partial<Record<SoundId, string>> = {
@@ -244,19 +250,22 @@ function takeTurboJoin(id: 'join' | 'peerJoin'): string | null {
   return list.shift()?.url ?? null;
 }
 
-/** Toca o som de entrada do Turbo (o próprio ou o espirro), para ouvir antes de escolher. */
+/** Toca o som de entrada do Turbo (o próprio ou o espirro) como a sala ouve, para ouvir antes de escolher. */
 export function previewTurboSound(url: string | null) {
   const ac = audio();
-  if (ac) playSample(ac, 'join', url ?? TURBO_SOUND, Math.max(useSounds.getState().volume, 0.3));
+  if (ac) playSample(ac, 'join', url ?? TURBO_SOUND, Math.max(useSounds.getState().volume, 0.3) * TURBO_VOLUME);
 }
 
 export function playSound(id: SoundId, opts: { force?: boolean } = {}) {
   const settings = useSounds.getState();
-  const turbo = id === 'join' || id === 'peerJoin' ? takeTurboJoin(id) : null;
+  // O aviso é consumido mesmo com a Entrada Turbo desligada (senão sobraria para a próxima entrada).
+  const armed = id === 'join' || id === 'peerJoin' ? takeTurboJoin(id) : null;
+  const turbo = settings.turboJoin ? armed : null;
   if (!opts.force && (!settings.enabled || !settings.categories[CATEGORY_OF[id]])) return;
   const ac = audio();
   if (!ac || settings.volume <= 0) return;
-  const url = turbo ?? SAMPLES[id];
+  if (turbo) return playSample(ac, id, turbo, settings.volume * TURBO_VOLUME);
+  const url = SAMPLES[id];
   if (url) return playSample(ac, id, url, settings.volume);
   playSynth(ac, id, settings.volume);
 }

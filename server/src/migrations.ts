@@ -1235,4 +1235,62 @@ CREATE TABLE notification_prefs (
        WHERE bot_access.status = 'pending';
     `,
   },
+  {
+    version: 67,
+    name: 'painel geral do superadmin',
+    sql: `
+      -- Início › Comunidades › Admin: tempo de uso (app aberto e em uso) e em chamada de cada pessoa,
+      -- por hora cheia (UTC, ms). Gravado junto com user_stats, a cada minuto. Bots não entram.
+      CREATE TABLE IF NOT EXISTS user_usage (
+        user_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        hour      BIGINT NOT NULL,
+        online_ms BIGINT NOT NULL DEFAULT 0,
+        voice_ms  BIGINT NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, hour)
+      );
+      CREATE INDEX IF NOT EXISTS user_usage_hour_idx ON user_usage (hour);
+      -- A cada 5 min, quantas pessoas diferentes estavam com o app aberto e em chamada no Concord
+      -- todo (sem bots). Somar server_stats contaria várias vezes quem está em vários servidores.
+      CREATE TABLE IF NOT EXISTS app_stats (
+        at       BIGINT PRIMARY KEY,
+        online   INT NOT NULL,
+        in_voice INT NOT NULL
+      );
+      -- Mensagens e ranking de servidores por período no painel geral.
+      CREATE INDEX IF NOT EXISTS messages_created_idx ON messages (created_at);
+      CREATE INDEX IF NOT EXISTS server_stats_at_idx ON server_stats (at);
+    `,
+  },
+  {
+    version: 68,
+    name: 'notificações push (PWA)',
+    sql: `
+      -- Um aparelho/navegador que ligou as notificações. O endereço (endpoint) é do serviço de
+      -- push do navegador (Google, Mozilla, Apple); p256dh e auth cifram o conteúdo.
+      -- messages / voice: o que este aparelho quer receber (mensagens / amigo entrou na call).
+      -- Presa à sessão: sair ou encerrar a sessão em outro aparelho para de mandar.
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        endpoint     TEXT PRIMARY KEY,
+        user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        session_id   TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+        p256dh       TEXT NOT NULL,
+        auth         TEXT NOT NULL,
+        messages     BOOLEAN NOT NULL DEFAULT TRUE,
+        voice        BOOLEAN NOT NULL DEFAULT TRUE,
+        user_agent   TEXT,
+        created_at   BIGINT NOT NULL,
+        last_used_at BIGINT
+      );
+      CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions (user_id);
+    `,
+  },
+  {
+    version: 69,
+    name: 'modo TV',
+    sql: `
+      -- Tipo da sessão: 'app' (o app normal) ou 'tv' (uma TV conectada pelo código ou QR).
+      -- A sessão de TV só assiste às transmissões: a API do app recusa o token dela.
+      ALTER TABLE sessions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'app';
+    `,
+  },
 ];

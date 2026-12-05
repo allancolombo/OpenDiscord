@@ -2,13 +2,14 @@ import { randomBytes } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifyToken } from './auth.js';
-import { botTokenOf, verifyBotToken } from './bots.js';
+import { botTokenOf, isBot, verifyBotToken } from './bots.js';
+import { isSuperadmin } from './superadmin.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
 import { has, Perm } from './permissions.js';
 import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelIds, type PermSnapshot } from './channel-perms.js';
 import { q } from './db.js';
 import { audit, memberTarget } from './audit.js';
-import { getChannel, getMessage, getUser, insertSystemMessage, listChannels, serverIdsForUser } from './repo.js';
+import { getChannel, getMessage, getServer, getUser, insertSystemMessage, listChannels, mediaUrl, serverIdsForUser, toPublicUser, type PublicUser } from './repo.js';
 import { approvedGame, cleanColor, cleanExe, closeSession, iconFromApp, openSession, seenGame } from './games.js';
 import { getGame } from './activities.js';
 import { hasTurbo, turboSound } from './turbo.js';
@@ -45,6 +46,10 @@ export interface VoiceParticipant {
   activity?: string | null;
   /** lives (socketId de quem transmite, no mesmo canal) que a pessoa está assistindo agora */
   watching: string[];
+  /** desde quando está transmitindo a tela (modo TV: "ao vivo há 12 min") */
+  screenSince?: number;
+  /** modo TV: contas que assistem a esta live por uma TV (fora da chamada) */
+  tvWatchers?: string[];
 }
 
 /** Painel de sons: até SOUND_BURST efeitos seguidos por pessoa a cada SOUND_WINDOW_MS. */
@@ -144,6 +149,8 @@ export type Presence = 'online' | 'idle' | 'dnd' | 'offline';
 const chosenStatus = new Map<string, ChosenStatus>();
 /** sockets cujo app está sem uso há alguns minutos (o cliente avisa) */
 const idleSockets = new Set<string>();
+/** sockets cujo app está escondido (aba em segundo plano, app minimizado; o cliente avisa) */
+const hiddenSockets = new Set<string>();
 const lastPresence = new Map<string, Presence>();
 
 export function presenceOf(userId: string): Presence {
@@ -198,6 +205,18 @@ const unsavedVoice = new Map<string, number>();
 function addTime(map: Map<string, number>, userId: string, ms: number) {
   if (ms > 0) map.set(userId, (map.get(userId) ?? 0) + ms);
 }
+
+/**
+ * A pessoa está olhando o Concord agora (alguma conexão visível e em uso). Aí o próprio app
+ * avisa das novidades e o push (notificação com o app fechado) não precisa ir.
+ */
+export function isWatching(userId: string): boolean {
+  const sockets = socketsByUser.get(userId);
+  return !!sockets && [...sockets].some((id) => !idleSockets.has(id) && !hiddenSockets.has(id));
+}
+
+/** Status escolhido (online, ausente, não perturbe, invisível), se a pessoa está conectada. */
+export const chosenStatusOf = (userId: string): ChosenStatus | undefined => chosenStatus.get(userId);
 
 /** Com o app aberto e em uso: o status escolhido não importa, mas ausente (sem mexer) não conta. */
 function inUse(userId: string): boolean {
@@ -308,6 +327,7 @@ async function refreshActivity(userId: string) {
   const game = activityOf(userId);
   const before = lastActivity.get(userId) ?? null;
   if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt) return;
+  if (before && before.name !== game?.name) gameEnded.set(userId, { name: before.name, at: Date.now() });
   if (game) lastActivity.set(userId, game);
   else lastActivity.delete(userId);
   const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null };
@@ -319,6 +339,60 @@ async function refreshActivity(userId: string) {
   for (const f of friends) emitToUser(f.target_id, 'activity', payload);
   // A própria pessoa também vê o seu contador (mesmo sem servidor/amigo em comum).
   emitToUser(userId, 'activity', payload);
+}
+
+// --- "Fulano iniciou tal jogo" para os amigos ------------------------------------
+
+/** Último jogo de cada pessoa e quando parou: reconectar ou reabrir logo em seguida não avisa de novo. */
+const gameEnded = new Map<string, { name: string; at: number }>();
+const GAME_RESTART_GRACE_MS = 3 * 60_000;
+
+/** Onde a pessoa está jogando, do jeito que cada amigo pode ver (null = sem servidor em comum). */
+type GamePlace = { serverId: string; serverName: string; channelId: string | null; channelName: string | null };
+
+/**
+ * O app desktop acabou de ver um jogo novo (`prevName` = o que os outros viam antes). Avisa os
+ * amigos conectados só se a pessoa abriu o jogo já dentro de uma chamada (abriu antes e entrou na
+ * chamada depois: não avisa) e está online ou ausente (não perturbe e invisível: ninguém fica
+ * sabendo). Cada amigo vê o servidor só se for membro dele, e o canal só se puder ver o canal.
+ */
+async function announceGameStart(userId: string, exe: string, prevName: string | null) {
+  const game = approvedGame(exe);
+  if (!game || game.name === prevName || isBot(userId)) return;
+  const status = presenceOf(userId);
+  if (status !== 'online' && status !== 'idle') return;
+  const call = [...voice.values()].find((p) => p.userId === userId && !p.afk);
+  if (!call) return;
+  const ended = gameEnded.get(userId);
+  if (ended?.name === game.name && Date.now() - ended.at < GAME_RESTART_GRACE_MS) return;
+  const friends = (await q.all<{ target_id: string }>(`SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`, userId))
+    .map((f) => f.target_id)
+    .filter((id) => (socketsByUser.get(id)?.size ?? 0) > 0);
+  if (!friends.length) return;
+  const user = await getUser(userId);
+  if (!user) return;
+  const placeFor = new Map<string, GamePlace>();
+  if (call.serverId !== DM_VOICE) {
+    const [snap, server, channel] = await Promise.all([
+      loadSnapshot(call.serverId, friends),
+      q.one<{ name: string }>('SELECT name FROM servers WHERE id = $1', call.serverId),
+      getChannel(call.channelId),
+    ]);
+    if (snap && server) {
+      for (const id of friends) {
+        if (!channelAccess(snap, id, call.channelId)) continue; // não é membro do servidor
+        const sees = canView(snap, id, call.channelId);
+        placeFor.set(id, {
+          serverId: call.serverId,
+          serverName: server.name,
+          channelId: sees ? call.channelId : null,
+          channelName: sees ? (channel?.name ?? null) : null,
+        });
+      }
+    }
+  }
+  const payload = { user: toPublicUser(user), game: { name: game.name, icon: game.icon, color: game.color } };
+  for (const id of friends) emitToUser(id, 'friend:game', { ...payload, place: placeFor.get(id) ?? null });
 }
 
 /** O admin aprovou/renomeou/rejeitou um jogo: atualiza quem está jogando ele agora. */
@@ -372,7 +446,7 @@ export async function setChosenStatus(userId: string, status: ChosenStatus) {
  * encerra todas as da pessoa menos essa (tokens antigos, sem sessão, também caem).
  */
 export function disconnectSessions(userId: string, opts: { only?: string; exceptSession?: string | null }) {
-  for (const socketId of socketsByUser.get(userId) ?? []) {
+  for (const socketId of [...(socketsByUser.get(userId) ?? []), ...tvSocketsOf(userId)]) {
     const socket = io?.sockets.sockets.get(socketId);
     if (!socket) continue;
     const sid = (socket.data.sessionId as string | null | undefined) ?? null;
@@ -392,7 +466,7 @@ export function disconnectSessions(userId: string, opts: { only?: string; except
 
 /** B2: derruba todas as conexões de uma conta (token de bot renovado ou bot apagado). */
 export function disconnectUser(userId: string) {
-  for (const socketId of socketsByUser.get(userId) ?? []) {
+  for (const socketId of [...(socketsByUser.get(userId) ?? []), ...tvSocketsOf(userId)]) {
     const socket = io?.sockets.sockets.get(socketId);
     if (!socket) continue;
     socket.emit('session:revoked', {});
@@ -459,6 +533,7 @@ export async function emitPerVisibility(serverId: string, event: string, build: 
 
 /** Cada pessoa só recebe a situação dos canais de voz que ela vê. */
 function broadcastVoice(serverId: string, channelId?: string) {
+  scheduleTvRefresh();
   if (serverId === DM_VOICE) {
     if (channelId) void broadcastDmVoice(channelId).catch((err) => console.error('[voz] estados da conversa', err));
     return;
@@ -558,8 +633,23 @@ function stopRingIfEmpty(channelId: string) {
     .catch((err) => console.error('[voz] fim da chamada', err));
 }
 
+/** Avisos de "mensagem nova num canal" (push para quem está com o app fechado). */
+type MessageHook = (serverId: string | null, channelId: string, message: unknown) => void;
+const messageHooks: MessageHook[] = [];
+export function onChannelMessage(hook: MessageHook) {
+  messageHooks.push(hook);
+}
+
+/** Avisos de "a pessoa entrou num canal de voz de servidor" (push para os amigos dela). */
+type VoiceJoinHook = (userId: string, serverId: string, channelId: string) => void;
+const voiceJoinHooks: VoiceJoinHook[] = [];
+export function onVoiceJoin(hook: VoiceJoinHook) {
+  voiceJoinHooks.push(hook);
+}
+
 /** Evento de um canal (mensagens, digitando…) só para quem vê o canal. */
 export async function emitToChannel(serverId: string | null, channelId: string, event: string, payload: unknown, exceptUser?: string) {
+  if (event === 'message:new') for (const hook of messageHooks) hook(serverId, channelId, payload);
   if (serverId === null) {
     // Conversa privada: vai para os participantes.
     const rows = await q.all<{ user_id: string }>('SELECT user_id FROM dm_participants WHERE channel_id = $1', channelId);
@@ -601,27 +691,41 @@ function logVoice(serverId: string, userId: string, action: 'voice.join' | 'voic
 
 /** Estatísticas (painel do servidor): a cada 5 min guarda quantos estavam online e em chamada. */
 export const STATS_EVERY_MS = 5 * 60 * 1000;
+/** Amostras do Concord todo (app_stats) e tempo de uso por hora (user_usage): 400 dias. */
+const APP_STATS_KEEP_MS = 400 * 24 * 60 * 60 * 1000;
 async function sampleStats() {
   if (!io) return;
   const at = Math.floor(Date.now() / STATS_EVERY_MS) * STATS_EVERY_MS;
   for (const room of io.sockets.adapter.rooms.keys()) {
     if (!room.startsWith('server:')) continue;
     const serverId = room.slice('server:'.length);
-    const online = onlineUserIds(serverId).length;
-    const inVoice = new Set([...voice.values()].filter((p) => p.serverId === serverId).map((p) => p.userId)).size;
+    const { online, inVoice } = liveStats(serverId);
     await q.run(
       'INSERT INTO server_stats (server_id, at, online, in_voice) VALUES ($1, $2, $3, $4) ON CONFLICT (server_id, at) DO UPDATE SET online = GREATEST(server_stats.online, $3), in_voice = GREATEST(server_stats.in_voice, $4)',
       serverId, at, online, inVoice,
     ).catch(() => undefined); // servidor recém-excluído: ignora
   }
+  // Painel geral do superadmin: cada pessoa conta uma vez, esteja em quantos servidores estiver.
+  const people = [...socketsByUser.entries()].filter(([id, s]) => s.size > 0 && !isBot(id)).length;
+  const talking = new Set([...voice.values()].map((p) => p.userId).filter((id) => !isBot(id))).size;
+  await q.run(
+    'INSERT INTO app_stats (at, online, in_voice) VALUES ($1, $2, $3) ON CONFLICT (at) DO UPDATE SET online = GREATEST(app_stats.online, $2), in_voice = GREATEST(app_stats.in_voice, $3)',
+    at, people, talking,
+  );
   await q.run('DELETE FROM server_stats WHERE at < $1', Date.now() - 90 * 24 * 60 * 60 * 1000);
+  await q.run('DELETE FROM app_stats WHERE at < $1', Date.now() - APP_STATS_KEEP_MS);
+  await q.run('DELETE FROM user_usage WHERE hour < $1', Date.now() - APP_STATS_KEEP_MS);
 }
 
-/** Agora: online e em chamada (para o painel). */
+/**
+ * Agora: online e em chamada (para o painel). Bots não contam. Superadmin é membro de todos os
+ * servidores; se contasse como online em todos, inflava os números: só conta onde está em chamada.
+ */
 export function liveStats(serverId: string) {
+  const talking = new Set([...voice.values()].filter((p) => p.serverId === serverId && !isBot(p.userId)).map((p) => p.userId));
   return {
-    online: onlineUserIds(serverId).length,
-    inVoice: new Set([...voice.values()].filter((p) => p.serverId === serverId).map((p) => p.userId)).size,
+    online: onlineUserIds(serverId).filter((id) => !isBot(id) && (!isSuperadmin(id) || talking.has(id))).length,
+    inVoice: talking.size,
   };
 }
 
@@ -632,6 +736,11 @@ function clearViewers(streamer: VoiceParticipant) {
       p.watching = p.watching.filter((id) => id !== streamer.socketId);
     }
   }
+  // Modo TV: as TVs que assistiam saem da live (quem chamou já manda os estados novos).
+  for (const [tvId, target] of tvWatching) {
+    if (target === streamer.socketId) endTvWatch(tvId, 'A transmissão terminou.', false);
+  }
+  delete streamer.tvWatchers;
 }
 
 function leaveVoice(socketId: string, reason?: string) {
@@ -862,7 +971,7 @@ export function initRealtime(httpServer: HttpServer) {
       // B2: bots entram com `Bot <token>` (o mesmo cabeçalho da API).
       const botToken = typeof token === 'string' ? botTokenOf(token) : null;
       const info = botToken
-        ? await verifyBotToken(botToken).then((id) => (id ? { userId: id, sessionId: null } : null))
+        ? await verifyBotToken(botToken).then((id) => (id ? { userId: id, sessionId: null, tv: false } : null))
         : typeof token === 'string'
           ? await verifyToken(token)
           : null;
@@ -875,6 +984,7 @@ export function initRealtime(httpServer: HttpServer) {
       socket.data.userId = userId;
       socket.data.sessionId = info!.sessionId;
       socket.data.isBot = !!botToken;
+      socket.data.tv = info!.tv;
       socket.data.status = user.status;
       next();
     } catch (err) {
@@ -884,6 +994,11 @@ export function initRealtime(httpServer: HttpServer) {
   });
 
   io.on('connection', (socket) => {
+    // Modo TV: a TV só assiste às lives; não conta como a pessoa online.
+    if (socket.data.tv) {
+      handleTvConnection(socket);
+      return;
+    }
     handleConnection(socket).catch((err) => console.error('[socket] conexão', err));
   });
 }
@@ -926,6 +1041,12 @@ async function handleConnection(socket: Socket) {
     void refreshPresence(userId).catch((err) => console.error('[socket] ausente', err));
   });
 
+  // App visível ou escondido (aba em segundo plano, celular com a tela em outro app): decide o push.
+  socket.on('presence:visible', (payload: unknown) => {
+    if (field(payload, 'visible') === false) hiddenSockets.add(socket.id);
+    else hiddenSockets.delete(socket.id);
+  });
+
   // App desktop: jogo em tela cheia que ele está vendo (null = parou de jogar).
   socket.on('activity:set', (payload: unknown) => {
     const exe = cleanExe(field(payload, 'exe'));
@@ -944,6 +1065,8 @@ async function handleConnection(socket: Socket) {
       idleSinceBySocket.delete(socket.id);
     }
     void (async () => {
+      // O que os amigos viam antes deste jogo (para o aviso "iniciou" só sair quando muda de verdade).
+      const prevName = lastActivity.get(userId)?.name ?? null;
       if (exe && exe !== before) {
         await seenGame(exe, title, userId, iconFromApp(field(payload, 'icon')), cleanColor(field(payload, 'color')));
         // Histórico: a sessão abre depois que o jogo existe na tabela.
@@ -957,6 +1080,7 @@ async function handleConnection(socket: Socket) {
         if (!socket.connected) endSession(socket.id);
       }
       await refreshActivity(userId);
+      if (exe && exe !== before && socket.connected) await announceGameStart(userId, exe, prevName);
     })().catch((err) => console.error('[socket] jogo', err));
   });
 
@@ -1112,6 +1236,8 @@ async function handleConnection(socket: Socket) {
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
       broadcastVoice(scope, channel.id);
+      // Canal de ausentes não conta como "entrou na call".
+      if (!isDm && !(afk && afk.afk_channel_id === channel.id)) for (const hook of voiceJoinHooks) hook(userId, scope, channel.id);
       if (isDm) {
         // Quem entrou para de tocar nos outros aparelhos dele; quem falta recebe o toque.
         emitToUser(userId, 'call:answered', { channelId: channel.id });
@@ -1342,7 +1468,11 @@ async function handleConnection(socket: Socket) {
         if ((key === 'camera' || key === 'screen') && value && !has(access, Perm.VIDEO)) continue;
         p[key] = value;
       }
-      if (!p.screen) clearViewers(p);
+      if (p.screen) p.screenSince ??= Date.now();
+      else {
+        delete p.screenSince;
+        clearViewers(p);
+      }
       broadcastVoice(p.serverId, p.channelId);
     }),
   );
@@ -1443,8 +1573,14 @@ async function handleConnection(socket: Socket) {
   socket.on('voice:signal', (payload: unknown) => {
     const to = str(field(payload, 'to'));
     const me = voice.get(socket.id);
-    const target = to ? voice.get(to) : undefined;
-    if (!me || !target || me.channelId !== target.channelId || !io) return;
+    if (!me || !to || !io) return;
+    // Modo TV: oferta/candidatos para uma TV que está assistindo a minha live.
+    if (tvWatching.get(to) === socket.id) {
+      io.to(to).emit('voice:signal', { from: socket.id, data: field(payload, 'data') });
+      return;
+    }
+    const target = voice.get(to);
+    if (!target || me.channelId !== target.channelId) return;
     io.to(target.socketId).emit('voice:signal', { from: socket.id, data: field(payload, 'data') });
   });
 
@@ -1458,6 +1594,7 @@ async function handleConnection(socket: Socket) {
         socketsByUser.delete(userId);
       }
       idleSockets.delete(socket.id);
+      hiddenSockets.delete(socket.id);
       markOnline(userId);
       gameBySocket.delete(socket.id);
       gameSinceBySocket.delete(socket.id);
@@ -1505,4 +1642,215 @@ async function broadcastPresence(userId: string, status: Presence, serverIds: st
     userId,
   );
   for (const f of friends) emitToUser(f.target_id, 'presence', payload);
+}
+
+// ---------------------------------------------------------------------------
+// Modo TV
+// ---------------------------------------------------------------------------
+
+/**
+ * Uma TV conectada (sessão 'tv') não entra em chamadas: vê a lista de lives que a conta
+ * dela pode assistir e recebe uma delas direto de quem transmite (uma conexão P2P a mais,
+ * só com a tela e o som da live). Quem transmite vê "fulano está te assistindo pela TV".
+ */
+/** socketId da TV -> conta conectada nela */
+const tvSockets = new Map<string, string>();
+/** socketId da TV -> socketId de quem transmite a live que ela está assistindo */
+const tvWatching = new Map<string, string>();
+/** Último pacote de lives mandado a cada TV (só manda de novo quando muda). */
+const tvLastLives = new Map<string, string>();
+/** Cada TV a mais é mais um envio da tela saindo do computador de quem transmite. */
+const MAX_TVS_PER_LIVE = 4;
+/** O modo TV só manda e recebe estes eventos. */
+const TV_SOCKET_EVENTS = new Set(['tv:watch', 'tv:unwatch', 'voice:signal']);
+
+export interface TvLive {
+  socketId: string;
+  user: PublicUser;
+  /** nome no servidor (apelido) */
+  name: string;
+  /** DM_VOICE para chamada de conversa privada */
+  serverId: string;
+  serverName: string | null;
+  serverIconUrl: string | null;
+  channelId: string;
+  channelName: string | null;
+  since: number | null;
+  /** quem assiste agora (na chamada e pelas TVs) */
+  viewers: number;
+  friend: boolean;
+  /** a live é da própria conta da TV */
+  self: boolean;
+}
+
+function tvSocketsOf(userId: string): string[] {
+  const out: string[] = [];
+  for (const [id, owner] of tvSockets) if (owner === userId) out.push(id);
+  return out;
+}
+
+const tvViewerIds = (streamerSocketId: string) => {
+  const ids: string[] = [];
+  for (const [tvId, target] of tvWatching) {
+    const owner = tvSockets.get(tvId);
+    if (target === streamerSocketId && owner) ids.push(owner);
+  }
+  return ids;
+};
+
+/** A TV para de assistir. `reason`: avisa a TV (a live acabou, perdeu o acesso). */
+function endTvWatch(tvSocketId: string, reason?: string, broadcast = true) {
+  const streamerId = tvWatching.get(tvSocketId);
+  if (!streamerId) return;
+  tvWatching.delete(tvSocketId);
+  io?.to(streamerId).emit('voice:tv-viewer', { socketId: tvSocketId, userId: tvSockets.get(tvSocketId) ?? null, on: false });
+  if (reason) io?.to(tvSocketId).emit('tv:ended', { socketId: streamerId, reason });
+  const p = voice.get(streamerId);
+  if (!p) return;
+  const ids = tvViewerIds(streamerId);
+  if (ids.length) p.tvWatchers = ids;
+  else delete p.tvWatchers;
+  if (broadcast) broadcastVoice(p.serverId, p.channelId);
+}
+
+/** Lives que a conta pode assistir: canais que ela vê e onde poderia entrar. Amigos primeiro. */
+async function livesFor(userId: string): Promise<TvLive[]> {
+  const streamers = [...voice.values()].filter((p) => p.screen);
+  if (!streamers.length) return [];
+  const servers = new Set(await serverIdsForUser(userId));
+  const rels = await q.all<{ target_id: string; kind: string }>(
+    `SELECT target_id, kind FROM relationships WHERE user_id = $1 AND kind IN ('friend', 'blocked')`,
+    userId,
+  );
+  const friends = new Set(rels.filter((r) => r.kind === 'friend').map((r) => r.target_id));
+  const blocked = new Set(rels.filter((r) => r.kind === 'blocked').map((r) => r.target_id));
+  const snaps = new Map<string, PermSnapshot | null>();
+  const out: TvLive[] = [];
+  for (const p of streamers) {
+    if (blocked.has(p.userId)) continue;
+    const dm = p.serverId === DM_VOICE;
+    let access;
+    if (dm) access = await getChannelAccess(null, p.channelId, userId);
+    else {
+      if (!servers.has(p.serverId)) continue;
+      if (!snaps.has(p.serverId)) snaps.set(p.serverId, await loadSnapshot(p.serverId, [userId]));
+      const snap = snaps.get(p.serverId);
+      access = snap ? channelAccess(snap, userId, p.channelId) : null;
+    }
+    if (!has(access, Perm.VIEW_CHANNEL) || !has(access, Perm.CONNECT)) continue;
+    const [user, channel, server, member] = await Promise.all([
+      getUser(p.userId),
+      getChannel(p.channelId),
+      dm ? undefined : getServer(p.serverId),
+      dm
+        ? undefined
+        : q.one<{ nickname: string | null }>('SELECT nickname FROM members WHERE server_id = $1 AND user_id = $2', p.serverId, p.userId),
+    ]);
+    // Leu do banco: a live pode ter acabado no meio.
+    if (!user || !channel || voice.get(p.socketId) !== p || !p.screen) continue;
+    let viewers = p.tvWatchers?.length ?? 0;
+    for (const v of voice.values()) if (v.watching.includes(p.socketId)) viewers++;
+    out.push({
+      socketId: p.socketId,
+      user: toPublicUser(user),
+      name: member?.nickname || user.display_name,
+      serverId: p.serverId,
+      serverName: server?.name ?? null,
+      serverIconUrl: server ? mediaUrl(server.icon_id) : null,
+      channelId: p.channelId,
+      channelName: channel.name ?? null,
+      since: p.screenSince ?? null,
+      viewers,
+      friend: friends.has(p.userId),
+      self: p.userId === userId,
+    });
+  }
+  out.sort(
+    (a, b) => Number(b.friend) - Number(a.friend) || b.viewers - a.viewers || (a.since ?? 0) - (b.since ?? 0),
+  );
+  return out;
+}
+
+let tvRefreshTimer: NodeJS.Timeout | null = null;
+
+/** Algo mudou nas chamadas: atualiza as listas das TVs (agrupando mudanças seguidas). */
+function scheduleTvRefresh() {
+  if (!tvSockets.size || tvRefreshTimer) return;
+  tvRefreshTimer = setTimeout(() => {
+    tvRefreshTimer = null;
+    void refreshTvs().catch((err) => console.error('[tv] lives', err));
+  }, 400);
+}
+
+async function refreshTvs() {
+  const users = new Set(tvSockets.values());
+  for (const userId of users) {
+    const lives = await livesFor(userId);
+    const json = JSON.stringify(lives);
+    for (const socketId of tvSocketsOf(userId)) {
+      // A live que esta TV assistia saiu da lista (acabou ou a conta perdeu o acesso).
+      const target = tvWatching.get(socketId);
+      if (target && !lives.some((l) => l.socketId === target)) endTvWatch(socketId, 'A transmissão terminou.');
+      if (tvLastLives.get(socketId) === json) continue;
+      tvLastLives.set(socketId, json);
+      io?.to(socketId).emit('tv:lives', { lives });
+    }
+  }
+}
+
+function handleTvConnection(socket: Socket) {
+  const userId = socket.data.userId as string;
+  tvSockets.set(socket.id, userId);
+  // Evento fora da lista: ignorado em silêncio.
+  socket.use(([event], next) => {
+    if (TV_SOCKET_EVENTS.has(String(event))) next();
+  });
+
+  // Começa a assistir uma live. Quem transmite recebe o aviso e abre a conexão com a TV.
+  socket.on(
+    'tv:watch',
+    safe(async (payload: unknown, ack: unknown) => {
+      const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
+      const id = str(field(payload, 'socketId'));
+      const target = id ? voice.get(id) : undefined;
+      if (!target?.screen) return reply({ error: 'Essa transmissão já terminou.' });
+      const access = await getChannelAccess(target.serverId === DM_VOICE ? null : target.serverId, target.channelId, userId);
+      if (!has(access, Perm.VIEW_CHANNEL) || !has(access, Perm.CONNECT)) return reply({ error: 'Você não pode assistir a esta transmissão.' });
+      if (!socket.connected || voice.get(target.socketId) !== target || !target.screen) return reply({ error: 'Essa transmissão já terminou.' });
+      if (tvWatching.get(socket.id) === target.socketId) return reply({ ok: true, iceServers: ICE_SERVERS });
+      if (tvViewerIds(target.socketId).length >= MAX_TVS_PER_LIVE) {
+        return reply({ error: 'Esta transmissão já tem o máximo de TVs assistindo.' });
+      }
+      // Uma live por vez em cada TV.
+      endTvWatch(socket.id);
+      tvWatching.set(socket.id, target.socketId);
+      target.tvWatchers = tvViewerIds(target.socketId);
+      io?.to(target.socketId).emit('voice:tv-viewer', { socketId: socket.id, userId, on: true });
+      broadcastVoice(target.serverId, target.channelId);
+      reply({ ok: true, iceServers: ICE_SERVERS });
+    }),
+  );
+
+  socket.on('tv:unwatch', () => endTvWatch(socket.id));
+
+  // Resposta e candidatos ICE da TV, só para quem transmite a live que ela assiste.
+  socket.on('voice:signal', (payload: unknown) => {
+    const to = str(field(payload, 'to'));
+    if (!to || tvWatching.get(socket.id) !== to || !voice.get(to)?.screen) return;
+    io?.to(to).emit('voice:signal', { from: socket.id, data: field(payload, 'data') });
+  });
+
+  socket.on('disconnect', () => {
+    endTvWatch(socket.id);
+    tvSockets.delete(socket.id);
+    tvLastLives.delete(socket.id);
+  });
+
+  void livesFor(userId)
+    .then((lives) => {
+      if (!socket.connected) return;
+      tvLastLives.set(socket.id, JSON.stringify(lives));
+      socket.emit('tv:lives', { lives });
+    })
+    .catch((err) => console.error('[tv] lives', err));
 }

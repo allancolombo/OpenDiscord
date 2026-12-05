@@ -242,8 +242,8 @@ pub fn run() {
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
                 .skip_initial_state(MAIN)
-                // A bolinha dos jogos se posiciona sozinha no monitor do jogo.
-                .with_denylist(&["overlay"])
+                // A bolinha e os avisos dos jogos se posicionam sozinhos no monitor do jogo.
+                .with_denylist(&["overlay", "overlay-toast"])
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -251,7 +251,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -271,6 +271,8 @@ pub fn run() {
                     .permission("allow-overlay-settings")
                     .permission("allow-set-overlay-settings")
                     .permission("allow-set-overlay-call")
+                    // "Fulano iniciou tal jogo" por cima do jogo.
+                    .permission("allow-overlay-toast")
                     .permission("allow-set-global-keys")
                     .permission("allow-current-game")
                     .permission("allow-app-info")

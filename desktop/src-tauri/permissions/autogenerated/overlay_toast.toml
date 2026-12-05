@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-overlay-toast"
+description = "Enables the overlay_toast command without any pre-configured scope."
+commands.allow = ["overlay_toast"]
+
+[[permission]]
+identifier = "deny-overlay-toast"
+description = "Denies the overlay_toast command without any pre-configured scope."
+commands.deny = ["overlay_toast"]

@@ -38,6 +38,7 @@ import { serversRouter } from './routes/servers.js';
 import { webhooksRouter, webhookPublicRouter } from './routes/webhooks.js';
 import { downloadRouter } from './routes/download.js';
 import { adminRouter } from './routes/admin.js';
+import { adminStatsRouter } from './routes/adminStats.js';
 import { badgesRouter } from './routes/badges.js';
 import { applicationsRouter } from './routes/applications.js';
 import { activitiesPublicRouter, activitiesRouter } from './routes/activities.js';
@@ -50,6 +51,10 @@ import { refreshSuperadmins, startSuperadmins } from './superadmin.js';
 import { ensureLorito, startLorito, stopLorito } from './lorito.js';
 import { botAccessRouter } from './routes/botAccess.js';
 import { botStorageBody, botStorageRouter, STORAGE_PATH } from './routes/botStorage.js';
+import { initPush } from './push.js';
+import { startPushNotifications } from './pushNotify.js';
+import { pushRouter } from './routes/push.js';
+import { tvLinkRouter, tvPublicRouter } from './routes/tv.js';
 
 await waitForDatabase();
 await migrate();
@@ -70,6 +75,8 @@ await refreshSuperadmins();
 startSuperadmins();
 startBadges();
 startClaudeLink();
+await initPush();
+startPushNotifications();
 await ensureUploadsDir();
 void importDiskAttachments().catch((err) => console.error("[anexos] falha ao levar arquivos para o banco", err));
 
@@ -103,8 +110,10 @@ app.use('/api', webhookPublicRouter);
 app.use('/api', downloadRouter);
 // Conector do Claude local do superadmin: o script e o MCP usam o token do conector, não o login.
 app.use('/api/claude-link', claudeLinkRouter);
+// Modo TV: pedir código e buscar o token (sem login) e as rotas da própria TV.
+app.use('/api', tvPublicRouter);
 app.use('/api/mcp', mcpRouter);
-app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter);
+app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

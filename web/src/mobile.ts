@@ -136,10 +136,16 @@ export async function installApp() {
   await ev.prompt();
 }
 
-/** Service worker: só no build de produção (em desenvolvimento atrapalharia o recarregamento). */
-export function registerServiceWorker() {
+/**
+ * Service worker: cache do app e notificações push. Em desenvolvimento vai como /sw.js?dev, que só
+ * cuida das notificações (o cache atrapalharia o recarregamento do Vite).
+ */
+export function registerServiceWorker(dev = false) {
   if (!('serviceWorker' in navigator)) return;
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('service worker:', err));
-  });
+  const register = () =>
+    navigator.serviceWorker
+      .register(dev ? '/sw.js?dev' : '/sw.js', { updateViaCache: 'none' })
+      .catch((err) => console.warn('service worker:', err));
+  if (document.readyState === 'complete') void register();
+  else window.addEventListener('load', () => void register());
 }

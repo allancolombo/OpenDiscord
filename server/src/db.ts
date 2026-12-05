@@ -111,9 +111,13 @@ export async function waitForDatabase() {
 /**
  * Números que o master e a branch desenv usaram para migrações diferentes (ver migrations.ts). Um
  * banco que rodou a desenv tem essas versões gravadas com outro nome; nessa faixa, nome diferente
- * quer dizer "ainda não rodou", e a migração roda de novo (todas daqui podem rodar mais de uma vez).
+ * quer dizer "ainda não rodou", e a migração roda de novo.
+ * - 56 a 63: conector do Claude, Turbo e insígnias (todas podem rodar mais de uma vez).
+ * - 64 a 69: na desenv, 64 a 66 foram painel do superadmin, push e modo TV (hoje 67 a 69), enquanto
+ *   o master usou 64 a 66 para prazo do Turbo, conquistas da Steam e foto do tema. Num banco da
+ *   desenv, 65 e 66 rodam pela primeira vez e 64, 67, 68 e 69 rodam de novo (todas essas aguentam).
  */
-const RENUMBERED = { from: 56, to: 63 };
+const RENUMBERED = { from: 56, to: 69 };
 
 /** Aplica as migrações pendentes. O advisory lock evita corrida entre duas instâncias. */
 export async function migrate() {

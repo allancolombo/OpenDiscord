@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { create } from 'zustand';
 import { Download, Monitor, X } from 'lucide-react';
 import { readLocal, writeLocal } from '../util';
 import { toast, useApp } from '../state';
+import { Logo } from './Logo';
 
 // O app desktop avisa por aqui (ex.: "Atualizando o Concord para a versão …").
 (window as unknown as { __concordToast?: (text: string) => void }).__concordToast = (text) => toast(text);
@@ -84,8 +86,7 @@ export function DesktopAppBar() {
     <div className="desktop-bar" role="region" aria-label="App para Windows">
       <Monitor size={16} className="desktop-bar-icon" />
       <span className="desktop-bar-text">
-        <strong>O Concord tem app para Windows.</strong> Fica na bandeja, abre com um clique e mostra um ícone flutuante
-        nos jogos.
+        <strong>O Concord tem app para Windows.</strong>
       </span>
       <a className="btn primary sm" href={DESKTOP_DOWNLOAD} download>
         <Download size={14} /> Baixar para Windows
@@ -97,14 +98,39 @@ export function DesktopAppBar() {
   );
 }
 
-/** Link discreto embaixo do cartão de login (não some ao dispensar a barra). */
-export function DesktopAppLink() {
+/** Card fechado nesta visita (volta ao recarregar a página). */
+const useCardClosed = create<{ closed: boolean }>(() => ({ closed: false }));
+
+/**
+ * Card fixo no canto de baixo, à direita (sobe como o aviso de insígnia), na tela de login e no
+ * Início. Aparece sempre: o X só esconde até recarregar a página.
+ */
+export function DesktopAppCard() {
   const { show } = useDesktopInvite(false);
-  if (!show) return null;
+  const closed = useCardClosed((s) => s.closed);
+  if (!show || closed) return null;
   return (
-    <a className="auth-desktop" href={DESKTOP_DOWNLOAD} download>
-      <Download size={15} /> Baixar o app para Windows
-    </a>
+    <aside className="desktop-card" aria-label="App para Windows">
+      <span className="desktop-card-logo" aria-hidden>
+        <Logo size={34} />
+      </span>
+      <span className="desktop-card-text">
+        <span className="desktop-card-kicker">App para Windows</span>
+        <strong>Baixe o Concord</strong>
+        <a className="btn primary sm" href={DESKTOP_DOWNLOAD} download>
+          <Download size={14} /> Baixar para Windows
+        </a>
+      </span>
+      <button
+        type="button"
+        className="icon-btn"
+        onClick={() => useCardClosed.setState({ closed: true })}
+        title="Fechar"
+        aria-label="Fechar o convite do app para Windows"
+      >
+        <X size={16} />
+      </button>
+    </aside>
   );
 }
 
@@ -158,32 +184,49 @@ type OverlayCall = {
  */
 const AVATAR_PX = 48;
 const thumbs = new Map<string, string | null>();
+const loading = new Map<string, Promise<string | null>>();
 let onThumb: () => void = () => {};
 
+/** Miniatura quadrada (data:) de uma imagem do servidor; null se não der para ler. Uma vez por URL. */
+function loadThumb(url: string): Promise<string | null> {
+  const abs = new URL(url, location.origin).href;
+  if (thumbs.has(abs) && !loading.has(abs)) return Promise.resolve(thumbs.get(abs)!);
+  let job = loading.get(abs);
+  if (!job) {
+    thumbs.set(abs, null);
+    job = (async () => {
+      try {
+        const blob = await (await fetch(abs)).blob();
+        const bitmap = await createImageBitmap(blob);
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = AVATAR_PX;
+        // Recorte quadrado no meio (como o avatar redondo do app).
+        const side = Math.min(bitmap.width, bitmap.height);
+        canvas
+          .getContext('2d')!
+          .drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, AVATAR_PX, AVATAR_PX);
+        bitmap.close();
+        const data = canvas.toDataURL('image/webp', 0.85);
+        thumbs.set(abs, data);
+        onThumb();
+        return data;
+      } catch {
+        return null; // fica com as iniciais
+      } finally {
+        loading.delete(abs);
+      }
+    })();
+    loading.set(abs, job);
+  }
+  return job;
+}
+
+/** Para a lista da chamada: a miniatura se já estiver pronta (senão pede e avisa quando chegar). */
 function thumb(url: string | null | undefined): string | null {
   if (!url) return null;
   const abs = new URL(url, location.origin).href;
-  if (thumbs.has(abs)) return thumbs.get(abs)!;
-  thumbs.set(abs, null);
-  void (async () => {
-    try {
-      const blob = await (await fetch(abs)).blob();
-      const bitmap = await createImageBitmap(blob);
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = AVATAR_PX;
-      // Recorte quadrado no meio (como o avatar redondo do app).
-      const side = Math.min(bitmap.width, bitmap.height);
-      canvas
-        .getContext('2d')!
-        .drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, AVATAR_PX, AVATAR_PX);
-      bitmap.close();
-      thumbs.set(abs, canvas.toDataURL('image/webp', 0.85));
-      onThumb();
-    } catch {
-      /* fica com as iniciais */
-    }
-  })();
-  return null;
+  if (!thumbs.has(abs)) void loadThumb(abs);
+  return thumbs.get(abs) ?? null;
 }
 
 function currentCall(): OverlayCall | null {
@@ -237,6 +280,36 @@ export function syncOverlayCall(): () => void {
     offApp();
     desktopInvoke('set_overlay_call', { call: null }).catch(() => {});
   };
+}
+
+// ---------------------------------------------------------------------------
+// Avisos por cima do jogo ("Fulano iniciou tal jogo")
+// ---------------------------------------------------------------------------
+
+export type OverlayToast = {
+  /** id de quem: um aviso por pessoa */
+  who: string;
+  name: string;
+  game: string;
+  place: string | null;
+  avatarUrl: string | null;
+  color: string | null;
+  gameIcon: string | null;
+  gameColor: string | null;
+};
+
+/**
+ * Mostra o aviso no canto do jogo em tela cheia (com o ícone flutuante ligado). Devolve se
+ * mostrou: sem jogo na frente, fora do app desktop ou numa versão antiga, a página avisa do jeito dela.
+ */
+export async function showOverlayToast(t: OverlayToast): Promise<boolean> {
+  if (!isDesktopApp()) return false;
+  // Uma imagem que demora não segura o aviso.
+  const quick = (url: string | null) =>
+    url ? Promise.race([loadThumb(url), new Promise<null>((r) => setTimeout(() => r(null), 1500))]) : Promise.resolve(null);
+  const [avatar, gameIcon] = await Promise.all([quick(t.avatarUrl), quick(t.gameIcon)]);
+  const toast = { who: t.who, name: t.name, game: t.game, place: t.place, avatar, color: t.color, gameIcon, gameColor: t.gameColor };
+  return desktopInvoke<boolean>('overlay_toast', { toast }).catch(() => false);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { registerServiceWorker } from './mobile';
@@ -6,6 +6,11 @@ import { installProtection } from './protect';
 import './styles.css';
 import { installAppearance } from './appearance';
 import { preferDesktopAppOnWindows } from './components/DesktopApp';
+import { isTvMode } from './tv/detect';
+
+// Modo TV (/tv ou navegador de TV sem login): outra tela, carregada só nesse caso.
+const tvMode = isTvMode();
+const TvApp = lazy(() => import('./tv/TvApp').then((m) => ({ default: m.TvApp })));
 
 // No Windows o navegador não oferece instalar a versão web: o app é o desktop (Rust).
 preferDesktopAppOnWindows();
@@ -15,10 +20,17 @@ installAppearance();
 
 // Só no build de produção: em desenvolvimento o DevTools continua liberado.
 if (import.meta.env.PROD) installProtection();
-if (import.meta.env.PROD) registerServiceWorker();
+// Cache do app (só no build de produção) e notificações push (também em desenvolvimento).
+registerServiceWorker(import.meta.env.DEV);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {tvMode ? (
+      <Suspense fallback={null}>
+        <TvApp />
+      </Suspense>
+    ) : (
+      <App />
+    )}
   </StrictMode>,
 );

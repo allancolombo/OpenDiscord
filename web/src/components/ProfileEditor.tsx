@@ -20,6 +20,7 @@ import {
 } from '../actions';
 import { badgeLabel, ensureBadgeCatalog, useBadgeCatalog } from '../badges';
 import { pickImageFile } from '../image';
+import { cropImage } from './ImageCropper';
 import { customId, fontFamilyOf, itemsOf, loadProfileItems, useProfileItems, type ProfileItem } from '../profileItems';
 import { canUseItem, loadTurbo, tierOf, useTurbo, type TurboStatus } from '../turbo';
 import { closeModal, openModal, toast, useApp } from '../state';
@@ -151,6 +152,27 @@ export function ProfileModal() {
     }
   }
 
+  /** Escolhe a imagem, abre o recorte e envia. GIF vai inteiro para continuar animado. */
+  async function chooseImage(kind: 'avatar' | 'banner') {
+    const file = await pickImageFile();
+    if (!file) return;
+    const upload = kind === 'avatar' ? uploadAvatar : uploadBanner;
+    if (file.type === 'image/gif') {
+      // GIF animado no banner é do Turbo (o servidor confere de novo).
+      if (kind === 'banner' && !canUseItem({ tier: 'turbo' }, turbo)) {
+        toast('GIF animado no banner é exclusivo do Turbo. Veja em Configurações > Turbo.');
+        return;
+      }
+      await run(() => upload(file));
+      return;
+    }
+    const image = await cropImage(file, kind).catch((err: unknown) => {
+      toast(errorMessage(err));
+      return null;
+    });
+    if (image) await run(() => upload(image));
+  }
+
   const nameChanged = name.trim() !== me.displayName && !!name.trim();
 
   return (
@@ -185,7 +207,7 @@ export function ProfileModal() {
                       type="button"
                       className="btn primary sm"
                       disabled={busy}
-                      onClick={() => void pickImageFile().then((file) => file && run(() => uploadAvatar(file)))}
+                      onClick={() => void chooseImage('avatar')}
                     >
                       <ImagePlus size={15} /> {me.avatarUrl ? 'Trocar foto' : 'Enviar foto'}
                     </button>
@@ -372,17 +394,7 @@ export function ProfileModal() {
                     type="button"
                     className="btn ghost sm"
                     disabled={busy}
-                    onClick={() =>
-                      void pickImageFile().then((file) => {
-                        if (!file) return;
-                        // GIF animado no banner é do Turbo (o servidor confere de novo).
-                        if (file.type === 'image/gif' && !canUseItem({ tier: 'turbo' }, turbo)) {
-                          toast('GIF animado no banner é exclusivo do Turbo. Veja em Configurações > Turbo.');
-                          return;
-                        }
-                        void run(() => uploadBanner(file));
-                      })
-                    }
+                    onClick={() => void chooseImage('banner')}
                   >
                     <ImagePlus size={14} /> Imagem
                   </button>
@@ -408,7 +420,7 @@ export function ProfileModal() {
                   </small>
                 )}
                 <small className="field-note">
-                  A imagem é recortada em 680×240. GIF animado (até 8 MB) é do Turbo <Zap size={11} className="pe-turbo-inline" />. Com tema e sem imagem,
+                  Ao escolher a imagem, você ajusta o enquadramento. GIF animado (até 8 MB) é do Turbo <Zap size={11} className="pe-turbo-inline" />. Com tema e sem imagem,
                   o banner acompanha o tema: usa a cor de cima dele (as bolinhas mudam essa cor) ou, com foto no tema, a própria foto.
                 </small>
               </Section>

@@ -52,6 +52,13 @@ export interface VoiceState {
    * escolheu assistir não é recebida (nem vídeo nem áudio).
    */
   watching: Record<string, boolean>;
+  /**
+   * Quem transmite fechou a prévia da própria live (quem assiste continua vendo). Volta a abrir
+   * na próxima live.
+   */
+  hideOwnScreen: boolean;
+  /** Modo TV: TVs assistindo à minha live agora (socketId da TV -> conta conectada nela). */
+  tvViewers: Record<string, string>;
   /** Painel de sons: emoji do efeito que a pessoa (socketId) acabou de tocar. */
   effects: Record<string, { emoji: string; key: number }>;
   /** Assistir juntos: vídeo do YouTube passando no canal da chamada (null = nenhum) */
@@ -107,6 +114,8 @@ export const idleVoice = {
   sendLevels: {},
   focus: null,
   watching: {},
+  hideOwnScreen: false,
+  tvViewers: {},
   effects: {},
   youtube: null,
   watchingYoutube: false,

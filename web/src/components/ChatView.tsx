@@ -38,6 +38,7 @@ import {
   X,
   Copy,
   MessageSquare,
+  SendHorizontal,
 } from 'lucide-react';
 import { BULK_MAX, clearSelection, startSelection, toggleSelected, useSelection } from '../selection';
 import { countdown, slowmodeFromError, slowmodeLabel, startSlowmode, useSlowmodeLeft } from '../slowmode';
@@ -103,7 +104,7 @@ import { contextMenuProps } from './ContextMenu';
 import { memberMenu } from './menus';
 import { MobileMenuButton } from './MobileMenuButton';
 import { SearchBox } from './Search';
-import { isMobile, showPane } from '../mobile';
+import { isMobile, showPane, useIsMobile } from '../mobile';
 
 export function ChatView({ details, channel, side }: { details: ServerDetails; channel: Channel; side?: boolean }) {
   const showMembers = useApp((s) => s.showMembers);
@@ -1633,6 +1634,12 @@ const drafts = new Map<string, string>();
 
 function autosize(el: HTMLTextAreaElement) {
   el.style.height = 'auto';
+  // Escondida (no celular, o chat fica oculto enquanto a lista de canais aparece) a medida é 0:
+  // deixa a altura natural de uma linha em vez de sumir com a caixa e o texto de dica.
+  if (!el.scrollHeight) {
+    el.style.height = '';
+    return;
+  }
   el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
 }
 
@@ -1683,6 +1690,9 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const sending = progress !== null;
+  // Celular: botão de enviar; com tela de toque, Enter pula linha (como nos apps de mensagem).
+  const mobile = useIsMobile();
+  const touchKeyboard = mobile && window.matchMedia('(pointer: coarse)').matches;
 
   useEffect(() => {
     if (replying) ref.current?.focus();
@@ -1691,7 +1701,8 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
   useEffect(() => {
     setText(drafts.get(channel.id) ?? '');
     lastTypingSent.current = 0;
-    ref.current?.focus();
+    // No celular, focar abriria o teclado por cima das mensagens assim que o canal abre.
+    if (!isMobile()) ref.current?.focus();
   }, [channel.id]);
 
   useEffect(() => {
@@ -1879,7 +1890,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
       setReplying(channel.id, null);
       return;
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !touchKeyboard) {
       e.preventDefault();
       void send();
     }
@@ -2002,6 +2013,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
             refreshSuggestions(e.target);
           }}
           onKeyDown={onKeyDown}
+          enterKeyHint={touchKeyboard ? 'enter' : 'send'}
           onBlur={() => {
             setSuggest(null);
             setMention(null);
@@ -2025,6 +2037,19 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
             aria-expanded={pickerOpen}
           >
             <Smile size={22} />
+          </button>
+        )}
+        {canSend && mobile && (
+          <button
+            type="button"
+            className={cls('composer-btn send', (!!text.trim() || !!files?.length) && 'ready')}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void send()}
+            disabled={sending || (!text.trim() && !files?.length)}
+            title="Enviar"
+            aria-label="Enviar mensagem"
+          >
+            <SendHorizontal size={20} />
           </button>
         )}
         {pickerOpen && (

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Bell, Bot, BotMessageSquare, Check, Gamepad2, Headphones, Keyboard, Link2, LoaderCircle, Mic, Monitor, Palette, Play, Video, Volume2, Zap } from 'lucide-react';
-import { playSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
-import { setDesktopNotifications, useNotify } from '../notify';
+import { playSound, previewTurboSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
+import { sendTestPush, setDesktopNotifications, setNotifyKind, useNotify, type PushState } from '../notify';
 import { toast, useApp, type VoiceSettingsTab } from '../state';
 import { cls, errorMessage } from '../util';
 import { canPickOutput, deviceLabel, startMicTest, useDevices, type MicTest } from '../voice/devices';
@@ -392,34 +392,159 @@ function SoundSettings() {
             </button>
           </div>
         ))}
+        {/* Só vale com "Entradas e saídas" ligado: desligado, nenhuma entrada toca som. */}
+        <div className={cls('switch-row', sounds.enabled && !sounds.categories.calls && 'disabled')}>
+          <input
+            id="sound-turbo-join"
+            type="checkbox"
+            checked={sounds.turboJoin}
+            disabled={!sounds.enabled || !sounds.categories.calls}
+            onChange={(e) => updateSoundSettings({ turboJoin: e.target.checked })}
+          />
+          <label htmlFor="sound-turbo-join">
+            <strong>
+              <Zap size={13} className="turbo-join-icon" aria-hidden /> Entrada Turbo
+            </strong>
+            <small>
+              {sounds.turboJoin
+                ? 'Ativada: quem tem Turbo entra na chamada com o espirro do turbo (ou o som próprio dele), mais baixo que os outros sons.'
+                : 'Desativada: quando alguém com Turbo entra na chamada, você ouve o som de entrada normal.'}
+            </small>
+          </label>
+          <button
+            type="button"
+            className="icon-btn xs"
+            title="Ouvir"
+            aria-label="Ouvir o som da Entrada Turbo"
+            disabled={!sounds.enabled || !sounds.categories.calls || !sounds.turboJoin}
+            onClick={() => previewTurboSound(null)}
+          >
+            <Play size={14} />
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
 function DesktopNotificationSettings() {
-  const { enabled, permission } = useNotify();
+  const { enabled, permission, messages, voice, push, pushError } = useNotify();
+  const [testing, setTesting] = useState(false);
+  const blocked = permission === 'denied' || permission === 'unsupported';
+  const on = enabled && permission === 'granted';
+
+  async function test() {
+    setTesting(true);
+    try {
+      await sendTestPush();
+      toast('Notificação de teste enviada. Ela aparece em alguns segundos (com o app em segundo plano).');
+    } catch (err) {
+      toast(errorMessage(err));
+    } finally {
+      setTesting(false);
+    }
+  }
+
   return (
-    <div className="field">
-      <span>Notificações</span>
-      <label className={cls('switch-row', (permission === 'denied' || permission === 'unsupported') && 'locked')}>
-        <input
-          type="checkbox"
-          checked={enabled && permission === 'granted'}
-          disabled={permission === 'denied' || permission === 'unsupported'}
-          onChange={(e) => void setDesktopNotifications(e.target.checked)}
-        />
-        <span>
-          <strong>Notificações na área de trabalho</strong>
-          <small>
-            {permission === 'unsupported'
-              ? 'Este navegador não mostra notificações.'
-              : permission === 'denied'
-                ? 'O navegador está bloqueando as notificações deste site. Libere nas configurações do site (ícone ao lado do endereço) e volte aqui.'
-                : 'Avisa fora do app quando chega mensagem e você não está olhando o canal, conforme a configuração de notificação de cada servidor e canal.'}
-          </small>
-        </span>
-      </label>
+    <>
+      <div className="field">
+        <span>Notificações</span>
+        <label className={cls('switch-row', blocked && 'locked')}>
+          <input
+            type="checkbox"
+            checked={on}
+            disabled={blocked}
+            onChange={(e) => void setDesktopNotifications(e.target.checked)}
+          />
+          <span>
+            <strong>Ativar notificações</strong>
+            <small>
+              {permission === 'unsupported'
+                ? push === 'install'
+                  ? 'No iPhone e no iPad, as notificações só funcionam com o Concord na Tela de Início (veja abaixo).'
+                  : 'Este navegador não mostra notificações.'
+                : permission === 'denied'
+                  ? 'O navegador está bloqueando as notificações deste site. Libere nas configurações do site (ícone ao lado do endereço) e volte aqui.'
+                  : 'Avisa quando chega mensagem e quando um amigo entra numa call, mesmo com o Concord em segundo plano.'}
+            </small>
+          </span>
+        </label>
+        {on && <PushStatus push={push} error={pushError} testing={testing} onTest={() => void test()} />}
+        {push === 'install' && (
+          <div className="notif-hint">
+            <strong>Receber no iPhone ou iPad</strong>
+            <ol>
+              <li>
+                No Safari, toque em <b>Compartilhar</b> (o quadrado com a seta para cima).
+              </li>
+              <li>
+                Escolha <b>Adicionar à Tela de Início</b> e confirme.
+              </li>
+              <li>Abra o Concord pelo ícone novo e ative as notificações aqui.</li>
+            </ol>
+          </div>
+        )}
+      </div>
+      <div className={cls('field', !on && 'field-off')}>
+        <span>O que avisar</span>
+        <label className={cls('switch-row', !on && 'locked')}>
+          <input type="checkbox" checked={messages} disabled={!on} onChange={(e) => void setNotifyKind('messages', e.target.checked)} />
+          <span>
+            <strong>Mensagens</strong>
+            <small>
+              Conversas privadas e mensagens dos servidores, conforme a configuração de notificação de cada servidor e canal
+              (todas, só @menções ou nada). Em Não perturbe, nada chega.
+            </small>
+          </span>
+        </label>
+        <label className={cls('switch-row', !on && 'locked')}>
+          <input type="checkbox" checked={voice} disabled={!on} onChange={(e) => void setNotifyKind('voice', e.target.checked)} />
+          <span>
+            <strong>Amigo entrou na call</strong>
+            <small>Quando um amigo entra num canal de voz de um servidor que vocês têm em comum (no máximo um aviso a cada 10 minutos por amigo).</small>
+          </span>
+        </label>
+      </div>
+    </>
+  );
+}
+
+/** Situação das notificações com o app fechado (push) neste aparelho. */
+function PushStatus({ push, error, testing, onTest }: { push: PushState; error: string | null; testing: boolean; onTest: () => void }) {
+  if (push === 'unsupported') {
+    return (
+      <p className="field-note">
+        {isDesktopApp()
+          ? 'No app para Windows, os avisos aparecem enquanto o Concord estiver aberto, inclusive minimizado na bandeja.'
+          : 'Este navegador só avisa com o Concord aberto. Para receber com ele fechado, use o Chrome, o Edge, o Firefox ou o Safari atualizados.'}
+      </p>
+    );
+  }
+  if (push === 'install' || push === 'off') return null;
+  return (
+    <div className={cls('push-status', push)}>
+      {push === 'working' && (
+        <>
+          <LoaderCircle size={14} className="spin" /> Ligando as notificações com o app fechado…
+        </>
+      )}
+      {push === 'on' && (
+        <>
+          <Check size={14} />
+          <span>Neste aparelho, chegam também com o Concord fechado.</span>
+          <button type="button" className="btn ghost sm" disabled={testing} onClick={onTest}>
+            {testing ? 'Enviando…' : 'Enviar teste'}
+          </button>
+        </>
+      )}
+      {push === 'error' && (
+        <>
+          <span>Com o app fechado não vai dar: {error ?? 'erro desconhecido'}. Com ele aberto, os avisos continuam.</span>
+          <button type="button" className="btn ghost sm" onClick={() => void setDesktopNotifications(true)}>
+            Tentar de novo
+          </button>
+        </>
+      )}
     </div>
   );
 }

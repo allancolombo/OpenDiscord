@@ -30,6 +30,7 @@ import {
   setMemberTimeout,
 } from '../actions';
 import { pickImageFile } from '../image';
+import { cropImage } from './ImageCropper';
 import {
   accessOf,
   can,
@@ -170,9 +171,16 @@ function OverviewTab({ details }: { details: ServerDetails }) {
   async function changeIcon() {
     const file = await pickImageFile();
     if (!file) return;
-    setIconBusy(true);
-    await run(() => uploadServerIcon(server.id, file));
-    setIconBusy(false);
+    await run(async () => {
+      const image = await cropImage(file, 'serverIcon');
+      if (!image) return;
+      setIconBusy(true);
+      try {
+        await uploadServerIcon(server.id, image);
+      } finally {
+        setIconBusy(false);
+      }
+    });
   }
 
   return (
@@ -205,7 +213,7 @@ function OverviewTab({ details }: { details: ServerDetails }) {
               <Trash size={16} /> Remover
             </button>
           )}
-          <p className="field-note">Recomendado: imagem quadrada. Ela é reduzida para 256×256.</p>
+          <p className="field-note">Ao escolher a imagem, você ajusta o enquadramento.</p>
         </div>
       </div>
       <form

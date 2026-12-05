@@ -1,14 +1,17 @@
 /**
  * Início → Comunidades: meus servidores (foto, membros, online e, no hover, os jogos sendo jogados
  * agora por quem está numa chamada do servidor) e os jogos que joguei nesta semana com o tempo de cada um.
+ * Superadmin tem duas abas: Visão geral (isto) e Admin (painel geral do Concord, AdminStats).
  */
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Gamepad2, Trophy, Users } from 'lucide-react';
+import { Gamepad2, LayoutGrid, ShieldCheck, Trophy, Users } from 'lucide-react';
 import { api } from '../api';
 import { selectServer } from '../actions';
+import { useApp } from '../state';
 import { cls, initials, errorMessage } from '../util';
 import { formatLong } from './GameActivity';
 import { Avatar } from './Avatar';
+import { AdminStatsView } from './AdminStats';
 
 interface OverviewGame { name: string; icon: string | null; color: string | null; players: number }
 interface OverviewServer { id: string; name: string; iconUrl: string | null; members: number; online: number; games: OverviewGame[] }
@@ -129,7 +132,34 @@ function OnlineNow({ now }: { now: NowPlaying }) {
   );
 }
 
+const VIEW_KEY = 'communities-view';
+
 export function CommunitiesView() {
+  const isAdmin = useApp((s) => s.isAdmin);
+  const [view, setView] = useState<'overview' | 'admin'>(() => (localStorage.getItem(VIEW_KEY) === 'admin' ? 'admin' : 'overview'));
+  const pick = (v: 'overview' | 'admin') => {
+    setView(v);
+    localStorage.setItem(VIEW_KEY, v);
+  };
+  if (!isAdmin) return <OverviewView />;
+  const admin = view === 'admin';
+  return (
+    <div className="communities">
+      <div className="cm-views" role="tablist" aria-label="Comunidades">
+        <button type="button" role="tab" aria-selected={!admin} className={cls('cm-view', !admin && 'active')} onClick={() => pick('overview')}>
+          <LayoutGrid size={16} /> Visão geral
+        </button>
+        <button type="button" role="tab" aria-selected={admin} className={cls('cm-view', admin && 'active')} onClick={() => pick('admin')}>
+          <ShieldCheck size={16} /> Admin
+        </button>
+      </div>
+      {admin ? <AdminStatsView /> : <OverviewView />}
+    </div>
+  );
+}
+
+/** Aba Visão geral: meus servidores e meus jogos da semana. */
+function OverviewView() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {

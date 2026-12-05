@@ -124,6 +124,45 @@ Copie `server/.env.example` para `server/.env`:
 | `STEAM_API_KEY` | vazio | Liga a conexão com a Steam (conquistas e platinas no perfil). Chave em https://steamcommunity.com/dev/apikey. Exige "Detalhes de jogo" públicos no perfil da Steam de cada pessoa |
 | `BETA_ENDS_AT` | vazio (beta aberto) | Data ISO em que o beta acaba, ex.: `2027-03-01T00:00:00-03:00`. Quem criar conta depois não ganha a insígnia **Pioneiro do Beta** |
 | `BADGE_STAR_ONE_IN` | `1000000000` | Chance da insígnia **Estrela Cadente**: 1 em N por minuto conectado. Só mude para testar |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | geradas e guardadas no banco | Chaves das notificações push (veja abaixo). Trocar as chaves obriga cada aparelho a ligar as notificações de novo |
+| `VAPID_SUBJECT` | `PUBLIC_URL` (se https) ou o e-mail de `MAIL_FROM` | Contato que vai junto no push (`https://...` ou `mailto:...`) |
+| `PUSH_EXTRA_HOSTS` | vazio | Outros serviços de push aceitos, separados por vírgula (padrão: só Google, Mozilla, Apple e Microsoft) |
+
+### Notificações no celular e no navegador (PWA)
+
+Em **Configurações › Notificações**, **Ativar notificações** pede a permissão do navegador e inscreve o aparelho no
+push. A partir daí chegam avisos de **mensagens** (seguindo a configuração de notificação de cada servidor, canal e
+conversa) e de **amigo entrou na call** (canal de voz de um servidor em comum; no máximo um aviso a cada 10 min por
+amigo), mesmo com o Concord fechado. Cada aparelho liga e desliga os dois tipos por conta própria; **Enviar teste**
+confere se está chegando.
+
+- Com o Concord na tela em algum aparelho, o push não vai: quem avisa é o próprio app (e o celular não toca à toa).
+- Não perturbe, canal/servidor silenciado, bloqueio e solicitações de mensagem não geram push.
+- **iPhone/iPad:** só funciona com o Concord adicionado à Tela de Início (Safari › Compartilhar › Adicionar à Tela de
+  Início), no iOS 16.4 ou mais novo. A tela de notificações mostra o passo a passo.
+- Precisa de HTTPS (ou `localhost`). Sair da conta ou encerrar a sessão em outro aparelho para de mandar.
+- No `npm run dev` o service worker também é registrado (como `/sw.js?dev`, só com as notificações, sem cache).
+
+### Modo TV (assistir às lives na TV)
+
+Abra o Concord no navegador da TV: em vez da tela de login aparece um **QR code** e um **código de 8 letras**
+(o endereço `/tv` abre o modo TV em qualquer navegador; numa TV reconhecida, a raiz já abre nele).
+
+1. Aponte a câmera do celular para o QR: o Concord abre já pedindo para **conectar esta TV** (se não estiver logado,
+   entra primeiro e a confirmação aparece em seguida).
+2. Ou, no app, clique na sua foto (canto de baixo) › **Conectar TV** e digite o código. Também tem o botão em
+   **Conta e segurança › Aparelhos conectados**.
+
+Conectada, a TV mostra as **lives que a conta pode assistir** (amigos primeiro), sem entrar na chamada. Tudo pelo
+controle remoto: setas para escolher, OK para assistir, Voltar para sair; dentro da live, esquerda/direita trocam de
+live. Quem transmite vê o cartão **"fulano está te assistindo pela TV"** na própria live, recebe um aviso, e a TV entra
+na contagem do olhinho de quem assiste.
+
+- A TV recebe a tela direto de quem transmite (uma conexão a mais, só com a tela e o som da live). Por isso há um
+  limite de 4 TVs por live.
+- A sessão da TV só assiste: a API do app recusa o token dela (não manda mensagens, não entra em chamadas). Ela aparece
+  em **Aparelhos conectados** como "TV · …"; **Encerrar** desconecta na hora. A própria TV tem **Desconectar TV**.
+- O código vale 10 minutos e se renova sozinho. Só confirme um código de uma TV que está na sua frente.
 
 ### Entrar com Google e GitHub
 
@@ -175,6 +214,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 - Canais de texto: histórico com rolagem infinita, responder, reações, seletor de emoji, anexos (arrastar, colar ou escolher), menções (@pessoa, @cargo, #canal) com contador de menções não vistas, editar/apagar, **negrito**, `código`, blocos de código, links e prévia de imagens, "digitando…", não lidas
 - Canais de voz: escolha de microfone, saída de áudio e câmera, teste de microfone, **supressão de ruído por IA** (RNNoise), volume por pessoa e silenciar para mim, ensurdecer, moderação (silenciar, ensurdecer e mover pessoas), indicador de fala, câmera e **transmissão de tela** com presets de qualidade e **folga pelo ping** (quem assiste segura a live o necessário para não travar numa internet instável; quem transmite manda uma cópia menor, no mesmo FPS, para quem está com a conexão ruim)
 - **Sons** de entrar/sair, mutar, ensurdecer, transmissão e mensagem nova (com volume e liga/desliga por tipo)
+- **Modo TV**: a TV se conecta pelo QR code ou por um código e assiste às lives dos amigos sem entrar na chamada
 - **Bots**: crie os seus em Meus bots, adicione a servidores por link e programe com a mesma API do app; inclui o bot de exemplo **Lorito** (`docs/specs/B2-bots.md`)
 
 ### Permissões
