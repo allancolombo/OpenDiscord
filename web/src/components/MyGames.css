@@ -1,0 +1,705 @@
+/*
+ * Início › Meus games (.mg-*) e "Chamar pra jogar" (.gi-*): a aba, os modais e o card do convite
+ * na conversa. Só as variáveis do app (--bg-*, --text*, --accent*), para valer nos dois temas.
+ */
+
+/* ---------- aba Meus games ---------- */
+
+.mg {
+  max-width: 1180px;
+}
+.mg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+.mg-title {
+  margin: 0;
+}
+.mg-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mg-search {
+  width: 240px;
+  max-width: 100%;
+}
+.mg-note {
+  font-size: 13px;
+  margin: 6px 0 16px;
+  max-width: 70ch;
+}
+.mg-loading,
+.mg-none {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+  padding: 24px 0;
+}
+.mg-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 24px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.mg-tile {
+  --game-color: var(--accent);
+  position: relative;
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.mg-tile:hover {
+  border-color: color-mix(in srgb, var(--game-color) 55%, var(--border));
+}
+.mg-tile.open {
+  border-color: var(--game-color);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), 0 0 0 1px var(--game-color);
+}
+/* O botão fica dentro de um cartão com overflow: o contorno de foco vai no cartão inteiro. */
+.mg-tile:has(.mg-tile-main:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mg-tile-main:focus-visible {
+  outline: none;
+}
+.mg-tile-main {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+}
+
+/* capa: a larga da Steam ou o ícone sobre a cor do jogo */
+.mg-cover {
+  --game-color: var(--accent);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #fff;
+  background:
+    radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--game-color) 70%, #fff 10%), transparent 70%),
+    linear-gradient(135deg, color-mix(in srgb, var(--game-color) 75%, #000), color-mix(in srgb, var(--game-color) 35%, #05070b));
+  flex-shrink: 0;
+}
+.mg-cover.wide {
+  width: 100%;
+  aspect-ratio: 460 / 215;
+}
+.mg-cover.wide.photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.25s ease;
+}
+.mg-tile-main:hover .mg-cover.photo img {
+  transform: scale(1.03);
+}
+.mg-cover.wide .mg-cover-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  object-fit: cover;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.mg-cover.square {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+}
+.mg-cover.square img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mg-tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 12px;
+  min-width: 0;
+}
+.mg-tile-name {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--text);
+}
+.mg-tile-when {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.mg-tile-when.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+  font-weight: 700;
+}
+.mg-tile-when.live::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 25%, transparent);
+}
+.mg-tile-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.mg-tile-meta > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mg-sources {
+  display: inline-flex;
+  gap: 4px;
+}
+.mg-source {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-active);
+  color: var(--text-2);
+}
+.mg-source.src-app {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.mg-source.src-steam {
+  background: #1b2838;
+  color: #c7d5e0;
+}
+.mg-tile-friends {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+.mg-faces {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.mg-faces .avatar {
+  box-shadow: 0 0 0 2px var(--bg-side);
+}
+.mg-faces .avatar + .avatar {
+  margin-left: -6px;
+}
+.mg-now {
+  color: var(--green);
+}
+.mg-tile-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 12px;
+  animation: fade 0.12s ease-out;
+}
+.mg-tile-actions .btn {
+  flex: 1;
+}
+.mg-tile-actions .mg-remove:hover:not(:disabled) {
+  color: var(--red);
+}
+/* "Tirar da lista" escrito só no celular (no computador fica o ícone, com o nome no aria-label) */
+.mg-tile-actions .mg-remove-text {
+  display: none;
+}
+
+.mg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  max-width: 480px;
+  margin: 32px auto;
+}
+.mg-empty h3 {
+  font-size: 18px;
+}
+.mg-empty-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* aba no cabeçalho do início */
+.friends-tab.games svg {
+  flex-shrink: 0;
+}
+
+/* ---------- Adicionar jogo ---------- */
+
+.mg-modal-search {
+  margin-top: 4px;
+}
+.mg-results {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  max-height: 340px;
+  overflow-y: auto;
+  display: grid;
+  gap: 2px;
+}
+.mg-results-empty {
+  padding: 8px;
+}
+.mg-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  text-align: left;
+  color: var(--text);
+  font-weight: 600;
+}
+.mg-result .mg-cover.square {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+.mg-result > .truncate {
+  flex: 1;
+}
+.mg-result:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.mg-result:disabled {
+  cursor: default;
+}
+.mg-result-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--green);
+}
+
+/* ---------- Chamar pra jogar ---------- */
+
+.modal.gi-modal {
+  width: min(540px, 100%);
+}
+.gi-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-right: 32px;
+  min-width: 0;
+}
+.gi-head > div {
+  min-width: 0;
+}
+.modal .gi-title {
+  font-size: 20px;
+  margin: 0;
+  padding: 0;
+}
+.gi-game {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.gi-list {
+  max-height: min(300px, 38vh);
+  overflow-y: auto;
+  margin: 10px 0 12px;
+  padding-right: 2px;
+}
+.gi-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.gi-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+}
+.gi-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 4px 4px;
+}
+.gi-section:first-child {
+  margin-top: 2px;
+}
+.gi-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  min-width: 0;
+}
+.gi-all {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.gi-pick-names {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.gi-pick-names strong {
+  font-size: 14px;
+}
+.gi-pick-sub {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.gi-pick-sub.live {
+  color: var(--green);
+  font-weight: 600;
+}
+.group-pick.gi-pick input {
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+.group-pick.gi-pick:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.gi-plays {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.gi-options {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px 0;
+  margin: 0 0 12px;
+  min-width: 0;
+}
+.gi-options legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+.gi-options legend em {
+  font-style: normal;
+  text-transform: none;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+.gi-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.gi-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gi-chip:hover {
+  color: var(--text);
+}
+.gi-chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.gi-chip input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.gi-chip:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.gi-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.gi-row .field {
+  min-width: 0;
+  margin-bottom: 12px;
+}
+.gi-row .field select.select {
+  width: 100%;
+  min-width: 0;
+}
+.gi-row .field select:disabled {
+  opacity: 0.6;
+}
+.gi-preview {
+  background: var(--bg-rail);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+
+/* ---------- card do convite na conversa ---------- */
+
+.msg.system.game-invite {
+  display: block;
+  padding-left: 70px;
+}
+.msg.system.game-invite:hover {
+  background: none;
+}
+.gi-card {
+  --game-color: var(--accent);
+  display: flex;
+  gap: 14px;
+  width: min(460px, 100%);
+  background: var(--bg-side);
+  border-radius: 12px;
+  padding: 14px;
+  color: var(--text-2);
+  margin: 2px 0;
+}
+.gi-card .mg-cover.square {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+}
+.gi-card.declined .mg-cover,
+.gi-card.canceled .mg-cover {
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+.gi-card-body {
+  flex: 1;
+  min-width: 0;
+}
+.gi-card-who {
+  font-size: 13px;
+}
+.gi-card-who strong {
+  color: var(--text);
+}
+.gi-card-game {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text);
+  margin: 2px 0 6px;
+  overflow-wrap: anywhere;
+}
+.gi-card-facts {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.gi-card-facts li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+.gi-card-facts svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+.gi-card-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.gi-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.gi-status.accepted {
+  color: var(--green);
+}
+.gi-status.declined {
+  color: var(--red);
+}
+.gi-status.passed {
+  color: var(--yellow);
+}
+.gi-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.gi-card-actions .btn {
+  max-width: 100%;
+}
+.gi-server-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg-active);
+  font-size: 9px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.gi-server-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gi-card-note {
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .mg-head {
+    align-items: stretch;
+  }
+  .mg-tools {
+    width: 100%;
+  }
+  .mg-search {
+    flex: 1;
+    width: auto;
+  }
+  .mg-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+  }
+  .mg-tile-name {
+    font-size: 14px;
+  }
+  /* Cartão estreito: o botão ocupa a largura toda e a lixeira vira "Tirar da lista" embaixo. */
+  .mg-tile-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 0 10px 10px;
+  }
+  .mg-tile-actions .btn {
+    flex: none;
+    padding: 0 6px;
+    gap: 5px;
+    font-size: 13px;
+  }
+  .mg-tile-actions .btn svg {
+    display: none;
+  }
+  /* .icon-btn vem depois na cascata (styles.css): aqui precisa de mais peso. */
+  .mg-tile-actions .mg-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-height: 34px;
+    height: 34px;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .mg-tile-actions .mg-remove-text {
+    display: inline;
+  }
+  .msg.system.game-invite {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .gi-card {
+    width: 100%;
+    padding: 12px;
+    gap: 12px;
+  }
+  .gi-card .mg-cover.square {
+    width: 44px;
+    height: 44px;
+  }
+  .gi-card-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+@media (max-width: 420px) {
+  .gi-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .mg-add {
+    flex: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mg-tile,
+  .mg-cover.wide.photo img,
+  .mg-tile-actions {
+    transition: none;
+    animation: none;
+  }
+}

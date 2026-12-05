@@ -1293,4 +1293,24 @@ CREATE TABLE notification_prefs (
       ALTER TABLE sessions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'app';
     `,
   },
+  {
+    version: 70,
+    name: 'meus games',
+    sql: `
+      -- Início › Meus games: além dos jogos detectados pelo app (game_sessions) e dos da Steam
+      -- (steam_games), a pessoa pode pôr um jogo do catálogo à mão ou tirar um da lista (hidden).
+      -- game_key: 'steam:730', 'igdb:1942' (games.external_id) ou 'exe:cs2.exe' (jogo sem base externa).
+      CREATE TABLE IF NOT EXISTS user_games (
+        user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        game_key TEXT NOT NULL,
+        name     TEXT NOT NULL,
+        hidden   BOOLEAN NOT NULL DEFAULT FALSE,
+        added_at BIGINT NOT NULL,
+        PRIMARY KEY (user_id, game_key)
+      );
+      CREATE INDEX IF NOT EXISTS user_games_key_idx ON user_games (game_key);
+      -- Achar os executáveis de um jogo pela base externa (Meus games e Chamar pra jogar).
+      CREATE INDEX IF NOT EXISTS games_external_idx ON games (external_id) WHERE external_id IS NOT NULL;
+    `,
+  },
 ];

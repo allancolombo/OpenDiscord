@@ -3,7 +3,7 @@
  * (online, todos, pendentes) e um campo para mandar pedido pelo nome de usuário.
  */
 import { useMemo, useState, type FormEvent } from 'react';
-import { Ban, Check, MessageCircle, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { Ban, Check, Gamepad2, MessageCircle, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { acceptFriend, blockUser, closeDm, dmTitle, goHome, openDm, removeRelationship, sendFriendRequest, startDm } from '../actions';
 import { DmAvatar } from './Groups';
 import { closeModal, DM_SERVER, openModal, toast, useApp } from '../state';
@@ -15,9 +15,10 @@ import { MobileMenuButton } from './MobileMenuButton';
 import { contextMenuProps } from './ContextMenu';
 import { memberMenu } from './menus';
 import { CommunitiesView } from './Communities';
+import { MyGamesView } from './MyGames';
 
-type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'communities' | 'add';
-const TABS: Tab[] = ['online', 'all', 'pending', 'blocked', 'communities', 'add'];
+type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'communities' | 'games' | 'add';
+const TABS: Tab[] = ['online', 'all', 'pending', 'blocked', 'communities', 'games', 'add'];
 const HOME_TAB_KEY = 'opendiscord.homeTab';
 
 /** Pedidos recebidos ainda sem resposta (para os marcadores). */
@@ -194,6 +195,13 @@ export function FriendsView() {
             Comunidades
           </button>
           <button
+            className={cls('friends-tab games', tab === 'games' && 'active')}
+            onClick={() => setTab('games')}
+            aria-current={tab === 'games' ? 'page' : undefined}
+          >
+            <Gamepad2 size={16} aria-hidden /> Meus games
+          </button>
+          <button
             className={cls('friends-tab add icon-only', tab === 'add' && 'active')}
             onClick={() => setTab('add')}
             title="Adicionar amigo"
@@ -209,6 +217,8 @@ export function FriendsView() {
           <AddFriend />
         ) : tab === 'communities' ? (
           <CommunitiesView />
+        ) : tab === 'games' ? (
+          <MyGamesView />
         ) : (
           <>
             <label className="friends-search">
@@ -229,7 +239,7 @@ export function FriendsView() {
             )}
           </>
         )}
-        {!hasServers && tab !== 'communities' && (
+        {!hasServers && tab !== 'communities' && tab !== 'games' && (
           <div className="friends-servers-hint">
             <p className="dim">Você ainda não está em nenhum servidor.</p>
             <div className="welcome-actions">

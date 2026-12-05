@@ -33,6 +33,7 @@ import { readsRouter } from './routes/reads.js';
 import { auditRouter } from './routes/audit.js';
 import { friendsRouter } from './routes/friends.js';
 import { dmsRouter } from './routes/dms.js';
+import { myGamesRouter } from './routes/myGames.js';
 import { searchRouter } from './routes/search.js';
 import { serversRouter } from './routes/servers.js';
 import { webhooksRouter, webhookPublicRouter } from './routes/webhooks.js';
@@ -113,7 +114,7 @@ app.use('/api/claude-link', claudeLinkRouter);
 // Modo TV: pedir código e buscar o token (sem login) e as rotas da própria TV.
 app.use('/api', tvPublicRouter);
 app.use('/api/mcp', mcpRouter);
-app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter);
+app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, myGamesRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

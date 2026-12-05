@@ -128,7 +128,17 @@ dmsRouter.post('/me/dms', async (req, res) => {
   if (userId === me) throw new HttpError(400, 'Você não pode abrir uma conversa consigo mesmo.');
   if (!(await getUser(userId))) throw new HttpError(404, 'Pessoa não encontrada');
   await requireCanDm(me, userId);
+  const channelId = await ensureDmChannel(me, userId);
+  const dm = (await dmOut(me, channelId))!;
+  rt.emitToUser(me, 'dm:open', dm);
+  res.status(201).json(dm);
+});
 
+/**
+ * Acha (ou cria) a conversa a dois e deixa aberta na lista de quem pediu. Quem recebe só passa a ver
+ * na primeira mensagem (reopenDm). Não confere se pode conversar: chame requireCanDm antes.
+ */
+export async function ensureDmChannel(me: string, userId: string): Promise<string> {
   const key = [me, userId].sort().join(':');
   let channelId = (await q.one<{ id: string }>('SELECT id FROM channels WHERE dm_key = $1', key))?.id;
   if (!channelId) {
@@ -154,10 +164,8 @@ dmsRouter.post('/me/dms', async (req, res) => {
   } else {
     await q.run('UPDATE dm_participants SET open = TRUE WHERE channel_id = $1 AND user_id = $2', channelId, me);
   }
-  const dm = (await dmOut(me, channelId!))!;
-  rt.emitToUser(me, 'dm:open', dm);
-  res.status(201).json(dm);
-});
+  return channelId!;
+}
 
 /** Fecha a conversa na lista (o histórico continua; volta com a próxima mensagem). */
 dmsRouter.delete('/me/dms/:id', async (req, res) => {

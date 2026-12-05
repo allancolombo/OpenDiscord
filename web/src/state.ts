@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { readLocal } from './util';
 import type { MobilePane } from './mobile';
 import type { SearchParams } from './actions';
+import type { InviteGame } from './myGames';
 import type { AccountEmail, Attachment, BadgeId, ChannelType, ChosenStatus, DirectMessage, LinkedAccount, Message, OAuthProvider, Relationship, ServerDetails, ServerSummary, User, VoiceParticipant, ServerFolder } from './types';
 
 /**
@@ -67,6 +68,10 @@ export type ModalState =
   | { type: 'shortcuts' }
   /** I4/I5 */
   | { type: 'appearance' }
+  /** Início › Meus games: pôr um jogo do catálogo na lista */
+  | { type: 'addGame' }
+  /** "Chamar pra jogar": amigos (os que também jogam primeiro), com dia/hora e lugar opcionais */
+  | { type: 'gameInvite'; game: InviteGame; preselect?: string[] }
   /** Visualizador de anexos (imagem, texto, PDF): os da mensagem, abrindo no `index`. */
   | { type: 'attachment'; items: Attachment[]; index: number }
   | {

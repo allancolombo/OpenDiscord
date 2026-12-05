@@ -103,6 +103,7 @@ import { VoiceView } from './VoiceView';
 import { contextMenuProps } from './ContextMenu';
 import { memberMenu } from './menus';
 import { MobileMenuButton } from './MobileMenuButton';
+import { GameInviteCard } from './MyGames';
 import { SearchBox } from './Search';
 import { isMobile, showPane, useIsMobile } from '../mobile';
 
@@ -1065,6 +1066,7 @@ function SystemMessage({ message, author, canDelete }: { message: Message; autho
     );
   }
   if (message.type === 'call') return <CallNotice message={message} author={author} />;
+  if (message.type === 'game_invite') return <GameInviteCard message={message} author={author} />;
   if (message.type === 'automod') return <AutomodNotice message={message} author={author} canDelete={canDelete} />;
   if (message.type?.startsWith('group_')) return <GroupNotice message={message} author={author} />;
   if (message.type === 'pin') {

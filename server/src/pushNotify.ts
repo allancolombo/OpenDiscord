@@ -136,11 +136,24 @@ async function plainText(content: string, serverId: string | null): Promise<stri
 
 const clip = (s: string) => (s.length > MAX_BODY ? `${s.slice(0, MAX_BODY - 1)}…` : s);
 
+/** Texto do convite "Chamar pra jogar" (o conteúdo é um JSON). */
+function inviteText(content: string): string | null {
+  try {
+    const d = JSON.parse(content) as { game?: { name?: string }; place?: { serverName?: string } | null };
+    if (!d?.game?.name) return null;
+    return `🎮 Te chamou pra jogar ${d.game.name}${d.place?.serverName ? ` no servidor ${d.place.serverName}` : ''}`;
+  } catch {
+    return null;
+  }
+}
+
 // --- Mensagens ---------------------------------------------------------------------------
 
 async function onMessage(serverId: string | null, channelId: string, raw: unknown) {
   const m = raw as MessageView;
-  if (!m || typeof m !== 'object' || (m.type ?? 'default') !== 'default') return;
+  // Avisos automáticos não viram push, menos o convite "Chamar pra jogar".
+  const invite = m?.type === 'game_invite' ? inviteText(m.content) : null;
+  if (!m || typeof m !== 'object' || ((m.type ?? 'default') !== 'default' && !invite)) return;
   const channel = await getChannel(channelId);
   if (!channel) return;
   const authorId = m.author.id;
@@ -194,7 +207,7 @@ async function onMessage(serverId: string | null, channelId: string, raw: unknow
   if (!mentioned.length && !everyMessage.length) return;
 
   const [text, server, author] = await Promise.all([
-    plainText(m.content ?? '', serverId),
+    invite ?? plainText(m.content ?? '', serverId),
     serverId ? q.one<{ name: string }>('SELECT name FROM servers WHERE id = $1', serverId) : undefined,
     serverId
       ? q.one<{ nickname: string | null }>('SELECT nickname FROM members WHERE server_id = $1 AND user_id = $2', serverId, authorId)
