@@ -19,6 +19,7 @@ import { closeModal, openModal, toast, useApp } from '../state';
 import type { DirectMessage } from '../types';
 import { cls, errorMessage } from '../util';
 import { Avatar } from './Avatar';
+import { cropImage } from './ImageCropper';
 import { Modal } from './Modals';
 
 /** Ícone do grupo: a imagem escolhida ou as iniciais de até duas pessoas sobrepostas. */
@@ -208,7 +209,11 @@ function GroupPanel({ dm, onClose }: { dm: DirectMessage; onClose: () => void })
 
   async function changeIcon() {
     const file = await pickImageFile();
-    if (file) run(() => setGroupIcon(dm.id, file));
+    if (!file) return;
+    run(async () => {
+      const image = await cropImage(file, 'groupIcon');
+      if (image) await setGroupIcon(dm.id, image);
+    });
   }
 
   return (

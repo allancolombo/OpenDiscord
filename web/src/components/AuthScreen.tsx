@@ -5,7 +5,7 @@ import { OAUTH_NAMES, toast, useOAuth } from '../state';
 import type { OAuthProvider } from '../types';
 import { cls, errorMessage } from '../util';
 import { Logo } from './Logo';
-import { DesktopAppLink } from './DesktopApp';
+import { DesktopAppCard } from './DesktopApp';
 import { OAuthIcon } from './OAuthIcon';
 
 export function AuthScreen() {
@@ -115,7 +115,7 @@ export function AuthScreen() {
           </>
         )}
       </form>
-      <DesktopAppLink />
+      <DesktopAppCard />
     </div>
   );
 }

@@ -25,6 +25,7 @@ import { AttachmentViewer } from './AttachmentViewer';
 import { BadgesModal } from './Badges';
 import { AddBotModal, DeveloperModal } from './Bots';
 import { ActivitiesModal } from './Activities';
+import { TvLinkModal } from './TvLink';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -91,6 +92,8 @@ export function ModalHost() {
       return <DeveloperModal />;
     case 'addBot':
       return <AddBotModal applicationId={modal.applicationId} permissions={modal.permissions} serverId={modal.serverId} />;
+    case 'linkTv':
+      return <TvLinkModal code={modal.code} />;
   }
 }
 

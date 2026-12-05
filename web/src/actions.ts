@@ -37,19 +37,21 @@ import type {
   User,
   VoiceParticipant,
 } from './types';
-import { coverImage, squareImage } from './image';
+import { squareImage } from './image';
 import { can, myAccess, Perm } from './permissions';
 import { armTurboJoin, playSound } from './sounds';
 import { mentionsUser } from './mentions';
 import { pushBadgeNotice } from './badges';
+import { pushFriendGame, setFriendGameOpener, type FriendGameMsg } from './components/FriendGame';
 import { loadProfileItems } from './profileItems';
 import { setTurboStatus, type TurboStatus } from './turbo';
 import { toPlainText as plainText } from './markdown';
 import { applyNotifPref, loadNotifPrefs, shouldNotify, type NotifPref } from './notifPrefs';
-import { notifyMessage, setNotificationOpener, setNotificationRule } from './notify';
+import { notifyFriendJoinedVoice, notifyMessage, setNotificationOpener, setNotificationRule, startNotifications, stopNotifications, type FriendVoiceJoin, type NotificationTarget } from './notify';
 import { errorMessage, readLocal, writeLocal } from './util';
 import { attachVoiceSocket, joinVoice, leaveVoice, resumeVoiceAfterReload, setWatching } from './voice/engine';
 import { useVoice } from './voice/store';
+import { showPane } from './mobile';
 import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 
 const LAST_SERVER_KEY = 'opendiscord.lastServer';
@@ -136,6 +138,7 @@ export async function register(username: string, password: string, displayName: 
 export function logout(opts: { remote?: boolean } = {}) {
   // Encerra a sessão no servidor (A2); sem esperar, para sair na hora mesmo offline.
   if (opts.remote !== false && getToken()) void api('/auth/logout', { method: 'POST' }).catch(() => {});
+  stopNotifications();
   stopIdleWatch();
   leaveVoice();
   disconnectSocket();
@@ -158,6 +161,7 @@ async function startSession(full: SelfUser, token: string) {
   watchIdle(socket);
   attachVoiceSocket(socket);
   installPushToTalk();
+  startNotifications();
   void api<{ admin: boolean }>('/admin/me')
     .then((r) => useApp.setState({ isAdmin: r.admin }))
     .catch(() => {});
@@ -175,6 +179,9 @@ async function startSession(full: SelfUser, token: string) {
   loadDefaultBot();
   const botRequest = consumeBotParam();
   if (botRequest) openModal({ type: 'addBot', ...botRequest });
+  // Modo TV: QR da TV ("/?tv=CÓDIGO") abre a confirmação já com o código.
+  const tvCode = consumeTvParam();
+  if (tvCode) openModal({ type: 'linkTv', code: tvCode });
 
   const invite = consumeInviteParam();
   if (invite) {
@@ -184,6 +191,11 @@ async function startSession(full: SelfUser, token: string) {
     } catch (err) {
       toast(errorMessage(err));
     }
+  }
+  const opened = consumeOpenParam();
+  if (opened) {
+    await openNotificationTarget(opened);
+    return;
   }
   const link = consumeMessageLinkPath();
   if (link) {
@@ -205,6 +217,47 @@ function consumeInviteParam(): string | null {
   url.searchParams.delete(INVITE_PARAM);
   window.history.replaceState(null, '', url.pathname + url.search + url.hash);
   return code;
+}
+
+/** QR code da TV: "/?tv=CÓDIGO". Fica no endereço até a pessoa entrar (se ainda não entrou). */
+function consumeTvParam(): string | null {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get('tv');
+  if (!code) return null;
+  url.searchParams.delete('tv');
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  return code.slice(0, 16);
+}
+
+/** Notificação tocada com o app fechado: "/?abrir=servidor[:canal]" (o service worker monta). */
+const OPEN_PARAM = 'abrir';
+function consumeOpenParam(): NotificationTarget | null {
+  const url = new URL(window.location.href);
+  const raw = url.searchParams.get(OPEN_PARAM);
+  if (!raw) return null;
+  url.searchParams.delete(OPEN_PARAM);
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  const [serverId, channelId] = raw.split(':');
+  return serverId ? { serverId, channelId: channelId || undefined } : null;
+}
+
+/** Abre o que a notificação aponta: a mensagem, o canal (inclusive de voz) ou o servidor. */
+async function openNotificationTarget(t: NotificationTarget) {
+  if (t.channelId && t.messageId) {
+    if (t.serverId === DM_SERVER && !useApp.getState().dms.some((d) => d.id === t.channelId)) await loadDms().catch(() => {});
+    await goToMessage(t.serverId, t.channelId, t.messageId);
+    return;
+  }
+  if (t.serverId === DM_SERVER) {
+    if (t.channelId) openDm(t.channelId);
+    else goHome();
+    return;
+  }
+  if (!useApp.getState().servers.some((x) => x.id === t.serverId)) return;
+  await selectServer(t.serverId);
+  const d = useApp.getState().details[t.serverId];
+  if (t.channelId && d?.channels.some((c) => c.id === t.channelId)) selectChannel(t.serverId, t.channelId);
+  showPane('main');
 }
 
 export const inviteLink = (code: string) => `${window.location.origin}/?${INVITE_PARAM}=${code}`;
@@ -258,6 +311,11 @@ function wireSocket(socket: Socket) {
   });
   socket.on('message:update', (m: Message) => applyMessageUpdate(normalizeMessage(m)));
   socket.on('dm:open', (dm: DirectMessage) => upsertDm(dm));
+  // Amigo entrou numa call de um servidor em comum.
+  socket.on('voice:friend-joined', (e: FriendVoiceJoin) => {
+    if (useVoice.getState().channelId === e.channelId) return;
+    notifyFriendJoinedVoice(e);
+  });
   socket.on('call:ring', ({ channelId, callerId }: { channelId: string; callerId: string }) => {
     const v = useVoice.getState();
     if (v.status !== 'idle' && v.channelId === channelId) return;
@@ -336,6 +394,8 @@ function wireSocket(socket: Socket) {
     if (me) profileCache.delete(me.id);
     pushBadgeNotice(badge, tier);
   });
+  // Um amigo numa chamada abriu um jogo: "Fulano iniciou X" (o servidor já filtrou status e chamada).
+  socket.on('friend:game', (msg: FriendGameMsg) => pushFriendGame(msg));
   // Jogando agora (app desktop + jogo aprovado pelo admin).
   type ActivityMsg = { userId: string; game: string | null; icon?: string | null; color?: string | null; since?: number | null; pausedAt?: number | null };
   const toActivity = (a: ActivityMsg) => ({ name: a.game!, icon: a.icon ?? null, color: a.color ?? null, since: a.since ?? Date.now(), pausedAt: a.pausedAt ?? null });
@@ -524,10 +584,8 @@ export async function loadDetails(serverId: string): Promise<ServerDetails | und
 }
 
 setNotificationRule(shouldNotify);
-setNotificationOpener((serverId, channelId) => {
-  if (serverId === DM_SERVER) return openDm(channelId);
-  void selectServer(serverId).then(() => selectChannel(serverId, channelId));
-});
+setNotificationOpener((target) => void openNotificationTarget(target));
+setFriendGameOpener((serverId) => void selectServer(serverId));
 
 /** Marca no localStorage que a última tela foi o início (amigos). */
 const HOME = '@home';
@@ -797,8 +855,8 @@ export async function regenerateInvite(serverId: string): Promise<string> {
   return (await api<{ code: string }>(`/servers/${serverId}/invite`, { method: 'POST' })).code;
 }
 
-export async function uploadServerIcon(serverId: string, file: File) {
-  const image = await squareImage(file, 256);
+/** `image` já vem recortada (ImageCropper). */
+export async function uploadServerIcon(serverId: string, image: Blob) {
   applyServerUpdate(await api<ServerSummary>(`/servers/${serverId}/icon`, { method: 'PUT', file: image }));
 }
 
@@ -1273,14 +1331,10 @@ export async function updateProfile(displayName: string) {
   applyUserUpdate(await api<User>('/me', { method: 'PATCH', body: { displayName } }));
 }
 
-export async function uploadAvatar(file: File) {
+/** `image` já vem recortada (ImageCropper), menos o GIF. */
+export async function uploadAvatar(image: Blob) {
   // U7: GIF vai como veio para continuar animado (o recorte redondo é feito na exibição).
-  if (file.type === 'image/gif') {
-    if (file.size > 8 * 1024 * 1024) throw new Error('GIF grande demais para foto de perfil (máximo de 8 MB).');
-    applyUserUpdate(await api<User>('/me/avatar', { method: 'PUT', file }));
-    return;
-  }
-  const image = await squareImage(file, 256);
+  if (image.type === 'image/gif' && image.size > 8 * 1024 * 1024) throw new Error('GIF grande demais para foto de perfil (máximo de 8 MB).');
   applyUserUpdate(await api<User>('/me/avatar', { method: 'PUT', file: image }));
 }
 
@@ -1608,6 +1662,8 @@ export interface SessionInfo {
   id: string;
   current: boolean;
   device: string;
+  /** modo TV: uma TV conectada pelo código */
+  tv?: boolean;
   ip: string | null;
   createdAt: number;
   lastSeenAt: number;
@@ -2177,9 +2233,10 @@ export async function renameGroup(channelId: string, name: string) {
   upsertDm(await api<DirectMessage>(`/me/groups/${channelId}`, { method: 'PATCH', body: { name } }));
 }
 
-export async function setGroupIcon(channelId: string, file: File | null) {
-  const dm = file
-    ? await api<DirectMessage>(`/me/groups/${channelId}/icon`, { method: 'PUT', file: await squareImage(file, 256) })
+/** `image` já vem recortada (ImageCropper); `null` tira o ícone. */
+export async function setGroupIcon(channelId: string, image: Blob | null) {
+  const dm = image
+    ? await api<DirectMessage>(`/me/groups/${channelId}/icon`, { method: 'PUT', file: image })
     : await api<DirectMessage>(`/me/groups/${channelId}/icon`, { method: 'DELETE' });
   upsertDm(dm);
 }
@@ -2235,10 +2292,11 @@ export async function saveProfileDetails(patch: { bio?: string; pronouns?: strin
   if (me) profileCache.delete(me.id);
 }
 
-export async function uploadBanner(file: File) {
+/** `image` já vem recortada (ImageCropper), menos o GIF. */
+export async function uploadBanner(image: Blob) {
   // GIF vai como veio para continuar animado (o recorte é feito na exibição, com cover).
-  if (file.type === 'image/gif' && file.size > 8 * 1024 * 1024) throw new Error('GIF grande demais para o banner (máximo de 8 MB).');
-  await api('/me/banner', { method: 'PUT', file: file.type === 'image/gif' ? file : await coverImage(file) });
+  if (image.type === 'image/gif' && image.size > 8 * 1024 * 1024) throw new Error('GIF grande demais para o banner (máximo de 8 MB).');
+  await api('/me/banner', { method: 'PUT', file: image });
   const me = useApp.getState().me;
   if (me) profileCache.delete(me.id);
 }

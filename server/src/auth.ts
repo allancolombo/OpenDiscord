@@ -68,19 +68,30 @@ export async function confirmUserPassword(user: { password_hash: string }, passw
 
 const SESSION_DAYS = 30;
 
-/** Cria a sessão (um aparelho/navegador) e devolve o token dela. */
-export async function createSession(userId: string, req: Request): Promise<string> {
+/** Sessão de TV (modo TV): dura mais, já que ninguém digita senha na TV para entrar de novo. */
+const TV_SESSION_DAYS = 180;
+
+/**
+ * Cria a sessão (um aparelho/navegador) e devolve o token dela. `tv`: a sessão é de uma TV
+ * conectada pelo código (o aparelho é a TV, não quem confirmou pelo celular).
+ */
+export async function createSession(
+  userId: string,
+  req: Request,
+  tv?: { userAgent: string | null; ip: string | null },
+): Promise<string> {
   const id = randomBytes(16).toString('hex');
   const now = Date.now();
   await q.run(
-    'INSERT INTO sessions (id, user_id, created_at, last_seen_at, user_agent, ip) VALUES ($1, $2, $3, $3, $4, $5)',
+    'INSERT INTO sessions (id, user_id, created_at, last_seen_at, user_agent, ip, kind) VALUES ($1, $2, $3, $3, $4, $5, $6)',
     id,
     userId,
     now,
-    (req.headers['user-agent'] ?? '').slice(0, 300) || null,
-    clientIp(req),
+    tv ? tv.userAgent : (req.headers['user-agent'] ?? '').slice(0, 300) || null,
+    tv ? tv.ip : clientIp(req),
+    tv ? 'tv' : 'app',
   );
-  return jwt.sign({ sub: userId, sid: id }, secret(), { expiresIn: `${SESSION_DAYS}d` });
+  return jwt.sign({ sub: userId, sid: id }, secret(), { expiresIn: `${tv ? TV_SESSION_DAYS : SESSION_DAYS}d` });
 }
 
 export function clientIp(req: Request): string | null {
@@ -92,20 +103,27 @@ interface TokenInfo {
   sessionId: string | null;
   /** emitido em (ms) */
   issuedAt: number;
+  /** sessão de TV (modo TV): só assiste às transmissões */
+  tv: boolean;
 }
 
 function decode(token: string): TokenInfo | null {
   try {
     const payload = jwt.verify(token, secret());
     if (typeof payload !== 'object' || typeof payload.sub !== 'string') return null;
-    return { userId: payload.sub, sessionId: typeof payload.sid === 'string' ? payload.sid : null, issuedAt: (payload.iat ?? 0) * 1000 };
+    return {
+      userId: payload.sub,
+      sessionId: typeof payload.sid === 'string' ? payload.sid : null,
+      issuedAt: (payload.iat ?? 0) * 1000,
+      tv: false,
+    };
   } catch {
     return null;
   }
 }
 
 /** Sessões válidas, lembradas por alguns segundos para não ir ao banco em toda requisição. */
-const sessionCache = new Map<string, { userId: string; until: number }>();
+const sessionCache = new Map<string, { userId: string; tv: boolean; until: number }>();
 const lastSeenWrite = new Map<string, number>();
 
 export function forgetSession(sessionId: string) {
@@ -117,15 +135,17 @@ export async function verifyToken(token: string): Promise<TokenInfo | null> {
   const info = decode(token);
   if (!info) return null;
   if (info.sessionId) {
-    const cached = sessionCache.get(info.sessionId);
+    let cached = sessionCache.get(info.sessionId);
     if (!cached || cached.until < Date.now()) {
-      const row = await q.one<{ user_id: string }>('SELECT user_id FROM sessions WHERE id = $1', info.sessionId);
+      const row = await q.one<{ user_id: string; kind: string }>('SELECT user_id, kind FROM sessions WHERE id = $1', info.sessionId);
       if (!row || row.user_id !== info.userId) {
         sessionCache.delete(info.sessionId);
         return null;
       }
-      sessionCache.set(info.sessionId, { userId: row.user_id, until: Date.now() + 30_000 });
+      cached = { userId: row.user_id, tv: row.kind === 'tv', until: Date.now() + 30_000 };
+      sessionCache.set(info.sessionId, cached);
     }
+    info.tv = cached.tv;
     // "Visto por último": no máximo uma escrita a cada 5 minutos por sessão.
     const last = lastSeenWrite.get(info.sessionId) ?? 0;
     if (Date.now() - last > 5 * 60_000) {
@@ -147,7 +167,8 @@ export async function optionalUserId(req: Request): Promise<string | null> {
   if (botToken) return verifyBotToken(botToken);
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   const info = token ? await verifyToken(token) : null;
-  return info && (await getUser(info.userId)) ? info.userId : null;
+  // Sessão de TV não age como a pessoa fora do modo TV.
+  return info && !info.tv && (await getUser(info.userId)) ? info.userId : null;
 }
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
@@ -170,6 +191,25 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   const info = token ? await verifyToken(token) : null;
   if (!info || !(await getUser(info.userId))) {
     next(new HttpError(401, 'Sessão inválida ou expirada'));
+    return;
+  }
+  // Modo TV: o token da TV só serve para as rotas da TV (requireTvAuth).
+  if (info.tv) {
+    next(new HttpError(403, 'Esta sessão é de uma TV: ela só assiste às transmissões.'));
+    return;
+  }
+  req.userId = info.userId;
+  req.sessionId = info.sessionId;
+  next();
+}
+
+/** Rotas do modo TV: só aceitam o token de uma TV conectada. */
+export async function requireTvAuth(req: Request, _res: Response, next: NextFunction) {
+  const header = req.headers.authorization ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const info = token ? await verifyToken(token) : null;
+  if (!info?.tv || !info.sessionId || !(await getUser(info.userId))) {
+    next(new HttpError(401, 'Esta TV foi desconectada.'));
     return;
   }
   req.userId = info.userId;

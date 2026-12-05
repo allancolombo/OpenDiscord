@@ -52,6 +52,8 @@ export type ModalState =
   /** Atividades: jogos do servidor (ou só os de fábrica, numa conversa privada) para abrir na chamada */
   | { type: 'activities'; serverId: string; channelId: string | null }
   | { type: 'customStatus' }
+  /** Modo TV: conectar uma TV pelo código (com o código do QR já preenchido) */
+  | { type: 'linkTv'; code?: string }
   /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
   | { type: 'group'; channelId?: string; preselect?: string[] }
   | { type: 'folder'; folderId: string }

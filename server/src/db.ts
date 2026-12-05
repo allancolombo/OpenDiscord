@@ -108,6 +108,14 @@ export async function waitForDatabase() {
   }
 }
 
+/**
+ * Em dezembro de 2026 master e desenv numeraram migrações iguais: no master 56 e 57 eram atividades
+ * por link e Lorito; na desenv, 56 a 61 eram conector do Claude, Turbo e insígnias (hoje 58 a 63).
+ * Nessa faixa a versão só conta como feita se o nome gravado bate; senão a migração roda (todas
+ * dessa faixa podem rodar de novo sem erro) e o nome é corrigido. Fora dela, basta a versão.
+ */
+const NAME_CHECKED = (version: number) => version >= 56 && version <= 63;
+
 /** Aplica as migrações pendentes. O advisory lock evita corrida entre duas instâncias. */
 export async function migrate() {
   const client = await pool.connect();
@@ -116,21 +124,26 @@ export async function migrate() {
     await client.query(
       'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at BIGINT NOT NULL)',
     );
-    const done = new Set(
-      (await client.query<{ version: number }>('SELECT version FROM schema_migrations')).rows.map((r) => r.version),
+    const done = new Map(
+      (await client.query<{ version: number; name: string }>('SELECT version, name FROM schema_migrations')).rows.map((r) => [r.version, r.name]),
     );
     for (const m of MIGRATIONS) {
-      if (done.has(m.version)) continue;
+      const ran = done.get(m.version);
+      if (ran !== undefined && (ran === m.name || !NAME_CHECKED(m.version))) continue;
       await client.query('BEGIN');
       try {
         await client.query(m.sql);
-        await client.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)', [
-          m.version,
-          m.name,
-          Date.now(),
-        ]);
+        await client.query(
+          `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)
+           ON CONFLICT (version) DO UPDATE SET name = EXCLUDED.name, applied_at = EXCLUDED.applied_at`,
+          [m.version, m.name, Date.now()],
+        );
         await client.query('COMMIT');
-        console.log(`[db] migração ${m.version} aplicada: ${m.name}`);
+        console.log(
+          ran === undefined
+            ? `[db] migração ${m.version} aplicada: ${m.name}`
+            : `[db] migração ${m.version} aplicada: ${m.name} (no lugar de "${ran}", da numeração antiga)`,
+        );
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
         throw err;

@@ -223,3 +223,85 @@ Claude e o script parando quando o token é revogado. Demora até 1 minuto e mei
 lista de superadmins ser relida. Não usa o Claude Code de verdade: para isso, gere um token em
 Configurações > Admin > Claude, rode o script e faça um pedido.
 Pare o servidor e o contêiner ao terminar.
+
+## Painel geral do superadmin (Início › Comunidades › Admin)
+
+Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`, servidor local.
+
+```powershell
+docker run --detach --name opendiscord-adminstats-test -e POSTGRES_USER=opendiscord -e POSTGRES_PASSWORD=opendiscord -e POSTGRES_DB=opendiscord_adminstats_test -p 127.0.0.1:55450:5432 postgres:17
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55450/opendiscord_adminstats_test'
+$env:UPLOADS_DIR = 'data/adminstats-test-uploads'
+node --import tsx server/src/index.ts --port=3312
+```
+
+Em outro terminal:
+
+```powershell
+$env:DATABASE_URL = 'postgres://opendiscord:opendiscord@127.0.0.1:55450/opendiscord_adminstats_test'
+$env:ADMIN_STATS_BASE_URL = 'http://127.0.0.1:3312'
+node tests/api-painel-admin.mjs
+```
+
+O teste confere que só superadmin vê `/api/admin/stats` (e a recusa de período inválido), os números de um
+período gravado à mão (tempo de uso e em chamada, pessoas ativas, jogos cortados no começo do período, pico,
+mensagens, contas sem bots), a comparação com o período anterior, o gráfico por hora, o mapa de horários no fuso
+pedido, o ranking de servidores (membros sem superadmin e sem o Lorito), quem mais usa e os jogos. Também confere
+que o online de um servidor não conta o superadmin fora de chamada nem o Lorito e que o tempo de uso entra em
+`user_usage` na hora cheia (sem bots). Demora até uns 2 minutos, porque espera a lista de superadmins ser relida
+e a gravação do minuto. Pare o servidor e o contêiner ao terminar.
+
+## Amigo iniciou um jogo (pop-up estilo Steam)
+
+`tests/api-amigo-jogando.mjs` confere o evento `friend:game`. Use um banco isolado terminado em `_test` e um
+servidor local na porta 3313:
+
+```powershell
+docker run -d --rm --name od-amigojogo-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=opendiscord_amigojogo_test -p 127.0.0.1:55433:5432 postgres:17-alpine
+$env:DATABASE_URL = 'postgres://postgres:test@127.0.0.1:55433/opendiscord_amigojogo_test'
+$env:LORITO = 'off'
+node --import tsx server/src/index.ts --port=3313
+```
+
+Em outro terminal:
+
+```powershell
+$env:DATABASE_URL = 'postgres://postgres:test@127.0.0.1:55433/opendiscord_amigojogo_test'
+$env:FRIEND_GAME_BASE_URL = 'http://127.0.0.1:3313'
+node tests/api-amigo-jogando.mjs
+```
+
+O teste confere que abrir o jogo fora da chamada (e entrar na chamada com ele já aberto) não avisa ninguém; que,
+já na chamada, abrir ou trocar de jogo avisa só os amigos conectados (não quem só divide o servidor, nem quem
+jogou); que a amiga do mesmo servidor recebe servidor e canal, e só o servidor quando não vê o canal; que o amigo
+sem servidor em comum recebe só o jogo; que reabrir o mesmo jogo logo em seguida não repete; que jogo pendente,
+não perturbe e invisível não avisam, e ausente avisa; e que fora da chamada não avisa mais. Pare o servidor e o
+contêiner ao terminar.
+
+## Modo TV
+
+`tests/api-modo-tv.mjs` confere o pareamento da TV e o que ela pode fazer. Use um banco isolado terminado em `_test` e
+um servidor local na porta 3314:
+
+```powershell
+docker run -d --rm --name od-tv-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=opendiscord_tv_test -p 127.0.0.1:55434:5432 postgres:17-alpine
+$env:DATABASE_URL = 'postgres://postgres:test@127.0.0.1:55434/opendiscord_tv_test'
+$env:LORITO = 'off'
+node --import tsx server/src/index.ts --port=3314
+```
+
+Em outro terminal:
+
+```powershell
+$env:DATABASE_URL = 'postgres://postgres:test@127.0.0.1:55434/opendiscord_tv_test'
+$env:TV_BASE_URL = 'http://127.0.0.1:3314'
+node tests/api-modo-tv.mjs
+```
+
+O teste confere o código (legível, digitado com traço e minúsculas, inexistente, sem login, confirmado duas vezes), que
+o token sai uma vez só e só depois da confirmação; que o token da TV é recusado pela API do app e pela confirmação de
+outra TV, e que a TV aparece nos aparelhos da conta; que a TV não entra em chamada; que a live aparece sozinha só para
+quem vê o canal (não para quem está fora do servidor nem para quem não vê o canal), com servidor, canal e "amigo"; que
+assistir avisa quem transmite, entra na contagem e nos estados da chamada; que a sinalização passa só entre a TV e
+quem ela assiste; que o fim da live avisa os dois lados e esvazia a lista; e que **Desconectar TV** derruba a conexão,
+some dos aparelhos e não mexe no app. Pare o servidor e o contêiner ao terminar.

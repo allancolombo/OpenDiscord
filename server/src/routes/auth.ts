@@ -13,6 +13,7 @@ import { broadcastUserUpdate, removeMember } from '../membership.js';
 import { removeFromGroup } from './dms.js';
 import { deleteMedia } from '../media.js';
 import { deleteApplicationsOf } from '../applications.js';
+import { describeTv } from './tv.js';
 
 export const authRouter = Router();
 
@@ -123,15 +124,16 @@ function describeDevice(ua: string | null): string {
 }
 
 authRouter.get('/sessions', requireAuth, async (req, res) => {
-  const rows = await q.all<{ id: string; created_at: string; last_seen_at: string; user_agent: string | null; ip: string | null }>(
-    'SELECT id, created_at, last_seen_at, user_agent, ip FROM sessions WHERE user_id = $1 ORDER BY last_seen_at DESC',
+  const rows = await q.all<{ id: string; created_at: string; last_seen_at: string; user_agent: string | null; ip: string | null; kind: string }>(
+    'SELECT id, created_at, last_seen_at, user_agent, ip, kind FROM sessions WHERE user_id = $1 ORDER BY last_seen_at DESC',
     currentUserId(req),
   );
   res.json(
     rows.map((r) => ({
       id: r.id,
       current: r.id === req.sessionId,
-      device: describeDevice(r.user_agent),
+      device: r.kind === 'tv' ? `TV · ${describeTv(r.user_agent)}` : describeDevice(r.user_agent),
+      tv: r.kind === 'tv',
       ip: r.ip,
       createdAt: Number(r.created_at),
       lastSeenAt: Number(r.last_seen_at),

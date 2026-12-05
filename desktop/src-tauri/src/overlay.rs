@@ -16,7 +16,7 @@ use std::{
     borrow::Cow,
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering},
         Mutex,
     },
     time::Duration,
@@ -385,14 +385,233 @@ fn page() -> String {
     PAGE.replace("__MAX__", &MAX_ROWS.to_string()).replace("__LOGO__", &logo)
 }
 
-/// Página da bolinha (registrada no Builder com `register_uri_scheme_protocol`).
+/// Página da bolinha e, em /toast, a dos avisos (registrada no Builder com `register_uri_scheme_protocol`).
 pub fn serve<R: Runtime>(_ctx: UriSchemeContext<'_, R>, request: http::Request<Vec<u8>>) -> http::Response<Cow<'static, [u8]>> {
-    let _ = request;
+    let body = if request.uri().path().starts_with("/toast") { toast_page() } else { page() };
     http::Response::builder()
         .header("Content-Type", "text/html; charset=utf-8")
         .header("Cache-Control", "no-store")
-        .body(Cow::Owned(page().into_bytes()))
+        .body(Cow::Owned(body.into_bytes()))
         .expect("resposta da bolinha")
+}
+
+// --- Aviso "Fulano iniciou tal jogo" por cima do jogo --------------------------------------------
+
+/// Janela dos avisos: fixa, transparente e sem mouse, como a da bolinha. Fica no canto de baixo à
+/// direita do monitor do jogo (como os avisos da Steam), com espaço para `TOAST_MAX` empilhados.
+pub const TOAST_LABEL: &str = "overlay-toast";
+const TOAST_MAX: usize = 3;
+const TOAST_WIDTH: u32 = 348;
+const TOAST_HEIGHT: u32 = TOAST_MAX as u32 * 78 + 2 * MARGIN;
+/// Quanto tempo cada aviso fica na tela.
+const TOAST_MS: u64 = 8000;
+
+/// Um aviso, como a página do servidor manda (overlay_toast). Fotos e ícones já vêm como miniatura
+/// (data:), porque o servidor só serve imagens para a própria página.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Toast {
+    /// Gerado aqui: cada aviso novo entra com animação.
+    #[serde(default)]
+    pub key: u64,
+    /// Quem (id): um aviso por pessoa, o novo substitui o anterior.
+    #[serde(default)]
+    pub who: String,
+    pub name: String,
+    pub game: String,
+    /// "Em Geral · Servidor X" (nada: sem servidor em comum).
+    #[serde(default)]
+    pub place: Option<String>,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    /// Cor do perfil (fundo das iniciais sem foto).
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub game_icon: Option<String>,
+    #[serde(default)]
+    pub game_color: Option<String>,
+}
+
+static TOASTS: Mutex<Vec<Toast>> = Mutex::new(Vec::new());
+static TOAST_SEQ: AtomicU64 = AtomicU64::new(1);
+/// Monitor do jogo em tela cheia enquanto o ícone está nele (None = nenhum jogo na frente).
+static SCREEN: Mutex<Option<RECT>> = Mutex::new(None);
+/// As duas janelas (o HWND não é Send; o número dele é).
+static BUBBLE_HWND: AtomicIsize = AtomicIsize::new(0);
+static TOAST_HWND: AtomicIsize = AtomicIsize::new(0);
+static TOAST_SHOWN: AtomicBool = AtomicBool::new(false);
+
+fn clip(text: &str, max: usize) -> String {
+    text.trim().chars().take(max).collect()
+}
+
+/// Corta textos longos e descarta imagens grandes ou que não sejam data:image.
+fn clean(t: Toast) -> Toast {
+    let image = |u: Option<String>| u.filter(|u| u.len() <= 200_000 && u.starts_with("data:image/"));
+    let color = |c: Option<String>| c.filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit()));
+    Toast {
+        key: 0,
+        who: clip(&t.who, 64),
+        name: clip(&t.name, 64),
+        game: clip(&t.game, 120),
+        place: t.place.map(|p| clip(&p, 160)).filter(|p| !p.is_empty()),
+        avatar: image(t.avatar),
+        color: color(t.color),
+        game_icon: image(t.game_icon),
+        game_color: color(t.game_color),
+    }
+}
+
+/// A página do servidor: um amigo numa chamada abriu um jogo. Só aparece com um jogo em tela cheia
+/// na frente e o ícone flutuante ligado. Devolve se mostrou (senão a página avisa do jeito dela).
+#[tauri::command]
+pub fn overlay_toast<R: Runtime>(app: AppHandle<R>, toast: Toast) -> bool {
+    let toast = clean(toast);
+    if toast.name.is_empty() || toast.game.is_empty() || app.get_webview_window(TOAST_LABEL).is_none() {
+        return false;
+    }
+    if SCREEN.lock().map(|s| s.is_none()).unwrap_or(true) {
+        return false;
+    }
+    let key = TOAST_SEQ.fetch_add(1, Ordering::Relaxed);
+    {
+        let mut list = TOASTS.lock().unwrap_or_else(|e| e.into_inner());
+        if !toast.who.is_empty() {
+            list.retain(|t| t.who != toast.who);
+        }
+        list.push(Toast { key, ..toast });
+        let extra = list.len().saturating_sub(TOAST_MAX);
+        list.drain(..extra);
+    }
+    render_toasts(&app);
+    place_toasts();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(TOAST_MS));
+        TOASTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|t| t.key != key);
+        render_toasts(&app);
+        // Deixa a saída animar antes de esconder a janela (se não chegou outro aviso).
+        std::thread::sleep(Duration::from_millis(350));
+        place_toasts();
+    });
+    true
+}
+
+/// Manda os avisos atuais para a página (ela anima a entrada dos novos e a saída dos que sumiram).
+fn render_toasts<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window(TOAST_LABEL) else { return };
+    let list = TOASTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
+    let _ = window.eval(format!("window.render&&window.render({json})"));
+}
+
+/// Mostra a janela dos avisos no monitor do jogo, ou esconde (sem aviso ou sem jogo na frente).
+fn place_toasts() {
+    let raw = TOAST_HWND.load(Ordering::Relaxed);
+    if raw == 0 {
+        return;
+    }
+    let hwnd = HWND(raw as *mut _);
+    let screen = *SCREEN.lock().unwrap_or_else(|e| e.into_inner());
+    let any = !TOASTS.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+    match screen.filter(|_| any) {
+        Some(monitor) => {
+            ensure_passive(hwnd);
+            unsafe {
+                let mut rect = RECT::default();
+                let _ = GetWindowRect(hwnd, &mut rect);
+                let (x, y) = toast_place(&monitor, rect.right - rect.left, rect.bottom - rect.top, bubble_lift());
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
+            }
+            TOAST_SHOWN.store(true, Ordering::Relaxed);
+        }
+        None => {
+            if TOAST_SHOWN.swap(false, Ordering::Relaxed) {
+                hide(hwnd);
+            }
+        }
+    }
+}
+
+/// Com o ícone (ou a lista da chamada) no canto de baixo à direita, os avisos ficam logo acima dele.
+fn bubble_lift() -> i32 {
+    let raw = BUBBLE_HWND.load(Ordering::Relaxed);
+    if raw == 0 || Position::load() != Position::BottomRight {
+        return 0;
+    }
+    let mut rect = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(HWND(raw as *mut _), &mut rect);
+    }
+    rect.bottom - rect.top
+}
+
+/// Canto de baixo à direita do monitor, subindo `lift` pixels (a altura do ícone, se estiver lá).
+fn toast_place(monitor: &RECT, width: i32, height: i32, lift: i32) -> (i32, i32) {
+    (monitor.right - width - EDGE, monitor.bottom - height - EDGE - lift.max(0))
+}
+
+/// Foto + ícone do jogo, "Fulano iniciou", nome do jogo e onde está. Mesmo visual do aviso no app.
+const TOAST_PAGE: &str = r##"<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Concord</title><style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;pointer-events:none;
+  font:13px/1.3 "Segoe UI",system-ui,sans-serif}
+#list{position:absolute;inset:4px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:8px}
+.t{--c:#5865f2;position:relative;box-sizing:border-box;width:340px;height:70px;display:flex;align-items:center;gap:12px;
+  padding:0 14px 0 16px;border-radius:12px;overflow:hidden;color:#eef1f7;
+  background:linear-gradient(135deg,rgba(35,43,59,.97),rgba(22,27,37,.97));
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),0 6px 18px rgba(0,0,0,.45);animation:in .35s cubic-bezier(.2,1.3,.4,1)}
+.t::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--c)}
+.t::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--c);opacity:.55;
+  transform-origin:left;animation:time __MS__ms linear forwards}
+.t.out{opacity:0;transform:translateX(24px);transition:opacity .3s,transform .3s}
+.a{position:relative;flex:none;width:44px;height:44px}
+.av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#5865f2 center/cover;
+  color:#fff;font-size:15px;font-weight:700}
+.g{position:absolute;right:-5px;bottom:-5px;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;
+  background:#5865f2 center/cover;color:#fff;box-shadow:0 0 0 2px #1b2130}
+.g svg{width:13px;height:13px}
+.tx{min-width:0;display:flex;flex-direction:column;gap:1px}
+.l{color:#b5bac1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l b{color:#fff;font-weight:700}
+.gn{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p{font-size:12px;color:#b5bac1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes in{from{opacity:0;transform:translateX(24px)}}
+@keyframes time{to{transform:scaleX(0)}}
+</style></head>
+<body oncontextmenu="return false"><div id="list"></div>
+<script>
+const PAD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.3 5H6.7a4 4 0 0 0-4 3.6l-.7 6.6A2.6 2.6 0 0 0 6.5 17l1.8-2h7.4l1.8 2a2.6 2.6 0 0 0 4.5-1.8l-.7-6.6A4 4 0 0 0 17.3 5z"/></svg>';
+const COLOR=/^#[0-9a-fA-F]{6}$/;
+function img(u){return u&&/^data:image\//.test(u)?'url("'+u.split('"').join('')+'")':''}
+function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?'}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function card(t){
+  const d=el('div','t');if(COLOR.test(t.gameColor||''))d.style.setProperty('--c',t.gameColor);
+  const a=el('span','a'),av=el('span','av');
+  if(img(t.avatar))av.style.backgroundImage=img(t.avatar);else av.textContent=initials(t.name);
+  if(COLOR.test(t.color||''))av.style.backgroundColor=t.color;
+  const g=el('span','g');
+  if(COLOR.test(t.gameColor||''))g.style.backgroundColor=t.gameColor;
+  if(img(t.gameIcon))g.style.backgroundImage=img(t.gameIcon);else g.innerHTML=PAD;
+  a.append(av,g);
+  const tx=el('span','tx'),l=el('span','l');l.append(el('b',null,t.name),' iniciou');
+  tx.append(l,el('span','gn',t.game));
+  if(t.place)tx.append(el('span','p',t.place));
+  d.append(a,tx);
+  return d;
+}
+const shown=new Map();
+window.render=function(list){
+  const keep=new Set(list.map(t=>t.key));
+  for(const [k,e] of shown)if(!keep.has(k)){shown.delete(k);e.classList.add('out');setTimeout(()=>e.remove(),320)}
+  const box=document.getElementById('list');
+  for(const t of list)if(!shown.has(t.key)){const e=card(t);shown.set(t.key,e);box.append(e)}
+};
+</script></body></html>"##;
+
+fn toast_page() -> String {
+    TOAST_PAGE.replace("__MS__", &TOAST_MS.to_string())
 }
 
 fn setting_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -527,12 +746,59 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
         }
     }));
     let side = window_side(SIZE.load(Ordering::Relaxed));
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::CustomProtocol(Url::parse(&format!("{SCHEME}://localhost/")).expect("url da bolinha")))
-        .title("Concord: ícone flutuante")
-        // Sem o mínimo/máximo o Windows alarga a janela para 136 px (largura mínima de janela).
-        .inner_size(side, side)
-        .min_inner_size(side, side)
-        .max_inner_size(side, side)
+    let window = passive_window(app, LABEL, "/", "Concord: ícone flutuante", side, side, browser_args)
+        // Recarregou a página (ou acabou de abrir): manda quem está na chamada.
+        .on_page_load(|window, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                push(window.app_handle());
+            }
+        })
+        .build()?;
+    let hwnd = make_passive(&window)?;
+    BUBBLE_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+
+    // Avisos por cima do jogo ("Fulano iniciou tal jogo"). Sem eles, o ícone continua funcionando.
+    let toast = passive_window(app, TOAST_LABEL, "/toast", "Concord: avisos", f64::from(TOAST_WIDTH), f64::from(TOAST_HEIGHT), browser_args)
+        .on_page_load(|window, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                render_toasts(window.app_handle());
+            }
+        })
+        .build()
+        .and_then(|w| make_passive(&w));
+    match toast {
+        Ok(toast) => TOAST_HWND.store(toast.0 as isize, Ordering::Relaxed),
+        Err(err) => eprintln!("avisos por cima do jogo desativados: {err}"),
+    }
+    #[cfg(debug_assertions)]
+    demo_toasts(app);
+
+    // O HWND não é Send; o número dele é.
+    let raw = hwnd.0 as isize;
+    std::thread::Builder::new()
+        .name("concord-overlay".into())
+        .spawn(move || watch(HWND(raw as *mut _)))
+        .map(|_| ())
+        .map_err(tauri::Error::Io)
+}
+
+/// Janela "de enfeite" por cima do jogo: sem borda, transparente, sempre no topo, fora da barra de
+/// tarefas, nunca com foco e escondida até ter jogo. Mínimo e máximo iguais ao tamanho: sem eles o
+/// Windows alarga a janela para 136 px (largura mínima de janela).
+fn passive_window<'a, R: Runtime>(
+    app: &'a AppHandle<R>,
+    label: &str,
+    path: &str,
+    title: &str,
+    width: f64,
+    height: f64,
+    browser_args: &str,
+) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::CustomProtocol(Url::parse(&format!("{SCHEME}://localhost{path}")).expect("url do overlay")))
+        .title(title)
+        .inner_size(width, height)
+        .min_inner_size(width, height)
+        .max_inner_size(width, height)
         .resizable(false)
         .decorations(false)
         .transparent(true)
@@ -544,18 +810,14 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
         .visible(false)
         // Todas as janelas usam o mesmo WebView2: os argumentos precisam ser iguais aos da principal.
         .additional_browser_args(browser_args)
-        // Recarregou a página (ou acabou de abrir): manda quem está na chamada.
-        .on_page_load(|window, payload| {
-            if payload.event() == PageLoadEvent::Finished {
-                push(window.app_handle());
-            }
-        })
-        // A página não tem links; qualquer outra navegação fica bloqueada.
+        // As páginas não têm links; qualquer outra navegação fica bloqueada.
         .on_navigation(|url| {
             url.scheme() == SCHEME || url.host_str().is_some_and(|h| h == format!("{SCHEME}.localhost"))
         })
-        .build()?;
+}
 
+/// Cliques passam direto para o jogo e a janela nunca fica ativa. Devolve o HWND.
+fn make_passive<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<HWND> {
     // Cliques passam direto para o jogo (WS_EX_TRANSPARENT | WS_EX_LAYERED). Pelo Tauri, para ele
     // não tirar esses estilos quando mexer na janela.
     window.set_ignore_cursor_events(true)?;
@@ -573,14 +835,32 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
     });
     let hwnd = window.hwnd()?;
     ensure_passive(hwnd);
+    Ok(hwnd)
+}
 
-    // O HWND não é Send; o número dele é.
-    let raw = hwnd.0 as isize;
-    std::thread::Builder::new()
-        .name("concord-overlay".into())
-        .spawn(move || watch(HWND(raw as *mut _)))
-        .map(|_| ())
-        .map_err(tauri::Error::Io)
+/// Só no build de desenvolvimento, com CONCORD_OVERLAY_DEMO=1: um aviso de exemplo a cada 15 s.
+#[cfg(debug_assertions)]
+fn demo_toasts<R: Runtime>(app: &AppHandle<R>) {
+    if std::env::var_os("CONCORD_OVERLAY_DEMO").is_none() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(5));
+        overlay_toast(
+            app.clone(),
+            Toast {
+                who: "demo".into(),
+                name: "João".into(),
+                game: "Counter-Strike 2".into(),
+                place: Some("Em Geral · Servidor da Galera".into()),
+                color: Some("#e76624".into()),
+                game_color: Some("#e76624".into()),
+                ..Default::default()
+            },
+        );
+        std::thread::sleep(Duration::from_secs(10));
+    });
 }
 
 /// Estilos que deixam a janela só "de enfeite": nunca ativa (não tira o foco do jogo), fica fora do
@@ -629,13 +909,16 @@ fn watch(bubble: HWND) {
             }
         }
         let game = if demo { monitor_of(unsafe { GetDesktopWindow() }) } else { found.filter(|f| f.fullscreen && enabled()).map(|f| f.monitor) };
-        match game {
+        let screen = match game {
             Some(monitor) => {
                 // Só depois de ~3 s no jogo (não pisca ao trocar de janela).
                 streak = streak.saturating_add(1);
                 if streak >= 2 {
                     show(bubble, &monitor);
                     shown = true;
+                    Some(monitor)
+                } else {
+                    None
                 }
             }
             None => {
@@ -644,8 +927,12 @@ fn watch(bubble: HWND) {
                     hide(bubble);
                     shown = false;
                 }
+                None
             }
-        }
+        };
+        // Os avisos aparecem só onde o ícone aparece (e acompanham o jogo, ou somem com ele).
+        *SCREEN.lock().unwrap_or_else(|e| e.into_inner()) = screen;
+        place_toasts();
     }
 }
 
@@ -1020,6 +1307,40 @@ mod tests {
     }
 
     #[test]
+    fn avisos_no_canto_de_baixo_a_direita() {
+        let m = rect(1920, 0, 3840, 1080);
+        // janela de 356 × 242: encostada no canto, com a folga da borda
+        assert_eq!(toast_place(&m, 356, 242, 0), (3472, 826));
+        // ícone de 56 px no mesmo canto: os avisos sobem a altura dele
+        assert_eq!(toast_place(&m, 356, 242, 56), (3472, 770));
+    }
+
+    #[test]
+    fn aviso_limpo() {
+        let t = clean(Toast {
+            key: 99,
+            who: "u1".into(),
+            name: format!("  {}  ", "a".repeat(100)),
+            game: "Jogo".into(),
+            place: Some("   ".into()),
+            avatar: Some("https://exemplo.com/foto.png".into()),
+            color: Some("#E76624".into()),
+            game_icon: Some("data:image/png;base64,AAAA".into()),
+            game_color: Some("vermelho".into()),
+        });
+        assert_eq!(t.key, 0, "a chave é gerada aqui");
+        assert_eq!(t.name.chars().count(), 64);
+        assert_eq!(t.place, None, "lugar vazio vira nada");
+        assert_eq!(t.avatar, None, "só miniatura data:image");
+        assert_eq!(t.color.as_deref(), Some("#E76624"));
+        assert_eq!(t.game_icon.as_deref(), Some("data:image/png;base64,AAAA"));
+        assert_eq!(t.game_color, None, "cor inválida some");
+        let json = r##"{"who":"u2","name":"Bia","game":"Valorant","place":"No servidor X","gameIcon":null,"gameColor":"#10b4af"}"##;
+        let t: Toast = serde_json::from_str(json).expect("lê o que a página manda");
+        assert_eq!((t.game_color.as_deref(), t.place.as_deref()), (Some("#10b4af"), Some("No servidor X")));
+    }
+
+    #[test]
     fn posicao_vai_e_volta_da_pagina() {
         let json = r#"{"enabled":true,"size":36,"position":"bottom-left"}"#;
         let s: Settings = serde_json::from_str(json).expect("lê");
@@ -1036,6 +1357,6 @@ mod tests {
         let raw: isize = std::env::var("CONCORD_TEST_HWND").expect("CONCORD_TEST_HWND").parse().expect("número");
         let expect_game = std::env::var("CONCORD_TEST_EXPECT").as_deref() == Ok("game");
         let found = game_monitor(HWND(raw as *mut _));
-        assert_eq!(found.is_some(), expect_game, "monitor encontrado: {:?}", found.map(|m| (m.left, m.top, m.right, m.bottom)));
+        assert_eq!(found.is_some(), expect_game, "monitor encontrado: {:?}", found.map(|(m, _)| (m.left, m.top, m.right, m.bottom)));
     }
 }

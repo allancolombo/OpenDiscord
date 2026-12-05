@@ -194,6 +194,10 @@ export interface VoiceParticipant {
   activity?: string | null;
   /** lives (socketId de quem transmite) que a pessoa está assistindo agora */
   watching?: string[];
+  /** desde quando está transmitindo a tela */
+  screenSince?: number;
+  /** modo TV: contas que assistem a esta live por uma TV (fora da chamada) */
+  tvWatchers?: string[];
 }
 
 export interface ServerDetails {

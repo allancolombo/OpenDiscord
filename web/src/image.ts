@@ -1,34 +1,56 @@
-/**
- * Recorta o centro da imagem num quadrado e reduz para `size` px, já no navegador.
- * Assim o upload fica pequeno (dezenas de KB) e o servidor não precisa processar nada.
- */
-export async function squareImage(file: File, size = 256): Promise<Blob> {
+/** Retângulo, em pixels da imagem original, que vai para o resultado. */
+export interface CropRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Confere tipo e tamanho antes de abrir a imagem. */
+export function checkImageFile(file: File) {
   if (!file.type.startsWith('image/')) throw new Error('Escolha um arquivo de imagem (PNG, JPG, WEBP ou GIF).');
   if (file.size > 20 * 1024 * 1024) throw new Error('Imagem grande demais (máximo de 20 MB).');
+}
 
-  let bitmap: ImageBitmap;
+/** Abre a imagem já virada como a foto foi tirada (orientação do EXIF). GIF vira o primeiro quadro. */
+export async function openImage(file: File): Promise<ImageBitmap> {
+  checkImageFile(file);
   try {
-    bitmap = await createImageBitmap(file);
+    return await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch {
     throw new Error('Não foi possível abrir esta imagem.');
   }
-  const side = Math.min(bitmap.width, bitmap.height);
+}
+
+/**
+ * Desenha o pedaço `rect` da imagem num quadro `w`×`h` e devolve o arquivo pronto para enviar.
+ * Assim o upload fica pequeno (dezenas de KB) e o servidor não precisa processar nada.
+ */
+export async function renderCrop(image: CanvasImageSource, rect: CropRect, w: number, h: number, quality = 0.9): Promise<Blob> {
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
-  bitmap.close();
-
-  const toBlob = (type: string, quality?: number) =>
-    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+  ctx.drawImage(image, rect.x, rect.y, rect.w, rect.h, 0, 0, w, h);
+  const toBlob = (type: string, q?: number) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, q));
   // WEBP é bem menor; navegadores sem suporte devolvem PNG no lugar.
-  const webp = await toBlob('image/webp', 0.9);
+  const webp = await toBlob('image/webp', quality);
   if (webp?.type === 'image/webp') return webp;
   const png = await toBlob('image/png');
   if (!png) throw new Error('Não foi possível processar a imagem.');
   return png;
+}
+
+/** Recorta o centro da imagem num quadrado de `size` px, sem perguntar nada (emojis). */
+export async function squareImage(file: File, size = 256): Promise<Blob> {
+  const bitmap = await openImage(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  try {
+    return await renderCrop(bitmap, { x: (bitmap.width - side) / 2, y: (bitmap.height - side) / 2, w: side, h: side }, size, size);
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** Abre o seletor de arquivos do sistema e devolve a imagem escolhida. */
@@ -41,32 +63,4 @@ export function pickImageFile(): Promise<File | null> {
     input.oncancel = () => resolve(null);
     input.click();
   });
-}
-
-/** Recorta no formato `w`×`h` (banner do perfil, U3), cobrindo a área toda. */
-export async function coverImage(file: File, w = 680, h = 240): Promise<Blob> {
-  if (!file.type.startsWith('image/')) throw new Error('Escolha um arquivo de imagem (PNG, JPG, WEBP ou GIF).');
-  if (file.size > 20 * 1024 * 1024) throw new Error('Imagem grande demais (máximo de 20 MB).');
-  let bitmap: ImageBitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-  } catch {
-    throw new Error('Não foi possível abrir esta imagem.');
-  }
-  const scale = Math.max(w / bitmap.width, h / bitmap.height);
-  const sw = w / scale;
-  const sh = h / scale;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bitmap, (bitmap.width - sw) / 2, (bitmap.height - sh) / 2, sw, sh, 0, 0, w, h);
-  bitmap.close();
-  const toBlob = (type: string, quality?: number) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
-  const webp = await toBlob('image/webp', 0.88);
-  if (webp?.type === 'image/webp') return webp;
-  const png = await toBlob('image/png');
-  if (!png) throw new Error('Não foi possível processar a imagem.');
-  return png;
 }

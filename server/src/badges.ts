@@ -342,22 +342,35 @@ export function announce(userId: string, list: { id: BadgeId; tier: number }[]) 
 
 // --- Laço de fundo ---------------------------------------------------------------
 
-/** Grava o tempo online/em chamada que está em memória. */
+/**
+ * Grava o tempo online/em chamada que está em memória: no total de sempre (user_stats, insígnias)
+ * e na hora cheia de agora (user_usage, painel geral do superadmin; sem bots). Um comando só, para
+ * as duas tabelas nunca ficarem diferentes se der erro no meio.
+ */
 export async function flushTimes() {
   const times = rt.takeUnsavedTimes();
   if (times.size === 0) return;
   try {
     const ids = [...times.keys()];
     await q.run(
-      `INSERT INTO user_stats (user_id, online_ms, voice_ms)
-       SELECT u.id, t.online_ms, t.voice_ms
-         FROM UNNEST($1::text[], $2::bigint[], $3::bigint[]) AS t(user_id, online_ms, voice_ms)
-         JOIN users u ON u.id = t.user_id
-       ON CONFLICT (user_id) DO UPDATE SET online_ms = user_stats.online_ms + EXCLUDED.online_ms,
-         voice_ms = user_stats.voice_ms + EXCLUDED.voice_ms`,
+      `WITH t AS (
+         SELECT u.id AS user_id, u.is_bot, t.online_ms, t.voice_ms
+           FROM UNNEST($1::text[], $2::bigint[], $3::bigint[]) AS t(user_id, online_ms, voice_ms)
+           JOIN users u ON u.id = t.user_id
+       ), total AS (
+         INSERT INTO user_stats (user_id, online_ms, voice_ms)
+         SELECT user_id, online_ms, voice_ms FROM t
+         ON CONFLICT (user_id) DO UPDATE SET online_ms = user_stats.online_ms + EXCLUDED.online_ms,
+           voice_ms = user_stats.voice_ms + EXCLUDED.voice_ms
+       )
+       INSERT INTO user_usage (user_id, hour, online_ms, voice_ms)
+       SELECT user_id, $4, online_ms, voice_ms FROM t WHERE NOT is_bot
+       ON CONFLICT (user_id, hour) DO UPDATE SET online_ms = user_usage.online_ms + EXCLUDED.online_ms,
+         voice_ms = user_usage.voice_ms + EXCLUDED.voice_ms`,
       ids,
       ids.map((id) => String(Math.round(times.get(id)!.onlineMs))),
       ids.map((id) => String(Math.round(times.get(id)!.voiceMs))),
+      Math.floor(Date.now() / 3_600_000) * 3_600_000,
     );
   } catch (err) {
     rt.restoreUnsavedTimes(times);

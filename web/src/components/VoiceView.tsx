@@ -15,6 +15,7 @@ import {
   ScreenShareOff,
   Sparkles,
   TvMinimalPlay,
+  Tv,
   Video,
   VideoOff,
   Volume2,
@@ -37,9 +38,11 @@ import {
   joinVoice,
   leaveVoice,
   setWatching,
+  setWatchingOwnScreen,
   toggleCamera,
   toggleMute,
   toggleScreen,
+  tvViewerName,
   YOUTUBE_TILE,
 } from '../voice/engine';
 import { presetById, STREAM_PRESETS } from '../voice/settings';
@@ -51,6 +54,7 @@ import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { StreamViewers } from './StreamViewers';
+import { useActivity } from './GameActivity';
 import { contextMenuProps } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
@@ -276,12 +280,14 @@ function Tile({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const { participant: p, kind, stream, isSelf, member } = tile;
-  // Live dos outros só abre quando eu escolho assistir; a minha prévia aparece sempre.
-  const watching = useVoice((s) => !!s.watching[p.socketId]);
+  // Live dos outros só abre quando eu escolho assistir; a minha prévia aparece até eu fechar.
+  const watching = useVoice((s) => (isSelf ? !s.hideOwnScreen : !!s.watching[p.socketId]));
   const selfId = useVoice((s) => s.selfId);
   /** Painel de sons: emoji do efeito que a pessoa acabou de tocar. */
   const effect = useVoice((s) => (kind === 'user' ? s.effects[p.socketId] : undefined));
-  const closedLive = kind === 'screen' && !isSelf && !watching;
+  /** Jogo que a pessoa está jogando (app desktop): a imagem dele no canto do quadro. */
+  const game = useActivity(kind === 'user' ? p.userId : undefined);
+  const closedLive = kind === 'screen' && !watching;
   const videoTrack = stream?.getVideoTracks()[0];
   const hasAudio = !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
   const wantsVideo = kind === 'screen' ? p.screen : p.camera;
@@ -311,16 +317,18 @@ function Tile({
       ) : closedLive ? (
         <div className="tile-placeholder live-closed">
           <Avatar user={member} size={focused ? 72 : 44} />
-          <span className="truncate">{name} está ao vivo</span>
+          <span className="truncate">{isSelf ? 'Você está ao vivo' : `${name} está ao vivo`}</span>
+          {isSelf && <span className="live-closed-note dim small">Quem assiste continua vendo a sua tela.</span>}
           <button
             type="button"
             className="btn primary sm"
             onClick={(e) => {
               e.stopPropagation();
-              setWatching(p.socketId, true);
+              if (isSelf) setWatchingOwnScreen(true);
+              else setWatching(p.socketId, true);
             }}
           >
-            <Eye size={16} /> Assistir transmissão
+            <Eye size={16} /> {isSelf ? 'Ver minha transmissão' : 'Assistir transmissão'}
           </button>
         </div>
       ) : kind === 'screen' ? (
@@ -349,16 +357,17 @@ function Tile({
           ) : (
             showVideo && videoTrack && <StreamStats socketId={p.socketId} track={videoTrack} />
           )}
-          {!isSelf && watching && (
+          {watching && (
             <button
               type="button"
               className="tile-unwatch"
               onClick={(e) => {
                 e.stopPropagation();
-                setWatching(p.socketId, false);
+                if (isSelf) setWatchingOwnScreen(false);
+                else setWatching(p.socketId, false);
               }}
-              title="Parar de assistir"
-              aria-label={`Parar de assistir a transmissão de ${name}`}
+              title={isSelf ? 'Parar de assistir (a transmissão continua para quem assiste)' : 'Parar de assistir'}
+              aria-label={isSelf ? 'Parar de assistir a própria transmissão' : `Parar de assistir a transmissão de ${name}`}
             >
               <EyeOff size={14} />
               <span>Parar de assistir</span>
@@ -366,6 +375,8 @@ function Tile({
           )}
         </div>
       )}
+
+      {kind === 'screen' && isSelf && <TvWatchingCard members={members} />}
 
       <div className="tile-name">
         {kind === 'user' && <VoiceStateIcon p={p} />}
@@ -395,6 +406,17 @@ function Tile({
         {!isSelf && <UserVolumeBadge userId={p.userId} kind={kind === 'screen' ? 'stream' : 'voice'} />}
       </div>
 
+      {game && (
+        <span
+          className="tile-game"
+          style={{ '--game-color': game.color ?? '#5865f2' } as CSSProperties}
+          title={`Jogando ${game.name}`}
+          aria-label={`Jogando ${game.name}`}
+        >
+          {game.icon ? <img src={game.icon} alt="" draggable={false} /> : <Gamepad2 size={18} />}
+        </span>
+      )}
+
       {!isSelf && kind === 'user' && <TileVolumeButton userId={p.userId} />}
       {/* A live tem volume próprio, separado da voz de quem transmite. Só aparece se ela tiver áudio. */}
       {!isSelf && kind === 'screen' && hasAudio && <TileVolumeButton userId={p.userId} kind="stream" />}
@@ -413,6 +435,33 @@ function Tile({
           onClose={closePop}
         />
       )}
+    </div>
+  );
+}
+
+/** Modo TV: o cartãozinho na minha live com quem está assistindo pela TV. */
+function TvWatchingCard({ members }: { members: Map<string, Member> }) {
+  const viewers = useVoice(useShallow((s) => [...new Set(Object.values(s.tvViewers))]));
+  const me = useApp((s) => s.me);
+  const meId = me?.id;
+  if (!viewers.length) return null;
+  // Os amigos primeiro; a minha própria TV (mesma conta) vem no fim.
+  const others = viewers.filter((id) => id !== meId).map((id) => members.get(id)?.displayName ?? tvViewerName(id));
+  const mine = viewers.includes(meId ?? '');
+  const people =
+    others.length > 1 ? `${others.slice(0, -1).join(', ')} e ${others.at(-1)} estão te assistindo pela TV` : `${others[0]} está te assistindo pela TV`;
+  const text = !others.length ? 'Sua TV está assistindo' : mine ? `${people} (e a sua TV também)` : people;
+  return (
+    <div className="tv-watching-card" role="status" onClick={(e) => e.stopPropagation()}>
+      <span className="tv-watching-icon" aria-hidden>
+        <Tv size={15} />
+      </span>
+      <span className="tv-watching-avatars" aria-hidden>
+        {viewers.slice(0, 3).map((id) => (
+          <Avatar key={id} user={members.get(id) ?? (id === meId ? me : undefined)} size={20} />
+        ))}
+      </span>
+      <span className="truncate">{text}</span>
     </div>
   );
 }

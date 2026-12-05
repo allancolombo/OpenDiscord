@@ -378,6 +378,7 @@ function cleanup() {
     peer.pc.close();
   }
   peers.clear();
+  closeAllTvPeers();
   for (const slot of SLOTS) {
     tracks[slot]?.stop();
     delete tracks[slot];
@@ -824,12 +825,14 @@ function stopScreen() {
     cap.stop();
   }
   const wasStreaming = state().screen;
+  closeAllTvPeers();
   setSlot('screenVideo', null);
   setSlot('screenAudio', null);
   const { focus, selfId } = state();
   useVoice.setState({
     screen: false,
     localScreen: null,
+    hideOwnScreen: false,
     focus: focus === `${selfId}:screen` ? null : focus,
   });
   sendUpdate();
@@ -858,6 +861,13 @@ export async function setStreamQuality(quality: StreamQuality) {
       if (t) {
         preferScreenCodecs(t, preset);
         void negotiate(peer);
+      }
+    }
+    for (const tv of tvPeers.values()) {
+      const t = tv.pc.getTransceivers().find((x) => x.sender === tv.senders.screenVideo);
+      if (t) {
+        preferScreenCodecs(t, preset);
+        void negotiateTv(tv);
       }
     }
   }
@@ -1003,6 +1013,12 @@ function applyEncodingToAll(slot: Slot, encoding: RTCRtpEncodingParameters) {
     const sender = peer.senders[slot];
     if (sender) void applyEncoding(sender, encoding);
   }
+  if (slot === 'screenVideo' || slot === 'screenAudio') {
+    for (const tv of tvPeers.values()) {
+      const sender = tv.senders[slot];
+      if (sender) void applyEncoding(sender, encoding);
+    }
+  }
 }
 
 /**
@@ -1020,6 +1036,14 @@ function setSlot(slot: Slot, track: MediaStreamTrack | null) {
     const sender = peer.senders[slot];
     if (sender) void sender.replaceTrack(track).catch((e) => console.warn('[voz] replaceTrack', e));
     else if (track && container) peer.senders[slot] = addSender(peer, slot, track, container);
+  }
+  // Modo TV: as TVs recebem só a tela e o som da live.
+  if (slot === 'screenVideo' || slot === 'screenAudio') {
+    for (const tv of tvPeers.values()) {
+      const sender = tv.senders[slot];
+      if (sender) void sender.replaceTrack(track).catch((e) => console.warn('[voz] replaceTrack (TV)', e));
+      else if (track) addTvSender(tv, slot, track);
+    }
   }
 }
 
@@ -1146,6 +1170,115 @@ function restartIce(peer: Peer) {
 }
 
 // ---------------------------------------------------------------------------
+// Modo TV: TVs que assistem à minha live sem entrar na chamada
+// ---------------------------------------------------------------------------
+
+/**
+ * Cada TV tem a própria conexão, só de envio, com a tela e o som da live (nem microfone
+ * nem câmera). Este lado sempre faz a oferta e a TV só responde: não há colisão de ofertas.
+ */
+interface TvPeer {
+  id: string;
+  userId: string;
+  pc: RTCPeerConnection;
+  senders: Partial<Record<'screenVideo' | 'screenAudio', RTCRtpSender>>;
+  queue: Promise<void>;
+}
+
+const tvPeers = new Map<string, TvPeer>();
+
+/** Nome de quem está assistindo pela TV (como aparece no servidor da chamada). */
+export function tvViewerName(userId: string): string {
+  const app = useApp.getState();
+  if (app.me?.id === userId) return app.me.displayName || app.me.username;
+  const m = app.details[state().serverId ?? '']?.members.find((x) => x.id === userId);
+  if (m) return m.nickname || m.displayName || m.username;
+  for (const d of Object.values(app.details)) {
+    const other = d.members.find((x) => x.id === userId);
+    if (other) return other.globalName || other.displayName || other.username;
+  }
+  return 'Alguém';
+}
+
+function addTvSender(tv: TvPeer, slot: 'screenVideo' | 'screenAudio', track: MediaStreamTrack) {
+  const container = screenContainer ?? new MediaStream();
+  const transceiver = tv.pc.addTransceiver(track, {
+    direction: 'sendonly',
+    streams: [container],
+    sendEncodings: [encodingFor(slot) ?? {}],
+  });
+  if (slot === 'screenVideo') preferScreenCodecs(transceiver, presetById(state().quality));
+  tv.senders[slot] = transceiver.sender;
+}
+
+async function negotiateTv(tv: TvPeer) {
+  if (tv.pc.signalingState !== 'stable') return;
+  try {
+    await tv.pc.setLocalDescription();
+    if (tv.pc.localDescription) signal(tv.id, { description: tv.pc.localDescription.toJSON() });
+  } catch (err) {
+    console.warn('[voz] negociação com a TV', err);
+  }
+}
+
+function openTvPeer(socketId: string, userId: string) {
+  if (tvPeers.has(socketId)) return;
+  const video = tracks.screenVideo;
+  if (!video) return;
+  const pc = new RTCPeerConnection({ iceServers });
+  const tv: TvPeer = { id: socketId, userId, pc, senders: {}, queue: Promise.resolve() };
+  tvPeers.set(socketId, tv);
+  pc.onicecandidate = ({ candidate }) => {
+    if (candidate) signal(socketId, { candidate: candidate.toJSON() });
+  };
+  pc.onnegotiationneeded = () => void negotiateTv(tv);
+  pc.onsignalingstatechange = () => {
+    if (pc.signalingState !== 'stable') return;
+    if (tv.senders.screenVideo && tracks.screenVideo) void applyEncoding(tv.senders.screenVideo, screenEncoding(presetById(state().quality)));
+  };
+  pc.onconnectionstatechange = () => {
+    if (tvPeers.get(socketId) !== tv) return;
+    if (pc.connectionState === 'failed') pc.restartIce();
+  };
+  addTvSender(tv, 'screenVideo', video);
+  if (tracks.screenAudio) addTvSender(tv, 'screenAudio', tracks.screenAudio);
+  useVoice.setState((s) => ({ tvViewers: { ...s.tvViewers, [socketId]: userId } }));
+}
+
+function handleTvSignal(tv: TvPeer, data: SignalData) {
+  tv.queue = tv.queue.then(async () => {
+    const pc = tv.pc;
+    try {
+      if (data.description) {
+        // A TV só responde às minhas ofertas.
+        if (data.description.type !== 'answer' || pc.signalingState !== 'have-local-offer') return;
+        await pc.setRemoteDescription(tuneRemoteDescription(data.description));
+      } else if (data.candidate) {
+        await pc.addIceCandidate(data.candidate).catch((err) => console.warn('[voz] candidato ICE (TV)', err));
+      }
+    } catch (err) {
+      console.warn('[voz] sinalização com a TV', err);
+    }
+  });
+}
+
+function closeTvPeer(socketId: string) {
+  const tv = tvPeers.get(socketId);
+  if (!tv) return;
+  tv.pc.close();
+  tvPeers.delete(socketId);
+  useVoice.setState((s) => {
+    const tvViewers = { ...s.tvViewers };
+    delete tvViewers[socketId];
+    return { tvViewers };
+  });
+}
+
+function closeAllTvPeers() {
+  for (const id of [...tvPeers.keys()]) closeTvPeer(id);
+}
+
+// ---------------------------------------------------------------------------
 // Assistir transmissões
 // ---------------------------------------------------------------------------
 
@@ -1189,6 +1322,17 @@ export function setWatching(socketId: string, on: boolean) {
   });
   const peer = peers.get(socketId);
   if (peer) syncWatch(peer);
+}
+
+/**
+ * Quem transmite para de ver (ou volta a ver) a prévia da própria live. Só some daqui: a
+ * transmissão continua indo para quem assiste.
+ */
+export function setWatchingOwnScreen(on: boolean) {
+  useVoice.setState((s) => {
+    const tile = `${s.selfId}:screen`;
+    return { hideOwnScreen: !on, focus: on ? tile : s.focus === tile ? null : s.focus };
+  });
 }
 
 // A live acabou: deixa de "assistir" (a próxima começa fechada de novo). E aplica a
@@ -1600,7 +1744,27 @@ export function attachVoiceSocket(socket: Socket) {
   });
   socket.on('voice:signal', ({ from, data }: { from: string; data: SignalData }) => {
     if (!from || !data) return;
+    // Resposta de uma TV que assiste à minha live (não é alguém da chamada).
+    const tv = tvPeers.get(from);
+    if (tv) {
+      handleTvSignal(tv, data);
+      return;
+    }
     whenConnected(() => handleSignal(from, data));
+  });
+  // Modo TV: uma TV começou (ou parou) de assistir à minha live.
+  socket.on('voice:tv-viewer', ({ socketId, userId, on }: { socketId: string; userId: string | null; on: boolean }) => {
+    if (!socketId) return;
+    if (!on) {
+      closeTvPeer(socketId);
+      return;
+    }
+    if (state().status !== 'connected' || !state().screen || !userId) return;
+    const isNew = !tvPeers.has(socketId);
+    openTvPeer(socketId, userId);
+    if (!isNew) return;
+    playSound('viewerJoin');
+    toast(userId === useApp.getState().me?.id ? '📺 Sua TV está assistindo à sua transmissão.' : `📺 ${tvViewerName(userId)} está te assistindo pela TV.`);
   });
   socket.on('voice:kicked', ({ reason }: { reason: string }) => {
     cancelVoiceRecovery();

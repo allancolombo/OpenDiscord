@@ -25,6 +25,7 @@ import {
   AudioWaveform,
   Sparkles,
   TvMinimalPlay,
+  Tv,
   Palette,
   Trash,
   UserPlus,
@@ -1037,6 +1038,15 @@ function UserPanel() {
               }}
             >
               Aparência e acessibilidade <Palette size={16} />
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
+                openModal({ type: 'linkTv' });
+              }}
+            >
+              Conectar TV <Tv size={16} />
             </button>
             {desktopDownload ? (
               <a className="menu-item" href={DESKTOP_DOWNLOAD} download onClick={() => setStatusOpen(false)}>

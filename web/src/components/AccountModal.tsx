@@ -5,7 +5,7 @@
  * Conta criada pelo Google/GitHub (A6) não tem senha até definir uma: os campos "Sua senha" somem.
  */
 import { useEffect, useState, type FormEvent } from 'react';
-import { CircleAlert, CircleCheck, LoaderCircle, LogOut, Monitor, Smartphone } from 'lucide-react';
+import { CircleAlert, CircleCheck, LoaderCircle, LogOut, Monitor, Smartphone, Tv } from 'lucide-react';
 import {
   changePassword,
   changeUsername,
@@ -25,7 +25,7 @@ import {
   type SessionInfo,
 } from '../actions';
 import type { OAuthProvider, Privacy } from '../types';
-import { OAUTH_NAMES, toast, useApp, useOAuth } from '../state';
+import { OAUTH_NAMES, openModal, toast, useApp, useOAuth } from '../state';
 import { cls, errorMessage, formatDateTime } from '../util';
 import { Modal } from './Modals';
 import { OAuthIcon } from './OAuthIcon';
@@ -567,7 +567,9 @@ function Sessions({ rev }: { rev: number }) {
       <ul className="session-list">
         {list?.map((s) => (
           <li key={s.id} className={cls('session', s.current && 'current')}>
-            <span className="session-icon">{/Android|iOS/.test(s.device) ? <Smartphone size={20} /> : <Monitor size={20} />}</span>
+            <span className="session-icon">
+              {s.tv ? <Tv size={20} /> : /Android|iOS/.test(s.device) ? <Smartphone size={20} /> : <Monitor size={20} />}
+            </span>
             <span className="session-info">
               <strong>
                 {s.device}
@@ -608,6 +610,9 @@ function Sessions({ rev }: { rev: number }) {
           <LogOut size={16} /> Encerrar todas as outras sessões
         </button>
       )}
+      <button className="btn ghost" onClick={() => openModal({ type: 'linkTv' })}>
+        <Tv size={16} /> Conectar uma TV
+      </button>
     </section>
   );
 }

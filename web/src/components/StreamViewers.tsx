@@ -4,7 +4,7 @@
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Eye } from 'lucide-react';
+import { Eye, Tv } from 'lucide-react';
 import type { Member, VoiceParticipant } from '../types';
 import { uiZoom } from '../appearance';
 import { cls } from '../util';
@@ -34,6 +34,8 @@ export function StreamViewers({
   variant?: 'tile' | 'list';
 }) {
   const viewers = streamViewers(participants, streamer.socketId);
+  /** Modo TV: contas assistindo por uma TV, fora da chamada. */
+  const tvs = streamer.tvWatchers ?? [];
   const ref = useRef<HTMLSpanElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -42,7 +44,7 @@ export function StreamViewers({
   // Balão no #root (fora do quadro, que corta o que passa da borda), abaixo do olhinho;
   // se não couber, acima. Com a escala da interface, converte as medidas da tela.
   useLayoutEffect(() => {
-    if (!open || viewers.length === 0) {
+    if (!open || viewers.length + tvs.length === 0) {
       setPos(null);
       // Todo mundo parou de assistir com o balão aberto: o olhinho some sem o mouse sair dele.
       if (open) setOpen(false);
@@ -62,10 +64,10 @@ export function StreamViewers({
     const top = below + h + 8 <= vh ? below : Math.max(8, a.top / z - h - 6);
     const left = Math.max(8, Math.min(a.left / z, vw - w - 8));
     setPos({ top, left });
-  }, [open, viewers.length]);
+  }, [open, viewers.length, tvs.length]);
 
-  if (viewers.length === 0) return null;
-  const count = viewers.length;
+  if (viewers.length + tvs.length === 0) return null;
+  const count = viewers.length + tvs.length;
   const label = `${count} ${count === 1 ? 'pessoa assistindo' : 'pessoas assistindo'}`;
 
   return (
@@ -99,6 +101,19 @@ export function StreamViewers({
                       {m?.displayName ?? 'Usuário'}
                       {p.socketId === selfId && <span className="dim"> (você)</span>}
                     </span>
+                  </li>
+                );
+              })}
+              {tvs.slice(0, Math.max(0, MAX_NAMES - viewers.length)).map((userId, i) => {
+                const m = members.get(userId);
+                return (
+                  <li key={`tv:${userId}:${i}`}>
+                    <Avatar user={m} size={20} />
+                    <span className="truncate">
+                      {m?.displayName ?? 'Usuário'}
+                      <span className="dim"> · pela TV</span>
+                    </span>
+                    <Tv size={13} className="dim" aria-label="pela TV" />
                   </li>
                 );
               })}

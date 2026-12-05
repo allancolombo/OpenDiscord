@@ -10,6 +10,7 @@ import { MemberList } from './components/MemberList';
 import { SearchPanel } from './components/Search';
 import { ModalHost } from './components/Modals';
 import { BadgeNoticeHost } from './components/Badges';
+import { FriendGameHost } from './components/FriendGame';
 import { ScreenPicker } from './components/ScreenPicker';
 import { ContextMenuHost } from './components/ContextMenu';
 import { ServerRail } from './components/ServerRail';
@@ -21,7 +22,7 @@ import { showPane, useMobileNavigation } from './mobile';
 import { cls } from './util';
 import { installShortcuts } from './shortcuts';
 import { ScreenReaderAnnouncer } from './components/AppearanceModal';
-import { DesktopAppBar, syncDesktopGame, syncOverlayCall } from './components/DesktopApp';
+import { DesktopAppBar, DesktopAppCard, syncDesktopGame, syncOverlayCall } from './components/DesktopApp';
 import { syncAndroidCall } from './androidApp';
 import { TitleBar } from './components/TitleBar';
 import { syncGlobalKeys } from './voice/globalKeys';
@@ -69,6 +70,7 @@ export function App() {
       {me && <IncomingCall />}
       <Toast />
       <BadgeNoticeHost />
+      <FriendGameHost />
     </>
   );
 }
@@ -134,7 +136,8 @@ function Shell() {
             <WifiOff size={14} /> Sem conexão com o servidor. Tentando reconectar…
           </div>
         )}
-        <DesktopAppBar />
+        {/* No Início o convite é o card do canto; nos servidores, a barra no topo. */}
+        {activeServerId ? <DesktopAppBar /> : <DesktopAppCard />}
         {main}
       </main>
       {searching && details ? (
