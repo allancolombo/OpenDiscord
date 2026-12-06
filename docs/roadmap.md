@@ -32,8 +32,17 @@ Ideias combinadas para depois. Ao começar uma, ela vira spec em `docs/specs/`.
 - ~~Turbo por prazo~~ **feito em 04/12/2026**: o painel e o `dar_turbo` aceitam dias (ou sem prazo);
   vencido, sai sozinho (migração 64).
   - Depois: avisar a pessoa uns dias antes do Turbo vencer.
+- **Esconder o "Jogando" e as horas jogadas** (personalização do Turbo): pedido em 05/12/2026. Uma opção em
+  Configurações > Turbo para a pessoa tirar do perfil o jogo que está jogando agora e as horas jogadas
+  (seção de jogos do cartão de perfil). Definir antes de começar se esconde também o "JOGANDO" ao lado do nome
+  na lista da chamada e na lista de membros, e se o tempo continua contando nas estatísticas da administração.
 
 ## Chamadas e transmissão
 
+- ~~Trocar a malha P2P por um SFU~~ **feito em 06/12/2026**: voz, câmera e tela pelo LiveKit
+  self-hosted (tela em simulcast, live só chega a quem assiste, mute de moderação imposto pelo
+  servidor, limite de 25 por canal). Indicador "LiveKit ligado" no status da chamada.
+  Pendente: modo TV pelo LiveKit (ainda P2P).
+- ~~Modificador de voz~~ **feito em 06/12/2026**, exclusivo de Turbo/admin, com "Ouvir minha voz".
 - ~~Som para quem transmite quando alguém começa a assistir~~ **feito em 04/12/2026** (categoria
   Transmissão em Configurações > Sons; um aviso por pessoa a cada 10 s).

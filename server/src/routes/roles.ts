@@ -433,7 +433,7 @@ rolesRouter.patch('/servers/:id/members/:userId/voice', async (req, res) => {
     { mute: body.mute, deaf: body.deaf, channel: body.channelId },
   );
   if (body.channelId !== undefined && participant && body.channelId !== participant.channelId) {
-    rt.moveVoiceUser(participant, body.channelId);
+    rt.moveVoiceUser(participant, body.channelId, targetId === me);
   }
   if (voiceChanges.length && targetId !== me) {
     for (const c of voiceChanges) {

@@ -1615,11 +1615,11 @@ export function openDm(channelId: string) {
   selectChannel(DM_SERVER, channelId);
 }
 
-/** Abre (ou cria) a conversa com alguém e vai para ela. */
-export async function startDm(userId: string) {
+/** Abre (ou cria) a conversa com alguém e vai para ela (`open: false`: só garante que ela existe). */
+export async function startDm(userId: string, { open = true }: { open?: boolean } = {}) {
   const dm = await api<DirectMessage>('/me/dms', { method: 'POST', body: { userId } });
   upsertDm(dm);
-  openDm(dm.id);
+  if (open) openDm(dm.id);
   return dm;
 }
 

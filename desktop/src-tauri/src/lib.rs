@@ -137,6 +137,9 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
     // Redimensionar pelas bordas continua funcionando (o Tauri cuida disso em janelas sem moldura).
     #[cfg(windows)]
     let builder = builder
+        // Arrastar e soltar fica com a página (pessoa para outra call, ordem dos canais, arquivo no
+        // chat): com o tratador do Tauri ligado, o WebView2 engole o arrasto e o HTML não recebe.
+        .disable_drag_drop_handler()
         .decorations(false)
         .shadow(true)
         .initialization_script(titlebar::PAGE_FLAG)

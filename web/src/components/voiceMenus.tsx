@@ -11,7 +11,7 @@ import { DM_SERVER, openModal, useApp } from '../state';
 import type { CustomSound } from '../types';
 import { cls } from '../util';
 import { canPickOutput, deviceLabel, listDevices } from '../voice/devices';
-import { setDevice, setNoiseMode, toggleDeafen } from '../voice/engine';
+import { setDevice, setNoiseMode, setVoiceFx, toggleDeafen } from '../voice/engine';
 import { NOISE_MODES } from '../voice/settings';
 import {
   BOARD_BURST,
@@ -24,6 +24,8 @@ import {
   useBoard,
 } from '../voice/soundboard';
 import { useVoice } from '../voice/store';
+import { pitchLabel, VOICE_EFFECTS } from '../voice/voiceFx';
+import { canUseVoiceFx } from '../voice/fxAccess';
 import { closeContextMenu, openMenuAt, type MenuEntry } from './ContextMenu';
 
 const section = (key: string, text: string): MenuEntry => ({ key, content: <div className="menu-section">{text}</div> });
@@ -32,6 +34,20 @@ const mark = (on: boolean) => (on ? <Check size={15} /> : <span className="menu-
 function noiseEntries(): MenuEntry[] {
   const { noise } = useVoice.getState();
   return NOISE_MODES.map((m) => ({ label: m.label, icon: mark(noise === m.id), onClick: () => void setNoiseMode(m.id) }));
+}
+
+/** Modificador de voz: o efeito troca aqui; o tom, nas configurações (tem controle deslizante). */
+function fxEntries(): MenuEntry[] {
+  const { voiceFx } = useVoice.getState();
+  if (!canUseVoiceFx()) return [{ key: 'fx-locked', content: <p className="menu-note">Exclusivo de quem tem Turbo.</p> }];
+  return [
+    ...VOICE_EFFECTS.map((e) => ({
+      label: e.label,
+      icon: mark(voiceFx.effect === e.id),
+      onClick: () => void setVoiceFx({ ...useVoice.getState().voiceFx, effect: e.id }),
+    })),
+    voiceFx.pitch !== 0 && { key: 'fx-pitch', content: <p className="menu-note">Tom {pitchLabel(voiceFx.pitch)}. Ajuste nas configurações de voz.</p> },
+  ];
 }
 
 /** Supressão de ruído (botão de ondas no painel "Voz conectada"). */
@@ -44,7 +60,7 @@ export function openNoiseMenu(anchor: HTMLElement) {
   );
 }
 
-/** "▾" do microfone: entrada, saída, supressão de ruído e as configurações. */
+/** "▾" do microfone: entrada, saída, supressão de ruído, modificador de voz e as configurações. */
 export async function openMicMenu(anchor: HTMLElement) {
   const lists = await listDevices().catch(() => null);
   const { inputDevice, outputDevice } = useVoice.getState();
@@ -63,6 +79,9 @@ export async function openMicMenu(anchor: HTMLElement) {
       'sep',
       section('noise', 'Supressão de ruído'),
       ...noiseEntries(),
+      'sep',
+      section('fx', 'Modificador de voz'),
+      ...fxEntries(),
       'sep',
       { label: 'Configurações de voz', icon: <Settings2 size={15} />, onClick: () => openModal({ type: 'voiceSettings' }) },
     ],

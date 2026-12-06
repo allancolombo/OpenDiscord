@@ -14,7 +14,7 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 const portArg = process.argv.find((a) => a.startsWith('--port='))?.slice('--port='.length);
 export const PORT = Number(portArg ?? process.env.PORT ?? 3001);
 export const WEB_DIST = path.resolve(SERVER_ROOT, process.env.WEB_DIST ?? '../web/dist');
-export const MAX_VOICE_PARTICIPANTS = Number(process.env.MAX_VOICE_PARTICIPANTS ?? 8);
+export const MAX_VOICE_PARTICIPANTS = Number(process.env.MAX_VOICE_PARTICIPANTS ?? 25);
 /** Pasta dos anexos das mensagens (relativa a server/ se não for absoluta). */
 export const UPLOADS_DIR = path.resolve(SERVER_ROOT, process.env.UPLOADS_DIR ?? 'data/uploads');
 /** Tamanho máximo de cada anexo, em MB (guardado no banco, então no máximo 30 por enquanto). */
@@ -92,6 +92,25 @@ function loadIceServers(): IceServer[] {
 }
 
 export const ICE_SERVERS = loadIceServers();
+
+/**
+ * LiveKit (SFU): voz, câmera e tela passam por ele. LIVEKIT_URL é o endereço que o NAVEGADOR usa
+ * (wss://rtc.seudominio.com em produção). Em desenvolvimento, sem nada configurado, usa o
+ * `livekit-server --dev` local (docker compose up livekit) com as chaves de teste dele.
+ */
+export const LIVEKIT = (() => {
+  const dev = process.env.NODE_ENV !== 'production';
+  const url = process.env.LIVEKIT_URL?.trim() || (dev ? 'ws://localhost:7880' : '');
+  const apiKey = process.env.LIVEKIT_API_KEY?.trim() || (dev ? 'devkey' : '');
+  const apiSecret = process.env.LIVEKIT_API_SECRET?.trim() || (dev ? 'secret' : '');
+  /** endereço que o servidor usa para falar com o LiveKit (dentro do Docker: http://livekit:7880) */
+  const apiUrl = (process.env.LIVEKIT_API_URL?.trim() || url).replace(/^ws/, 'http');
+  if (!url || !apiKey || !apiSecret) {
+    console.warn('[config] LIVEKIT_URL, LIVEKIT_API_KEY e LIVEKIT_API_SECRET não configurados: chamadas de voz desligadas.');
+    return null;
+  }
+  return { url, apiUrl, apiKey, apiSecret };
+})();
 
 /**
  * E-mail (A1). SMTP_URL no formato smtp://usuario:senha@host:587 (ou smtps:// na porta 465).

@@ -73,14 +73,8 @@ interface TileData {
   stream: MediaStream | null;
 }
 
-function pickRemoteStreams(remote: RemoteView | undefined, p: VoiceParticipant) {
-  if (!remote) return { user: null, screen: null };
-  const screen = remote.streams.find((s) => s.id === p.screenStreamId) ?? null;
-  const user =
-    remote.streams.find((s) => s.id === p.userStreamId) ??
-    remote.streams.find((s) => s.id !== p.screenStreamId) ??
-    null;
-  return { user, screen };
+function pickRemoteStreams(remote: RemoteView | undefined, _p: VoiceParticipant) {
+  return { user: remote?.user ?? null, screen: remote?.screen ?? null };
 }
 
 /** `embedded`: dentro da conversa privada (D5), sem cabeçalho e mais baixo. */
@@ -293,7 +287,7 @@ function Tile({
   const wantsVideo = kind === 'screen' ? p.screen : p.camera;
   const showVideo = wantsVideo && !closedLive && !!videoTrack && videoTrack.readyState === 'live';
   const name = member?.displayName ?? 'Usuário';
-  /** Balão de volume aberto pelo nome do quadro. */
+  /** Cartão de perfil (com o volume) aberto pelo nome do quadro. */
   const [popAnchor, setPopAnchor] = useState<HTMLElement | null>(null);
   const closePop = useCallback(() => setPopAnchor(null), []);
 
@@ -386,7 +380,7 @@ function Tile({
             {kind === 'user' ? ' (você)' : ''}
           </span>
         ) : (
-          // Clicar no nome abre o volume da pessoa (e da live dela).
+          // Clicar no nome abre o perfil da pessoa: volume, a live dela e "Conversar com @nome".
           <button
             type="button"
             className="tile-name-btn truncate"
@@ -395,7 +389,7 @@ function Tile({
               const el = e.currentTarget;
               setPopAnchor((cur) => (cur ? null : el));
             }}
-            title={`Volume e opções de ${name}`}
+            title={`Perfil e volume de ${name}`}
             aria-haspopup="dialog"
             aria-expanded={!!popAnchor}
           >
@@ -426,14 +420,7 @@ function Tile({
       </button>
 
       {popAnchor && (
-        <VoiceUserPopover
-          anchor={popAnchor}
-          participant={p}
-          member={member}
-          serverId={p.serverId}
-          channelId={p.channelId}
-          onClose={closePop}
-        />
+        <VoiceUserPopover anchor={popAnchor} participant={p} serverId={p.serverId} onClose={closePop} />
       )}
     </div>
   );
@@ -511,7 +498,6 @@ function StreamStats({ socketId, track }: { socketId: string; track: MediaStream
 /** Qualidade da própria transmissão; clicar abre a troca rápida (vale na hora). */
 function SelfStreamInfo() {
   const quality = useVoice((s) => s.quality);
-  const reduced = useVoice((s) => Object.keys(s.sendLevels).length);
   const preset = presetById(quality);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -584,14 +570,6 @@ function SelfStreamInfo() {
       >
         {preset.label} · {preset.height}p{preset.fps} <ChevronDown size={12} />
       </button>
-      {reduced > 0 && (
-        <span
-          className="stream-stats stream-reduced"
-          title="A internet de quem assiste está instável: para essa pessoa a live sai com resolução menor, no mesmo FPS, e volta sozinha quando melhora. As outras pessoas continuam na qualidade cheia."
-        >
-          {reduced === 1 ? '1 pessoa' : `${reduced} pessoas`} em resolução menor
-        </span>
-      )}
       {open &&
         createPortal(
           <div

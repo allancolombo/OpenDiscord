@@ -7,12 +7,17 @@
  * - "off": sem supressão.
  *
  * Cancelamento de eco fica ligado em todos os modos; o ganho automático, só fora da IA.
+ *
+ * Modificador de voz (voiceFx.ts): entra no fim, depois da supressão de ruído. Na IA ele fica sempre
+ * no caminho (sem efeito, só deixa passar), então trocar de efeito não refaz o microfone; nos outros
+ * modos só entra quando há efeito ligado.
  */
 import { loadRnnoise, RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppressor';
 import rnnoiseWorkletUrl from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url';
 import rnnoiseWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url';
 import rnnoiseSimdWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url';
 import type { NoiseMode } from './settings';
+import { createFxChain, fxActive, NO_FX, type VoiceFx, type VoiceFxChain } from './voiceFx';
 
 const noiseGateUrl = new URL('./noiseGate.worklet.js', import.meta.url).href;
 
@@ -21,7 +26,31 @@ export interface MicPipeline {
   track: MediaStreamTrack;
   /** modo efetivamente em uso (pode cair de "ai" para "standard" se a IA falhar) */
   mode: NoiseMode;
+  /** modificador de voz no caminho (null: a faixa sai sem passar por ele) */
+  fx: VoiceFxChain | null;
   dispose(): void;
+}
+
+/** Só o modificador de voz por cima do microfone (modos sem a IA). */
+async function withFx(ctx: AudioContext, raw: MediaStreamTrack, mode: NoiseMode, voiceFx: VoiceFx): Promise<MicPipeline> {
+  const source = ctx.createMediaStreamSource(new MediaStream([raw]));
+  const fx = await createFxChain(ctx, voiceFx);
+  const destination = ctx.createMediaStreamDestination();
+  source.connect(fx.input);
+  fx.output.connect(destination);
+  const track = destination.stream.getAudioTracks()[0]!;
+  raw.addEventListener('ended', () => track.stop());
+  return {
+    track,
+    mode,
+    fx,
+    dispose() {
+      source.disconnect();
+      fx.dispose();
+      track.stop();
+      raw.stop();
+    },
+  };
 }
 
 let wasmBinary: Promise<ArrayBuffer> | null = null;
@@ -55,10 +84,11 @@ async function captureRaw(browserNoiseSuppression: boolean, deviceId: string, au
 }
 
 /** O AudioContext precisa estar a 48 kHz (exigência do RNNoise). */
-export async function createMic(ctx: AudioContext, mode: NoiseMode, deviceId = ''): Promise<MicPipeline> {
+export async function createMic(ctx: AudioContext, mode: NoiseMode, deviceId = '', voiceFx: VoiceFx = NO_FX): Promise<MicPipeline> {
   if (mode !== 'ai') {
     const raw = await captureRaw(mode === 'standard', deviceId);
-    return { track: raw, mode, dispose: () => raw.stop() };
+    if (fxActive(voiceFx)) return withFx(ctx, raw, mode, voiceFx);
+    return { track: raw, mode, fx: null, dispose: () => raw.stop() };
   }
 
   // Na IA o filtro do navegador fica desligado: os dois juntos deixam a voz metálica.
@@ -83,20 +113,24 @@ export async function createMic(ctx: AudioContext, mode: NoiseMode, deviceId = '
     // Sem o ganho automático do navegador, um ganho fixo leve compensa o volume.
     const makeup = ctx.createGain();
     makeup.gain.value = 1.6;
+    const fx = await createFxChain(ctx, voiceFx);
     const destination = ctx.createMediaStreamDestination();
-    source.connect(highpass).connect(rnnoise).connect(gate).connect(makeup).connect(destination);
+    source.connect(highpass).connect(rnnoise).connect(gate).connect(makeup).connect(fx.input);
+    fx.output.connect(destination);
     const track = destination.stream.getAudioTracks()[0]!;
     // Se o microfone for desconectado, a faixa processada também "acaba".
     raw.addEventListener('ended', () => track.stop());
     return {
       track,
       mode: 'ai',
+      fx,
       dispose() {
         source.disconnect();
         highpass.disconnect();
         rnnoise.disconnect();
         gate.disconnect();
         makeup.disconnect();
+        fx.dispose();
         rnnoise.destroy();
         track.stop();
         raw.stop();
@@ -107,6 +141,7 @@ export async function createMic(ctx: AudioContext, mode: NoiseMode, deviceId = '
     wasmBinary = null;
     raw.stop();
     const fallback = await captureRaw(true, deviceId);
-    return { track: fallback, mode: 'standard', dispose: () => fallback.stop() };
+    if (fxActive(voiceFx)) return withFx(ctx, fallback, 'standard', voiceFx);
+    return { track: fallback, mode: 'standard', fx: null, dispose: () => fallback.stop() };
   }
 }

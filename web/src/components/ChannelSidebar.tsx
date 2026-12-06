@@ -251,7 +251,7 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
 
 /** Arrastar uma pessoa da chamada para outro canal de voz (quem tem "Mover membros"). */
 const VOICE_USER_MIME = 'application/x-concord-voice-user';
-let draggingVoiceUser: { serverId: string; userId: string; channelId: string; name: string } | null = null;
+let draggingVoiceUser: { serverId: string; userId: string; channelId: string; name: string; isMe: boolean } | null = null;
 
 function canMoveVoiceUser(serverId: string, details: ServerDetails | undefined, userId: string, isMe: boolean) {
   if (isMe) return true;
@@ -348,6 +348,8 @@ function useChannelDnd(details: ServerDetails, enabled: boolean) {
         }
       },
       onDrop: (e) => {
+        // Não é um canal sendo arrastado (ex.: uma pessoa da chamada): deixa o canal de voz receber.
+        if (!dragId) return;
         const where = whereFor(e, channel);
         e.preventDefault();
         e.stopPropagation();
@@ -552,7 +554,7 @@ function VoiceChannelItem({
   // Cronômetro do canal: desde que ele tem gente (zera quando esvazia).
   const channelSince = participants.length ? Math.min(...participants.map((p) => p.channelSince ?? p.joinedAt)) : null;
   const open = () => void openVoiceChannel(channel.serverId, channel.id);
-  /** Balão de volume aberto ao clicar no nome de alguém. */
+  /** Cartão de perfil (com o volume) aberto ao clicar no nome de alguém. */
   const [pop, setPop] = useState<{ socketId: string; el: HTMLElement } | null>(null);
   const popFor = pop ? participants.find((p) => p.socketId === pop.socketId) : undefined;
   const closePop = useCallback(() => setPop(null), []);
@@ -580,7 +582,7 @@ function VoiceChannelItem({
         const d = draggingVoiceUser!;
         draggingVoiceUser = null;
         void moderateVoice(d.serverId, d.userId, { channelId: channel.id })
-          .then(() => toast(`${d.name} foi para ${channel.name}.`))
+          .then(() => toast(d.isMe ? `Você foi para ${channel.name}.` : `${d.name} foi para ${channel.name}.`))
           .catch((err) => toast(errorMessage(err)));
       }}
     >
@@ -658,7 +660,7 @@ function VoiceChannelItem({
                         e.dataTransfer.effectAllowed = 'move';
                         e.dataTransfer.setData(VOICE_USER_MIME, p.userId);
                         e.dataTransfer.setData('text/plain', name);
-                        draggingVoiceUser = { serverId: channel.serverId, userId: p.userId, channelId: channel.id, name };
+                        draggingVoiceUser = { serverId: channel.serverId, userId: p.userId, channelId: channel.id, name, isMe };
                       }
                     : undefined
                 }
@@ -667,13 +669,20 @@ function VoiceChannelItem({
                 {...(m ? contextMenuProps(() => voiceMemberMenu(m, p), m.displayName, { hideTitle: true }) : {})}
                 className={cls('voice-user', p.screen && 'streaming', pop?.socketId === p.socketId && 'open', activity && 'in-game')}
                 style={gameRowStyle(activity)}
-                // Clicar no nome de outra pessoa abre o volume dela (e "assistir", se estiver ao vivo).
+                // Clicar no nome de outra pessoa abre o perfil dela: volume, "assistir" (se estiver
+                // ao vivo) e "Conversar com @nome". Pelo teclado: Tab até o nome e Enter.
                 onClick={(e) => {
                   if (isMe) return open();
                   const el = e.currentTarget;
                   setPop((cur) => (cur?.socketId === p.socketId ? null : { socketId: p.socketId, el }));
                 }}
-                title={isMe ? undefined : `Volume e opções de ${name}`}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                  e.preventDefault();
+                  e.currentTarget.click();
+                }}
+                tabIndex={0}
+                title={isMe ? undefined : `Perfil e volume de ${name}`}
                 aria-haspopup={isMe ? undefined : 'dialog'}
                 aria-expanded={isMe ? undefined : pop?.socketId === p.socketId}
               >
@@ -752,14 +761,7 @@ function VoiceChannelItem({
         </ul>
       )}
       {pop && popFor && (
-        <VoiceUserPopover
-          anchor={pop.el}
-          participant={popFor}
-          member={members.get(popFor.userId)}
-          serverId={channel.serverId}
-          channelId={channel.id}
-          onClose={closePop}
-        />
+        <VoiceUserPopover anchor={pop.el} participant={popFor} serverId={channel.serverId} onClose={closePop} />
       )}
     </div>
   );
@@ -814,7 +816,7 @@ function VoicePanel() {
           <button
             className={cls('voice-panel-status', statusClass)}
             onClick={() => setNetOpen((o) => !o)}
-            title="Qualidade da conexão"
+            title={`Qualidade da conexão · LiveKit ${v.connStates.sfu === 'connected' ? 'ligado' : v.connStates.sfu === 'connecting' ? 'conectando' : 'desligado'}`}
             aria-expanded={netOpen}
           >
             <SignalIcon size={14} /> {label}
@@ -901,8 +903,16 @@ function NetDetails({ net, details, channelId }: { net: Record<string, NetStat>;
     return m?.nickname || m?.displayName || 'Usuário';
   };
   const rtts = Object.values(net).map((n) => n.rtt).filter((x): x is number => x !== null);
+  const sfu = useVoice((s) => s.connStates.sfu);
   return (
     <div className="net-details" role="region" aria-label="Qualidade da conexão">
+      <div className="net-row net-sfu">
+        <span className={cls('net-dot', sfu === 'connected' ? 'good' : sfu === 'connecting' ? 'ok' : 'bad')} />
+        <span className="truncate">
+          <strong>LiveKit {sfu === 'connected' ? 'ligado' : sfu === 'connecting' ? 'conectando…' : 'desligado'}</strong>
+        </span>
+        <span className="net-nums">{sfu === 'connected' ? 'servidor de mídia' : sfu === 'connecting' ? 'reconectando' : 'sem mídia'}</span>
+      </div>
       {others.length === 0 ? (
         <span className="dim small">Ninguém mais na chamada.</span>
       ) : (

@@ -12,13 +12,18 @@ import {
   type StreamQuality,
 } from './settings';
 import { loadVadAuto, loadVadThreshold } from './vad';
+import { loadVoiceFx, type VoiceFx } from './voiceFx';
 import type { NetStat } from './netStats';
 import type { StreamBufferMode } from './streamBuffer';
 import type { YoutubeState } from './youtube';
 import type { ActivitySession } from './activity';
 
+/** O que chega de alguém da chamada (montado em lk.ts a partir das faixas do LiveKit). */
 export interface RemoteView {
-  streams: MediaStream[];
+  /** voz + câmera */
+  user: MediaStream | null;
+  /** tela + som da tela (só enquanto assisto) */
+  screen: MediaStream | null;
 }
 
 export interface VoiceState {
@@ -38,13 +43,12 @@ export interface VoiceState {
   remotes: Record<string, RemoteView>;
   /** socketId -> falando agora */
   speaking: Record<string, boolean>;
+  /** conexão com o servidor de mídia (LiveKit), na chave "sfu" */
   connStates: Record<string, RTCPeerConnectionState>;
   /** V5: qualidade da conexão com cada pessoa (socketId) */
   net: Record<string, NetStat>;
   /** V14: folga (ms) da live de cada pessoa (socketId) que estou assistindo */
   buffers: Record<string, number>;
-  /** V14: na minha live, quem (socketId) está recebendo em qualidade menor (nível 1 ou 2) */
-  sendLevels: Record<string, number>;
   /** tile em destaque: `${socketId}:user` ou `${socketId}:screen` */
   focus: string | null;
   /**
@@ -71,6 +75,8 @@ export interface VoiceState {
   version: number;
   /** preferências (salvas no navegador) */
   noise: NoiseMode;
+  /** modificador de voz (efeito e tom) */
+  voiceFx: VoiceFx;
   quality: StreamQuality;
   /** V14: folga da live quando eu assisto */
   streamBuffer: StreamBufferMode;
@@ -111,7 +117,6 @@ export const idleVoice = {
   connStates: {},
   net: {},
   buffers: {},
-  sendLevels: {},
   focus: null,
   watching: {},
   hideOwnScreen: false,
@@ -132,6 +137,7 @@ export const useVoice = create<VoiceState>(() => ({
   deafened: false,
   version: 0,
   noise: loadNoiseMode(),
+  voiceFx: loadVoiceFx(),
   quality: loadQuality(),
   streamBuffer: loadStreamBuffer(),
   inputDevice: loadDevice('input'),

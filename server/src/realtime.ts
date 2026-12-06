@@ -5,6 +5,7 @@ import { verifyToken } from './auth.js';
 import { botTokenOf, isBot, verifyBotToken } from './bots.js';
 import { isSuperadmin } from './superadmin.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
+import { livekitEnabled, removeFromVoice, updateVoiceGrants, voiceToken, type VoiceGrants } from './livekit.js';
 import { has, Perm } from './permissions.js';
 import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelIds, type PermSnapshot } from './channel-perms.js';
 import { q } from './db.js';
@@ -743,9 +744,23 @@ function clearViewers(streamer: VoiceParticipant) {
   delete streamer.tvWatchers;
 }
 
+/** O que cada participante (socketId) pode publicar no LiveKit; recalculado na moderação e nos cargos. */
+const lkGrants = new Map<string, VoiceGrants>();
+
+function setGrants(p: VoiceParticipant, patch: Partial<VoiceGrants>) {
+  const prev = lkGrants.get(p.socketId);
+  if (!prev) return;
+  const next = { ...prev, ...patch };
+  if (next.canSpeak === prev.canSpeak && next.canVideo === prev.canVideo && next.serverMuted === prev.serverMuted) return;
+  lkGrants.set(p.socketId, next);
+  void updateVoiceGrants(p.channelId, p.socketId, next);
+}
+
 function leaveVoice(socketId: string, reason?: string) {
   const p = voice.get(socketId);
   if (!p || !io) return;
+  lkGrants.delete(socketId);
+  void removeFromVoice(p.channelId, socketId);
   markVoice(socketId, Date.now(), true);
   voice.delete(socketId);
   clearViewers(p);
@@ -865,8 +880,8 @@ export function kickVoiceServer(serverId: string, reason: string) {
  * Depois de mudar cargos/permissões: tira da chamada quem perdeu "Conectar" e
  * desliga microfone/vídeo de quem perdeu "Falar"/"Vídeo".
  *
- * A mídia é P2P, então o servidor não consegue cortar o áudio de um cliente
- * modificado; aqui ele corrige o estado e manda o app oficial obedecer.
+ * A mídia passa pelo LiveKit: além de corrigir o estado e avisar o app, o servidor tira a
+ * permissão de publicar lá, então nem um cliente modificado continua falando.
  */
 export async function enforceVoicePermissions(serverId: string) {
   let changed = false;
@@ -879,6 +894,7 @@ export async function enforceVoicePermissions(serverId: string) {
       leaveVoice(p.socketId, 'Você não tem mais permissão para ficar neste canal de voz.');
       continue;
     }
+    setGrants(p, { canSpeak: has(access, Perm.SPEAK) && !p.afk, canVideo: has(access, Perm.VIDEO) });
     const revoke: { speak?: boolean; video?: boolean } = {};
     if (!has(access, Perm.SPEAK) && !p.muted) {
       p.muted = true;
@@ -913,15 +929,16 @@ export function applyVoiceModeration(serverId: string, userId: string, state: { 
   if (!p) return;
   p.serverMuted = state.serverMuted;
   p.serverDeafened = state.serverDeafened;
+  setGrants(p, { serverMuted: state.serverMuted || state.serverDeafened });
   if (p.serverMuted || p.serverDeafened) p.muted = true;
   if (p.serverDeafened) p.deafened = true;
   io?.to(p.socketId).emit('voice:moderation', state);
   broadcastVoice(serverId);
 }
 
-/** Pede ao app da pessoa para trocar de canal de voz (ela entra no novo canal sozinha). */
-export function moveVoiceUser(p: VoiceParticipant, channelId: string) {
-  io?.to(p.socketId).emit('voice:move', { serverId: p.serverId, channelId });
+/** Pede ao app da pessoa para trocar de canal de voz (ela entra no novo canal sozinha). `self`: foi ela mesma. */
+export function moveVoiceUser(p: VoiceParticipant, channelId: string, self = false) {
+  io?.to(p.socketId).emit('voice:move', { serverId: p.serverId, channelId, self });
 }
 
 export const voiceCount = (channelId: string) => [...voice.values()].filter((p) => p.channelId === channelId).length;
@@ -1167,6 +1184,10 @@ async function handleConnection(socket: Socket) {
       }
       leaveVoice(socket.id);
 
+      if (!livekitEnabled()) {
+        reply({ error: 'As chamadas de voz não estão configuradas neste servidor.' });
+        return;
+      }
       const others = [...voice.values()].filter((p) => p.channelId === channel.id);
       if (others.length >= MAX_VOICE_PARTICIPANTS) {
         reply({ error: `Este canal está cheio (máximo de ${MAX_VOICE_PARTICIPANTS} pessoas).` });
@@ -1216,6 +1237,10 @@ async function handleConnection(socket: Socket) {
         watching: [],
       });
       voiceSince.set(socket.id, Date.now());
+      const grants: VoiceGrants = { canSpeak, canVideo: has(access, Perm.VIDEO), serverMuted: serverMuted || serverDeafened };
+      lkGrants.set(socket.id, grants);
+      const livekit = await voiceToken(socket.id, userId, channel.id, grants);
+      if (!voice.has(socket.id)) return;
       void socket.join(voiceRoom(channel.id));
       if (!isDm) logVoice(scope, userId, 'voice.join', channel.id);
       turboJoin(socket, userId, channel.id);
@@ -1223,6 +1248,8 @@ async function handleConnection(socket: Socket) {
       reply({
         ok: true,
         peers: others.map((p) => ({ socketId: p.socketId, userId: p.userId })),
+        // Mídia pelo LiveKit (sala = canal, identity = socket.id). ICE só para o modo TV (P2P).
+        livekit,
         iceServers: ICE_SERVERS,
         canSpeak,
         canVideo: has(access, Perm.VIDEO),

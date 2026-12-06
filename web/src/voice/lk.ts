@@ -1,0 +1,324 @@
+/**
+ * Transporte da chamada pelo LiveKit (SFU).
+ *
+ * Cada aba entra na sala do canal (identity = socket.id) e publica UMA vez cada faixa (microfone,
+ * câmera, tela, som da tela); o servidor de mídia repassa para os outros. Quem transmite não paga
+ * mais uma cópia por espectador: a tela sai em simulcast (camadas de qualidade) e o LiveKit entrega
+ * a cada um a camada que a internet dele aguenta.
+ *
+ * Assinaturas são controladas aqui: voz e câmera chegam sempre; a live de alguém só chega enquanto
+ * eu estiver assistindo (nem vídeo nem som da live não assistida passam pela minha rede).
+ *
+ * O resto do motor (engine.ts) só conhece: faixas por "slot", MediaStreams por pessoa e eventos.
+ */
+import {
+  ConnectionState,
+  DisconnectReason,
+  type LocalTrackPublication,
+  type RemoteParticipant,
+  type RemoteTrack,
+  type RemoteTrackPublication,
+  Room,
+  RoomEvent,
+  Track,
+  VideoPreset,
+  type TrackPublishOptions,
+} from 'livekit-client';
+import type { StreamPreset } from './settings';
+
+export type Slot = 'mic' | 'cam' | 'screenVideo' | 'screenAudio';
+
+export interface RemoteStreams {
+  /** voz + câmera */
+  user: MediaStream;
+  /** tela + som da tela (só enquanto assisto) */
+  screen: MediaStream;
+}
+
+export interface LkHooks {
+  /** as faixas de alguém mudaram (os objetos MediaStream continuam os mesmos) */
+  remoteChanged(id: string, streams: RemoteStreams): void;
+  /** chegou a voz de alguém (para o indicador de quem fala) */
+  voiceTrack(id: string, track: MediaStreamTrack): void;
+  /** a pessoa saiu da sala de mídia */
+  remoteLeft(id: string): void;
+  /** estado da conexão com o servidor de mídia */
+  connection(state: 'connecting' | 'connected' | 'reconnecting' | 'disconnected'): void;
+  /** caiu de vez (sem ser por mim) */
+  lost(reason: string): void;
+  /** o servidor mudou o que posso publicar (moderação/cargos): republicar o que for permitido */
+  permissionsChanged(): void;
+}
+
+const SOURCE: Record<Slot, Track.Source> = {
+  mic: Track.Source.Microphone,
+  cam: Track.Source.Camera,
+  screenVideo: Track.Source.ScreenShare,
+  screenAudio: Track.Source.ScreenShareAudio,
+};
+
+let room: Room | null = null;
+let hooks: LkHooks | null = null;
+const published = new Map<Slot, { track: MediaStreamTrack; pub: LocalTrackPublication }>();
+/** fila: publicar/despublicar na ordem pedida (trocas rápidas não se atropelam) */
+let queue: Promise<unknown> = Promise.resolve();
+const remotes = new Map<string, RemoteStreams>();
+/** quem estou assistindo (identity) */
+const watched = new Set<string>();
+/** por quem saiu de propósito (leaveVoice): não é queda */
+let leaving = false;
+
+const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
+  const next = queue.then(fn, fn);
+  queue = next.catch(() => {});
+  return next;
+};
+
+const isScreenSource = (s: Track.Source) => s === Track.Source.ScreenShare || s === Track.Source.ScreenShareAudio;
+
+function streamsOf(id: string): RemoteStreams {
+  let s = remotes.get(id);
+  if (!s) {
+    s = { user: new MediaStream(), screen: new MediaStream() };
+    remotes.set(id, s);
+  }
+  return s;
+}
+
+function wantSubscribed(participant: RemoteParticipant, pub: RemoteTrackPublication) {
+  return isScreenSource(pub.source) ? watched.has(participant.identity) : true;
+}
+
+function syncSubscription(participant: RemoteParticipant, pub: RemoteTrackPublication) {
+  const want = wantSubscribed(participant, pub);
+  if (pub.isSubscribed !== want || (want && !pub.isDesired)) pub.setSubscribed(want);
+}
+
+function onSubscribed(track: RemoteTrack, pub: RemoteTrackPublication, participant: RemoteParticipant) {
+  const s = streamsOf(participant.identity);
+  const target = isScreenSource(pub.source) ? s.screen : s.user;
+  const mst = track.mediaStreamTrack;
+  if (!target.getTracks().includes(mst)) target.addTrack(mst);
+  if (pub.source === Track.Source.Microphone) hooks?.voiceTrack(participant.identity, mst);
+  hooks?.remoteChanged(participant.identity, s);
+}
+
+function onUnsubscribed(track: RemoteTrack, _pub: RemoteTrackPublication, participant: RemoteParticipant) {
+  const s = remotes.get(participant.identity);
+  if (!s) return;
+  const mst = track.mediaStreamTrack;
+  s.user.removeTrack(mst);
+  s.screen.removeTrack(mst);
+  hooks?.remoteChanged(participant.identity, s);
+}
+
+/** Entra na sala de mídia do canal. */
+export async function connect(url: string, token: string, h: LkHooks): Promise<void> {
+  await disconnect();
+  hooks = h;
+  leaving = false;
+  const r = new Room({
+    // O app desenha os vídeos com os próprios elementos (não usa track.attach): sem isto o
+    // LiveKit acharia que ninguém está vendo e pausaria o vídeo.
+    adaptiveStream: false,
+    // Para de codificar camadas que ninguém está recebendo (economiza CPU de quem transmite).
+    dynacast: true,
+    disconnectOnPageLeave: true,
+  });
+  room = r;
+  r.on(RoomEvent.TrackPublished, (pub, participant) => syncSubscription(participant, pub))
+    .on(RoomEvent.TrackSubscribed, onSubscribed)
+    .on(RoomEvent.TrackUnsubscribed, onUnsubscribed)
+    .on(RoomEvent.TrackMuted, (_pub, participant) => {
+      const s = remotes.get(participant.identity);
+      if (s && participant.identity !== r.localParticipant.identity) hooks?.remoteChanged(participant.identity, s);
+    })
+    .on(RoomEvent.TrackUnmuted, (_pub, participant) => {
+      const s = remotes.get(participant.identity);
+      if (s && participant.identity !== r.localParticipant.identity) hooks?.remoteChanged(participant.identity, s);
+    })
+    .on(RoomEvent.ParticipantDisconnected, (participant) => {
+      remotes.delete(participant.identity);
+      hooks?.remoteLeft(participant.identity);
+    })
+    // O servidor tirou uma faixa minha (moderação/cargo): esquece, para republicar quando puder.
+    .on(RoomEvent.LocalTrackUnpublished, (pub) => {
+      for (const [slot, v] of published) if (v.pub === pub) published.delete(slot);
+    })
+    .on(RoomEvent.ParticipantPermissionsChanged, (_prev, participant) => {
+      if (participant === r.localParticipant) hooks?.permissionsChanged();
+    })
+    .on(RoomEvent.ConnectionStateChanged, (st) => {
+      if (room !== r) return;
+      if (st === ConnectionState.Connected) hooks?.connection('connected');
+      else if (st === ConnectionState.Reconnecting || st === ConnectionState.SignalReconnecting) hooks?.connection('reconnecting');
+      else if (st === ConnectionState.Connecting) hooks?.connection('connecting');
+      else hooks?.connection('disconnected');
+    })
+    .on(RoomEvent.Disconnected, (reason) => {
+      if (room !== r || leaving) return;
+      const why =
+        reason === DisconnectReason.PARTICIPANT_REMOVED
+          ? 'Você saiu da chamada.'
+          : reason === DisconnectReason.DUPLICATE_IDENTITY
+            ? 'Você entrou na chamada em outro lugar.'
+            : 'A conexão de áudio e vídeo caiu.';
+      hooks?.lost(why);
+    });
+  hooks.connection('connecting');
+  await r.connect(url, token, { autoSubscribe: false });
+  if (room !== r) return;
+  // Quem já estava na sala: assina voz e câmera (a tela só se eu já escolhi assistir).
+  for (const participant of r.remoteParticipants.values()) {
+    for (const pub of participant.trackPublications.values()) syncSubscription(participant, pub);
+  }
+}
+
+/** Sai da sala de mídia (as faixas locais continuam com quem as criou). */
+export async function disconnect() {
+  const r = room;
+  room = null;
+  published.clear();
+  remotes.clear();
+  watched.clear();
+  queue = Promise.resolve();
+  if (!r) return;
+  leaving = true;
+  r.removeAllListeners();
+  await r.disconnect(false).catch(() => {});
+}
+
+export const connected = () => room?.state === ConnectionState.Connected;
+
+/** Opções de envio de cada faixa. */
+export interface PublishOpts {
+  /** teto do microfone (qualidade do canal, S6) */
+  micBitrate?: number;
+  /** preset da live (resolução, FPS, bitrate, nitidez x fluidez) */
+  preset?: StreamPreset;
+}
+
+function publishOptions(slot: Slot, o: PublishOpts): TrackPublishOptions {
+  const source = SOURCE[slot];
+  if (slot === 'mic') {
+    // dtx: não manda nada no silêncio; red: redundância contra perda de pacotes.
+    return { source, name: 'mic', dtx: true, red: true, audioPreset: { maxBitrate: o.micBitrate ?? 64_000, priority: 'high' }, stopMicTrackOnMute: false };
+  }
+  if (slot === 'screenAudio') {
+    return { source, name: 'screen-audio', dtx: false, red: false, audioPreset: { maxBitrate: 192_000 } };
+  }
+  if (slot === 'cam') {
+    return { source, name: 'cam', simulcast: true, videoEncoding: { maxBitrate: 1_000_000, maxFramerate: 30 }, videoCodec: 'vp8' };
+  }
+  const p = o.preset!;
+  const sharp = p.hint === 'detail';
+  // Camadas abaixo da principal: quem tem internet fraca recebe uma delas, sem pesar para os outros.
+  const layers: VideoPreset[] = [];
+  if (p.height > 720) layers.push(new VideoPreset(1280, 720, Math.min(2_500_000, Math.round(p.maxBitrate / 3)), Math.min(30, p.fps)));
+  layers.push(new VideoPreset(640, 360, 600_000, Math.min(15, p.fps)));
+  return {
+    source,
+    name: 'screen',
+    simulcast: true,
+    screenShareEncoding: { maxBitrate: p.maxBitrate, maxFramerate: p.fps, priority: 'high' },
+    screenShareSimulcastLayers: layers,
+    // Fluido: H.264 (codificação por hardware na maioria das máquinas). Texto nítido: VP9 (letras finas).
+    videoCodec: sharp ? 'vp9' : 'h264',
+    // Sob aperto: texto nítido segura a resolução; os outros seguram o FPS.
+    degradationPreference: sharp ? 'maintain-resolution' : 'maintain-framerate',
+  };
+}
+
+/**
+ * Coloca (ou tira, com null) a faixa de um slot na chamada. Mesma faixa: nada. Faixa nova no
+ * microfone: troca sem republicar (sem buraco no áudio).
+ */
+export function setTrack(slot: Slot, track: MediaStreamTrack | null, o: PublishOpts = {}): Promise<void> {
+  return enqueue(async () => {
+    const r = room;
+    if (!r) return;
+    const cur = published.get(slot);
+    if (cur && cur.track === track) return;
+    if (cur && track && slot === 'mic' && cur.pub.track) {
+      await cur.pub.track.replaceTrack(track, true);
+      published.set(slot, { track, pub: cur.pub });
+      return;
+    }
+    if (cur) {
+      published.delete(slot);
+      await r.localParticipant.unpublishTrack(cur.track, false).catch((e) => console.warn('[voz] unpublish', slot, e));
+    }
+    if (!track || track.readyState === 'ended' || room !== r) return;
+    try {
+      const pub = await r.localParticipant.publishTrack(track, publishOptions(slot, o));
+      if (room !== r) return;
+      published.set(slot, { track, pub });
+    } catch (err) {
+      // Sem permissão (moderação/cargo) ou faixa encerrada no meio: fica fora até poder.
+      console.warn('[voz] publish', slot, err);
+    }
+  });
+}
+
+/** Republica a faixa com outras opções (ex.: trocou o preset da live no meio). */
+export function republish(slot: Slot, o: PublishOpts): Promise<void> {
+  const cur = published.get(slot);
+  if (!cur) return Promise.resolve();
+  const track = cur.track;
+  return enqueue(async () => {
+    const r = room;
+    const now = published.get(slot);
+    if (!r || !now || now.track !== track) return;
+    published.delete(slot);
+    await r.localParticipant.unpublishTrack(track, false).catch(() => {});
+    if (track.readyState === 'ended') return;
+    try {
+      const pub = await r.localParticipant.publishTrack(track, publishOptions(slot, o));
+      if (room === r) published.set(slot, { track, pub });
+    } catch (err) {
+      console.warn('[voz] republish', slot, err);
+    }
+  });
+}
+
+/** Teto do microfone mudou (qualidade do canal): aplica direto no envio. */
+export async function setMicBitrate(bps: number) {
+  const sender = published.get('mic')?.pub.track?.sender;
+  if (!sender) return;
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings?.length) return;
+    params.encodings[0] = { ...params.encodings[0], maxBitrate: bps };
+    await sender.setParameters(params);
+  } catch (err) {
+    console.warn('[voz] bitrate do microfone', err);
+  }
+}
+
+export const isPublished = (slot: Slot) => published.has(slot);
+
+/** Começa ou para de receber a live de alguém. */
+export function setWatched(id: string, on: boolean) {
+  if (on) watched.add(id);
+  else watched.delete(id);
+  const participant = room?.remoteParticipants.get(id);
+  if (!participant) return;
+  for (const pub of participant.trackPublications.values()) syncSubscription(participant, pub);
+}
+
+/** Faixas recebidas de alguém (para estatísticas). */
+export function remoteTracks(id: string): { source: Track.Source; track: RemoteTrack }[] {
+  const participant = room?.remoteParticipants.get(id);
+  if (!participant) return [];
+  const out: { source: Track.Source; track: RemoteTrack }[] = [];
+  for (const pub of participant.trackPublications.values()) if (pub.track) out.push({ source: pub.source, track: pub.track });
+  return out;
+}
+
+export const remoteIds = (): string[] => (room ? [...room.remoteParticipants.keys()] : []);
+
+export function findRemoteTrack(id: string, mst: MediaStreamTrack): RemoteTrack | undefined {
+  return remoteTracks(id).find((t) => t.track.mediaStreamTrack === mst)?.track;
+}
+
+export { Track };

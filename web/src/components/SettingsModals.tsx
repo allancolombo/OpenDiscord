@@ -6,12 +6,15 @@ import { sendTestPush, setDesktopNotifications, setNotifyKind, useNotify, type P
 import { toast, useApp, type VoiceSettingsTab } from '../state';
 import { cls, errorMessage } from '../util';
 import { canPickOutput, deviceLabel, startMicTest, useDevices, type MicTest } from '../voice/devices';
-import { setDevice, setInputMode, setNoiseMode, setPttDelay, setPttKey, setStreamBuffer, setStreamQuality, setVadAuto, setVadThreshold } from '../voice/engine';
+import { setDevice, setInputMode, setNoiseMode, setPttDelay, setPttKey, setStreamBuffer, setStreamQuality, setVadAuto, setVadThreshold, setVoiceFx } from '../voice/engine';
 import { STREAM_BUFFER_MODES } from '../voice/streamBuffer';
 import { addLevelSource, DB_MAX, DB_MIN, dbToUnit, liveLevel, VoiceGate } from '../voice/vad';
 import { setCapturingKey } from '../voice/ptt';
 import { keyLabel, NOISE_MODES, STREAM_PRESETS } from '../voice/settings';
 import { useVoice } from '../voice/store';
+import { PITCH_MAX, PITCH_MIN, pitchLabel, VOICE_EFFECTS } from '../voice/voiceFx';
+import { useCanUseVoiceFx } from '../voice/fxAccess';
+import { loadTurbo } from '../turbo';
 import { desktopOverlay, isDesktopApp, OVERLAY_POSITIONS, OVERLAY_SIZES, type OverlaySettings } from './DesktopApp';
 import { Logo } from './Logo';
 import { ShortcutsTable } from './QuickSwitcher';
@@ -84,6 +87,7 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
               <DeviceSettings kinds={['input', 'output']} />
               <InputModeSettings />
               <NoiseSettings />
+              <VoiceFxSettings />
             </>
           )}
           {tab === 'video' && (
@@ -273,6 +277,136 @@ function NoiseSettings() {
         <div className="form-error">A IA não carregou neste navegador; o filtro padrão está em uso.</div>
       )}
     </div>
+  );
+}
+
+/** Modificador de voz: efeito e tom que todos da chamada ouvem. */
+function VoiceFxSettings() {
+  const fx = useVoice((s) => s.voiceFx);
+  const pitchRef = useRef<HTMLInputElement>(null);
+  const allowed = useCanUseVoiceFx();
+  useEffect(() => void loadTurbo(), []);
+  if (!allowed) {
+    return (
+      <div className="field">
+        <span>
+          Modificador de voz <Zap size={13} className="turbo-join-icon" aria-hidden /> Turbo
+        </span>
+        <p className="field-note">
+          Mude sua voz na chamada com efeitos (robô, rádio, caverna…) e tom mais grave ou mais agudo. Exclusivo de quem
+          tem Turbo.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="field">
+      <span>
+        Modificador de voz <Zap size={13} className="turbo-join-icon" aria-hidden /> Turbo
+      </span>
+      <div className="choice-list two" role="radiogroup" aria-label="Efeito de voz">
+        {VOICE_EFFECTS.map((e) => (
+          <button
+            key={e.id}
+            type="button"
+            role="radio"
+            aria-checked={fx.effect === e.id}
+            className={cls('choice', fx.effect === e.id && 'active')}
+            onClick={() => void setVoiceFx({ ...fx, effect: e.id })}
+          >
+            <span>
+              <strong>{e.label}</strong>
+              <small>{e.detail}</small>
+            </span>
+            {fx.effect === e.id && <Check size={18} className="choice-check" />}
+          </button>
+        ))}
+      </div>
+      <div className="volume-row voice-pitch">
+        <span aria-hidden>Tom</span>
+        <small className="dim" aria-hidden>
+          Grave
+        </small>
+        <input
+          ref={pitchRef}
+          type="range"
+          min={PITCH_MIN}
+          max={PITCH_MAX}
+          step={1}
+          value={fx.pitch}
+          onChange={(e) => void setVoiceFx({ ...fx, pitch: Number(e.target.value) })}
+          aria-label="Tom da voz"
+          aria-valuetext={fx.pitch === 0 ? 'Natural' : `${pitchLabel(fx.pitch)} semitons, ${fx.pitch < 0 ? 'mais grave' : 'mais agudo'}`}
+        />
+        <small className="dim" aria-hidden>
+          Agudo
+        </small>
+        <span className="volume-value">{fx.pitch === 0 ? '0' : pitchLabel(fx.pitch)}</span>
+        <button
+          type="button"
+          className="btn ghost sm"
+          disabled={fx.pitch === 0}
+          onClick={() => {
+            void setVoiceFx({ ...fx, pitch: 0 });
+            // O botão desativa ao voltar ao natural: o foco segue para o controle do tom.
+            pitchRef.current?.focus();
+          }}
+        >
+          Natural
+        </button>
+      </div>
+      <VoiceFxPreview />
+      <p className="field-note">
+        Todos na chamada ouvem sua voz assim. Use "Ouvir minha voz" para escutar o efeito antes (de preferência com
+        fone, para não dar microfonia). Mudar muito o tom deixa a voz um pouco metálica.
+      </p>
+    </div>
+  );
+}
+
+/** Retorno do modificador: você se ouve com o efeito e o tom atuais, trocando na hora. */
+function VoiceFxPreview() {
+  const { inputId, outputId, fx } = useVoice(
+    useShallow((s) => ({ inputId: s.inputDevice, outputId: s.outputDevice, fx: s.voiceFx })),
+  );
+  const [on, setOn] = useState(false);
+  const test = useRef<MicTest | null>(null);
+
+  // Liga/desliga e reinicia se trocar de dispositivo; para ao fechar a janela.
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    startMicTest(inputId, outputId, useVoice.getState().voiceFx).then(
+      (t) => {
+        if (!alive) return t.stop();
+        test.current = t;
+        t.setMonitor(true);
+      },
+      () => {
+        if (!alive) return;
+        toastError();
+        setOn(false);
+      },
+    );
+    return () => {
+      alive = false;
+      test.current?.stop();
+      test.current = null;
+    };
+  }, [on, inputId, outputId]);
+
+  useEffect(() => test.current?.setFx(fx), [fx]);
+
+  return (
+    <button
+      type="button"
+      className={cls('btn sm', on ? 'primary' : 'ghost')}
+      aria-pressed={on}
+      onClick={() => setOn((v) => !v)}
+      title="Use fone para não dar microfonia"
+    >
+      <Headphones size={15} /> {on ? 'Parar de me ouvir' : 'Ouvir minha voz'}
+    </button>
   );
 }
 
@@ -615,7 +749,7 @@ function MicTestPanel({ inputId, outputId }: { inputId: string; outputId: string
 
   async function start() {
     try {
-      test.current = await startMicTest(inputId, outputId);
+      test.current = await startMicTest(inputId, outputId, useVoice.getState().voiceFx);
       test.current.setMonitor(monitor);
       setRunning(true);
     } catch {
@@ -627,7 +761,7 @@ function MicTestPanel({ inputId, outputId }: { inputId: string; outputId: string
   useEffect(() => {
     if (!running) return;
     let alive = true;
-    void startMicTest(inputId, outputId).then((t) => {
+    void startMicTest(inputId, outputId, useVoice.getState().voiceFx).then((t) => {
       if (!alive) return t.stop();
       test.current?.stop();
       test.current = t;
@@ -639,6 +773,10 @@ function MicTestPanel({ inputId, outputId }: { inputId: string; outputId: string
   }, [inputId, outputId]);
 
   useEffect(() => () => test.current?.stop(), []);
+
+  // Modificador de voz: "Ouvir meu áudio" acompanha a troca de efeito e de tom.
+  const voiceFx = useVoice((s) => s.voiceFx);
+  useEffect(() => test.current?.setFx(voiceFx), [voiceFx]);
 
   // V4: enquanto o teste roda, a sensibilidade mostra o nível dele (com o mesmo portão da chamada).
   useEffect(() => {

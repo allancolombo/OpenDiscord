@@ -21,6 +21,9 @@ import { playSound, preloadSounds } from '../sounds';
 import { findParticipant, toast, useApp } from '../state';
 import { getSocket } from '../socket';
 import { createMic, setMicFallbackHandler, type MicPipeline } from './mic';
+import { fxActive, saveVoiceFx, type VoiceFx } from './voiceFx';
+import { canUseVoiceFx, effectiveFx, ensureFxAccessLoaded } from './fxAccess';
+import { useTurbo } from '../turbo';
 import {
   CAMERA_ENCODING,
   SCREEN_AUDIO_ENCODING,
@@ -44,22 +47,14 @@ import { boardSound, isCustomSound, playBoardSound, useBoard } from './soundboar
 import { fromServer, parseYoutube } from './youtube';
 import { activityAfterJoin, attachActivitySocket, type ActivitySession } from './activity';
 import { tuneRemoteDescription } from './sdp';
+import * as lk from './lk';
 import { readNetStats, type Counters, type NetStat } from './netStats';
-import {
-  nextBuffer,
-  nextSend,
-  sendEncoding,
-  type BufferReading,
-  type BufferState,
-  type SendLevel,
-  type SendState,
-  type StreamBufferMode,
-} from './streamBuffer';
+import { nextBuffer, sendEncoding, type BufferReading, type BufferState, type StreamBufferMode } from './streamBuffer';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
 import { levelDb, newSpeakingState, SPEAK_WINDOW, updateSpeaking, type SpeakingState } from './speaking';
 
-type Slot = 'mic' | 'cam' | 'screenVideo' | 'screenAudio';
+type Slot = lk.Slot;
 const SLOTS: Slot[] = ['mic', 'cam', 'screenVideo', 'screenAudio'];
 
 interface SignalData {
@@ -67,26 +62,13 @@ interface SignalData {
   candidate?: RTCIceCandidateInit;
 }
 
-interface Peer {
-  id: string;
-  pc: RTCPeerConnection;
-  polite: boolean;
-  makingOffer: boolean;
-  ignoreOffer: boolean;
-  settingRemoteAnswer: boolean;
-  senders: Partial<Record<Slot, RTCRtpSender>>;
-  streams: Map<string, MediaStream>;
-  /** Faixas recebidas: transceiver -> id do stream (para achar as da transmissão de tela). */
-  recv: Map<RTCRtpTransceiver, string>;
-  queue: Promise<void>;
-  iceTimer?: number;
+/** Leituras de qualidade de cada pessoa da chamada (socketId). */
+interface RemoteStat {
   /** V5: contadores da última leitura de estatísticas */
   netCounters?: Counters;
   /** V14: folga da live dessa pessoa que estou assistindo, e os contadores da leitura anterior */
   buffer?: BufferState;
   bufferCounters?: { lost: number; received: number; freezes: number; frames: number };
-  /** V14: nível da cópia da minha live que vai para essa pessoa */
-  send?: SendState;
 }
 
 interface Meter {
@@ -100,13 +82,14 @@ interface Meter {
   db: number;
 }
 
-const peers = new Map<string, Peer>();
+const remoteStats = new Map<string, RemoteStat>();
+const statOf = (id: string) => {
+  let st = remoteStats.get(id);
+  if (!st) remoteStats.set(id, (st = {}));
+  return st;
+};
 const tracks: Partial<Record<Slot, MediaStreamTrack>> = {};
-// Só em desenvolvimento: permite inspecionar as conexões pelo console (window.__voicePeers).
-if (import.meta.env.DEV) (window as unknown as { __voicePeers: Map<string, Peer> }).__voicePeers = peers;
 const meters = new Map<string, Meter>();
-/** Faixas e streams remotos que já têm os ouvintes de mudança. */
-const listened = new WeakSet<MediaStreamTrack | MediaStream>();
 /** Eventos que chegam entre o envio do voice:join e a resposta do servidor. */
 let pending: Array<() => void> = [];
 
@@ -186,7 +169,7 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   let res: {
     ok?: boolean;
     error?: string;
-    peers?: { socketId: string }[];
+    livekit?: { url: string; token: string } | null;
     iceServers?: RTCIceServer[];
     canSpeak?: boolean;
     serverMuted?: boolean;
@@ -210,7 +193,9 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   }
 
   if (state().channelId !== channelId || audioCtx !== ctx) return; // saiu/trocou/reconectou durante a espera
+  if (res.ok && !res.livekit) res = { error: 'As chamadas de voz não estão configuradas neste servidor.' };
   if (!res.ok) {
+    if (res.error && !timedOut) socket.emit('voice:leave');
     cleanup();
     if (!timedOut) cancelVoiceRecovery(); // Recusa explícita: não insistir contra permissões/moderação.
     if (!recovering || !timedOut) toast(res.error ?? 'Não foi possível entrar no canal.');
@@ -237,7 +222,19 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   // Mutar/desmutar durante o "conectando" não chegou ao servidor (o voice:join já tinha
   // saído com o estado antigo): manda o estado atual para os outros verem o certo.
   sendUpdate();
-  for (const p of res.peers ?? []) createPeer(p.socketId);
+  try {
+    await lk.connect(res.livekit!.url, res.livekit!.token, lkHooks);
+  } catch (err) {
+    console.warn('[voz] LiveKit', err);
+    if (state().channelId !== channelId || audioCtx !== ctx) return;
+    socket.emit('voice:leave');
+    cleanup();
+    toast('Não foi possível conectar ao servidor de áudio e vídeo. Tente de novo.');
+    return;
+  }
+  if (state().channelId !== channelId || audioCtx !== ctx) return;
+  publishAll();
+  for (const id of Object.keys(state().watching)) lk.setWatched(id, true);
   const queued = pending;
   pending = [];
   queued.forEach((fn) => fn());
@@ -389,11 +386,8 @@ export function leaveVoice() {
 }
 
 function cleanup() {
-  for (const peer of peers.values()) {
-    window.clearTimeout(peer.iceTimer);
-    peer.pc.close();
-  }
-  peers.clear();
+  void lk.disconnect();
+  remoteStats.clear();
   closeAllTvPeers();
   for (const slot of SLOTS) {
     tracks[slot]?.stop();
@@ -425,7 +419,8 @@ setMicFallbackHandler(() => toast('O microfone escolhido não foi encontrado; us
 async function openMic(ctx: AudioContext): Promise<MicPipeline | null> {
   const wanted = state().noise;
   try {
-    const pipe = await createMic(ctx, wanted, state().inputDevice);
+    await ensureFxAccessLoaded();
+    const pipe = await createMic(ctx, wanted, state().inputDevice, effectiveFx(state().voiceFx));
     if (wanted === 'ai' && pipe.mode !== 'ai') {
       toast('A supressão de ruído por IA não funcionou neste navegador; usando o filtro padrão.');
     }
@@ -652,6 +647,48 @@ export async function setNoiseMode(mode: NoiseMode) {
   await reopenMic();
 }
 
+let fxReopening = false;
+
+/**
+ * Modificador de voz. Com ele já no caminho do microfone, troca na hora (o tom acompanha o controle
+ * enquanto arrasta); sem ele, reabre o microfone uma vez, como na troca do modo de ruído.
+ */
+export async function setVoiceFx(fx: VoiceFx) {
+  if (!canUseVoiceFx()) {
+    toast('O modificador de voz é exclusivo de quem tem Turbo.');
+    return;
+  }
+  saveVoiceFx(fx);
+  useVoice.setState({ voiceFx: fx });
+  await applyVoiceFx();
+}
+
+/** Aplica no microfone o efeito permitido agora (a escolha, ou nenhum se perdeu o acesso). */
+async function applyVoiceFx() {
+  const fx = effectiveFx(state().voiceFx);
+  if (micPipe?.fx) return micPipe.fx.set(fx);
+  if (!fxActive(fx) || fxReopening) return;
+  fxReopening = true;
+  try {
+    await reopenMic();
+  } finally {
+    fxReopening = false;
+  }
+  // Mudou de novo enquanto o microfone reabria.
+  micPipe?.fx?.set(effectiveFx(state().voiceFx));
+}
+
+// Ganhou ou perdeu o Turbo/admin no meio da chamada: liga ou desliga o efeito na hora.
+let fxAllowed = canUseVoiceFx();
+const onAccessChange = () => {
+  const now = canUseVoiceFx();
+  if (now === fxAllowed) return;
+  fxAllowed = now;
+  void applyVoiceFx();
+};
+useTurbo.subscribe(onAccessChange);
+useApp.subscribe(onAccessChange);
+
 /** Troca um dispositivo; no meio da chamada, aplica na hora sem sair. */
 export async function setDevice(kind: DeviceKind, deviceId: string) {
   saveDevice(kind, deviceId);
@@ -728,13 +765,10 @@ function stopCamera() {
 
 const screenEncoding = (p: StreamPreset): RTCRtpEncodingParameters => sendEncoding(p, 0);
 
-/** V14: o envio da tela para uma pessoa, com o nível dela (resolução e bitrate menores se a conexão está ruim). */
-const screenEncodingFor = (peer: Peer): RTCRtpEncodingParameters =>
-  sendEncoding(presetById(state().quality), peer.send?.level ?? 0);
-
+/** Modo TV: envios já abertos recebem o preset atual (a chamada recebe pelo LiveKit, em lk.ts). */
 function applyScreenEncoding() {
-  for (const peer of peers.values()) {
-    if (peer.senders.screenVideo) void applyEncoding(peer.senders.screenVideo, screenEncodingFor(peer));
+  for (const tv of tvPeers.values()) {
+    if (tv.senders.screenVideo) void applyEncoding(tv.senders.screenVideo, screenEncoding(presetById(state().quality)));
   }
 }
 
@@ -847,8 +881,6 @@ function stopScreen() {
     cap.stop();
   }
   const wasStreaming = state().screen;
-  // A próxima live começa na qualidade cheia para todo mundo.
-  for (const peer of peers.values()) peer.send = undefined;
   closeAllTvPeers();
   setSlot('screenVideo', null);
   setSlot('screenAudio', null);
@@ -863,7 +895,7 @@ function stopScreen() {
   if (wasStreaming) playSound('streamStop');
 }
 
-/** Muda a qualidade; se estiver transmitindo, aplica na hora (sem reiniciar a transmissão). */
+/** Muda a qualidade; se estiver transmitindo, aplica na hora. */
 export async function setStreamQuality(quality: StreamQuality) {
   saveQuality(quality);
   useVoice.setState({ quality });
@@ -878,15 +910,10 @@ export async function setStreamQuality(quality: StreamQuality) {
     console.warn('[voz] applyConstraints', err);
   }
   applyScreenEncoding();
-  // Texto nítido usa outro codec: renegocia para trocar sem parar a transmissão.
+  // Na chamada: republica com as camadas e o codec do novo preset (um instante sem imagem).
+  void lk.republish('screenVideo', publishOpts());
+  // Texto nítido usa outro codec: renegocia a TV para trocar sem parar a transmissão.
   if (hintChanged) {
-    for (const peer of peers.values()) {
-      const t = peer.pc.getTransceivers().find((x) => x.sender === peer.senders.screenVideo);
-      if (t) {
-        preferScreenCodecs(t, preset);
-        void negotiate(peer);
-      }
-    }
     for (const tv of tvPeers.values()) {
       const t = tv.pc.getTransceivers().find((x) => x.sender === tv.senders.screenVideo);
       if (t) {
@@ -900,8 +927,6 @@ export async function setStreamQuality(quality: StreamQuality) {
 // ---------------------------------------------------------------------------
 // Envio de faixas
 // ---------------------------------------------------------------------------
-
-const containerFor = (slot: Slot) => (slot === 'mic' || slot === 'cam' ? userContainer : screenContainer);
 
 function encodingFor(slot: Slot): RTCRtpEncodingParameters | null {
   if (slot === 'cam') return CAMERA_ENCODING;
@@ -940,19 +965,6 @@ function preferScreenCodecs(transceiver: RTCRtpTransceiver, preset: StreamPreset
   }
 }
 
-function addSender(peer: Peer, slot: Slot, track: MediaStreamTrack, container: MediaStream): RTCRtpSender {
-  const encoding = encodingFor(slot);
-  if (!encoding) return peer.pc.addTrack(track, container);
-  // Vídeo usa addTransceiver para já nascer com teto de bitrate/FPS.
-  const transceiver = peer.pc.addTransceiver(track, {
-    direction: 'sendonly',
-    streams: [container],
-    sendEncodings: [encoding],
-  });
-  if (slot === 'screenVideo') preferScreenCodecs(transceiver, presetById(state().quality));
-  return transceiver.sender;
-}
-
 async function applyEncoding(sender: RTCRtpSender, encoding: RTCRtpEncodingParameters) {
   try {
     const params = sender.getParameters();
@@ -986,7 +998,7 @@ useApp.subscribe(() => {
   const enc = micEncoding();
   if (enc.maxBitrate === appliedBitrate) return;
   appliedBitrate = enc.maxBitrate;
-  applyEncodingToAll('mic', enc);
+  if (enc.maxBitrate) void lk.setMicBitrate(enc.maxBitrate);
 });
 
 /** S6: ficou tempo demais sem falar: vai sozinho para o canal de ausentes do servidor. */
@@ -1032,35 +1044,15 @@ if (import.meta.env.DEV) {
   };
 }
 
-function applyEncodingToAll(slot: Slot, encoding: RTCRtpEncodingParameters) {
-  for (const peer of peers.values()) {
-    const sender = peer.senders[slot];
-    if (sender) void applyEncoding(sender, encoding);
-  }
-  if (slot === 'screenVideo' || slot === 'screenAudio') {
-    for (const tv of tvPeers.values()) {
-      const sender = tv.senders[slot];
-      if (sender) void applyEncoding(sender, encoding);
-    }
-  }
-}
+const publishOpts = (): lk.PublishOpts => ({ micBitrate: micEncoding().maxBitrate, preset: presetById(state().quality) });
 
-/**
- * Troca a faixa de um "slot" em todas as conexões. A primeira vez cria o envio
- * (gera renegociação); depois usa replaceTrack, que não precisa renegociar.
- */
+/** Troca a faixa de um "slot": na chamada (LiveKit) e, para a tela, nas TVs que assistem. */
 function setSlot(slot: Slot, track: MediaStreamTrack | null) {
   const old = tracks[slot];
   if (old && old !== track) old.stop();
   if (track) tracks[slot] = track;
   else delete tracks[slot];
-
-  const container = containerFor(slot);
-  for (const peer of peers.values()) {
-    const sender = peer.senders[slot];
-    if (sender) void sender.replaceTrack(track).catch((e) => console.warn('[voz] replaceTrack', e));
-    else if (track && container) peer.senders[slot] = addSender(peer, slot, track, container);
-  }
+  void lk.setTrack(slot, track, publishOpts());
   // Modo TV: as TVs recebem só a tela e o som da live.
   if (slot === 'screenVideo' || slot === 'screenAudio') {
     for (const tv of tvPeers.values()) {
@@ -1071,126 +1063,49 @@ function setSlot(slot: Slot, track: MediaStreamTrack | null) {
   }
 }
 
+/** Publica tudo que já está ligado (ao conectar, ou quando o servidor devolve uma permissão). */
+function publishAll() {
+  for (const slot of SLOTS) {
+    const track = tracks[slot];
+    if (track && !lk.isPublished(slot)) void lk.setTrack(slot, track, publishOpts());
+  }
+}
+
+const SFU_STATE = { connecting: 'connecting', connected: 'connected', reconnecting: 'connecting', disconnected: 'disconnected' } as const;
+
+const lkHooks: lk.LkHooks = {
+  remoteChanged(id, streams) {
+    if (state().status === 'idle') return;
+    useVoice.setState((s) => ({
+      remotes: {
+        ...s.remotes,
+        [id]: { user: streams.user.getTracks().length ? streams.user : null, screen: streams.screen.getTracks().length ? streams.screen : null },
+      },
+      version: s.version + 1,
+    }));
+  },
+  voiceTrack: (id, track) => ensureMeter(id, track),
+  remoteLeft: (id) => closeRemote(id),
+  connection(st) {
+    if (state().status === 'idle') return;
+    useVoice.setState({ connStates: { sfu: SFU_STATE[st] } });
+  },
+  lost(reason) {
+    if (state().status === 'idle') return;
+    getSocket()?.emit('voice:leave');
+    cleanup();
+    playSound('disconnect');
+    toast(reason);
+  },
+  permissionsChanged: () => publishAll(),
+};
+
 // ---------------------------------------------------------------------------
-// Conexões P2P
+// Sinalização (só o modo TV ainda é P2P)
 // ---------------------------------------------------------------------------
 
 function signal(to: string, data: SignalData) {
   getSocket()?.emit('voice:signal', { to, data });
-}
-
-function createPeer(remoteId: string): Peer {
-  const existing = peers.get(remoteId);
-  if (existing) return existing;
-
-  const selfId = state().selfId ?? getSocket()?.id ?? '';
-  const pc = new RTCPeerConnection({ iceServers });
-  const peer: Peer = {
-    id: remoteId,
-    pc,
-    polite: selfId < remoteId,
-    makingOffer: false,
-    ignoreOffer: false,
-    settingRemoteAnswer: false,
-    senders: {},
-    streams: new Map(),
-    recv: new Map(),
-    queue: Promise.resolve(),
-  };
-  peers.set(remoteId, peer);
-
-  pc.onicecandidate = ({ candidate }) => {
-    if (candidate) signal(remoteId, { candidate: candidate.toJSON() });
-  };
-
-  pc.onnegotiationneeded = () => void negotiate(peer);
-
-  pc.ontrack = ({ track, streams, transceiver }) => {
-    const stream = streams[0] ?? new MediaStream([track]);
-    peer.streams.set(stream.id, stream);
-    peer.recv.set(transceiver, stream.id);
-    if (track.kind === 'audio' && stream.id !== findParticipant(remoteId)?.screenStreamId) {
-      ensureMeter(remoteId, track);
-    }
-    // Voltar a assistir uma live dispara ontrack de novo para a mesma faixa: ouvintes uma vez só.
-    const refresh = () => publishRemote(peer);
-    if (!listened.has(track)) {
-      listened.add(track);
-      track.addEventListener('unmute', refresh);
-      track.addEventListener('mute', refresh);
-      track.addEventListener('ended', refresh);
-    }
-    if (!listened.has(stream)) {
-      listened.add(stream);
-      stream.addEventListener('removetrack', refresh);
-    }
-    publishRemote(peer);
-    // Live que não estou assistindo: recusa já na resposta desta negociação.
-    syncWatch(peer);
-  };
-
-  // Cada negociação concluída pode recriar os parâmetros de envio: reaplica os do microfone e da tela.
-  pc.onsignalingstatechange = () => {
-    if (pc.signalingState !== 'stable') return;
-    if (peer.senders.mic) void applyEncoding(peer.senders.mic, micEncoding());
-    if (peer.senders.screenVideo && tracks.screenVideo) void applyEncoding(peer.senders.screenVideo, screenEncodingFor(peer));
-  };
-
-  pc.onconnectionstatechange = () => {
-    if (peers.get(remoteId) !== peer) return;
-    useVoice.setState((s) => ({ connStates: { ...s.connStates, [remoteId]: pc.connectionState } }));
-    const st = pc.connectionState;
-    if (st === 'connected') {
-      window.clearTimeout(peer.iceTimer);
-      // S6: qualidade do áudio definida no canal.
-      if (peer.senders.mic) void applyEncoding(peer.senders.mic, micEncoding());
-    }
-    else if (st === 'failed') restartIce(peer);
-    else if (st === 'disconnected') armIceWatchdog(peer, 5_000);
-  };
-
-  for (const slot of SLOTS) {
-    const track = tracks[slot];
-    const container = containerFor(slot);
-    if (track && container) peer.senders[slot] = addSender(peer, slot, track, container);
-  }
-  useVoice.setState((s) => ({ connStates: { ...s.connStates, [remoteId]: pc.connectionState } }));
-  armIceWatchdog(peer, 10_000);
-  return peer;
-}
-
-async function negotiate(peer: Peer) {
-  if (peer.pc.signalingState !== 'stable') return;
-  try {
-    peer.makingOffer = true;
-    await peer.pc.setLocalDescription();
-    if (peer.pc.localDescription) signal(peer.id, { description: peer.pc.localDescription.toJSON() });
-  } catch (err) {
-    console.warn('[voz] negociação', err);
-  } finally {
-    peer.makingOffer = false;
-  }
-}
-
-/**
- * Se a conexão não fechar (ou cair) dentro do prazo, reinicia o ICE: gera novas
- * credenciais e uma nova rodada de candidatos, em vez de ficar preso em "conectando".
- */
-function armIceWatchdog(peer: Peer, ms: number) {
-  window.clearTimeout(peer.iceTimer);
-  peer.iceTimer = window.setTimeout(() => {
-    if (peers.get(peer.id) !== peer) return;
-    const st = peer.pc.connectionState;
-    if (st === 'connected' || st === 'closed') return;
-    // Sem descrição remota ainda não houve negociação (ninguém tem mídia): só espera mais.
-    if (peer.pc.remoteDescription) restartIce(peer);
-    armIceWatchdog(peer, 10_000);
-  }, ms);
-}
-
-function restartIce(peer: Peer) {
-  console.info('[voz] reiniciando ICE com', peer.id);
-  peer.pc.restartIce();
 }
 
 // ---------------------------------------------------------------------------
@@ -1210,6 +1125,8 @@ interface TvPeer {
 }
 
 const tvPeers = new Map<string, TvPeer>();
+/** TVs que saíram há pouco: voltar logo (a TV trocando o formato do vídeo) não avisa de novo. */
+const recentTvs = new Map<string, number>();
 
 /** Nome de quem está assistindo pela TV (como aparece no servidor da chamada). */
 export function tvViewerName(userId: string): string {
@@ -1291,6 +1208,7 @@ function closeTvPeer(socketId: string) {
   if (!tv) return;
   tv.pc.close();
   tvPeers.delete(socketId);
+  recentTvs.set(socketId, Date.now());
   useVoice.setState((s) => {
     const tvViewers = { ...s.tvViewers };
     delete tvViewers[socketId];
@@ -1306,35 +1224,6 @@ function closeAllTvPeers() {
 // Assistir transmissões
 // ---------------------------------------------------------------------------
 
-/**
- * Recebe ou não a transmissão de tela de uma pessoa, conforme eu esteja assistindo.
- * Muda a direção das faixas da live: em "inactive" quem transmite para de enviar
- * para mim (vídeo e áudio), o que poupa a banda dos dois lados. A mudança gera uma
- * renegociação, que o perfect negotiation resolve sozinho.
- */
-function syncWatch(peer: Peer) {
-  const screenId = findParticipant(peer.id)?.screenStreamId;
-  if (!screenId) return;
-  const watch = !!state().watching[peer.id];
-  const mine = new Set(Object.values(peer.senders));
-  for (const [t, streamId] of peer.recv) {
-    if (streamId !== screenId) continue;
-    if (t.currentDirection === 'stopped' || t.direction === 'stopped') {
-      peer.recv.delete(t);
-      continue;
-    }
-    // O navegador pode reaproveitar o transceiver para enviar o meu microfone: não corta o envio.
-    const sending = mine.has(t.sender);
-    const want: RTCRtpTransceiverDirection = sending ? (watch ? 'sendrecv' : 'sendonly') : watch ? 'recvonly' : 'inactive';
-    if (t.direction === want) continue;
-    try {
-      t.direction = want;
-    } catch (err) {
-      console.warn('[voz] direção da transmissão', err);
-    }
-  }
-}
-
 /** Começa ou para de assistir a transmissão de alguém da chamada. Ao começar, a live fica em destaque. */
 export function setWatching(socketId: string, on: boolean) {
   useVoice.setState((s) => {
@@ -1344,8 +1233,6 @@ export function setWatching(socketId: string, on: boolean) {
     const tile = `${socketId}:screen`;
     return { watching, focus: on ? tile : s.focus === tile ? null : s.focus };
   });
-  const peer = peers.get(socketId);
-  if (peer) syncWatch(peer);
 }
 
 /**
@@ -1370,7 +1257,14 @@ useApp.subscribe(() => {
     for (const id of ended) delete next[id];
     useVoice.setState({ watching: next, focus: ended.some((id) => focus === `${id}:screen`) ? null : focus });
   }
-  for (const peer of peers.values()) syncWatch(peer);
+});
+
+// Assina (ou deixa de assinar) no LiveKit a live de quem entrou ou saiu da lista de "assistindo".
+useVoice.subscribe((s, prev) => {
+  if (s.watching === prev.watching || s.status === 'idle') return;
+  for (const id of new Set([...Object.keys(s.watching), ...Object.keys(prev.watching)])) {
+    if (!!s.watching[id] !== !!prev.watching[id]) lk.setWatched(id, !!s.watching[id]);
+  }
 });
 
 // Conta para o servidor quais lives estou assistindo (o olhinho com quem está vendo cada uma).
@@ -1389,20 +1283,9 @@ useVoice.subscribe((s, prev) => {
   getSocket()?.emit('voice:watch', { watching: list });
 });
 
-function publishRemote(peer: Peer) {
-  if (!peers.has(peer.id)) return;
-  useVoice.setState((s) => ({
-    remotes: { ...s.remotes, [peer.id]: { streams: [...peer.streams.values()] } },
-    version: s.version + 1,
-  }));
-}
-
-function closePeer(remoteId: string) {
-  const peer = peers.get(remoteId);
-  if (!peer) return;
-  window.clearTimeout(peer.iceTimer);
-  peer.pc.close();
-  peers.delete(remoteId);
+/** A pessoa saiu: limpa o que era dela. */
+function closeRemote(remoteId: string) {
+  remoteStats.delete(remoteId);
   for (const [key, m] of meters) {
     if (m.owner === remoteId) {
       m.source.disconnect();
@@ -1425,42 +1308,6 @@ function closePeer(remoteId: string) {
   });
 }
 
-function handleSignal(from: string, data: SignalData) {
-  const peer = createPeer(from);
-  // Processa em fila para manter a ordem oferta -> resposta -> candidatos.
-  peer.queue = peer.queue.then(async () => {
-    const pc = peer.pc;
-    try {
-      if (data.description) {
-        const description = data.description;
-        const readyForOffer =
-          !peer.makingOffer && (pc.signalingState === 'stable' || peer.settingRemoteAnswer);
-        const offerCollision = description.type === 'offer' && !readyForOffer;
-        peer.ignoreOffer = !peer.polite && offerCollision;
-        if (peer.ignoreOffer) return;
-
-        peer.settingRemoteAnswer = description.type === 'answer';
-        // Bitrate inicial alto no vídeo: sem isso a transmissão fica presa em ~2,5 Mbps e 540p.
-        await pc.setRemoteDescription(tuneRemoteDescription(description));
-        peer.settingRemoteAnswer = false;
-
-        if (description.type === 'offer') {
-          await pc.setLocalDescription();
-          if (pc.localDescription) signal(from, { description: pc.localDescription.toJSON() });
-        }
-      } else if (data.candidate) {
-        try {
-          await pc.addIceCandidate(data.candidate);
-        } catch (err) {
-          if (!peer.ignoreOffer) console.warn('[voz] candidato ICE', err);
-        }
-      }
-    } catch (err) {
-      console.warn('[voz] sinalização', err);
-    }
-  });
-}
-
 /**
  * Resolução, FPS e codec que estão chegando de verdade de uma faixa de vídeo remota,
  * mais os bytes recebidos até agora (o quadro tira o bitrate da diferença entre leituras).
@@ -1469,10 +1316,11 @@ export async function inboundVideoStats(
   socketId: string,
   track: MediaStreamTrack,
 ): Promise<{ width: number; height: number; fps: number; codec: string; bytes: number; at: number } | null> {
-  const peer = peers.get(socketId);
-  if (!peer) return null;
+  const remote = lk.findRemoteTrack(socketId, track);
+  if (!remote) return null;
   try {
-    const report = await peer.pc.getStats(track);
+    const report = await remote.getRTCStatsReport();
+    if (!report) return null;
     let inbound: Record<string, unknown> | undefined;
     report.forEach((s: Record<string, unknown>) => {
       if (s.type === 'inbound-rtp' && s.kind === 'video') inbound = s;
@@ -1503,27 +1351,29 @@ export async function inboundVideoStats(
 async function tickNet() {
   const net: Record<string, NetStat> = {};
   const buffers: Record<string, number> = {};
-  const sendLevels: Record<string, number> = {};
   const now = Date.now();
   await Promise.all(
-    [...peers.values()].map(async (peer) => {
-      if (peer.pc.connectionState !== 'connected') return;
+    lk.remoteIds().map(async (id) => {
+      const list = lk.remoteTracks(id);
+      // A voz da pessoa mede a rede até ela (pacotes pequenos e regulares); sem voz, qualquer faixa.
+      const probe = list.find((t) => t.source === lk.Track.Source.Microphone) ?? list[0];
+      if (!probe) return;
       try {
-        const report = await peer.pc.getStats();
-        const { stat, counters } = readNetStats(report, peer.netCounters);
-        peer.netCounters = counters;
-        net[peer.id] = stat;
-        const target = tuneWatchBuffer(peer, report, stat, now);
-        if (target !== null) buffers[peer.id] = target;
-        const level = await tuneSend(peer, stat.rtt);
-        if (level > 0) sendLevels[peer.id] = level;
+        const report = await probe.track.getRTCStatsReport();
+        if (!report) return;
+        const st = statOf(id);
+        const { stat, counters } = readNetStats(report, st.netCounters);
+        st.netCounters = counters;
+        net[id] = stat;
+        const target = await tuneWatchBuffer(id, st, stat, now);
+        if (target !== null) buffers[id] = target;
       } catch {
-        /* conexão fechou no meio da leitura */
+        /* a faixa saiu no meio da leitura */
       }
     }),
   );
   if (state().status === 'idle') return;
-  useVoice.setState({ net, buffers, sendLevels });
+  useVoice.setState({ net, buffers });
 }
 
 // ---------------------------------------------------------------------------
@@ -1552,27 +1402,21 @@ function setReceiverBuffer(receiver: RTCRtpReceiver, ms: number | null) {
   }
 }
 
-/** Vídeo e som da live dessa pessoa, se estou assistindo. A voz dela não entra: a conversa continua sem atraso. */
-function watchedScreenReceivers(peer: Peer): RTCRtpReceiver[] {
-  const screenId = findParticipant(peer.id)?.screenStreamId;
-  if (!screenId || !state().watching[peer.id]) return [];
-  const out: RTCRtpReceiver[] = [];
-  for (const [t, streamId] of peer.recv) {
-    if (streamId !== screenId) continue;
-    if (t.currentDirection === 'recvonly' || t.currentDirection === 'sendrecv') out.push(t.receiver);
-  }
-  return out;
-}
-
 /** Quem assiste: recalcula a folga da live dessa pessoa e aplica no vídeo e no som. Devolve a folga (ms) ou null. */
-function tuneWatchBuffer(peer: Peer, report: RTCStatsReport, net: NetStat, now: number): number | null {
-  const receivers = watchedScreenReceivers(peer);
-  const video = receivers.find((r) => r.track.kind === 'video');
-  if (!video || !receivers.some((r) => receiverBuffer(r) !== undefined)) {
+async function tuneWatchBuffer(id: string, peer: RemoteStat, net: NetStat, now: number): Promise<number | null> {
+  const screen = state().watching[id]
+    ? lk.remoteTracks(id).filter((t) => t.source === lk.Track.Source.ScreenShare || t.source === lk.Track.Source.ScreenShareAudio)
+    : [];
+  const receivers = screen.map((t) => t.track.receiver).filter((r): r is RTCRtpReceiver => !!r);
+  const videoTrack = screen.find((t) => t.source === lk.Track.Source.ScreenShare)?.track;
+  const video = videoTrack?.receiver;
+  if (!videoTrack || !video || !receivers.some((r) => receiverBuffer(r) !== undefined)) {
     peer.buffer = undefined;
     peer.bufferCounters = undefined;
     return null;
   }
+  const report = await videoTrack.getRTCStatsReport();
+  if (!report) return peer.buffer?.target ?? null;
   let inbound: Record<string, unknown> | undefined;
   report.forEach((s: Record<string, unknown>) => {
     if (s.type === 'inbound-rtp' && s.kind === 'video' && s.trackIdentifier === video.track.id) inbound = s;
@@ -1608,38 +1452,11 @@ function tuneWatchBuffer(peer: Peer, report: RTCStatsReport, net: NetStat, now: 
   return want;
 }
 
-/**
- * Quem transmite: ajusta a cópia da live que vai para essa pessoa pela perda e pelo ping que ela
- * relata. Devolve o nível (0 = qualidade cheia).
- */
-async function tuneSend(peer: Peer, rtt: number | null): Promise<SendLevel> {
-  const sender = peer.senders.screenVideo;
-  const live = !!sender && !!tracks.screenVideo && sender.track === tracks.screenVideo;
-  const t = live ? peer.pc.getTransceivers().find((x) => x.sender === sender) : undefined;
-  if (!sender || !live || (t?.currentDirection !== 'sendonly' && t?.currentDirection !== 'sendrecv')) {
-    // Não está assistindo (ou a live acabou): da próxima vez começa na qualidade cheia.
-    const had = peer.send?.level ?? 0;
-    peer.send = undefined;
-    if (had && sender && live) await applyEncoding(sender, screenEncodingFor(peer));
-    return 0;
-  }
-  const remote = { loss: 0, rtt: null as number | null };
-  (await sender.getStats()).forEach((s: Record<string, unknown>) => {
-    if (s.type !== 'remote-inbound-rtp' || s.kind !== 'video') return;
-    remote.loss = Math.max(remote.loss, Number(s.fractionLost ?? 0) * 100);
-    if (typeof s.roundTripTime === 'number') remote.rtt = Math.round(s.roundTripTime * 1000);
-  });
-  const before = peer.send?.level ?? 0;
-  peer.send = nextSend({ rtt: rtt ?? remote.rtt, loss: remote.loss }, peer.send ?? null);
-  if (peer.send.level !== before) await applyEncoding(sender, screenEncodingFor(peer));
-  return peer.send.level;
-}
-
 /** V14: folga da live quando eu assisto. Vale na hora. */
 export function setStreamBuffer(mode: StreamBufferMode) {
   saveStreamBuffer(mode);
   useVoice.setState({ streamBuffer: mode });
-  for (const peer of peers.values()) peer.buffer = undefined;
+  for (const st of remoteStats.values()) st.buffer = undefined;
   if (state().status !== 'idle') void tickNet();
 }
 
@@ -1786,13 +1603,12 @@ export function attachVoiceSocket(socket: Socket) {
   attachActivitySocket(socket);
   socket.on('voice:peer-joined', ({ socketId }: { socketId: string }) => {
     whenConnected(() => {
-      createPeer(socketId);
-      playSound('peerJoin');
+      if (socketId !== state().selfId) playSound('peerJoin');
     });
   });
   socket.on('voice:peer-left', ({ socketId }: { socketId: string }) => {
-    if (!peers.has(socketId)) return;
-    closePeer(socketId);
+    if (state().status !== 'connected' || socketId === state().selfId) return;
+    closeRemote(socketId);
     playSound('peerLeave');
   });
   // Um moderador mudou os cargos no meio da chamada.
@@ -1833,7 +1649,7 @@ export function attachVoiceSocket(socket: Socket) {
       toast('Um moderador tirou seu silenciamento.');
     }
   });
-  socket.on('voice:move', ({ serverId, channelId }: { serverId: string; channelId: string }) => {
+  socket.on('voice:move', ({ serverId, channelId, self }: { serverId: string; channelId: string; self?: boolean }) => {
     const from = state().channelId;
     if (state().status === 'idle' || state().serverId !== serverId || !from || from === channelId) return;
     // Quem estava olhando o canal antigo passa a ver o novo.
@@ -1844,7 +1660,8 @@ export function attachVoiceSocket(socket: Socket) {
     );
     void joinVoice(serverId, channelId).then(() => {
       const name = useApp.getState().details[serverId]?.channels.find((c) => c.id === channelId)?.name;
-      if (state().channelId === channelId) toast(`Um moderador moveu você para ${name ?? 'outro canal'}.`);
+      // Arrastei a mim mesmo: o aviso de "foi para" já saiu de quem soltou.
+      if (state().channelId === channelId && !self) toast(`Um moderador moveu você para ${name ?? 'outro canal'}.`);
     });
   });
   // Assistir juntos: o vídeo do canal começou, mudou (tocar/pausar/pular) ou acabou.
@@ -1895,11 +1712,7 @@ export function attachVoiceSocket(socket: Socket) {
     if (!from || !data) return;
     // Resposta de uma TV que assiste à minha live (não é alguém da chamada).
     const tv = tvPeers.get(from);
-    if (tv) {
-      handleTvSignal(tv, data);
-      return;
-    }
-    whenConnected(() => handleSignal(from, data));
+    if (tv) handleTvSignal(tv, data);
   });
   // Modo TV: uma TV começou (ou parou) de assistir à minha live.
   socket.on('voice:tv-viewer', ({ socketId, userId, on }: { socketId: string; userId: string | null; on: boolean }) => {
@@ -1912,6 +1725,9 @@ export function attachVoiceSocket(socket: Socket) {
     const isNew = !tvPeers.has(socketId);
     openTvPeer(socketId, userId);
     if (!isNew) return;
+    const back = Date.now() - (recentTvs.get(socketId) ?? 0) < 15_000;
+    for (const [id, at] of recentTvs) if (Date.now() - at > 15_000) recentTvs.delete(id);
+    if (back) return;
     playSound('viewerJoin');
     toast(userId === useApp.getState().me?.id ? '📺 Sua TV está assistindo à sua transmissão.' : `📺 ${tvViewerName(userId)} está te assistindo pela TV.`);
   });

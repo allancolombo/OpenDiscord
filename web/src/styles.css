@@ -52,6 +52,24 @@ body {
   font: 15px/1.45 var(--font);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  /* Como um app: clicar, segurar e arrastar não seleciona nomes, canais e botões. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* O que dá para copiar continua selecionável: campos, mensagens, links e biografia. */
+input,
+textarea,
+[contenteditable='true'],
+.msg-text,
+.msg-content pre,
+.msg-content code,
+.embed-text,
+.profile-bio,
+.profile-biography {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 button {
@@ -2680,6 +2698,17 @@ button.member {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+/* Modificador de voz: controle do tom (no celular o botão desce de linha) */
+.voice-pitch {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.voice-pitch input[type='range'] {
+  min-width: 140px;
+}
+.voice-pitch small {
+  font-size: 12px;
+}
 
 @media (max-width: 760px) {
   .settings-layout,
@@ -3493,48 +3522,12 @@ button.member {
   opacity: 0.8;
 }
 
-/* Balão do nome: volume da pessoa e da live dela */
-.voice-pop {
-  position: fixed;
-  z-index: 290;
-  width: 260px;
-  max-width: calc(100vw - 16px);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-rail);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
-  cursor: default;
-  color: var(--text);
-  font-size: 14px;
-}
-.voice-pop-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.voice-pop-live {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-.voice-pop .btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.voice-pop .user-volume {
-  min-width: 0;
-}
+/* Pessoa da chamada na lista do canal: o clique (ou Enter) abre o cartão de perfil dela. */
 .voice-user.open {
   background: var(--bg-hover);
+}
+.voice-user:focus-visible {
+  outline-offset: -2px;
 }
 .badge-live.as-btn {
   cursor: pointer;
@@ -6655,6 +6648,10 @@ img.emoji-footer-big.custom {
 .net-hint {
   margin: 0;
 }
+.net-sfu {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
 .tile-net {
   display: inline-flex;
   color: var(--yellow);
@@ -7752,24 +7749,602 @@ img.emoji-footer-big.custom {
   white-space: nowrap;
   border: 0;
 }
-.appearance-sample {
-  margin: 6px 0 0;
-  padding: 8px 10px;
-  border-radius: 8px;
+/* ---------- janela "Aparência e acessibilidade": abas, seções e prévias ---------- */
+.modal.appearance-modal {
+  width: min(780px, 100%);
+  /* cor do item escolhido: o verde do logo no escuro; o tom fechado no claro (contraste 3:1 no fundo branco) */
+  --ap-sel: var(--accent);
+}
+:root[data-theme='light'] .modal.appearance-modal {
+  --ap-sel: var(--accent-fill);
+}
+.ap-actions {
+  margin-top: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.ap-section {
+  padding: 2px 0 20px;
+}
+.ap-section + .ap-section {
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+}
+.ap-section-head {
+  margin-bottom: 12px;
+}
+.ap-section-head h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.ap-section-head p {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.ap-note {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* Cartões de escolha (tema e espaçamento): rádio de verdade por baixo, setas trocam a opção. */
+.ap-card {
+  position: relative;
+  display: flex;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 2px solid transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.ap-card:hover {
+  background: color-mix(in srgb, var(--text) 5%, var(--bg-input));
+}
+.ap-card.active {
+  border-color: var(--ap-sel);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-input));
+}
+.ap-card:has(input:focus-visible),
+.ap-seg:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+:root[data-high-contrast] .ap-card:has(input:focus-visible),
+:root[data-high-contrast] .ap-seg:has(input:focus-visible) {
+  outline-width: 3px;
+}
+:root[data-high-contrast] .ap-card:not(.active) {
+  border-color: var(--border);
+}
+.ap-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ap-card-text strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ap-card-text small {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.ap-card-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-fill);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--bg-main);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.15s, transform 0.15s;
+}
+.ap-card.active .ap-card-check {
+  opacity: 1;
+  transform: none;
+}
+
+/* Tema: três cartões com a miniatura do app */
+.ap-themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.ap-theme {
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px;
+}
+.ap-theme .ap-card-text {
+  padding: 0 4px 4px;
+}
+.ap-theme .ap-card-check {
+  top: 14px;
+  right: 14px;
+}
+.ap-mock-frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.ap-mock {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 13% 27% 1fr;
+  background: var(--m-main);
+}
+.ap-mock.dark {
+  --m-rail: #0c0e13;
+  --m-side: #12151c;
+  --m-main: #181c25;
+  --m-line: #2c3342;
+  --m-text: #4d5668;
+  --m-input: #232937;
+}
+.ap-mock.light {
+  --m-rail: #e3e6ec;
+  --m-side: #eef0f4;
+  --m-main: #ffffff;
+  --m-line: #d9dde5;
+  --m-text: #aeb5c2;
+  --m-input: #e9ecf1;
+}
+/* "Do sistema": metade escura, metade clara, cortadas na diagonal */
+.ap-mock.half {
+  clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
+}
+.ap-mock i,
+.ap-mock b {
+  display: block;
+}
+.ap-mock-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 6px;
+  background: var(--m-rail);
+}
+.ap-mock-rail i {
+  width: 60%;
+  aspect-ratio: 1;
+  border-radius: 30%;
+  background: var(--m-line);
+}
+.ap-mock-rail i:first-child {
+  background: #10b4af;
+}
+.ap-mock-side {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 6px;
+  background: var(--m-side);
+}
+.ap-mock-side i {
+  width: 80%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--m-line);
+}
+.ap-mock-side i:nth-child(2) {
+  width: 62%;
+  background: var(--m-text);
+}
+.ap-mock-main {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  min-width: 0;
+}
+.ap-mock-msg {
+  display: flex;
+  gap: 5px;
+}
+.ap-mock-msg b {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  border-radius: 30%;
+  background: #10b4af;
+}
+.ap-mock-msg + .ap-mock-msg b {
+  background: #7c6ad6;
+}
+.ap-mock-msg span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 1px;
+}
+.ap-mock-msg i {
+  width: 45%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--m-text);
+}
+.ap-mock-msg i + i {
+  width: 85%;
+  background: var(--m-line);
+}
+.ap-mock-input {
+  display: block;
+  margin-top: auto;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--m-input);
+}
+
+/* Controles com título (tamanho do texto, espaçamento) */
+.ap-control {
+  border: 0;
+  padding: 0;
+  margin: 16px 0 0;
+  min-width: 0;
+}
+.ap-control legend,
+.ap-control-head label {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.ap-control legend {
+  margin-bottom: 8px;
+}
+.ap-control-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.ap-value {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  font-size: 13px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ap-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ap-slider input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ap-slider-a {
+  width: 16px;
+  flex-shrink: 0;
+  text-align: center;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.ap-slider-a.small {
+  font-size: 12px;
+}
+.ap-slider-a.big {
+  font-size: 20px;
+}
+/* números embaixo do controle, cada um no ponto do seu passo */
+.ap-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px 28px 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.ap-ticks span {
+  width: 16px;
+  text-align: center;
+}
+.ap-ticks span.on {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* Espaçamento: dois cartões com um desenho das linhas */
+.ap-options {
+  display: grid;
+  gap: 10px;
+}
+.ap-options.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ap-option {
+  align-items: center;
+  gap: 12px;
+  padding: 10px 38px 10px 10px;
+}
+.ap-option .ap-card-check {
+  top: 50%;
+  right: 10px;
+  margin-top: -10px;
+}
+.ap-density {
+  width: 42px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 4px 5px;
+  border-radius: 6px;
+  background: var(--bg-main);
+}
+.ap-density > span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.ap-density b,
+.ap-density i {
+  display: block;
+  background: var(--text-3);
+}
+.ap-density b {
+  border-radius: 30%;
+}
+.ap-density i {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  opacity: 0.7;
+}
+.ap-density.cozy {
+  gap: 7px;
+}
+.ap-density.cozy b {
+  width: 9px;
+  height: 9px;
+}
+.ap-density.compact {
+  gap: 3px;
+}
+.ap-density.compact b {
+  width: 5px;
+  height: 5px;
+}
+.ap-card.active .ap-density b {
+  background: var(--ap-sel);
+}
+
+/* Escala: botões colados, um por valor */
+.ap-segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
   background: var(--bg-input);
 }
-.zoom-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.choice-list.three {
+.ap-seg {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  place-items: center;
+  height: 34px;
+  border-radius: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s, color 0.15s;
 }
-@media (max-width: 640px) {
-  .choice-list.three {
-    grid-template-columns: 1fr;
+.ap-seg:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.ap-seg.active {
+  background: var(--accent-fill);
+  color: #fff;
+}
+
+/* Prévia das mensagens: segue o tamanho do texto, o espaçamento, o contraste e os links */
+.ap-preview {
+  position: relative;
+  margin-top: 4px;
+  padding: 14px 14px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--text-3) 40%, transparent);
+  background: var(--bg-main);
+}
+.ap-preview-label {
+  position: absolute;
+  top: -8px;
+  left: 10px;
+  padding: 0 6px;
+  background: var(--bg-main);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.ap-chat {
+  display: flex;
+  flex-direction: column;
+}
+.ap-chat-msg {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+.ap-chat-msg:first-child {
+  margin-top: 0;
+}
+.ap-chat-avatar {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--avatar-radius);
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+}
+.ap-chat-body {
+  min-width: 0;
+}
+.ap-chat-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 1.3;
+}
+.ap-chat-head strong {
+  font-size: 14.5px;
+  color: var(--text);
+}
+.ap-chat-head span {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+:root[data-density='compact'] .ap-chat-msg {
+  gap: 10px;
+  margin-top: 4px;
+}
+:root[data-density='compact'] .ap-chat-msg:first-child {
+  margin-top: 0;
+}
+:root[data-density='compact'] .ap-chat-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
+}
+.ap-preview .msg-content a {
+  cursor: default;
+}
+.ap-section .ap-preview {
+  margin-top: 12px;
+}
+.ap-section-head + .ap-preview {
+  margin-top: 4px;
+}
+
+/* Acessibilidade: linhas com interruptor (a linha toda liga e desliga) */
+.ap-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.ap-switch-row + .ap-switch-row {
+  border-top: 1px solid var(--border);
+}
+.ap-section-head + .ap-switch-row {
+  padding-top: 0;
+}
+.ap-switch-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ap-switch-text strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.ap-switch-text small {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.ap-switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--text-3);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.ap-switch::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s;
+}
+.ap-switch:checked {
+  background: var(--accent-fill);
+}
+.ap-switch:checked::before {
+  transform: translateX(18px);
+}
+.ap-switch-row:hover .ap-switch:not(:checked) {
+  background: var(--text-2);
+}
+
+@media (max-width: 560px) {
+  /* Tema em lista: miniatura à esquerda, texto à direita */
+  .ap-themes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .ap-theme {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 40px 8px 8px;
+  }
+  .ap-theme .ap-mock-frame {
+    width: 92px;
+    flex-shrink: 0;
+  }
+  .ap-theme .ap-card-text {
+    padding: 0;
+  }
+  .ap-theme .ap-card-check {
+    top: 50%;
+    right: 12px;
+    margin-top: -10px;
+  }
+  .ap-options.two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ap-seg {
+    font-size: 12.5px;
   }
 }
 :root[data-theme='light'] .btn.ghost:hover:not(:disabled),
@@ -8145,8 +8720,13 @@ img.emoji-footer-big.custom {
 .game-card-now.paused { color: var(--text-2); opacity: 0.8; }
 .game-card-afk { margin-left: 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, #f0b232 25%, transparent); color: #f0b232; }
 
-/* Perfil compacto: banner, identidade, informações expansíveis e mensagem. */
-.modal.member-profile {
+/*
+ * Perfil compacto: banner, identidade, informações expansíveis e mensagem. O mesmo cartão abre como
+ * modal (lista de membros, chat) e como balão ao lado de quem está na chamada (.profile-popout).
+ * O conteúdo rola por dentro; "Conversar com @nome" fica fixo no rodapé.
+ */
+.modal.member-profile,
+.profile-popout.member-profile {
   --bg-main: #232326;
   --bg-input: #2b2b30;
   --text: #f2f3f5;
@@ -8154,12 +8734,49 @@ img.emoji-footer-big.custom {
   --border: #38383e;
   width: min(340px, 100%);
   max-height: 92dvh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg-main);
+}
+.member-profile-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
+}
+.profile-popout {
+  position: fixed;
+  z-index: 290;
+  cursor: default;
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  animation: pop 0.12s ease-out;
+}
+.profile-popout.member-profile {
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+}
+.profile-popout:focus {
+  outline: none;
+}
+.profile-popout-title {
+  padding: 16px 56px 0 16px;
+  font-size: 16px;
+}
+.profile-popout-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 289;
+  background: rgba(4, 6, 10, 0.6);
+  animation: fade 0.12s ease-out;
 }
 :root[data-theme='light'] .member-profile {
   --bg-main: #ffffff;
@@ -8168,7 +8785,7 @@ img.emoji-footer-big.custom {
   --text-2: #555561;
   --border: #dcdce3;
 }
-.member-profile > .profile-banner {
+.member-profile .profile-banner {
   height: 105px;
   margin: 0;
   border-radius: 11px 11px 0 0;
@@ -8342,6 +8959,17 @@ img.emoji-footer-big.custom {
 .profile-more-roles[open] { flex-basis: 100%; }
 .profile-more-roles[open] > summary { width: fit-content; margin-bottom: 6px; }
 .profile-message { position: relative; margin-top: 20px; }
+.member-profile > .profile-message {
+  flex: none;
+  margin: 0;
+  padding: 10px 16px 16px;
+}
+.member-profile .profile-watch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
 .profile-message-input {
   display: flex;
   align-items: center;
@@ -8351,7 +8979,7 @@ img.emoji-footer-big.custom {
   border-radius: 9px;
   padding: 2px 4px 2px 12px;
 }
-.profile-message-input:focus-within { border-color: var(--accent); }
+.profile-message-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .profile-message input {
   flex: 1;
   width: 100%;
@@ -8365,11 +8993,24 @@ img.emoji-footer-big.custom {
 }
 .profile-message input::placeholder { color: var(--text-2); opacity: 1; }
 .profile-message .icon-btn { flex: none; color: var(--text-2); }
-.profile-message-picker { position: absolute; bottom: calc(100% + 8px); right: 0; width: 100%; max-height: 40dvh; }
+.profile-message-picker { position: absolute; bottom: calc(100% + 4px); left: 8px; right: 8px; width: auto; max-height: 40dvh; }
 .profile-blocked { margin-top: 16px; }
 @media (max-width: 760px) {
   .modal.member-profile { width: min(340px, calc(100% - 16px)); margin: 0 auto 8px; border-radius: 12px; }
   .member-profile-body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .member-profile-scroll:has(+ .profile-message) .member-profile-body { padding-bottom: 16px; }
+  .member-profile > .profile-message { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  /* No celular o cartão da chamada sobe por baixo, como o modal do perfil. */
+  .profile-popout.member-profile.sheet {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-width: 340px;
+    max-height: 88dvh;
+    margin: 0 auto;
+  }
   .profile-message input { font-size: 16px; }
   .member-profile .modal-close,
   .profile-tools > .icon-btn,
@@ -10077,11 +10718,11 @@ button.fg-body {
   box-shadow: 0 0 0 1px var(--turbo-c), 0 0 26px color-mix(in srgb, var(--turbo-c) 40%, transparent), 0 12px 40px rgba(0, 0, 0, 0.45);
   animation: turbo-glow 8s linear infinite;
 }
-.member-profile.turbo > .profile-banner {
+.member-profile.turbo .profile-banner {
   box-shadow: inset 0 -2px 0 var(--turbo-c);
 }
 /* Sobre a foto do tema o banner é transparente: a linha cortaria a foto no meio. */
-.member-profile.turbo > .profile-banner.see-through {
+.member-profile.turbo .profile-banner.see-through {
   box-shadow: none;
 }
 .turbo-chip {

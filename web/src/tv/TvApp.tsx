@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import qrcode from 'qrcode-generator';
-import { ChevronLeft, ChevronRight, Eye, LoaderCircle, LogOut, Radio, Tv, Volume2, WifiOff } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, LoaderCircle, LogOut, Radio, Tv, Volume2, WifiOff } from 'lucide-react';
 import { Avatar } from '../components/Avatar';
 import { Logo } from '../components/Logo';
 import { readTvToken, TV_TOKEN_KEY } from './detect';
@@ -423,6 +423,91 @@ function HomeScreen({
 
 type WatchStatus = 'connecting' | 'playing' | 'ended' | 'error';
 
+/** O que a TV está recebendo, para saber por que a imagem não aparece. */
+interface WatchHealth {
+  ice: string;
+  codec: string;
+  decoder: string;
+  bytes: number;
+  frames: number;
+}
+
+/**
+ * Formatos de vídeo que a TV tenta, na ordem, quando a imagem chega e não aparece (decodificador
+ * da TV que não aceita o formato escolhido por quem transmite). VP8 é o que mais TV consegue mostrar.
+ */
+const FALLBACK_CODECS = ['video/VP8', 'video/H264', 'video/VP9'];
+
+const codecLabel = (mime: string) => mime.replace(/^video\//i, '').toUpperCase() || '?';
+
+const browserLabel = () => {
+  const ua = navigator.userAgent;
+  const chrome = /Chrom(?:e|ium)\/(\d+)/.exec(ua)?.[1];
+  const tv = /Tizen [\d.]+|Web0S|webOS[^;)]*|Android TV|GoogleTV|SmartTV/i.exec(ua)?.[0];
+  return [tv, chrome ? `Chrome ${chrome}` : null].filter(Boolean).join(' · ') || ua.slice(0, 60);
+};
+
+const videoCodecsOfTv = () => RTCRtpReceiver.getCapabilities?.('video')?.codecs ?? [];
+
+/** Formato seguinte para tentar, entre os que a TV diz aceitar e ainda não foram tentados. */
+function nextCodec(tried: string[]): string | null {
+  const caps = videoCodecsOfTv();
+  return FALLBACK_CODECS.find((m) => !tried.includes(m) && caps.some((c) => c.mimeType === m)) ?? null;
+}
+
+/**
+ * A TV só responde, mas a ordem dos formatos na resposta decide o que quem transmite manda.
+ * No H.264, o perfil mais simples (constrained baseline) vai na frente: é o que toda TV decodifica.
+ */
+function preferCodec(pc: RTCPeerConnection, mime: string | null) {
+  if (!mime) return;
+  const caps = videoCodecsOfTv();
+  const baseline = (c: RTCRtpCodec) => (/profile-level-id=42e0/i.test(c.sdpFmtpLine ?? '') ? 0 : /profile-level-id=42/i.test(c.sdpFmtpLine ?? '') ? 1 : 2);
+  const first = caps.filter((c) => c.mimeType === mime).sort((a, b) => baseline(a) - baseline(b));
+  if (!first.length) return;
+  const ordered = [...first, ...caps.filter((c) => c.mimeType !== mime)];
+  for (const t of pc.getTransceivers()) {
+    if (t.receiver.track?.kind !== 'video' || typeof t.setCodecPreferences !== 'function') continue;
+    try {
+      t.setCodecPreferences(ordered);
+    } catch (err) {
+      console.warn('[tv] formato do vídeo', err);
+    }
+  }
+}
+
+async function readHealth(pc: RTCPeerConnection): Promise<WatchHealth> {
+  const health: WatchHealth = { ice: pc.iceConnectionState, codec: '', decoder: '', bytes: 0, frames: 0 };
+  const stats = await pc.getStats().catch(() => null);
+  if (!stats) return health;
+  const codecs = new Map<string, string>();
+  let video: { codecId?: string; bytesReceived?: number; framesDecoded?: number; decoderImplementation?: string } | null = null;
+  stats.forEach((r: { type: string; kind?: string; mediaType?: string; id: string; mimeType?: string }) => {
+    if (r.type === 'codec' && r.mimeType) codecs.set(r.id, r.mimeType);
+    if (r.type === 'inbound-rtp' && (r.kind ?? r.mediaType) === 'video') video = r as typeof video;
+  });
+  const v = video as { codecId?: string; bytesReceived?: number; framesDecoded?: number; decoderImplementation?: string } | null;
+  if (v) {
+    health.codec = v.codecId ? (codecs.get(v.codecId) ?? '') : '';
+    health.decoder = v.decoderImplementation ?? '';
+    health.bytes = v.bytesReceived ?? 0;
+    health.frames = v.framesDecoded ?? 0;
+  }
+  return health;
+}
+
+const healthLine = (h: WatchHealth | null) =>
+  [
+    h?.codec ? codecLabel(h.codec) : null,
+    h?.decoder && h.decoder !== 'unknown' ? h.decoder : null,
+    h ? `${h.frames} quadros` : null,
+    h ? `${Math.round(h.bytes / 1024)} KB` : null,
+    h ? `rede: ${h.ice}` : null,
+    browserLabel(),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
 function WatchScreen({
   socket,
   live,
@@ -439,8 +524,13 @@ function WatchScreen({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<WatchStatus>('connecting');
   const [message, setMessage] = useState('');
+  const [note, setNote] = useState('');
   const [overlay, setOverlay] = useState(true);
   const [muted, setMuted] = useState(false);
+  // Formato do vídeo que a TV pede (VP8 primeiro: o que mais TV mostra) e os que já falharam.
+  const [codec, setCodec] = useState<string | null>(() => nextCodec([]));
+  const [tried, setTried] = useState<string[]>([]);
+  const [health, setHealth] = useState<WatchHealth | null>(null);
   const hideTimer = useRef<number | undefined>(undefined);
   const now = useNow(30_000);
 
@@ -463,15 +553,36 @@ function WatchScreen({
     }
   }, []);
 
+  /** Troca o formato do vídeo: reconecta, e quem transmite manda no formato novo. */
+  const switchCodec = useCallback((next: string, why: string, failed?: string) => {
+    if (failed) setTried((t) => (t.includes(failed) ? t : [...t, failed]));
+    setNote(why);
+    setStatus('connecting');
+    setMessage('');
+    setCodec(next);
+  }, []);
+
   // Conexão com quem transmite: a TV só responde às ofertas dele.
   useEffect(() => {
     const video = videoRef.current!;
-    const stream = new MediaStream();
-    video.srcObject = stream;
     let pc: RTCPeerConnection | null = null;
     let closed = false;
     let queue = Promise.resolve();
     const early: SignalData[] = [];
+    let bytesSince = 0;
+    let gaveUp = false;
+
+    // Só conta como "passando" quando chega imagem (o som sozinho também dispara o play).
+    const markPlaying = () => {
+      if (!closed && video.videoWidth > 0) setStatus((s) => (s === 'connecting' ? 'playing' : s));
+    };
+    video.addEventListener('resize', markPlaying);
+
+    if (typeof RTCPeerConnection === 'undefined') {
+      setStatus('error');
+      setMessage('O navegador desta TV não consegue tocar lives (falta suporte a WebRTC).');
+      return () => video.removeEventListener('resize', markPlaying);
+    }
 
     const handle = (data: SignalData) => {
       queue = queue.then(async () => {
@@ -479,7 +590,8 @@ function WatchScreen({
         try {
           if (data.description?.type === 'offer') {
             await pc.setRemoteDescription(data.description);
-            await pc.setLocalDescription();
+            preferCodec(pc, codec);
+            await pc.setLocalDescription(await pc.createAnswer());
             if (pc.localDescription) socket.emit('voice:signal', { to: live.socketId, data: { description: pc.localDescription.toJSON() } });
           } else if (data.candidate) {
             await pc.addIceCandidate(data.candidate).catch((err) => console.warn('[tv] candidato ICE', err));
@@ -510,10 +622,18 @@ function WatchScreen({
         setMessage(res?.error ?? 'Não foi possível abrir a live.');
         return;
       }
-      pc = new RTCPeerConnection({ iceServers: res.iceServers ?? [] });
-      pc.ontrack = ({ track }) => {
+      try {
+        pc = new RTCPeerConnection({ iceServers: res.iceServers ?? [] });
+      } catch (err) {
+        console.warn('[tv] conexão', err);
+        setStatus('error');
+        setMessage('O navegador desta TV não conseguiu abrir a conexão da live.');
+        return;
+      }
+      pc.ontrack = ({ track, streams }) => {
+        const stream = streams[0] ?? (video.srcObject instanceof MediaStream ? video.srcObject : new MediaStream());
         if (!stream.getTracks().includes(track)) stream.addTrack(track);
-        track.addEventListener('ended', () => stream.removeTrack(track));
+        if (video.srcObject !== stream) video.srcObject = stream;
         void play();
       };
       pc.onicecandidate = ({ candidate }) => {
@@ -522,23 +642,61 @@ function WatchScreen({
       for (const d of early.splice(0)) handle(d);
     });
 
-    // A live não chegou (quem transmite pode estar com uma versão antiga do app).
+    // Confere o que está chegando: imagem que chega e não aparece é o decodificador da TV
+    // recusando o formato; aí tenta o próximo.
+    const check = window.setInterval(() => {
+      if (!pc || closed) return;
+      void readHealth(pc).then((h) => {
+        if (closed) return;
+        setHealth(h);
+        if (h.frames > 0) {
+          markPlaying();
+          return;
+        }
+        if (h.bytes === 0 || gaveUp) return;
+        if (!bytesSince) bytesSince = Date.now();
+        if (Date.now() - bytesSince < 6000) return;
+        gaveUp = true;
+        const failed = h.codec || codec || '';
+        const next = nextCodec([...tried, failed, codec ?? ''].filter(Boolean));
+        if (next) {
+          switchCodec(next, `A TV não mostrou o vídeo em ${codecLabel(failed)}. Tentando em ${codecLabel(next)}…`, failed);
+        } else {
+          setStatus('error');
+          setMessage('A live chega até a TV, mas o navegador dela não consegue mostrar o vídeo.');
+        }
+      });
+    }, 1500);
+
+    // A live não chegou (quem transmite pode estar com uma versão antiga do app, ou a rede barrou).
     const timeout = window.setTimeout(() => {
-      if (closed || video.readyState >= 2) return;
+      if (closed || video.videoWidth > 0) return;
+      const ice = pc?.iceConnectionState;
+      const noNetwork = !pc || ice === 'failed' || ice === 'new' || ice === 'checking';
       setStatus((s) => (s === 'connecting' ? 'error' : s));
-      setMessage((m) => m || 'A live não chegou até a TV. Tente de novo em instantes.');
-    }, 20_000);
+      setMessage(
+        (m) =>
+          m ||
+          (noNetwork
+            ? 'A TV não conseguiu se conectar a quem transmite. Pode ser a rede (Wi-Fi da TV ou firewall).'
+            : 'A live não chegou até a TV. Tente de novo em instantes.'),
+      );
+    }, 25_000);
 
     return () => {
       closed = true;
       window.clearTimeout(timeout);
+      window.clearInterval(check);
+      video.removeEventListener('resize', markPlaying);
       socket.off('voice:signal', onSignal);
       socket.off('tv:ended', onEnded);
       socket.emit('tv:unwatch');
       pc?.close();
       video.srcObject = null;
     };
-  }, [socket, live.socketId, play]);
+    // `tried` entra pela troca de formato, que já muda `codec` e refaz a conexão.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [socket, live.socketId, play, codec, switchCodec]);
 
   // Tela sempre acesa enquanto assiste.
   useEffect(() => {
@@ -558,8 +716,10 @@ function WatchScreen({
     hideTimer.current = window.setTimeout(() => setOverlay(false), 4000);
   }, []);
   useEffect(() => {
-    if (status === 'playing') poke();
-    else {
+    if (status === 'playing') {
+      setNote('');
+      poke();
+    } else {
       window.clearTimeout(hideTimer.current);
       setOverlay(true);
     }
@@ -572,6 +732,19 @@ function WatchScreen({
     const t = window.setTimeout(onClose, 3500);
     return () => window.clearTimeout(t);
   }, [status, onClose]);
+
+  // Setas para cima e para baixo: troca o formato do vídeo na mão (imagem preta, travando).
+  const codecs = useMemo(() => FALLBACK_CODECS.filter((m) => videoCodecsOfTv().some((c) => c.mimeType === m)), []);
+  const cycleCodec = useCallback(
+    (step: 1 | -1) => {
+      if (codecs.length < 2) return;
+      const i = Math.max(0, codecs.indexOf(codec ?? ''));
+      const next = codecs[(i + step + codecs.length) % codecs.length];
+      setTried([]);
+      switchCodec(next, `Trocando o vídeo para ${codecLabel(next)}…`);
+    },
+    [codecs, codec, switchCodec],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -586,6 +759,11 @@ function WatchScreen({
         if (hasOthers) onSwitch(dir === 'right' ? 1 : -1);
         return;
       }
+      if (dir === 'up' || dir === 'down') {
+        e.preventDefault();
+        cycleCodec(dir === 'down' ? 1 : -1);
+        return;
+      }
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         if (muted) void play();
@@ -594,27 +772,33 @@ function WatchScreen({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, onSwitch, hasOthers, muted, play, poke]);
+  }, [onClose, onSwitch, hasOthers, muted, play, poke, cycleCodec]);
+
+  const shownCodec = health?.codec || codec || '';
 
   return (
     <div className="tv-app tv-watch" onMouseMove={poke} onClick={() => (muted ? void play() : poke())}>
-      <video ref={videoRef} autoPlay playsInline onPlaying={() => setStatus('playing')} />
+      <video ref={videoRef} autoPlay playsInline onPlaying={(e) => e.currentTarget.videoWidth > 0 && setStatus((s) => (s === 'connecting' ? 'playing' : s))} />
 
       {status !== 'playing' && (
         <div className="tv-watch-state">
           {status === 'connecting' ? (
             <>
               <LoaderCircle size={56} className="spin" />
-              <span>Conectando à live de {live.name}…</span>
+              <span>{note || `Conectando à live de ${live.name}…`}</span>
+              {health && health.bytes > 0 && <small className="tv-watch-tech">{healthLine(health)}</small>}
             </>
           ) : (
             <>
               <Avatar user={live.user} size={96} />
               <span>{message}</span>
               {status === 'error' && (
-                <button type="button" className="tv-btn" onClick={onClose} autoFocus>
-                  Voltar para as lives
-                </button>
+                <>
+                  <small className="tv-watch-tech">{healthLine(health)}</small>
+                  <button type="button" className="tv-btn" onClick={onClose} autoFocus>
+                    Voltar para as lives
+                  </button>
+                </>
               )}
             </>
           )}
@@ -644,6 +828,12 @@ function WatchScreen({
           <span>
             <ChevronLeft size={20} aria-hidden />
             <ChevronRight size={20} aria-hidden /> outras lives
+          </span>
+        )}
+        {codecs.length > 1 && (
+          <span>
+            <ChevronUp size={20} aria-hidden />
+            <ChevronDown size={20} aria-hidden /> vídeo: {codecLabel(shownCodec)}
           </span>
         )}
       </div>

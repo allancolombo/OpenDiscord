@@ -4,7 +4,7 @@ Chat em tempo real no estilo Discord: servidores, canais de texto, canais de voz
 
 - **Back:** Node 24 + TypeScript, Express 5, Socket.IO, **PostgreSQL** (driver `pg`, migrações automáticas)
 - **Front:** React 19 + Vite, Zustand
-- **Voz, câmera e tela:** WebRTC P2P em malha (o servidor só faz a sinalização)
+- **Voz, câmera e tela:** WebRTC por um **LiveKit** (SFU) self-hosted: cada um envia uma vez, o LiveKit repassa (tela em simulcast)
 
 ## Rodando
 
@@ -13,6 +13,14 @@ Precisa de um PostgreSQL. O jeito mais simples é subir o do Docker Compose:
 ```powershell
 docker compose up -d postgres
 ```
+
+E o LiveKit (servidor de mídia das chamadas), com a configuração de desenvolvimento:
+
+```powershell
+$env:LIVEKIT_CONFIG="livekit.dev.yaml"; docker compose up -d livekit
+```
+
+Sem ele dá para usar o app, mas não dá para entrar nas chamadas de voz.
 
 Depois:
 
@@ -31,6 +39,7 @@ npm run dev
 | `5173` | Vite (front com hot reload). Repassa `/api` e `/socket.io` para a 3001 |
 | `3001` | Backend: API REST + Socket.IO |
 | `5432` | PostgreSQL (só em `127.0.0.1`) |
+| `7880` | LiveKit (sinalização da mídia; em dev o servidor usa as chaves `devkey`/`secret`) |
 
 Abra http://localhost:5173. As tabelas são criadas sozinhas na primeira execução.
 
@@ -96,7 +105,27 @@ cloudflared tunnel --url http://localhost:3001
 
 - **WebSocket** funciona pelo tunnel sem configuração extra.
 - **HTTPS é obrigatório** para microfone, câmera e transmissão de tela. O Cloudflare já entrega HTTPS.
-- **A mídia não passa pelo Cloudflare**: vai direto entre os navegadores (P2P). Atrás de NAT restritivo (rede corporativa, 4G/CGNAT) é preciso um **TURN**, configurado em `ICE_SERVERS`.
+- **A mídia não passa pelo Cloudflare** (o tunnel não leva UDP). Ela vai pelo LiveKit, veja abaixo.
+
+### LiveKit (voz, câmera e tela)
+
+1. No `.env` ao lado do `docker-compose.yml`, gere chaves próprias (o segredo precisa de 32+ caracteres):
+   ```
+   LIVEKIT_API_KEY=concord
+   LIVEKIT_API_SECRET=um-segredo-bem-longo-com-pelo-menos-32-caracteres
+   LIVEKIT_URL=wss://rtc.seudominio.com
+   ```
+2. No painel do Cloudflare, crie um hostname público (ex.: `rtc.seudominio.com`) apontando para `http://livekit:7880` (ou `http://localhost:7880` sem o compose). A sinalização é WebSocket e passa pelo tunnel.
+3. **Abra no roteador/firewall**, apontando para a máquina do servidor:
+   - `7881/tcp` (mídia por TCP, para redes que bloqueiam UDP)
+   - `50000-50100/udp` (mídia)
+   - `3478/udp` (TURN embutido, para 4G/CGNAT/rede corporativa)
+4. `docker compose up -d`. O LiveKit descobre o IP público sozinho (`use_external_ip` em `livekit/livekit.yaml`).
+   Se o IP muda (internet residencial), ele refaz a descoberta ao reiniciar o container.
+
+Banda: quem transmite envia uma cópia só; o servidor envia uma cópia para cada pessoa assistindo (ex.: live de 8 Mbps com 5 pessoas = ~40 Mbps de upload do servidor). A camada que cada um recebe se ajusta à internet dele.
+
+Para conferir: clique no status "Voz conectada" na chamada; o topo mostra **LiveKit ligado**.
 - Não aponte o tunnel para a `5173` (servidor de dev do Vite).
 
 ## Configuração (`server/.env`)
@@ -109,10 +138,13 @@ Copie `server/.env.example` para `server/.env`:
 | `DATABASE_POOL_MAX` | `10` | Conexões simultâneas com o banco |
 | `PORT` | `3001` | Porta do backend em produção |
 | `JWT_SECRET` | gerado e guardado no banco | Segredo dos tokens de login |
-| `MAX_VOICE_PARTICIPANTS` | `8` | Limite de pessoas por canal de voz |
+| `MAX_VOICE_PARTICIPANTS` | `25` | Limite de pessoas por canal de voz |
+| `LIVEKIT_URL` | `ws://localhost:7880` em dev | Endereço do LiveKit que o **navegador** usa (`wss://...` em produção) |
+| `LIVEKIT_API_URL` | igual ao `LIVEKIT_URL` | Endereço que o **servidor** usa para falar com o LiveKit (no compose: `http://livekit:7880`) |
+| `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | `devkey` / `secret` em dev | Chaves do LiveKit (iguais às do container). Em produção, sem elas as chamadas ficam desligadas |
 | `UPLOADS_DIR` | `data/uploads` | Pasta dos anexos das mensagens (relativa a `server/`) |
 | `MAX_UPLOAD_MB` | `25` | Tamanho máximo de cada anexo |
-| `ICE_SERVERS` | STUN do Google | JSON com STUN/TURN |
+| `ICE_SERVERS` | STUN do Google | JSON com STUN/TURN (só o modo TV, que ainda é P2P) |
 | `PUBLIC_URL` | `http://localhost:PORT` | Endereço público do app, usado nos links dos e-mails |
 | `SMTP_URL` | vazio | Servidor de e-mail, ex.: `smtp://usuario:senha@smtp.exemplo.com:587`. Vazio: os e-mails (confirmação e "esqueci a senha") só aparecem no log do servidor |
 | `LINK_PREVIEWS` | ligado | `off` desliga a prévia de links (o servidor deixa de acessar as páginas citadas) |
@@ -350,14 +382,16 @@ server/src
   db.ts             pool do Postgres, transações, migrações
   migrations.ts     schema versionado
   permissions.ts    cálculo de permissões e hierarquia
-  realtime.ts       presença, digitação, estado de voz, sinalização WebRTC, atividades
+  realtime.ts       presença, digitação, estado de voz, sinalização do modo TV, atividades
+  livekit.ts        tokens e permissões das salas do LiveKit (mídia das chamadas)
   bots.ts           tokens de bot e rotas liberadas para bots
   activities.ts     atividades: catálogo de jogos, envio (zip.ts) e limites
   routes/           auth, perfil, servidores/canais, cargos/moderação, mensagens, mídia, aplicações
 server/activities   SDK das atividades e os jogos que vêm junto (games/)
 bots/lorito         bot de exemplo (SDK pequeno em src/sdk, comandos em src/commands)
 web/src
-  voice/engine.ts   WebRTC (perfect negotiation, presets, RNNoise, reinício de ICE)
+  voice/engine.ts   chamada: microfone (RNNoise, portão, modificador), câmera, tela, presets
+  voice/lk.ts       transporte pelo LiveKit (publicar, assinar lives, simulcast)
   voice/activity.ts atividades: estado, ações e a ponte com o jogo
   permissions.ts    espelho das permissões (só para a interface)
   sounds.ts         sons sintetizados com Web Audio
@@ -367,6 +401,6 @@ web/src
 
 ### Limites conhecidos
 
-- **Malha P2P:** cada pessoa envia sua mídia para cada outra. Bom até ~6–8 pessoas por canal. Para mais gente, o caminho é um SFU (LiveKit, mediasoup).
-- Como a mídia é P2P, "Falar" e "Vídeo" são respeitados pelo app oficial e pelo servidor (estado da chamada), mas um cliente modificado ainda poderia enviar áudio direto aos outros. Um SFU resolveria isso também.
+- **Portas:** o LiveKit precisa de portas abertas e IP público (veja **LiveKit**). Sem isso, ninguém de fora ouve ninguém.
+- O **modo TV** ainda é P2P (uma conexão por TV assistindo).
 - O estado de voz fica em memória: se o backend reiniciar, todos caem da chamada e entram de novo.

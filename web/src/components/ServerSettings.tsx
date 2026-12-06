@@ -1,6 +1,6 @@
 import { GameHistory } from './GameActivity';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, Ban as BanIcon, Check, Clock, Crown, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MessageCircle, MicOff, PhoneOff, Plus, Search, Trash, UserMinus, MoreHorizontal, Send, Smile, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Ban as BanIcon, Check, Clock, Crown, Eye, EyeOff, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MessageCircle, MicOff, PhoneOff, Plus, Search, Trash, User as UserIcon, UserMinus, MoreHorizontal, Send, Smile, X } from 'lucide-react';
 import {
   banMember,
   createRole,
@@ -15,7 +15,9 @@ import {
   transferServer,
   loadProfile,
   startDm,
+  openDm,
   sendMessage,
+  watchStream,
   uploadEmoji,
   renameEmoji,
   deleteEmoji,
@@ -44,7 +46,10 @@ import {
   useAccess,
   type Access,
 } from '../permissions';
-import { closeModal, DM_SERVER, toast, useApp, type ServerSettingsTab } from '../state';
+import { closeModal, DM_SERVER, openModal, toast, useApp, type ServerSettingsTab } from '../state';
+import { showPane } from '../mobile';
+import { setWatching } from '../voice/engine';
+import { useVoice } from '../voice/store';
 import type { Ban, CustomEmoji, Member, Role, ServerDetails, UserProfile } from '../types';
 import { customEmojiUrl } from '../markdown';
 import { cls, errorMessage, formatDateTime, formatUntil, initials } from '../util';
@@ -1124,7 +1129,37 @@ function BansTab({ serverId }: { serverId: string }) {
 // Cartão do membro
 // ---------------------------------------------------------------------------
 
+/** Moldura do cartão de perfil: o modal (lista de membros, chat) ou o balão da chamada. */
+export type ProfileFrame = (p: { title: string; hideTitle: boolean; className?: string; style?: CSSProperties; children: ReactNode }) => ReactNode;
+
+const modalFrame: ProfileFrame = ({ title, hideTitle, className, style, children }) => (
+  <Modal title={title} hideTitle={hideTitle} className={className} style={style}>
+    {children}
+  </Modal>
+);
+
 export function MemberModal({ serverId, userId }: { serverId: string; userId: string }) {
+  return <MemberProfile serverId={serverId} userId={userId} frame={modalFrame} onDone={closeModal} />;
+}
+
+/**
+ * Cartão de perfil de alguém do servidor ou da conversa privada, com a caixa "Conversar com @nome"
+ * no rodapé. `compact` é o balão de quem está na chamada: sem as ferramentas de moderação (ficam no
+ * perfil completo e no botão direito). `onDone` fecha a moldura depois de abrir a conversa.
+ */
+export function MemberProfile({
+  serverId,
+  userId,
+  frame,
+  onDone,
+  compact = false,
+}: {
+  serverId: string;
+  userId: string;
+  frame: ProfileFrame;
+  onDone: () => void;
+  compact?: boolean;
+}) {
   const details = useApp((s) => s.details[serverId]);
   const access = useAccess(serverId);
   const member = details?.members.find((m) => m.id === userId);
@@ -1132,34 +1167,30 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
   const relationKind = useApp((s) => s.relationships[userId]?.kind);
   const voiceState = details ? Object.values(details.voice).flat().find((p) => p.userId === userId) : undefined;
   const inVoice = !!voiceState;
+  const watching = useVoice((s) => !!voiceState && !!s.watching[voiceState.socketId]);
   const profile = useProfile(userId);
 
   if (!details) return null;
   if (!member) {
-    return (
-      <Modal title="Membro">
-        <p className="modal-text">Esta pessoa não está mais no servidor.</p>
-      </Modal>
-    );
+    return frame({ title: 'Membro', hideTitle: false, children: <p className="modal-text">Esta pessoa não está mais no servidor.</p> });
   }
   const roles = memberRoles(details, member);
   const isOwner = member.id === details.server.ownerId;
   const isDm = serverId === DM_SERVER;
+  const isMe = member.id === meId;
   const blocked = relationKind === 'blocked';
   const canRoles = !isDm && can(access, Perm.MANAGE_ROLES);
+  // Bots e contas excluídas não recebem mensagem direta (o servidor também recusa).
+  const canMessage = !isMe && !blocked && !member.bot && !member.deleted;
   // U9: tema, efeito, decoração da foto e estilo do nome.
   const style = profile?.style;
   const theme = themeProps(style, profile?.themeImageUrl);
 
-  return (
-    <Modal title={member.displayName} hideTitle className={cls('member-profile', theme.className, profile?.turbo && 'turbo')} style={theme.style}>
+  const body = (
+    <>
       <ProfileEffect effect={style?.effect} />
-      <div
-        className={cls('profile-banner', !profile && 'loading', bannerSeeThrough(profile) && 'see-through')}
-        style={{ background: bannerBackground(profile, style) }}
-      />
       <div className="profile-tools">
-        {member.id !== meId && !blocked && (
+        {!isMe && !blocked && (
           relationKind === 'friend' || relationKind === 'outgoing'
             ? <span className="profile-friend-badge" title={relationKind === 'friend' ? 'Vocês são amigos' : 'Pedido de amizade enviado'}>
                 {relationKind === 'friend' ? <Check size={17} /> : <Clock size={17} />}
@@ -1168,78 +1199,109 @@ export function MemberModal({ serverId, userId }: { serverId: string; userId: st
             : <FriendButton user={member} />
         )}
         <button className="icon-btn" aria-label="Mais ações do perfil" onClick={(e) => openMenuAt(e.currentTarget, [
+          compact && !isDm && { label: 'Ver perfil completo', icon: <UserIcon size={15} />, onClick: () => { onDone(); openModal({ type: 'member', serverId, userId }); } },
           ...profileMoreMenu(member, serverId),
-          member.id !== meId && !blocked && { label: 'Abrir conversa', icon: <MessageCircle size={15} />, onClick: () => void startDm(member.id).then(closeModal).catch((err) => toast(errorMessage(err))) },
-          member.id !== meId && 'sep',
-          member.id !== meId && { key: 'block', content: <div onClick={closeContextMenu}><BlockButton user={member} /></div> },
+          canMessage && { label: 'Abrir conversa', icon: <MessageCircle size={15} />, onClick: () => void startDm(member.id).then(() => { showPane('main'); onDone(); }).catch((err) => toast(errorMessage(err))) },
+          !isMe && 'sep',
+          !isMe && { key: 'block', content: <div onClick={closeContextMenu}><BlockButton user={member} /></div> },
         ], member.displayName)}><MoreHorizontal size={18} /></button>
       </div>
-      <div className="member-profile-body">
-        <div className="member-card">
-          <DecoratedAvatar user={member} size={88} status={presenceOf(member)} decoration={style?.decoration} />
-          <div className="member-card-info">
-            <div className="member-card-name">
-              <StyledName style={style}>{member.displayName}</StyledName> <BotTag user={member} />
-              {profile?.turbo && <TurboChip />}{' '}
-              {isOwner && <Crown size={16} className="owner-crown" />}
+      <div className="member-profile-scroll">
+        <div
+          className={cls('profile-banner', !profile && 'loading', bannerSeeThrough(profile) && 'see-through')}
+          style={{ background: bannerBackground(profile, style) }}
+        />
+        <div className="member-profile-body">
+          <div className="member-card">
+            <DecoratedAvatar user={member} size={88} status={presenceOf(member)} decoration={style?.decoration} />
+            <div className="member-card-info">
+              <div className="member-card-name">
+                <StyledName style={style}>{member.displayName}</StyledName> <BotTag user={member} />
+                {profile?.turbo && <TurboChip />}{' '}
+                {isOwner && <Crown size={16} className="owner-crown" />}
+              </div>
+              <div className="dim">
+                {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
+              </div>
+              {profile?.pronouns && <div className="dim small profile-pronouns">{profile.pronouns}</div>}
+              <PlatinumPill steam={profile?.steam} />
+              {profile && <BadgeRow badges={profile.badges} userId={member.id} back={{ type: 'member', serverId, userId }} />}
             </div>
-            <div className="dim">
-              {member.nickname ? `${member.globalName} · ` : ''}@{member.username}
-            </div>
-            {profile?.pronouns && <div className="dim small profile-pronouns">{profile.pronouns}</div>}
-            <PlatinumPill steam={profile?.steam} />
-            {profile && <BadgeRow badges={profile.badges} userId={member.id} back={{ type: 'member', serverId, userId }} />}
           </div>
+          {profile && (profile.mutualFriends.length > 0 || profile.mutualServers.length > 0) && (
+            <div className="profile-mutual-summary">
+              {profile.mutualFriends.length > 0 && <span className="profile-mutual-avatars" aria-hidden>
+                {profile.mutualFriends.slice(0, 3).map((user) => <Avatar key={user.id} user={user} size={18} />)}
+              </span>}
+              <span>{profile.mutualFriends.length > 0 && `${profile.mutualFriends.length} ${profile.mutualFriends.length === 1 ? 'amigo mútuo' : 'amigos mútuos'}`}
+                {profile.mutualFriends.length > 0 && profile.mutualServers.length > 0 && ' · '}
+                {profile.mutualServers.length > 0 && `${profile.mutualServers.length} ${profile.mutualServers.length === 1 ? 'servidor mútuo' : 'servidores mútuos'}`}</span>
+            </div>
+          )}
+          <StatusLine user={member} className="card-status" />
+          {profile && <ProfileDetails profile={profile} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />}
+          <GameHistory user={member} separateStatus collection />
+          {profile?.steam && <SteamProfileSection steam={profile.steam} userId={member.id} isMe={member.id === meId} back={{ type: 'member', serverId, userId }} />}
+          {canRoles ? (
+            <div className="field profile-roles">
+              <span>Cargos</span>
+              <RolePicker details={details} member={member} access={access} canEdit />
+            </div>
+          ) : !isDm && roles.length > 0 && (
+            <div className="field profile-roles">
+              <span className="sr-only">Cargos</span>
+              <div className="role-chips wrap">
+                {roles.slice(0, 2).map((r) => <RoleChip key={r.id} role={r} />)}
+                {roles.length > 2 && <details className="profile-more-roles">
+                  <summary aria-label={`Mostrar mais ${roles.length - 2} cargos`}>+{roles.length - 2}</summary>
+                  <div className="role-chips wrap">{roles.slice(2).map((r) => <RoleChip key={r.id} role={r} />)}</div>
+                </details>}
+              </div>
+            </div>
+          )}
+          {inVoice && !isMe && (
+            <div className="field">
+              <span>Na chamada</span>
+              <UserVolumeControls userId={member.id} />
+            </div>
+          )}
+          {voiceState?.screen && !isMe && (
+            <div className="field">
+              <span>Transmissão ao vivo</span>
+              <UserVolumeControls userId={member.id} kind="stream" />
+              {watching ? (
+                <button type="button" className="btn ghost sm profile-watch" onClick={() => setWatching(voiceState.socketId, false)}>
+                  <EyeOff size={15} /> Parar de assistir
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn primary sm profile-watch"
+                  onClick={() => {
+                    watchStream(voiceState.serverId, voiceState.channelId, voiceState.socketId);
+                    onDone();
+                  }}
+                >
+                  <Eye size={15} /> Assistir transmissão
+                </button>
+              )}
+            </div>
+          )}
+          {!compact && <MemberManager details={details} member={member} access={access} quiet hideRoles />}
+          {blocked && <div className="profile-blocked"><BlockButton user={member} /></div>}
         </div>
-        {profile && (profile.mutualFriends.length > 0 || profile.mutualServers.length > 0) && (
-          <div className="profile-mutual-summary">
-            {profile.mutualFriends.length > 0 && <span className="profile-mutual-avatars" aria-hidden>
-              {profile.mutualFriends.slice(0, 3).map((user) => <Avatar key={user.id} user={user} size={18} />)}
-            </span>}
-            <span>{profile.mutualFriends.length > 0 && `${profile.mutualFriends.length} ${profile.mutualFriends.length === 1 ? 'amigo mútuo' : 'amigos mútuos'}`}
-              {profile.mutualFriends.length > 0 && profile.mutualServers.length > 0 && ' · '}
-              {profile.mutualServers.length > 0 && `${profile.mutualServers.length} ${profile.mutualServers.length === 1 ? 'servidor mútuo' : 'servidores mútuos'}`}</span>
-          </div>
-        )}
-        <StatusLine user={member} className="card-status" />
-        {profile && <ProfileDetails profile={profile} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />}
-        <GameHistory user={member} separateStatus collection />
-        {profile?.steam && <SteamProfileSection steam={profile.steam} userId={member.id} isMe={member.id === meId} back={{ type: 'member', serverId, userId }} />}
-        {canRoles ? (
-          <div className="field profile-roles">
-            <span>Cargos</span>
-            <RolePicker details={details} member={member} access={access} canEdit />
-          </div>
-        ) : !isDm && roles.length > 0 && (
-          <div className="field profile-roles">
-            <span className="sr-only">Cargos</span>
-            <div className="role-chips wrap">
-              {roles.slice(0, 2).map((r) => <RoleChip key={r.id} role={r} />)}
-              {roles.length > 2 && <details className="profile-more-roles">
-                <summary aria-label={`Mostrar mais ${roles.length - 2} cargos`}>+{roles.length - 2}</summary>
-                <div className="role-chips wrap">{roles.slice(2).map((r) => <RoleChip key={r.id} role={r} />)}</div>
-              </details>}
-            </div>
-          </div>
-        )}
-        {inVoice && member.id !== meId && (
-          <div className="field">
-            <span>Na chamada</span>
-            <UserVolumeControls userId={member.id} />
-          </div>
-        )}
-        {voiceState?.screen && member.id !== meId && (
-          <div className="field">
-            <span>Transmissão ao vivo</span>
-            <UserVolumeControls userId={member.id} kind="stream" />
-          </div>
-        )}
-        <MemberManager details={details} member={member} access={access} quiet hideRoles />
-        {member.id !== meId && !blocked && <ProfileMessage key={member.id} user={member} />}
-        {blocked && <div className="profile-blocked"><BlockButton user={member} /></div>}
       </div>
-    </Modal>
+      {canMessage && <ProfileMessage key={member.id} user={member} onDone={onDone} />}
+    </>
   );
+
+  return frame({
+    title: member.displayName,
+    hideTitle: true,
+    className: cls('member-profile', theme.className, profile?.turbo && 'turbo'),
+    style: theme.style,
+    children: body,
+  });
 }
 
 // --- Perfil (U3) ---------------------------------------------------------------
@@ -1278,47 +1340,69 @@ function ProfileDetails({ profile: p, joinedAt, isOwner }: { profile: UserProfil
   );
 }
 
-/** Envia apenas após Enter ou o botão Enviar, pelas mesmas ações do chat. */
-function ProfileMessage({ user }: { user: Member }) {
+/**
+ * Rodapé do cartão: "Conversar com @nome". Enter (ou Enviar) abre ou cria a conversa privada, manda
+ * pelas mesmas ações do chat e só então leva para ela; se o servidor recusar (bloqueio, "só amigos"),
+ * o cartão fica aberto com o erro dele.
+ */
+function ProfileMessage({ user, onDone }: { user: Member; onDone: () => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [picker, setPicker] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
+  const pickerClosedAt = useRef(0);
+  const errorId = `profile-message-error-${user.id}`;
+  function closePicker() {
+    pickerClosedAt.current = performance.now();
+    setPicker(false);
+    // Esc (ou clique em área sem foco): o foco que estava no seletor volta para o campo.
+    requestAnimationFrame(() => {
+      if (!document.activeElement || document.activeElement === document.body) input.current?.focus();
+    });
+  }
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (sending.current || !text.trim()) return;
+    const content = text.trim();
+    if (sending.current || !content) return;
     sending.current = true;
     setBusy(true);
     setError('');
     try {
-      const dm = await startDm(user.id);
-      await sendMessage(dm.id, text.trim());
-      closeModal();
+      // Sem ir para a conversa antes: no balão da chamada, trocar de tela fecharia o cartão com o erro.
+      const dm = await startDm(user.id, { open: false });
+      await sendMessage(dm.id, content);
+      openDm(dm.id);
+      showPane('main');
+      onDone();
     } catch (err) {
       setError(errorMessage(err));
-    } finally {
       sending.current = false;
       setBusy(false);
+      // O campo volta a valer depois do disabled: devolve o foco para tentar de novo.
+      requestAnimationFrame(() => input.current?.focus());
     }
   }
   return (
     <form className="profile-message" onSubmit={submit}>
       <div className="profile-message-input">
-        <input ref={input} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000}
+        <input ref={input} value={text} onChange={(e) => { setText(e.target.value); if (error) setError(''); }} maxLength={2000}
           disabled={busy} placeholder={`Conversar com @${user.username}`} aria-label={`Mensagem para ${user.displayName}`}
-          aria-describedby={error ? 'profile-message-error' : undefined}
+          aria-describedby={error ? errorId : undefined} aria-invalid={error ? true : undefined} enterKeyHint="send"
           onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} />
-        <button type="button" className="icon-btn" disabled={busy} aria-label="Escolher emoji" aria-expanded={picker} onClick={() => setPicker(!picker)}><Smile size={18} /></button>
+        {/* O seletor fecha sozinho no clique fora (este botão incluído): o clique não o reabre. */}
+        <button type="button" className="icon-btn" disabled={busy} aria-label="Escolher emoji" aria-expanded={picker}
+          onClick={() => performance.now() - pickerClosedAt.current > 400 && setPicker((o) => !o)}><Smile size={18} /></button>
         {text.trim() && <button className="icon-btn" disabled={busy} aria-label="Enviar mensagem">{busy ? <LoaderCircle size={18} className="spin" /> : <Send size={18} />}</button>}
       </div>
-      {picker && <EmojiPicker className="profile-message-picker" onClose={() => setPicker(false)} onPick={(emoji, keepOpen) => {
+      {picker && <EmojiPicker className="profile-message-picker" onClose={closePicker} onPick={(emoji, keepOpen) => {
         setText((s) => (s + emoji).slice(0, 2000));
-        setPicker(keepOpen);
+        if (keepOpen) return;
+        setPicker(false);
         input.current?.focus();
       }} />}
-      {error && <p id="profile-message-error" className="form-error" role="alert">{error}</p>}
+      {error && <p id={errorId} className="form-error" role="alert">{error}</p>}
     </form>
   );
 }

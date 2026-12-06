@@ -5,7 +5,10 @@
  */
 .tv-app {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   padding: 4vh 5vw;
@@ -169,7 +172,9 @@
 .tv-expiry-bar::after {
   content: '';
   position: absolute;
-  inset: 0 auto 0 0;
+  top: 0;
+  bottom: 0;
+  left: 0;
   width: var(--left);
   border-radius: inherit;
   background: var(--accent, #10b4af);
@@ -391,7 +396,10 @@
 }
 .tv-watch video {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -399,7 +407,10 @@
 }
 .tv-watch-state {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1;
   background: rgba(0, 0, 0, 0.86);
   display: flex;
@@ -411,6 +422,13 @@
   font-size: 1.3em;
   text-align: center;
   cursor: default;
+}
+/* O que a TV está recebendo (formato, quadros, rede), para saber por que a imagem não aparece. */
+.tv-watch-tech {
+  max-width: 80vw;
+  font-size: 0.6em;
+  color: rgba(244, 245, 248, 0.5);
+  font-variant-numeric: tabular-nums;
 }
 .tv-watch-top,
 .tv-watch-bottom {

@@ -1,0 +1,20 @@
+# LiveKit (SFU) do Concord: voz, câmera e transmissão de tela.
+# As chaves vêm do ambiente (LIVEKIT_KEYS="chave: segredo"), definido no docker-compose.yml.
+port: 7880
+rtc:
+  # Mídia: precisa estar ABERTA no roteador/firewall (o túnel do Cloudflare não passa UDP).
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  # Descobre o IP público sozinho (via STUN). Em servidor atrás de NAT, abra as portas acima.
+  use_external_ip: true
+turn:
+  # TURN embutido: ajuda quem está em rede restrita (4G, CGNAT, empresa).
+  enabled: true
+  udp_port: 3478
+room:
+  # Sala some 5 min depois de vazia.
+  empty_timeout: 300
+  max_participants: 50
+logging:
+  level: info

@@ -6,13 +6,16 @@ import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
+// Resposta do voice:join com a sala do LiveKit (a mídia é simulada abaixo).
+const LK = { url: 'ws://lk.test', token: 't' };
+
 async function harness(storage = new Map(), navigation = { type: 'reload', at: Date.now() }) {
   const timers = new Map();
   const listeners = new Map();
   const handlers = new Map();
   const joins = [];
   let timerId = 0;
-  let reply = async () => ({ ok: true, peers: [] });
+  let reply = async () => ({ ok: true, livekit: LK });
   const socket = {
     connected: true, id: 'socket-1',
     on(name, fn) { handlers.set(name, fn); },
@@ -52,6 +55,14 @@ async function harness(storage = new Map(), navigation = { type: 'reload', at: D
     // No physical microphone is required; the engine can join as a listener.
     createMic: async () => { throw new Error('no test microphone'); },
     VoiceGate: class {}, fromServer: () => null,
+    useTurbo: create(() => ({ status: null })),
+    canUseVoiceFx: () => false, effectiveFx: (fx) => fx, ensureFxAccessLoaded: async () => {},
+  };
+  // Transporte do LiveKit (lk.ts): conecta na hora, sem mídia.
+  const lkApi = {
+    connect: async () => {}, disconnect: async () => {}, setTrack: async () => {}, republish: async () => {},
+    setMicBitrate: async () => {}, isPublished: () => false, setWatched() {}, remoteTracks: () => [],
+    remoteIds: () => [], findRemoteTrack: () => undefined, Track: { Source: {} },
   };
   async function load(relative, overrides = {}) {
     const source = stripTypeScriptTypes(await readFile(new URL(relative, import.meta.url), 'utf8'));
@@ -60,6 +71,11 @@ async function harness(storage = new Map(), navigation = { type: 'reload', at: D
     });
     await mod.link((specifier) => {
       if (overrides[specifier]) return overrides[specifier];
+      if (specifier === './lk') {
+        return new SyntheticModule(Object.keys(lkApi), function () {
+          for (const [k, v] of Object.entries(lkApi)) this.setExport(k, v);
+        }, { context });
+      }
       const pattern = /import\s+(?:\{([^}]+)\}|(\w+))\s+from\s+['"]([^'"]+)['"]/g;
       const names = [...source.matchAll(pattern)]
         .filter((m) => m[3] === specifier)
@@ -155,10 +171,10 @@ test('late join response cannot reopen a call after leaving or switching channel
     h.connect(); await h.tick();
     h.engine.leaveVoice();
     if (changeChannel) {
-      h.reply(async () => ({ ok: true, peers: [] }));
+      h.reply(async () => ({ ok: true, livekit: LK }));
       await h.engine.joinVoice('server', 'other');
     }
-    resolve({ ok: true, peers: [] }); await h.flush();
+    resolve({ ok: true, livekit: LK }); await h.flush();
     assert.equal(h.state.getState().status, changeChannel ? 'connected' : 'idle');
     assert.equal(h.state.getState().channelId, changeChannel ? 'other' : null);
     assert.equal(h.timers.size, 0);
@@ -171,7 +187,7 @@ test('another outage during recovery discards the older pending join', async () 
   let resolve;
   h.reply(() => new Promise((r) => { resolve = r; }));
   h.connect(); await h.tick(); h.drop();
-  h.reply(async () => ({ ok: true, peers: [] }));
+  h.reply(async () => ({ ok: true, livekit: LK }));
   h.connect(); await h.tick();
   resolve({ error: 'late denial from previous attempt' }); await h.flush();
   assert.equal(h.state.getState().status, 'connected');

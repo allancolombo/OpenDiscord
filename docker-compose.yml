@@ -33,7 +33,13 @@ services:
     environment:
       PORT: 3001
       DATABASE_URL: postgres://opendiscord:${POSTGRES_PASSWORD:-opendiscord}@postgres:5432/opendiscord
-      MAX_VOICE_PARTICIPANTS: 8
+      MAX_VOICE_PARTICIPANTS: 25
+      # LiveKit (voz, câmera e tela). LIVEKIT_URL é o endereço PÚBLICO que o navegador usa
+      # (aponte no Cloudflare um hostname, ex. rtc.seudominio.com, para http://livekit:7880).
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
       # Tamanho máximo de cada anexo, em MB
       MAX_UPLOAD_MB: 30
       # Entrar com Google/GitHub (README > "Entrar com Google e GitHub"). PUBLIC_URL = endereço público do app.
@@ -48,6 +54,24 @@ services:
       - uploads-data:/app/server/data/uploads
       # JWT_SECRET: um-segredo-longo   # se omitido, é gerado e guardado no banco
       # ICE_SERVERS: '[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:turn.seudominio.com:3478","username":"u","credential":"s"}]'
+
+  # Servidor de mídia (SFU). Portas a ABRIR no roteador/firewall: 7881/tcp, 3478/udp e 50000-50100/udp.
+  # A 7880 (sinalização) só fica na máquina: o acesso de fora vem pelo túnel do Cloudflare.
+  # Desenvolvimento: `docker compose up livekit` e `npm run dev` (chaves de teste devkey/secret).
+  livekit:
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-secret}"
+    volumes:
+      # Desenvolvimento (navegador na mesma máquina): LIVEKIT_CONFIG=livekit.dev.yaml no .env.
+      - ./livekit/${LIVEKIT_CONFIG:-livekit.yaml}:/etc/livekit.yaml:ro
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "7881:7881/tcp"
+      - "3478:3478/udp"
+      - "50000-50100:50000-50100/udp"
 
   # Opcional: tunnel do Cloudflare dentro do compose.
   # 1. Crie um tunnel no painel Zero Trust e copie o token.
