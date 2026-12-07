@@ -12,7 +12,20 @@ import { cls } from '../util';
 import { Avatar } from './Avatar';
 
 /** pausedAt: ausente (sem teclado/mouse) desde então; o contador fica parado. */
-export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null };
+/** Valorant (app desktop): partida, grupo, elo e última partida. */
+export type ValorantInfo = {
+  state: string;
+  map: string;
+  queue: string;
+  ally: number;
+  enemy: number;
+  partySize: number;
+  partyId: string;
+  party: string[];
+  rank: string;
+  last: { won: boolean | null; ally: number; enemy: number; kills: number; deaths: number; assists: number; map: string; queue: string; endedAt: number } | null;
+};
+export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: ValorantInfo | null };
 
 /** Tempo de jogo agora (parado enquanto ausente). */
 export const playedMs = (a: Activity, now: number) => Math.max(0, (a.pausedAt ?? now) - a.since);
@@ -163,6 +176,7 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
           </span>
         </span>
         {activity.detail && <span className="game-card-detail truncate">{activity.detail}</span>}
+        {activity.valorant && <ValorantCardLines v={activity.valorant} />}
         {userId && (
           <span className="game-card-time">
             <Clock size={12} /> Horas totais: <b>{total === null ? '…' : formatHours(total)}</b>
@@ -297,4 +311,39 @@ export function VoiceClock({ since, className, label }: { since: number; classNa
       {text}
     </span>
   );
+}
+
+/** "Vitória 13–9" / "Derrota 9–13" / "Empate 12–12". */
+export function valorantResult(l: NonNullable<ValorantInfo['last']>) {
+  return { label: l.won === null ? 'Empate' : l.won ? 'Vitória' : 'Derrota', tone: l.won === null ? 'draw' : l.won ? 'win' : 'loss' } as const;
+}
+
+function ValorantCardLines({ v }: { v: ValorantInfo }) {
+  const r = v.last ? valorantResult(v.last) : null;
+  return (
+    <>
+      {(v.rank || v.partySize > 1) && (
+        <span className="game-card-time">
+          {v.rank && (
+            <>
+              Elo: <b>{v.rank}</b>
+            </>
+          )}
+          {v.rank && v.partySize > 1 && ' · '}
+          {v.partySize > 1 && (
+            <span className="truncate" title={v.party.join(', ')}>
+              Grupo de <b>{v.partySize}</b>
+              {v.party.length > 0 && ` com ${v.party.join(', ')}`}
+            </span>
+          )}
+        </span>
+      )}
+      {v.last && r && (
+        <span className={cls('game-card-last', r.tone)}>
+          Última: <b>{r.label} {v.last.ally}–{v.last.enemy}</b> · {v.last.kills}/{v.last.deaths}/{v.last.assists}
+          {v.last.map && ` · ${v.last.map}`}
+        </span>
+      )}
+    </>
+  )
 }
