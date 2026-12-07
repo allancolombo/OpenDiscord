@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -54,7 +54,7 @@ import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { StreamViewers } from './StreamViewers';
-import { useActivity } from './GameActivity';
+import { useActivity, useNow, valorantResult, type ValorantInfo } from './GameActivity';
 import { contextMenuProps } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
@@ -400,7 +400,7 @@ function Tile({
         {!isSelf && <UserVolumeBadge userId={p.userId} kind={kind === 'screen' ? 'stream' : 'voice'} />}
       </div>
 
-      {game?.detail && <TileScore detail={game.detail} color={game.color} />}
+      {game?.valorant ? <ValorantHud v={game.valorant} /> : game?.detail && <TileScore detail={game.detail} color={game.color} />}
 
       {game && (
         <span
@@ -750,6 +750,67 @@ function TileScore({ detail, color }: { detail: string; color: string | null }) 
         </span>
       )}
       {info && <span className="tile-score-info">{info}</span>}
+    </div>
+  );
+}
+
+/**
+ * Placar no topo do quadro com cara de HUD do Valorant: seu time em verde-água, o outro em
+ * vermelho, a fila e o mapa no meio; embaixo o elo e o grupo. No menu, o resultado da última partida.
+ */
+function ValorantHud({ v }: { v: ValorantInfo }) {
+  const now = useNow(60_000);
+  const sub = [v.rank, v.partySize > 1 ? `Grupo de ${v.partySize}` : 'Solo'].filter(Boolean).join(' · ');
+  const recent = v.last && now - v.last.endedAt < 60 * 60_000 ? v.last : null;
+  let body: ReactNode;
+  if (v.state === 'INGAME') {
+    body = (
+      <div className="vhud-row">
+        <span className="vhud-score ally">{v.ally}</span>
+        <span className="vhud-mid">
+          <span className="vhud-queue">{v.queue || 'Partida'}</span>
+          {v.map && <span className="vhud-map">{v.map}</span>}
+        </span>
+        <span className="vhud-score enemy">{v.enemy}</span>
+      </div>
+    );
+  } else if (v.state === 'PREGAME') {
+    body = (
+      <div className="vhud-row">
+        <span className="vhud-mid wide">
+          <span className="vhud-queue">Seleção de agente</span>
+          {v.map && <span className="vhud-map">{v.map}</span>}
+        </span>
+      </div>
+    );
+  } else if (recent) {
+    const r = valorantResult(recent);
+    body = (
+      <div className={cls('vhud-row vhud-result', r.tone)}>
+        <span className="vhud-banner">{r.label}</span>
+        <span className="vhud-mid">
+          <span className="vhud-queue">
+            {recent.ally} – {recent.enemy}
+          </span>
+          <span className="vhud-map">
+            {recent.kills} / {recent.deaths} / {recent.assists}
+          </span>
+        </span>
+      </div>
+    );
+  } else {
+    body = (
+      <div className="vhud-row">
+        <span className="vhud-mid wide">
+          <span className="vhud-queue">No menu</span>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="vhud" aria-label={`Valorant: ${sub}`}>
+      {body}
+      {sub && <div className="vhud-sub" title={v.party.length ? `Com ${v.party.join(', ')}` : undefined}>{sub}</div>}
     </div>
   );
 }

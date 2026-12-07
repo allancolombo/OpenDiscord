@@ -322,7 +322,7 @@ type DesktopGame = { exe: string; title: string; icon?: string | null; color?: s
 /** Sem mexer no teclado/mouse por este tempo, o contador do jogo para (1 min no dev, 5 min em produção). */
 const AFK_MS = import.meta.env.DEV ? 60_000 : 5 * 60_000;
 
-type ValorantMatch = { state: string; map: string; queue: string; ally: number; enemy: number } | null;
+type ValorantMatch = import('./GameActivity').ValorantInfo | null;
 
 /** "Competitivo · Ascent · 8–5", "Escolhendo agente · Ascent", "No menu". */
 function valorantDetail(m: ValorantMatch): string {
@@ -344,15 +344,18 @@ export function syncDesktopGame(): () => void {
     if (!socket?.connected) return;
     socket.emit('activity:set', game ? { exe: game.exe, title: game.title, icon: game.icon ?? null, color: game.color ?? null } : { exe: null });
     if (game && idleAt !== null) socket.emit('activity:idle', { idle: true, at: idleAt });
-    if (game && detail) socket.emit('activity:detail', { detail });
+    if (game && (detail || valorant)) socket.emit('activity:detail', { detail, valorant });
   };
   // Valorant: placar pela API local do cliente da Riot (comando valorant_match).
   let detail = '';
+  let valorant: ValorantMatch = null;
   const checkValorant = async () => {
-    const next = game && /^valorant/i.test(game.exe) ? valorantDetail(await desktopInvoke<ValorantMatch>('valorant_match').catch(() => null)) : '';
-    if (next === detail) return;
+    const m = game && /^valorant/i.test(game.exe) ? await desktopInvoke<ValorantMatch>('valorant_match').catch(() => null) : null;
+    const next = valorantDetail(m);
+    if (next === detail && JSON.stringify(m) === JSON.stringify(valorant)) return;
     detail = next;
-    if (game) getSocket()?.emit('activity:detail', { detail });
+    valorant = m;
+    if (game) getSocket()?.emit('activity:detail', { detail, valorant });
   };
   const valorantTimer = window.setInterval(() => void checkValorant(), 5000);
   const checkIdle = async () => {
@@ -379,6 +382,7 @@ export function syncDesktopGame(): () => void {
     if (g?.exe !== game?.exe) {
       idleAt = null;
       detail = '';
+      valorant = null;
     }
     game = g;
     send();

@@ -12530,3 +12530,81 @@ a.btn { text-decoration: none; }
 .tv-link-done p {
   margin: 0;
 }
+
+/* Valorant: placar no topo do quadro, no estilo do HUD do jogo. */
+.vhud {
+  --v-ally: #3ee0b5;
+  --v-enemy: #ff4655;
+  --v-ink: #ece8e1;
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+  max-width: calc(100% - 20px);
+  color: var(--v-ink);
+  font-family: 'Tungsten', 'Bebas Neue', 'Oswald', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  font-stretch: condensed;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+.vhud-row { display: flex; align-items: stretch; height: 40px; }
+.vhud-score {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  padding: 0 12px;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+  color: #0f1923;
+}
+.vhud-score.ally { background: var(--v-ally); clip-path: polygon(0 0, 100% 0, 100% 100%, 14px 100%); padding-left: 18px; }
+.vhud-score.enemy { background: var(--v-enemy); color: #fff; clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); padding-right: 18px; }
+.vhud-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 96px;
+  padding: 0 14px;
+  background: rgba(15, 25, 35, 0.88);
+  border-bottom: 2px solid rgba(236, 232, 225, 0.25);
+}
+.vhud-mid.wide { clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 12px 100%); padding: 0 26px; }
+.vhud-queue { font-size: 15px; font-weight: 700; letter-spacing: 0.08em; line-height: 1.05; white-space: nowrap; }
+.vhud-map { font-size: 11px; font-weight: 600; letter-spacing: 0.16em; opacity: 0.7; line-height: 1.1; white-space: nowrap; }
+.vhud-banner {
+  display: flex;
+  align-items: center;
+  padding: 0 16px 0 20px;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 14px 100%);
+}
+.vhud-result.win .vhud-banner { background: var(--v-ally); color: #0f1923; }
+.vhud-result.loss .vhud-banner { background: var(--v-enemy); color: #fff; }
+.vhud-result.draw .vhud-banner { background: var(--v-ink); color: #0f1923; }
+.vhud-result .vhud-mid { clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); padding-right: 24px; }
+.vhud-sub {
+  padding: 2px 10px;
+  background: rgba(15, 25, 35, 0.75);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.game-card-last { font-size: 12px; color: var(--text-2); }
+.game-card-last.win b { color: #3ee0b5; }
+.game-card-last.loss b { color: #ff4655; }

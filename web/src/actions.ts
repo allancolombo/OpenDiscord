@@ -420,8 +420,8 @@ function wireSocket(socket: Socket) {
   // Um amigo numa chamada abriu um jogo: "Fulano iniciou X" (o servidor já filtrou status e chamada).
   socket.on('friend:game', (msg: FriendGameMsg) => pushFriendGame(msg));
   // Jogando agora (app desktop + jogo aprovado pelo admin).
-  type ActivityMsg = { userId: string; game: string | null; icon?: string | null; color?: string | null; since?: number | null; pausedAt?: number | null; detail?: string | null };
-  const toActivity = (a: ActivityMsg) => ({ name: a.game!, icon: a.icon ?? null, color: a.color ?? null, since: a.since ?? Date.now(), pausedAt: a.pausedAt ?? null, detail: a.detail ?? null });
+  type ActivityMsg = { userId: string; game: string | null; icon?: string | null; color?: string | null; since?: number | null; pausedAt?: number | null; detail?: string | null; valorant?: import('./components/GameActivity').ValorantInfo | null };
+  const toActivity = (a: ActivityMsg) => ({ name: a.game!, icon: a.icon ?? null, color: a.color ?? null, since: a.since ?? Date.now(), pausedAt: a.pausedAt ?? null, detail: a.detail ?? null, valorant: a.valorant ?? null });
   socket.on('activity:all', (list: ActivityMsg[]) =>
     useApp.setState({ activities: Object.fromEntries(list.map((a) => [a.userId, toActivity(a)])) }),
   );

@@ -302,6 +302,51 @@ const sessionBySocket = new Map<string, Promise<string | null>>();
 const idleSinceBySocket = new Map<string, number>();
 /** Detalhe da partida que o app manda (placar do Valorant: "Competitivo · Ascent · 8–5"). */
 const detailBySocket = new Map<string, string>();
+/** Grupo, elo e última partida do Valorant (app desktop). */
+type ValorantInfo = {
+  state: string;
+  map: string;
+  queue: string;
+  ally: number;
+  enemy: number;
+  partySize: number;
+  partyId: string;
+  party: string[];
+  rank: string;
+  last: { won: boolean | null; ally: number; enemy: number; kills: number; deaths: number; assists: number; map: string; queue: string; endedAt: number } | null;
+};
+const valorantBySocket = new Map<string, ValorantInfo>();
+const vStr = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const vInt = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : min);
+function cleanValorant(v: unknown): ValorantInfo | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const l = o.last && typeof o.last === 'object' ? (o.last as Record<string, unknown>) : null;
+  return {
+    state: vStr(o.state, 16),
+    map: vStr(o.map, 30),
+    queue: vStr(o.queue, 30),
+    ally: vInt(o.ally, 0, 99),
+    enemy: vInt(o.enemy, 0, 99),
+    partySize: vInt(o.partySize, 1, 5),
+    partyId: vStr(o.partyId, 64),
+    party: Array.isArray(o.party) ? o.party.slice(0, 4).map((x) => vStr(x, 40)).filter(Boolean) : [],
+    rank: vStr(o.rank, 30),
+    last: l
+      ? {
+          won: typeof l.won === 'boolean' ? l.won : null,
+          ally: vInt(l.ally, 0, 99),
+          enemy: vInt(l.enemy, 0, 99),
+          kills: vInt(l.kills, 0, 999),
+          deaths: vInt(l.deaths, 0, 999),
+          assists: vInt(l.assists, 0, 999),
+          map: vStr(l.map, 30),
+          queue: vStr(l.queue, 30),
+          endedAt: vInt(l.endedAt, 0, 8_640_000_000_000_000),
+        }
+      : null,
+  };
+}
 
 /** Fecha a sessão de histórico da conexão (parou de jogar, trocou de jogo, ficou ausente ou desconectou). */
 function endSession(socketId: string, at = Date.now()) {
@@ -313,7 +358,7 @@ function endSession(socketId: string, at = Date.now()) {
 }
 /** Último "jogando" avisado de cada pessoa (para só avisar quando muda). */
 /** since: início descontando o tempo ausente; pausedAt: ausente desde (contador parado). */
-type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null };
+type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null };
 const lastActivity = new Map<string, Activity>();
 
 /** Jogo que os outros veem (só aprovado, e nunca para quem está invisível). */
@@ -322,7 +367,7 @@ export function activityOf(userId: string): Activity | null {
   for (const id of socketsByUser.get(userId) ?? []) {
     const exe = gameBySocket.get(id);
     const game = exe ? approvedGame(exe) : null;
-    if (game) return { ...game, since: gameSinceBySocket.get(id) ?? Date.now(), pausedAt: idleSinceBySocket.get(id) ?? null, detail: detailBySocket.get(id) ?? null };
+    if (game) return { ...game, since: gameSinceBySocket.get(id) ?? Date.now(), pausedAt: idleSinceBySocket.get(id) ?? null, detail: detailBySocket.get(id) ?? null, valorant: valorantBySocket.get(id) ?? null };
   }
   return null;
 }
@@ -330,11 +375,11 @@ export function activityOf(userId: string): Activity | null {
 async function refreshActivity(userId: string) {
   const game = activityOf(userId);
   const before = lastActivity.get(userId) ?? null;
-  if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt && before?.detail === game?.detail) return;
+  if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt && before?.detail === game?.detail && JSON.stringify(before?.valorant ?? null) === JSON.stringify(game?.valorant ?? null)) return;
   if (before && before.name !== game?.name) gameEnded.set(userId, { name: before.name, at: Date.now() });
   if (game) lastActivity.set(userId, game);
   else lastActivity.delete(userId);
-  const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null, detail: game?.detail ?? null };
+  const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null, detail: game?.detail ?? null, valorant: game?.valorant ?? null };
   for (const id of await serverIdsForUser(userId)) emitToServer(id, 'activity', payload);
   const friends = await q.all<{ target_id: string }>(
     `SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`,
@@ -422,7 +467,7 @@ export function playersByGame(): Record<string, string[]> {
 }
 
 /** "Jogando" de quem divide servidor ou é amigo (enviado ao conectar). */
-type ActivityView = { userId: string; game: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null };
+type ActivityView = { userId: string; game: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null };
 async function activitiesFor(userId: string): Promise<ActivityView[]> {
   const mine = new Set(await serverIdsForUser(userId));
   const friends = new Set(
@@ -432,7 +477,7 @@ async function activitiesFor(userId: string): Promise<ActivityView[]> {
   );
   const out: ActivityView[] = [];
   for (const [other, game] of lastActivity) {
-    if (other === userId || friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt, detail: game.detail });
+    if (other === userId || friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt, detail: game.detail, valorant: game.valorant });
   }
   return out;
 }
@@ -1087,6 +1132,7 @@ async function handleConnection(socket: Socket) {
     }
     if (exe !== before) {
       detailBySocket.delete(socket.id);
+      valorantBySocket.delete(socket.id);
       endSession(socket.id, idleSinceBySocket.get(socket.id));
       idleSinceBySocket.delete(socket.id);
     }
@@ -1116,9 +1162,12 @@ async function handleConnection(socket: Socket) {
     if (!gameBySocket.get(socket.id)) return;
     const raw = field(payload, 'detail');
     const detail = typeof raw === 'string' ? raw.trim().slice(0, 80) : '';
-    if ((detailBySocket.get(socket.id) ?? '') === detail) return;
+    const val = cleanValorant(field(payload, 'valorant'));
+    if ((detailBySocket.get(socket.id) ?? '') === detail && JSON.stringify(valorantBySocket.get(socket.id) ?? null) === JSON.stringify(val)) return;
     if (detail) detailBySocket.set(socket.id, detail);
     else detailBySocket.delete(socket.id);
+    if (val) valorantBySocket.set(socket.id, val);
+    else valorantBySocket.delete(socket.id);
     void refreshActivity(userId).catch((err) => console.error('[socket] detalhe do jogo', err));
   });
 
@@ -1643,6 +1692,7 @@ async function handleConnection(socket: Socket) {
       markOnline(userId);
       gameBySocket.delete(socket.id);
       detailBySocket.delete(socket.id);
+      valorantBySocket.delete(socket.id);
       gameSinceBySocket.delete(socket.id);
       // Ausente quando caiu: a sessão já foi fechada lá atrás (endSession não faz nada).
       endSession(socket.id);
