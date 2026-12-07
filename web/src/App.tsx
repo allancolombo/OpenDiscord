@@ -24,6 +24,7 @@ import { installShortcuts } from './shortcuts';
 import { ScreenReaderAnnouncer } from './components/AppearanceModal';
 import { DesktopAppBar, DesktopAppCard, syncDesktopGame, syncOverlayCall } from './components/DesktopApp';
 import { syncAndroidCall } from './androidApp';
+import { IdeasCoach } from './components/Ideas';
 import { TitleBar } from './components/TitleBar';
 import { syncGlobalKeys } from './voice/globalKeys';
 import { ActivityFrame } from './components/Activities';
@@ -68,6 +69,7 @@ export function App() {
       <ContextMenuHost />
       <ScreenPicker />
       {me && <IncomingCall />}
+      {me && <IdeasCoach />}
       <Toast />
       <BadgeNoticeHost />
       <FriendGameHost />

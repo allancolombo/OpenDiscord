@@ -699,7 +699,7 @@ function VoiceChannelItem({
                 <span className="voice-user-icons">
                   {p.screen &&
                     (isMe ? (
-                      <span className="badge-live sm">AO VIVO</span>
+                      <span className="badge-live sm">LIVE</span>
                     ) : (
                       <button
                         type="button"
@@ -712,7 +712,7 @@ function VoiceChannelItem({
                           watchStream(channel.serverId, channel.id, p.socketId);
                         }}
                       >
-                        AO VIVO
+                        LIVE
                       </button>
                     ))}
                   {p.screen && (

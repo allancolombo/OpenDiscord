@@ -323,7 +323,7 @@ function LiveCard({ live, now, onOpen }: { live: TvLive; now: number; onOpen: ()
       <span className="tv-card-art">
         <Avatar user={live.user} size={120} animate />
         <span className="tv-live-badge">
-          <Radio size={16} aria-hidden /> AO VIVO
+          <Radio size={16} aria-hidden /> LIVE
         </span>
         {live.viewers > 0 && (
           <span className="tv-viewers" aria-label={`${live.viewers} assistindo`}>
@@ -818,7 +818,7 @@ function WatchScreen({
           <span className="tv-truncate tv-dim">{placeOf(live)}</span>
         </span>
         <span className="tv-live-badge">
-          <Radio size={16} aria-hidden /> AO VIVO
+          <Radio size={16} aria-hidden /> LIVE
         </span>
         <span className="tv-dim">{sinceLabel(live.since, now)}</span>
       </div>

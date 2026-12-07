@@ -316,8 +316,26 @@ type ValorantInfo = {
   last: { won: boolean | null; ally: number; enemy: number; kills: number; deaths: number; assists: number; map: string; queue: string; endedAt: number } | null;
 };
 const valorantBySocket = new Map<string, ValorantInfo>();
+/** Partida do LoL (app desktop): campeão, K/D/A, farm e placar dos times. */
+type LolInfo = {
+  champion: string; level: number; kills: number; deaths: number; assists: number; cs: number; gold: number; time: number;
+  allyKills: number; enemyKills: number; allyTowers: number; enemyTowers: number; allyDragons: number; enemyDragons: number;
+  mode: string; rank: string;
+};
+const lolBySocket = new Map<string, LolInfo>();
 const vStr = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const vInt = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : min);
+function cleanLol(v: unknown): LolInfo | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const n = (k: string, max = 999) => vInt(o[k], 0, max);
+  return {
+    champion: vStr(o.champion, 30), level: n('level', 30), kills: n('kills'), deaths: n('deaths'), assists: n('assists'),
+    cs: n('cs', 9999), gold: n('gold', 999_999), time: n('time', 36_000),
+    allyKills: n('allyKills'), enemyKills: n('enemyKills'), allyTowers: n('allyTowers', 30), enemyTowers: n('enemyTowers', 30),
+    allyDragons: n('allyDragons', 10), enemyDragons: n('enemyDragons', 10), mode: vStr(o.mode, 30), rank: vStr(o.rank, 40),
+  };
+}
 function cleanValorant(v: unknown): ValorantInfo | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -358,7 +376,7 @@ function endSession(socketId: string, at = Date.now()) {
 }
 /** Último "jogando" avisado de cada pessoa (para só avisar quando muda). */
 /** since: início descontando o tempo ausente; pausedAt: ausente desde (contador parado). */
-type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null };
+type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null; lol: LolInfo | null };
 const lastActivity = new Map<string, Activity>();
 
 /** Jogo que os outros veem (só aprovado, e nunca para quem está invisível). */
@@ -367,7 +385,7 @@ export function activityOf(userId: string): Activity | null {
   for (const id of socketsByUser.get(userId) ?? []) {
     const exe = gameBySocket.get(id);
     const game = exe ? approvedGame(exe) : null;
-    if (game) return { ...game, since: gameSinceBySocket.get(id) ?? Date.now(), pausedAt: idleSinceBySocket.get(id) ?? null, detail: detailBySocket.get(id) ?? null, valorant: valorantBySocket.get(id) ?? null };
+    if (game) return { ...game, since: gameSinceBySocket.get(id) ?? Date.now(), pausedAt: idleSinceBySocket.get(id) ?? null, detail: detailBySocket.get(id) ?? null, valorant: valorantBySocket.get(id) ?? null, lol: lolBySocket.get(id) ?? null };
   }
   return null;
 }
@@ -375,11 +393,11 @@ export function activityOf(userId: string): Activity | null {
 async function refreshActivity(userId: string) {
   const game = activityOf(userId);
   const before = lastActivity.get(userId) ?? null;
-  if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt && before?.detail === game?.detail && JSON.stringify(before?.valorant ?? null) === JSON.stringify(game?.valorant ?? null)) return;
+  if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt && before?.detail === game?.detail && JSON.stringify(before?.valorant ?? null) === JSON.stringify(game?.valorant ?? null) && JSON.stringify(before?.lol ?? null) === JSON.stringify(game?.lol ?? null)) return;
   if (before && before.name !== game?.name) gameEnded.set(userId, { name: before.name, at: Date.now() });
   if (game) lastActivity.set(userId, game);
   else lastActivity.delete(userId);
-  const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null, detail: game?.detail ?? null, valorant: game?.valorant ?? null };
+  const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null, detail: game?.detail ?? null, valorant: game?.valorant ?? null, lol: game?.lol ?? null };
   for (const id of await serverIdsForUser(userId)) emitToServer(id, 'activity', payload);
   const friends = await q.all<{ target_id: string }>(
     `SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`,
@@ -467,7 +485,7 @@ export function playersByGame(): Record<string, string[]> {
 }
 
 /** "Jogando" de quem divide servidor ou é amigo (enviado ao conectar). */
-type ActivityView = { userId: string; game: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null };
+type ActivityView = { userId: string; game: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null; lol: LolInfo | null };
 async function activitiesFor(userId: string): Promise<ActivityView[]> {
   const mine = new Set(await serverIdsForUser(userId));
   const friends = new Set(
@@ -477,7 +495,7 @@ async function activitiesFor(userId: string): Promise<ActivityView[]> {
   );
   const out: ActivityView[] = [];
   for (const [other, game] of lastActivity) {
-    if (other === userId || friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt, detail: game.detail, valorant: game.valorant });
+    if (other === userId || friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt, detail: game.detail, valorant: game.valorant, lol: game.lol });
   }
   return out;
 }
@@ -1133,6 +1151,7 @@ async function handleConnection(socket: Socket) {
     if (exe !== before) {
       detailBySocket.delete(socket.id);
       valorantBySocket.delete(socket.id);
+      lolBySocket.delete(socket.id);
       endSession(socket.id, idleSinceBySocket.get(socket.id));
       idleSinceBySocket.delete(socket.id);
     }
@@ -1163,7 +1182,15 @@ async function handleConnection(socket: Socket) {
     const raw = field(payload, 'detail');
     const detail = typeof raw === 'string' ? raw.trim().slice(0, 80) : '';
     const val = cleanValorant(field(payload, 'valorant'));
-    if ((detailBySocket.get(socket.id) ?? '') === detail && JSON.stringify(valorantBySocket.get(socket.id) ?? null) === JSON.stringify(val)) return;
+    const lol = cleanLol(field(payload, 'lol'));
+    if (
+      (detailBySocket.get(socket.id) ?? '') === detail &&
+      JSON.stringify(valorantBySocket.get(socket.id) ?? null) === JSON.stringify(val) &&
+      JSON.stringify(lolBySocket.get(socket.id) ?? null) === JSON.stringify(lol)
+    )
+      return;
+    if (lol) lolBySocket.set(socket.id, lol);
+    else lolBySocket.delete(socket.id);
     if (detail) detailBySocket.set(socket.id, detail);
     else detailBySocket.delete(socket.id);
     if (val) valorantBySocket.set(socket.id, val);
@@ -1693,6 +1720,7 @@ async function handleConnection(socket: Socket) {
       gameBySocket.delete(socket.id);
       detailBySocket.delete(socket.id);
       valorantBySocket.delete(socket.id);
+      lolBySocket.delete(socket.id);
       gameSinceBySocket.delete(socket.id);
       // Ausente quando caiu: a sessão já foi fechada lá atrás (endSession não faz nada).
       endSession(socket.id);

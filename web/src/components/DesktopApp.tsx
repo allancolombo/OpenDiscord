@@ -334,6 +334,14 @@ function valorantDetail(m: ValorantMatch): string {
   return '';
 }
 
+type LolMatch = import('./GameActivity').LolInfo | null;
+
+/** "Jinx · 7/2/9 · 18–11" */
+function lolDetail(m: LolMatch): string {
+  if (!m) return '';
+  return [m.champion, `${m.kills}/${m.deaths}/${m.assists}`, `${m.allyKills}–${m.enemyKills}`].filter(Boolean).join(' · ');
+}
+
 export function syncDesktopGame(): () => void {
   if (!isDesktopApp()) return () => {};
   let game: DesktopGame = null;
@@ -344,18 +352,22 @@ export function syncDesktopGame(): () => void {
     if (!socket?.connected) return;
     socket.emit('activity:set', game ? { exe: game.exe, title: game.title, icon: game.icon ?? null, color: game.color ?? null } : { exe: null });
     if (game && idleAt !== null) socket.emit('activity:idle', { idle: true, at: idleAt });
-    if (game && (detail || valorant)) socket.emit('activity:detail', { detail, valorant });
+    if (game && (detail || valorant || lol)) socket.emit('activity:detail', { detail, valorant, lol });
   };
   // Valorant: placar pela API local do cliente da Riot (comando valorant_match).
   let detail = '';
   let valorant: ValorantMatch = null;
+  let lol: LolMatch = null;
+  // Placar dos jogos que o app sabe ler (Valorant e LoL), a cada 5 s.
   const checkValorant = async () => {
-    const m = game && /^valorant/i.test(game.exe) ? await desktopInvoke<ValorantMatch>('valorant_match').catch(() => null) : null;
-    const next = valorantDetail(m);
-    if (next === detail && JSON.stringify(m) === JSON.stringify(valorant)) return;
+    const v = game && /^valorant/i.test(game.exe) ? await desktopInvoke<ValorantMatch>('valorant_match').catch(() => null) : null;
+    const l = game && /^league of legends/i.test(game.exe) ? await desktopInvoke<LolMatch>('lol_match').catch(() => null) : null;
+    const next = v ? valorantDetail(v) : lolDetail(l);
+    if (next === detail && JSON.stringify(v) === JSON.stringify(valorant) && JSON.stringify(l) === JSON.stringify(lol)) return;
     detail = next;
-    valorant = m;
-    if (game) getSocket()?.emit('activity:detail', { detail, valorant });
+    valorant = v;
+    lol = l;
+    if (game) getSocket()?.emit('activity:detail', { detail, valorant, lol });
   };
   const valorantTimer = window.setInterval(() => void checkValorant(), 5000);
   const checkIdle = async () => {
@@ -383,6 +395,7 @@ export function syncDesktopGame(): () => void {
       idleAt = null;
       detail = '';
       valorant = null;
+      lol = null;
     }
     game = g;
     send();

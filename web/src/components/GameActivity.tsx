@@ -25,7 +25,27 @@ export type ValorantInfo = {
   rank: string;
   last: { won: boolean | null; ally: number; enemy: number; kills: number; deaths: number; assists: number; map: string; queue: string; endedAt: number } | null;
 };
-export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: ValorantInfo | null };
+/** LoL (app desktop): campeão, K/D/A, farm e placar dos times. */
+export type LolInfo = {
+  champion: string;
+  level: number;
+  kills: number;
+  deaths: number;
+  assists: number;
+  cs: number;
+  gold: number;
+  /** segundos de jogo (no momento em que o app leu) */
+  time: number;
+  allyKills: number;
+  enemyKills: number;
+  allyTowers: number;
+  enemyTowers: number;
+  allyDragons: number;
+  enemyDragons: number;
+  mode: string;
+  rank: string;
+};
+export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: ValorantInfo | null; lol?: LolInfo | null };
 
 /** Tempo de jogo agora (parado enquanto ausente). */
 export const playedMs = (a: Activity, now: number) => Math.max(0, (a.pausedAt ?? now) - a.since);
@@ -177,6 +197,16 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
         </span>
         {activity.detail && <span className="game-card-detail truncate">{activity.detail}</span>}
         {activity.valorant && <ValorantCardLines v={activity.valorant} />}
+        {activity.lol && (
+          <span className="game-card-time">
+            {activity.lol.champion && (
+              <>
+                <b>{activity.lol.champion}</b> nv {activity.lol.level} · {activity.lol.cs} CS
+              </>
+            )}
+            {activity.lol.rank && ` · ${activity.lol.rank}`}
+          </span>
+        )}
         {userId && (
           <span className="game-card-time">
             <Clock size={12} /> Horas totais: <b>{total === null ? '…' : formatHours(total)}</b>
