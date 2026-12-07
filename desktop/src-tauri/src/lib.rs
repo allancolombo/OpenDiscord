@@ -286,6 +286,8 @@ pub fn run() {
                     .permission("allow-game-candidates")
                     .permission("allow-idle-ms")
                     .permission("allow-idle-state")
+                    // Placar do Valorant (API local do cliente da Riot).
+                    .permission("allow-valorant-match")
                     .permission("allow-capture-sources")
                     .permission("allow-capture-start")
                     .permission("allow-capture-stop")

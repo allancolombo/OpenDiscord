@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-valorant-match"
+description = "Enables the valorant_match command without any pre-configured scope."
+commands.allow = ["valorant_match"]
+
+[[permission]]
+identifier = "deny-valorant-match"
+description = "Denies the valorant_match command without any pre-configured scope."
+commands.deny = ["valorant_match"]
