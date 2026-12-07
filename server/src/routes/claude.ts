@@ -20,13 +20,16 @@ import {
   listTokens,
   MAX_CLAUDE_FILE_BYTES,
   nextJob,
+  readInstaller,
   readScript,
   requireClaudeToken,
   revokeToken,
   saveFile,
   saveSkill,
   verifyClaudeToken,
+  type JobMeta,
 } from '../claudeLink.js';
+import { q } from '../db.js';
 import { DEFAULT_SKILL } from '../claudeSkill.js';
 import { mcpNotAllowed, mcpPost } from '../claudeTools.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
@@ -85,6 +88,34 @@ claudeAdminRouter.post('/admin/claude/jobs', async (req, res) => {
     req.body,
   );
   res.status(201).json(await createJob(currentUserId(req), body.prompt, body.files, body.threadId));
+});
+
+/**
+ * Publicar a versão de um pedido de código que deu certo: um pedido 'publish' para o script (merge
+ * da branch na master e push). Só com o clique do superadmin no painel.
+ */
+claudeAdminRouter.post('/admin/claude/jobs/:id/publish', async (req, res) => {
+  const me = currentUserId(req);
+  const code = await q.one<{ status: string; kind: string; meta: JobMeta }>(
+    'SELECT status, kind, meta FROM claude_jobs WHERE id = $1 AND user_id = $2',
+    param(req, 'id'),
+    me,
+  );
+  if (!code || code.kind !== 'code') throw new HttpError(404, 'Pedido de código não encontrado.');
+  if (code.status !== 'done' || !code.meta.branch) throw new HttpError(400, 'Esse pedido não terminou com uma branch pronta para publicar.');
+  if (code.meta.published) throw new HttpError(400, 'Essa versão já foi publicada.');
+  const busy = await q.one(
+    `SELECT 1 FROM claude_jobs WHERE user_id = $1 AND kind = 'publish' AND status IN ('pending', 'running') AND meta->>'codeJobId' = $2`,
+    me,
+    param(req, 'id'),
+  );
+  if (busy) throw new HttpError(400, 'A publicação dessa versão já está na fila.');
+  const job = await createJob(me, `Publicar a versão da branch ${code.meta.branch} (merge na master e push).`, [], null, 'publish', {
+    branch: code.meta.branch,
+    codeJobId: param(req, 'id'),
+    ideaIds: code.meta.ideaIds ?? [],
+  });
+  res.status(201).json(job);
 });
 
 claudeAdminRouter.post('/admin/claude/jobs/:id/cancel', async (req, res) => {
@@ -148,9 +179,11 @@ claudeLinkRouter.get('/next', async (req, res) => {
   });
   const host = header(req, 'x-bridge-host');
   const version = header(req, 'x-bridge-version');
-  bridgeSeen(tokenId, host, version, 1);
+  // Permissão dada na máquina (o script rodando com --repo): só então recebe pedidos de código.
+  const canCode = header(req, 'x-bridge-code') === '1';
+  bridgeSeen(tokenId, host, version, 1, canCode);
   try {
-    const found = await nextJob(userId, tokenId, wait, () => closed, async () => (await verifyClaudeToken(token))?.tokenId === tokenId);
+    const found = await nextJob(userId, tokenId, wait, () => closed, async () => (await verifyClaudeToken(token))?.tokenId === tokenId, canCode);
     if (closed) return;
     if (!found) {
       res.status(204).end();
@@ -158,8 +191,20 @@ claudeLinkRouter.get('/next', async (req, res) => {
     }
     res.json(found);
   } finally {
-    bridgeSeen(tokenId, host, version, -1);
+    bridgeSeen(tokenId, host, version, -1, canCode);
   }
+});
+
+/** Instalação em um comando (PowerShell): o instalador e o script, com o token do conector. */
+claudeLinkRouter.get('/install.ps1', async (_req, res) => {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(await readInstaller());
+});
+claudeLinkRouter.get('/script', async (_req, res) => {
+  res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(await readScript());
 });
 
 claudeLinkRouter.post('/jobs/:id/events', async (req, res) => {
@@ -168,8 +213,8 @@ claudeLinkRouter.post('/jobs/:id/events', async (req, res) => {
 });
 
 claudeLinkRouter.post('/jobs/:id/finish', async (req, res) => {
-  const body = (req.body ?? {}) as { ok?: unknown; error?: unknown; sessionId?: unknown };
-  await finishJob(currentUserId(req), req.claudeTokenId!, param(req, 'id'), body.ok === true, body.error, body.sessionId);
+  const body = (req.body ?? {}) as { ok?: unknown; error?: unknown; sessionId?: unknown; meta?: unknown };
+  await finishJob(currentUserId(req), req.claudeTokenId!, param(req, 'id'), body.ok === true, body.error, body.sessionId, body.meta);
   res.json({ ok: true });
 });
 

@@ -21,14 +21,20 @@
  *   --modelo <nome>      modelo do Claude Code (ex.: opus, sonnet)
  *   --limite-min <n>     tempo máximo de cada pedido, em minutos (padrão: 15)
  *   --claude <caminho>   onde está o Claude Code, se não for o "claude" do PATH (ou CLAUDE_BIN)
+ *   --repo <caminho>     pasta do repositório do OpenDiscord (ou OPENDISCORD_REPO). É a permissão, dada
+ *                        nesta máquina, para o painel de ideias pedir versões: o Claude implementa numa
+ *                        branch nova (ideias/...), o script confere o typecheck e dá push só da branch; o
+ *                        merge na master e o push só acontecem quando o superadmin clica em Publicar.
+ *                        Sem --repo, pedidos de código nunca chegam a este script.
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 let opts;
 try {
@@ -41,6 +47,7 @@ try {
       modelo: { type: 'string' },
       'limite-min': { type: 'string' },
       claude: { type: 'string' },
+      repo: { type: 'string' },
       ajuda: { type: 'boolean', short: 'h' },
     },
   }).values;
@@ -63,6 +70,14 @@ const extraTools = String(opts.liberar ?? process.env.OPENDISCORD_CLAUDE_TOOLS ?
   .map((s) => s.trim())
   .filter((s) => /^[\w*().:-]+$/.test(s));
 const limitMs = Math.max(1, Number(opts['limite-min'] ?? 15) || 15) * 60_000;
+// Implementar ideias leva mais tempo que um pedido do painel.
+const codeLimitMs = Math.max(limitMs, 45 * 60_000);
+const repoArg = String(opts.repo ?? process.env.OPENDISCORD_REPO ?? '').trim();
+const repo = repoArg ? path.resolve(repoArg) : null;
+if (repo && !existsSync(path.join(repo, '.git'))) {
+  console.error(`--repo não é um repositório git: ${repo}`);
+  process.exit(1);
+}
 
 if (!/^https?:\/\/[^/\s]+/.test(base)) {
   console.error(`Informe o endereço do OpenDiscord com --url (ex.: https://seu-concord).\n${usage}`);
@@ -78,6 +93,8 @@ const headers = {
   'X-Bridge-Host': hostname().slice(0, 80),
   'X-Bridge-Version': VERSION,
   'User-Agent': `opendiscord-claude/${VERSION}`,
+  // Só com a permissão desta máquina (--repo) o servidor manda pedidos de código e de publicar.
+  'X-Bridge-Code': repo ? '1' : '0',
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const time = () => new Date().toLocaleTimeString('pt-BR');
@@ -117,11 +134,11 @@ const quote = (a) => (/^[\w.\-=:/\\]+$/.test(a) ? a : `"${a.replace(/"/g, '')}"`
 
 const claude = resolveClaude();
 
-function spawnClaude(args, env) {
+function spawnClaude(args, env, cwd = work) {
   const all = [...claude.pre, ...args];
   return claude.shell
-    ? spawn(quote(claude.cmd), all.map(quote), { cwd: work, env, shell: true, windowsHide: true })
-    : spawn(claude.cmd, all, { cwd: work, env, windowsHide: true });
+    ? spawn(quote(claude.cmd), all.map(quote), { cwd, env, shell: true, windowsHide: true })
+    : spawn(claude.cmd, all, { cwd, env, windowsHide: true });
 }
 
 function killTree(child) {
@@ -169,15 +186,27 @@ function promptFor(job) {
   return lines.join('\n');
 }
 
-/** Roda o Claude uma vez e repassa a saída ao servidor. */
-function runClaude(job, resume) {
+/** Ferramentas do Claude nos pedidos de código: editar o repositório, testar e fazer commit (sem push). */
+const CODE_TOOLS = [
+  'Read', 'Edit', 'Write', 'Glob', 'Grep',
+  'Bash(npm run typecheck:*)', 'Bash(npm run build:*)', 'Bash(npm install:*)', 'Bash(npx tsc:*)', 'Bash(cargo check:*)', 'Bash(cargo test:*)',
+  'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git add:*)', 'Bash(git commit:*)',
+];
+
+/**
+ * Roda o Claude uma vez e repassa a saída ao servidor. `code`: pedido de código (na pasta do
+ * repositório, com as ferramentas de editar e sem o conector MCP).
+ */
+function runClaude(job, resume, code = false) {
   return new Promise((resolve) => {
-    const allowed = ['mcp__opendiscord', 'Skill', 'Read', ...extraTools];
-    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--mcp-config', path.join(work, 'opendiscord-mcp.json'), '--strict-mcp-config', '--allowedTools', allowed.join(',')];
+    const allowed = code ? CODE_TOOLS : ['mcp__opendiscord', 'Skill', 'Read', ...extraTools];
+    const args = code
+      ? ['-p', '--output-format', 'stream-json', '--verbose', '--allowedTools', allowed.join(',')]
+      : ['-p', '--output-format', 'stream-json', '--verbose', '--mcp-config', path.join(work, 'opendiscord-mcp.json'), '--strict-mcp-config', '--allowedTools', allowed.join(',')];
     if (resume) args.push('--resume', resume);
     if (opts.modelo) args.push('--model', opts.modelo);
-    const env = { ...process.env, OPENDISCORD_URL: base, OPENDISCORD_TOKEN: token };
-    const child = spawnClaude(args, env);
+    const env = code ? { ...process.env } : { ...process.env, OPENDISCORD_URL: base, OPENDISCORD_TOKEN: token };
+    const child = spawnClaude(args, env, code ? repo : work);
     const state = { sessionId: null, result: null, stderr: '', canceled: false, timedOut: false, events: [] };
     let buf = '';
 
@@ -258,14 +287,14 @@ function runClaude(job, resume) {
       state.timedOut = true;
       log('Passou do tempo máximo do pedido; parando o Claude.');
       killTree(child);
-    }, limitMs);
+    }, code ? codeLimitMs : limitMs);
     stopCurrent = () => {
       state.canceled = true;
       killTree(child);
     };
 
     child.stdin.on('error', () => undefined);
-    child.stdin.end(promptFor(job));
+    child.stdin.end(code ? job.prompt : promptFor(job));
 
     let spawnError = null;
     child.on('error', (err) => {
@@ -289,7 +318,144 @@ function runClaude(job, resume) {
 
 let stopCurrent = null;
 
+// --- Versões pelo painel de ideias (só com --repo) ------------------------------------------
+
+/** git no repositório; devolve a saída (lança erro com a mensagem do git). */
+function git(...args) {
+  try {
+    return execFileSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  } catch (err) {
+    const msg = String(err.stderr || err.stdout || err.message || err).trim().split(/\r?\n/).slice(-4).join(' ');
+    throw new Error(`git ${args[0]}: ${msg}`);
+  }
+}
+
+/** npm no repositório (Windows: npm.cmd pelo shell). Devolve se passou e o fim da saída. */
+function npm(...args) {
+  try {
+    const out = execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, {
+      cwd: repo,
+      encoding: 'utf8',
+      windowsHide: true,
+      shell: process.platform === 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 10 * 60_000,
+    });
+    return { ok: true, tail: out.trim().split(/\r?\n/).slice(-6).join('\n') };
+  } catch (err) {
+    return { ok: false, tail: String(`${err.stdout ?? ''}${err.stderr ?? ''}` || err.message).trim().split(/\r?\n/).slice(-12).join('\n') };
+  }
+}
+
+const say = (job, text) => {
+  log(text);
+  return post(`/jobs/${job.id}/events`, { events: [{ type: 'log', text }] }).catch(() => undefined);
+};
+
+/** Para começar, o repositório não pode ter mudanças sem commit (para não misturar nem perder nada). */
+function requireClean() {
+  const dirty = git('status', '--porcelain');
+  if (dirty) throw new Error(`O repositório ${repo} tem mudanças sem commit. Faça commit ou guarde (git stash) antes de pedir uma versão.`);
+}
+
+/** Pedido 'code': branch nova a partir da origin/master, Claude implementa, typecheck, push da branch. */
+async function runCode(job) {
+  requireClean();
+  const original = git('rev-parse', '--abbrev-ref', 'HEAD');
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+  const branch = `ideias/${stamp}`;
+  await say(job, `Buscando a master do GitHub e criando a branch ${branch}…`);
+  git('fetch', 'origin');
+  git('checkout', '-b', branch, 'origin/master');
+  try {
+    const run = await runClaude(job, null, true);
+    if (run.canceled) {
+      if (stopping) await post(`/jobs/${job.id}/finish`, { ok: false, error: 'O script foi encerrado na máquina.' }).catch(() => undefined);
+      return;
+    }
+    if (run.spawnError || run.code !== 0 || !run.result || run.result.is_error) {
+      const error = run.spawnError
+        ? `Não consegui abrir o Claude Code (${run.spawnError.code ?? run.spawnError.message}).`
+        : run.timedOut
+          ? `Passou de ${Math.round(codeLimitMs / 60_000)} minutos e foi interrompido.`
+          : String(run.result?.result ?? run.stderr.trim().split(/\r?\n/).slice(-6).join('\n') ?? 'O Claude terminou com erro.');
+      await post(`/jobs/${job.id}/finish`, { ok: false, error, sessionId: run.sessionId });
+      return;
+    }
+    // O que o Claude deixou sem commit entra num commit do script.
+    if (git('status', '--porcelain')) {
+      git('add', '-A');
+      git('commit', '-m', 'Ideias da comunidade (Claude)');
+    }
+    const commits = Number(git('rev-list', '--count', 'origin/master..HEAD')) || 0;
+    if (!commits) {
+      await post(`/jobs/${job.id}/finish`, { ok: false, error: 'O Claude terminou sem mudar nada no código.', sessionId: run.sessionId });
+      return;
+    }
+    await say(job, 'Conferindo o typecheck (npm run typecheck)…');
+    const check = npm('run', 'typecheck');
+    await say(job, check.ok ? 'Typecheck passou.' : `Typecheck falhou:\n${check.tail}`);
+    const diffstat = git('diff', '--stat', 'origin/master...HEAD');
+    await say(job, `Enviando a branch ${branch} para o GitHub (a master não muda)…`);
+    git('push', '-u', 'origin', branch);
+    await post(`/jobs/${job.id}/finish`, {
+      ok: true,
+      sessionId: run.sessionId,
+      meta: { branch, commits, diffstat, checks: check.ok ? 'ok' : 'falhou' },
+    });
+    log(`Versão pronta na branch ${branch}. Esperando o clique em Publicar no painel.`);
+  } finally {
+    try {
+      git('checkout', original);
+    } catch (err) {
+      log(`Não consegui voltar para a branch ${original}: ${err.message}`);
+    }
+  }
+}
+
+/** Pedido 'publish' (só depois do clique em Publicar): merge da branch na master e push. */
+async function runPublish(job) {
+  const branch = String(job.meta?.branch ?? '');
+  if (!/^ideias\/[\w.-]{1,60}$/.test(branch)) throw new Error('Branch inválida para publicar.');
+  requireClean();
+  const original = git('rev-parse', '--abbrev-ref', 'HEAD');
+  await say(job, `Publicando ${branch}: merge na master e push…`);
+  git('fetch', 'origin');
+  git('checkout', 'master');
+  try {
+    git('merge', '--ff-only', 'origin/master');
+    // Commits locais da master que nunca foram ao GitHub iriam junto no push: melhor parar.
+    if (Number(git('rev-list', '--count', 'origin/master..master'))) {
+      throw new Error('A master desta máquina tem commits que não estão no GitHub. Resolva isso antes de publicar.');
+    }
+    try {
+      git('merge', '--no-ff', '--no-edit', '-m', `Merge: ideias da comunidade (${branch})`, `origin/${branch}`);
+    } catch (err) {
+      try {
+        git('merge', '--abort');
+      } catch {
+        /* nada para desfazer */
+      }
+      throw new Error(`A branch não entra limpa na master (conflito). Peça a versão de novo. ${err.message}`);
+    }
+    git('push', 'origin', 'master');
+    await post(`/jobs/${job.id}/finish`, { ok: true });
+    log(`Publicado: ${branch} está na master. O release do app e o deploy seguem no GitHub.`);
+  } finally {
+    try {
+      git('checkout', original);
+    } catch (err) {
+      log(`Não consegui voltar para a branch ${original}: ${err.message}`);
+    }
+  }
+}
+
 async function runJob(job, skill) {
+  if (job.kind === 'code' || job.kind === 'publish') {
+    if (!repo) throw new Error('Este script não tem permissão para mexer no código (rode com --repo).');
+    log(job.kind === 'code' ? 'Pedido de versão: implementar ideias da comunidade.' : `Pedido para publicar ${job.meta?.branch}.`);
+    return job.kind === 'code' ? runCode(job) : runPublish(job);
+  }
   log(`Pedido novo: ${short(job.prompt.replace(/\s+/g, ' '), 120)}`);
   await mkdir(path.join(work, '.claude', 'skills', 'opendiscord-admin'), { recursive: true });
   await writeFile(path.join(work, '.claude', 'skills', 'opendiscord-admin', 'SKILL.md'), skill, 'utf8');
@@ -334,6 +500,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 await mkdir(work, { recursive: true });
 log(`OpenDiscord + Claude Code ${VERSION}. Servidor: ${base}. Pasta: ${work}`);
+log(repo ? `Versões pelo painel de ideias: liberadas no repositório ${repo}.` : 'Versões pelo painel de ideias: desligadas (sem --repo).');
 let announced = false;
 let backoff = 1000;
 while (!stopping) {

@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, CheckCircle2, Circle, Copy, Lightbulb, Sparkles, Star, Trash2, VenetianMask, X } from 'lucide-react';
+import { Bot, Check, CheckCircle2, Circle, Copy, GitBranch, Lightbulb, Rocket, Sparkles, Star, Trash2, VenetianMask, X } from 'lucide-react';
 import { api } from '../api';
 import { openModal, toast, useApp } from '../state';
 import type { User } from '../types';
@@ -246,6 +246,7 @@ export function AdminIdeasPanel() {
         </div>
         <textarea readOnly rows={7} value={chosen.length ? prompt : 'Nenhuma ideia em aberto selecionada.'} aria-label="Prompt com as ideias" />
       </div>
+      <IdeaVersions chosen={chosen} />
       {ideas === null ? (
         <p className="field-note">Carregando…</p>
       ) : (
@@ -270,6 +271,118 @@ export function AdminIdeasPanel() {
                 </span>
               }
             />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Versões pelo Claude: implementa numa branch e só publica quando você clicar
+// ---------------------------------------------------------------------------
+
+interface VersionJob {
+  id: string;
+  kind: 'admin' | 'code' | 'publish';
+  status: 'pending' | 'running' | 'done' | 'error' | 'canceled';
+  error: string | null;
+  createdAt: number;
+  output: { type: string; text?: string }[];
+  meta: { ideaIds?: string[]; branch?: string; commits?: number; diffstat?: string; checks?: 'ok' | 'falhou'; codeJobId?: string; published?: boolean };
+}
+const VSTATUS: Record<VersionJob['status'], string> = { pending: 'na fila', running: 'trabalhando', done: 'pronto', error: 'erro', canceled: 'cancelado' };
+
+function IdeaVersions({ chosen }: { chosen: Idea[] }) {
+  const [jobs, setJobs] = useState<VersionJob[]>([]);
+  const [canCode, setCanCode] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const read = useCallback(
+    () =>
+      api<{ tokens: { online: boolean; code?: boolean }[]; jobs: VersionJob[] }>('/admin/claude').then(
+        (d) => {
+          setCanCode(d.tokens.some((t) => t.online && t.code));
+          setJobs(d.jobs.filter((j) => j.kind === 'code' || j.kind === 'publish').sort((a, b) => b.createdAt - a.createdAt));
+        },
+        () => setCanCode(false),
+      ),
+    [],
+  );
+  useEffect(() => {
+    void read();
+    const t = setInterval(() => void read(), 5000);
+    return () => clearInterval(t);
+  }, [read]);
+
+  const implement = async () => {
+    if (!confirm(`O Claude vai implementar ${chosen.length} ${chosen.length === 1 ? 'ideia' : 'ideias'} numa branch nova, na sua máquina. Nada vai para a master até você clicar em Publicar. Continuar?`)) return;
+    setBusy(true);
+    try {
+      await api('/admin/ideas/implement', { method: 'POST', body: { ideaIds: chosen.map((i) => i.id) } });
+      toast('Pedido enviado ao Claude.');
+      await read();
+    } catch (err) {
+      toast(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const publish = async (j: VersionJob) => {
+    const warn = j.meta.checks === 'falhou' ? '\n\nATENÇÃO: o typecheck FALHOU nesta branch.' : '';
+    if (!confirm(`Publicar a branch ${j.meta.branch}? Ela entra na master e vai para produção.${warn}`)) return;
+    try {
+      await api(`/admin/claude/jobs/${j.id}/publish`, { method: 'POST' });
+      toast('Publicação enviada ao Claude.');
+      await read();
+    } catch (err) {
+      toast(errorMessage(err));
+    }
+  };
+  const lastText = (j: VersionJob) => [...j.output].reverse().find((e) => e.text)?.text ?? '';
+  const pendingPublish = (j: VersionJob) => jobs.some((p) => p.kind === 'publish' && p.meta.codeJobId === j.id && (p.status === 'pending' || p.status === 'running'));
+
+  return (
+    <div className="idea-prompt">
+      <div className="idea-form-row">
+        <b>
+          <Bot size={15} /> Versão pelo Claude
+        </b>
+        <button type="button" className="btn sm primary" disabled={!chosen.length || !canCode || busy} onClick={() => void implement()}>
+          <Sparkles size={14} /> Implementar com o Claude
+        </button>
+      </div>
+      <p className="field-note">
+        {canCode === null
+          ? 'Conferindo o conector…'
+          : canCode
+            ? 'Conector com permissão de código online. O Claude trabalha numa branch ideias/…; você revisa e clica em Publicar.'
+            : 'Nenhum conector com permissão de código online. Rode o instalador do Admin > Claude e responda S para "alterar o código" (ou inicie o script com --repo).'}
+      </p>
+      {jobs.length > 0 && (
+        <ul className="ideas-list">
+          {jobs.slice(0, 8).map((j) => (
+            <li key={j.id} className="idea-row">
+              <div>
+                <b>{j.kind === 'code' ? 'Implementação' : 'Publicação'}</b> · {VSTATUS[j.status]}
+                {j.meta.branch && (
+                  <span className="field-note">
+                    {' '}
+                    <GitBranch size={12} /> {j.meta.branch}
+                    {j.meta.commits !== undefined && ` · ${j.meta.commits} commit(s)`}
+                    {j.meta.checks && ` · typecheck ${j.meta.checks}`}
+                  </span>
+                )}
+                {j.error && <div className="field-note">{j.error}</div>}
+                {j.status === 'running' && <div className="field-note">{lastText(j).slice(0, 200)}</div>}
+                {j.meta.diffstat && <pre className="field-note">{j.meta.diffstat}</pre>}
+              </div>
+              {j.kind === 'code' && j.status === 'done' && j.meta.branch && (
+                <button type="button" className={cls('btn sm', !j.meta.published && 'primary')} disabled={!!j.meta.published || pendingPublish(j)} onClick={() => void publish(j)}>
+                  <Rocket size={14} /> {j.meta.published ? 'Publicada' : pendingPublish(j) ? 'Publicando…' : 'Publicar versão'}
+                </button>
+              )}
+            </li>
           ))}
         </ul>
       )}
