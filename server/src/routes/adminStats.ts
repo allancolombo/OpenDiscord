@@ -17,6 +17,8 @@ import { currentUserId, HttpError, parse } from '../http.js';
 import { mediaUrl, toPublicUser, type UserRow } from '../repo.js';
 import * as rt from '../realtime.js';
 import { isSuperadmin } from '../superadmin.js';
+import { livekitEnabled } from '../livekit.js';
+import { saveVoiceMode, voiceMode, voiceModeChoice } from '../voiceMode.js';
 
 export const adminStatsRouter = Router();
 
@@ -231,4 +233,22 @@ adminStatsRouter.get('/admin/stats', async (req, res) => {
     })),
     games: games.map((g) => ({ name: g.name, icon: mediaUrl(g.icon_id), color: g.color, ms: num(g.ms), players: g.players })),
   });
+});
+
+// Modo de voz (LiveKit ou P2P, para quem ainda está no app antigo).
+const voiceModeView = () => ({ mode: voiceMode(), choice: voiceModeChoice(), livekitAvailable: livekitEnabled() });
+
+adminStatsRouter.get('/admin/voice-mode', (req, res) => {
+  if (!isSuperadmin(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
+  res.json(voiceModeView());
+});
+
+adminStatsRouter.put('/admin/voice-mode', async (req, res) => {
+  if (!isSuperadmin(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
+  const { mode } = parse(z.object({ mode: z.enum(['livekit', 'p2p']) }), req.body);
+  if (mode === 'livekit' && !livekitEnabled()) throw new HttpError(400, 'O LiveKit não está configurado neste servidor.');
+  const before = voiceMode();
+  await saveVoiceMode(mode);
+  if (voiceMode() !== before) rt.resetVoiceCalls();
+  res.json(voiceModeView());
 });

@@ -43,7 +43,9 @@ export interface VoiceState {
   remotes: Record<string, RemoteView>;
   /** socketId -> falando agora */
   speaking: Record<string, boolean>;
-  /** conexão com o servidor de mídia (LiveKit), na chave "sfu" */
+  /** como a mídia desta chamada trafega (o servidor decide; null antes de entrar) */
+  transport: 'livekit' | 'p2p' | null;
+  /** LiveKit: conexão com o servidor de mídia na chave "sfu"; P2P: uma por pessoa (socketId) */
   connStates: Record<string, RTCPeerConnectionState>;
   /** V5: qualidade da conexão com cada pessoa (socketId) */
   net: Record<string, NetStat>;
@@ -114,6 +116,7 @@ export const idleVoice = {
   localScreen: null,
   remotes: {},
   speaking: {},
+  transport: null,
   connStates: {},
   net: {},
   buffers: {},

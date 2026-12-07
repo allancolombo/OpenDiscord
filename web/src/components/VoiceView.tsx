@@ -400,6 +400,8 @@ function Tile({
         {!isSelf && <UserVolumeBadge userId={p.userId} kind={kind === 'screen' ? 'stream' : 'voice'} />}
       </div>
 
+      {game?.detail && <TileScore detail={game.detail} color={game.color} />}
+
       {game && (
         <span
           className="tile-game"
@@ -731,5 +733,23 @@ function VoiceChatButton({ channelId }: { channelId: string }) {
     >
       <MessageSquare size={20} />
     </button>
+  );
+}
+
+/** Placar da partida no topo do quadro (Valorant: "Competitivo · Ascent · 8–5"). Sem placar, só o texto. */
+function TileScore({ detail, color }: { detail: string; color: string | null }) {
+  const m = /^(.*?)\s*·?\s*(\d+)–(\d+)$/.exec(detail);
+  const info = m ? m[1].replace(/\s*·\s*$/, '') : detail;
+  return (
+    <div className="tile-score" style={{ '--game-color': color ?? '#5865f2' } as CSSProperties} aria-label={`Partida: ${detail}`}>
+      {m && (
+        <span className="tile-score-nums">
+          <b className="ally">{m[2]}</b>
+          <span className="sep">:</span>
+          <b className="enemy">{m[3]}</b>
+        </span>
+      )}
+      {info && <span className="tile-score-info">{info}</span>}
+    </div>
   );
 }

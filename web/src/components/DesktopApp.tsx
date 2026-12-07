@@ -322,6 +322,18 @@ type DesktopGame = { exe: string; title: string; icon?: string | null; color?: s
 /** Sem mexer no teclado/mouse por este tempo, o contador do jogo para (1 min no dev, 5 min em produção). */
 const AFK_MS = import.meta.env.DEV ? 60_000 : 5 * 60_000;
 
+type ValorantMatch = { state: string; map: string; queue: string; ally: number; enemy: number } | null;
+
+/** "Competitivo · Ascent · 8–5", "Escolhendo agente · Ascent", "No menu". */
+function valorantDetail(m: ValorantMatch): string {
+  if (!m) return '';
+  const parts = [m.queue, m.map].filter(Boolean);
+  if (m.state === 'INGAME') return [...parts, `${m.ally}–${m.enemy}`].join(' · ');
+  if (m.state === 'PREGAME') return ['Escolhendo agente', ...parts].join(' · ');
+  if (m.state === 'MENUS') return 'No menu';
+  return '';
+}
+
 export function syncDesktopGame(): () => void {
   if (!isDesktopApp()) return () => {};
   let game: DesktopGame = null;
@@ -332,7 +344,17 @@ export function syncDesktopGame(): () => void {
     if (!socket?.connected) return;
     socket.emit('activity:set', game ? { exe: game.exe, title: game.title, icon: game.icon ?? null, color: game.color ?? null } : { exe: null });
     if (game && idleAt !== null) socket.emit('activity:idle', { idle: true, at: idleAt });
+    if (game && detail) socket.emit('activity:detail', { detail });
   };
+  // Valorant: placar pela API local do cliente da Riot (comando valorant_match).
+  let detail = '';
+  const checkValorant = async () => {
+    const next = game && /^valorant/i.test(game.exe) ? valorantDetail(await desktopInvoke<ValorantMatch>('valorant_match').catch(() => null)) : '';
+    if (next === detail) return;
+    detail = next;
+    if (game) getSocket()?.emit('activity:detail', { detail });
+  };
+  const valorantTimer = window.setInterval(() => void checkValorant(), 5000);
   const checkIdle = async () => {
     if (!game) {
       idleAt = null;
@@ -354,7 +376,10 @@ export function syncDesktopGame(): () => void {
     getSocket()?.emit('activity:idle', away ? { idle: true, at } : { idle: false });
   };
   w.__concordGame = (g) => {
-    if (g?.exe !== game?.exe) idleAt = null;
+    if (g?.exe !== game?.exe) {
+      idleAt = null;
+      detail = '';
+    }
     game = g;
     send();
   };
@@ -371,6 +396,7 @@ export function syncDesktopGame(): () => void {
   return () => {
     off();
     window.clearInterval(idleTimer);
+    window.clearInterval(valorantTimer);
     delete w.__concordGame;
     delete w.__concordIdle;
   };

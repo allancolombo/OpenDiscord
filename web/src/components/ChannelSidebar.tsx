@@ -777,6 +777,7 @@ function VoicePanel() {
       camera: s.camera,
       screen: s.screen,
       connStates: s.connStates,
+      transport: s.transport,
       inputMode: s.inputMode,
       pttActive: s.pttActive,
       pttKey: s.pttKey,
@@ -816,7 +817,7 @@ function VoicePanel() {
           <button
             className={cls('voice-panel-status', statusClass)}
             onClick={() => setNetOpen((o) => !o)}
-            title={`Qualidade da conexão · LiveKit ${v.connStates.sfu === 'connected' ? 'ligado' : v.connStates.sfu === 'connecting' ? 'conectando' : 'desligado'}`}
+            title={v.transport === 'p2p' ? 'Qualidade da conexão · P2P (direto com cada pessoa)' : `Qualidade da conexão · LiveKit ${v.connStates.sfu === 'connected' ? 'ligado' : v.connStates.sfu === 'connecting' ? 'conectando' : 'desligado'}`}
             aria-expanded={netOpen}
           >
             <SignalIcon size={14} /> {label}
@@ -904,15 +905,26 @@ function NetDetails({ net, details, channelId }: { net: Record<string, NetStat>;
   };
   const rtts = Object.values(net).map((n) => n.rtt).filter((x): x is number => x !== null);
   const sfu = useVoice((s) => s.connStates.sfu);
+  const p2pMode = useVoice((s) => s.transport === 'p2p');
   return (
     <div className="net-details" role="region" aria-label="Qualidade da conexão">
-      <div className="net-row net-sfu">
-        <span className={cls('net-dot', sfu === 'connected' ? 'good' : sfu === 'connecting' ? 'ok' : 'bad')} />
-        <span className="truncate">
-          <strong>LiveKit {sfu === 'connected' ? 'ligado' : sfu === 'connecting' ? 'conectando…' : 'desligado'}</strong>
-        </span>
-        <span className="net-nums">{sfu === 'connected' ? 'servidor de mídia' : sfu === 'connecting' ? 'reconectando' : 'sem mídia'}</span>
-      </div>
+      {p2pMode ? (
+        <div className="net-row net-sfu">
+          <span className="net-dot good" />
+          <span className="truncate">
+            <strong>P2P</strong>
+          </span>
+          <span className="net-nums">direto com cada pessoa</span>
+        </div>
+      ) : (
+        <div className="net-row net-sfu">
+          <span className={cls('net-dot', sfu === 'connected' ? 'good' : sfu === 'connecting' ? 'ok' : 'bad')} />
+          <span className="truncate">
+            <strong>LiveKit {sfu === 'connected' ? 'ligado' : sfu === 'connecting' ? 'conectando…' : 'desligado'}</strong>
+          </span>
+          <span className="net-nums">{sfu === 'connected' ? 'servidor de mídia' : sfu === 'connecting' ? 'reconectando' : 'sem mídia'}</span>
+        </div>
+      )}
       {others.length === 0 ? (
         <span className="dim small">Ninguém mais na chamada.</span>
       ) : (

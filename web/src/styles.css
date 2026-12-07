@@ -1742,6 +1742,32 @@ a.menu-item {
 .tile:hover .tile-fs {
   opacity: 1;
 }
+/* Placar da partida no topo do quadro (Valorant). */
+.tile-score {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 14px 5px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.62);
+  border-bottom: 2px solid var(--game-color);
+  color: #fff;
+  pointer-events: none;
+  max-width: calc(100% - 20px);
+  font-variant-numeric: tabular-nums;
+}
+.tile-score-nums { display: flex; align-items: baseline; gap: 8px; font-size: 22px; line-height: 1.1; }
+.tile-score-nums b { font-weight: 800; }
+.tile-score-nums .ally { color: #5ce1b8; }
+.tile-score-nums .enemy { color: #ff6b6b; }
+.tile-score-nums .sep { opacity: 0.6; font-size: 18px; }
+.tile-score-info { font-size: 11px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 /* Jogo que a pessoa está jogando: a imagem dele no canto de baixo, à direita. */
 .tile-game {
   position: absolute;
@@ -8484,6 +8510,8 @@ img.emoji-footer-big.custom {
 .admin-game-color::-webkit-color-swatch-wrapper { padding: 2px; }
 .admin-game-color::-webkit-color-swatch { border: none; border-radius: 5px; }
 
+.game-card-detail { font-size: 12px; font-weight: 600; color: var(--game-color, var(--text)); font-variant-numeric: tabular-nums; }
+.game-line-detail { opacity: 0.85; font-variant-numeric: tabular-nums; }
 .game-card-time { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
 .game-card-time b { color: var(--text); }
 .game-card-rank { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
@@ -8565,6 +8593,10 @@ img.emoji-footer-big.custom {
 .ast-export { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .ast-export:hover:not(:disabled) { border-color: var(--accent); }
 .ast-export:disabled { opacity: 0.5; cursor: default; }
+.ast-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); }
+.ast-voice-text { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.ast-voice-text span { color: var(--text-2); }
+.audit-block:disabled { opacity: 0.5; cursor: default; }
 .ast-body { display: flex; flex-direction: column; gap: 16px; transition: opacity 0.15s; }
 .ast-body.stale { opacity: 0.55; }
 .ast-notice { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--yellow) 10%, var(--bg-elev)); border: 1px solid color-mix(in srgb, var(--yellow) 35%, var(--border)); font-size: 13px; color: var(--text-2); }

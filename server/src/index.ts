@@ -5,6 +5,7 @@ import express from 'express';
 import { initJwtSecret, requireAuth } from './auth.js';
 import { PORT, WEB_DIST } from './config.js';
 import { migrate, pool, waitForDatabase } from './db.js';
+import { loadVoiceMode } from './voiceMode.js';
 import { errorHandler } from './http.js';
 import { initRealtime } from './realtime.js';
 import * as rt from './realtime.js';
@@ -59,6 +60,7 @@ import { tvLinkRouter, tvPublicRouter } from './routes/tv.js';
 
 await waitForDatabase();
 await migrate();
+await loadVoiceMode();
 await initJwtSecret();
 await loadBots();
 // Lorito, o bot que vem em todo servidor (o programa dele liga depois que o servidor estiver ouvindo).

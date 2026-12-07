@@ -12,7 +12,7 @@ import { cls } from '../util';
 import { Avatar } from './Avatar';
 
 /** pausedAt: ausente (sem teclado/mouse) desde então; o contador fica parado. */
-export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null };
+export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null };
 
 /** Tempo de jogo agora (parado enquanto ausente). */
 export const playedMs = (a: Activity, now: number) => Math.max(0, (a.pausedAt ?? now) - a.since);
@@ -162,6 +162,7 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
             {paused && <span className="game-card-afk">ausente</span>}
           </span>
         </span>
+        {activity.detail && <span className="game-card-detail truncate">{activity.detail}</span>}
         {userId && (
           <span className="game-card-time">
             <Clock size={12} /> Horas totais: <b>{total === null ? '…' : formatHours(total)}</b>
