@@ -1333,4 +1333,24 @@ CREATE TABLE notification_prefs (
       CREATE INDEX IF NOT EXISTS ideas_user_idx ON ideas (user_id, created_at DESC);
     `,
   },
+  {
+    version: 72,
+    name: 'ideias anônimas',
+    sql: `
+      -- A 71 rodou em produção antes de ganhar a coluna anonymous (e não roda de novo): ela entra aqui.
+      ALTER TABLE ideas ADD COLUMN IF NOT EXISTS anonymous BOOLEAN NOT NULL DEFAULT FALSE;
+    `,
+  },
+  {
+    version: 73,
+    name: 'claude: versões pelo painel de ideias',
+    sql: `
+      -- kind: 'admin' (pedido do painel, como antes), 'code' (implementar ideias numa branch) ou
+      -- 'publish' (merge da branch na master e push). Os dois novos só vão para um script que
+      -- recebeu na máquina a permissão de mexer no código (--repo).
+      ALTER TABLE claude_jobs ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'admin';
+      -- meta: ideias do pedido, branch, commits, resumo das mudanças, verificação e publicação.
+      ALTER TABLE claude_jobs ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;
+    `,
+  },
 ];

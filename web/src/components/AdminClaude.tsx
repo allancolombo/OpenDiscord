@@ -37,6 +37,7 @@ interface ClaudeJob {
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+  kind?: 'admin' | 'code' | 'publish';
 }
 interface ClaudeToken {
   id: string;
@@ -97,6 +98,7 @@ async function downloadScript() {
 }
 
 function applyUpdate(list: ClaudeJob[], p: JobUpdate): ClaudeJob[] {
+  if (p.job && p.job.kind && p.job.kind !== 'admin') return list;
   if (p.job) return list.some((j) => j.id === p.job!.id) ? list : [...list, p.job];
   return list.map((j) =>
     j.id !== p.id
@@ -211,6 +213,8 @@ export function AdminClaudePanel({ onOpenRequests }: { onOpenRequests?: () => vo
   const origin = window.location.origin;
   const tokenText = created ?? 'odc_SEU_TOKEN';
   const runCmd = `$env:OPENDISCORD_TOKEN = '${tokenText}'\nnode opendiscord-claude.mjs --url ${origin}`;
+  // Instalação em um comando: baixa o script com o token, cria o iniciador e pergunta se roda com o Windows.
+  const installCmd = `$OdToken='${tokenText}'; $OdUrl='${origin}'; irm "$OdUrl/api/claude-link/install.ps1" -Headers @{Authorization="Bearer $OdToken"} | iex`;
   const mcpCmd = `claude mcp add --transport http opendiscord ${origin}/api/mcp --header "Authorization: Bearer ${tokenText}"`;
 
   return (
@@ -261,7 +265,25 @@ export function AdminClaudePanel({ onOpenRequests }: { onOpenRequests?: () => vo
             )}
           </li>
           <li>
-            Baixe o script (precisa do Node 18+ e do Claude Code instalado e logado).
+            <b>Jeito rápido:</b> cole no PowerShell. Ele baixa o script já com o token, confere o Node e o Claude Code e pergunta se deve rodar
+            automaticamente quando o Windows iniciar.
+            {created ? (
+              <div className="claude-cmd">
+                <pre>{installCmd}</pre>
+                <button type="button" className="icon-btn" title="Copiar comando de instalação" onClick={() => copy(installCmd, 'Comando')}>
+                  <Copy size={15} />
+                </button>
+              </div>
+            ) : (
+              <p className="field-note">Gere um token acima: o comando aparece aqui, pronto para colar.</p>
+            )}
+            <p className="field-note">
+              Fica tudo em <code>%LOCALAPPDATA%\OpenDiscordClaude</code> (o token vai no <code>iniciar.cmd</code>, só na pasta do seu usuário). Para
+              desinstalar, apague essa pasta e o atalho “OpenDiscord Claude” de <code>shell:startup</code>.
+            </p>
+          </li>
+          <li>
+            Ou, à mão: baixe o script (precisa do Node 18+ e do Claude Code instalado e logado).
             <div>
               <button type="button" className="btn sm" disabled={busy} onClick={() => void run(downloadScript)}>
                 <Download size={14} /> opendiscord-claude.mjs
@@ -269,7 +291,7 @@ export function AdminClaudePanel({ onOpenRequests }: { onOpenRequests?: () => vo
             </div>
           </li>
           <li>
-            Na pasta do script, rode no PowerShell e deixe a janela aberta:
+            Na pasta do script, rode no PowerShell e deixe a janela aberta (não precisa no jeito rápido):
             <div className="claude-cmd">
               <pre>{runCmd}</pre>
               <button type="button" className="icon-btn" title="Copiar comando" onClick={() => copy(runCmd, 'Comando')}>
@@ -363,7 +385,7 @@ export function ClaudeRequests({ onSetup }: { onSetup: () => void }) {
 
   useEffect(() => {
     api<{ jobs: ClaudeJob[] }>('/admin/claude').then(
-      (d) => setJobs(d.jobs),
+      (d) => setJobs(d.jobs.filter((j) => !j.kind || j.kind === 'admin')),
       (err) => toast(errorMessage(err)),
     );
   }, []);

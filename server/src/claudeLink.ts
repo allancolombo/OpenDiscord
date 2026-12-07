@@ -66,10 +66,12 @@ export interface ClaudeToken {
   online: boolean;
   host: string | null;
   version: string | null;
+  /** o script desta máquina pode mexer no código (permissão dada na máquina, com --repo) */
+  code: boolean;
 }
 
 /** tokenId → último pedido de trabalho do script (para mostrar "conectado"). */
-const bridges = new Map<string, { at: number; host: string | null; version: string | null; waiting: number }>();
+const bridges = new Map<string, { at: number; host: string | null; version: string | null; waiting: number; code: boolean }>();
 
 const isOnline = (tokenId: string) => {
   const b = bridges.get(tokenId);
@@ -85,6 +87,7 @@ const toToken = (r: TokenRow): ClaudeToken => ({
   online: isOnline(r.id),
   host: bridges.get(r.id)?.host ?? null,
   version: bridges.get(r.id)?.version ?? null,
+  code: !!bridges.get(r.id)?.code,
 });
 
 export async function listTokens(userId: string): Promise<ClaudeToken[]> {
@@ -167,6 +170,8 @@ export async function saveSkill(userId: string, text: string | null) {
 }
 
 export const readScript = () => readFile(SCRIPT_FILE, 'utf8');
+/** Instalador para Windows (server/claude/install.ps1), pedido pelo comando que o painel mostra. */
+export const readInstaller = () => readFile(path.join(CLAUDE_DIR, 'install.ps1'), 'utf8');
 
 // --- Anexos ----------------------------------------------------------------------
 
@@ -218,8 +223,24 @@ export type JobEvent =
   | { type: 'result'; text: string; cost?: number; turns?: number }
   | { type: 'log'; text: string };
 
+/** admin: pedido do painel; code: implementar ideias numa branch; publish: merge na master e push. */
+export type JobKind = 'admin' | 'code' | 'publish';
+export type JobMeta = {
+  ideaIds?: string[];
+  branch?: string;
+  commits?: number;
+  diffstat?: string;
+  /** resultado do typecheck que o script roda depois do Claude */
+  checks?: 'ok' | 'falhou';
+  /** pedido 'code' cuja branch este 'publish' publica */
+  codeJobId?: string;
+  published?: boolean;
+};
+
 type JobRow = {
   id: string;
+  kind: JobKind;
+  meta: JobMeta;
   user_id: string;
   thread_id: string;
   prompt: string;
@@ -237,6 +258,8 @@ type JobRow = {
 
 export interface ClaudeJob {
   id: string;
+  kind: JobKind;
+  meta: JobMeta;
   threadId: string;
   prompt: string;
   files: Pick<ClaudeFile, 'id' | 'name' | 'mime' | 'size'>[];
@@ -250,6 +273,8 @@ export interface ClaudeJob {
 
 const toJob = (r: JobRow): ClaudeJob => ({
   id: r.id,
+  kind: r.kind ?? 'admin',
+  meta: r.meta ?? {},
   threadId: r.thread_id,
   prompt: r.prompt,
   files: r.files ?? [],
@@ -269,7 +294,14 @@ export async function listJobs(userId: string, limit = 40): Promise<ClaudeJob[]>
   return rows.map(toJob).reverse();
 }
 
-export async function createJob(userId: string, prompt: string, fileIds: string[], threadId: string | null): Promise<ClaudeJob> {
+export async function createJob(
+  userId: string,
+  prompt: string,
+  fileIds: string[],
+  threadId: string | null,
+  kind: JobKind = 'admin',
+  meta: JobMeta = {},
+): Promise<ClaudeJob> {
   let thread = threadId;
   if (thread) {
     const owner = await q.one('SELECT 1 FROM claude_jobs WHERE thread_id = $1 AND user_id = $2 LIMIT 1', thread, userId);
@@ -285,13 +317,15 @@ export async function createJob(userId: string, prompt: string, fileIds: string[
   if (files.length !== new Set(fileIds).size) throw new HttpError(400, 'Algum anexo não existe mais. Envie de novo.');
   const id = newId();
   const row = await q.one<JobRow>(
-    `INSERT INTO claude_jobs (id, user_id, thread_id, prompt, files, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+    `INSERT INTO claude_jobs (id, user_id, thread_id, prompt, files, created_at, kind, meta) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
     id,
     userId,
     thread ?? id,
     prompt,
     JSON.stringify(files),
     Date.now(),
+    kind,
+    JSON.stringify(meta),
   );
   const job = toJob(row!);
   emit(userId, { id, job });
@@ -324,8 +358,9 @@ function wake(userId: string) {
   for (const fn of waiters.get(userId) ?? []) fn();
 }
 
-export function bridgeSeen(tokenId: string, host: string | null, version: string | null, waitingDelta = 0) {
-  const b = bridges.get(tokenId) ?? { at: 0, host: null, version: null, waiting: 0 };
+export function bridgeSeen(tokenId: string, host: string | null, version: string | null, waitingDelta = 0, code = false) {
+  const b = bridges.get(tokenId) ?? { at: 0, host: null, version: null, waiting: 0, code: false };
+  b.code = code;
   b.at = Date.now();
   b.host = host?.slice(0, 80) || b.host;
   b.version = version?.slice(0, 20) || b.version;
@@ -334,15 +369,18 @@ export function bridgeSeen(tokenId: string, host: string | null, version: string
 }
 
 /** Pega o pedido mais antigo que está esperando (dois scripts nunca pegam o mesmo). */
-async function claim(userId: string, tokenId: string): Promise<JobRow | null> {
+async function claim(userId: string, tokenId: string, canCode: boolean): Promise<JobRow | null> {
   const now = Date.now();
+  // Pedidos de código e de publicar só vão para o script que tem a permissão na máquina.
   const row = await q.one<JobRow>(
     `UPDATE claude_jobs SET status = 'running', token_id = $2, started_at = $3, seen_at = $3
-      WHERE id = (SELECT id FROM claude_jobs WHERE user_id = $1 AND status = 'pending' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+      WHERE id = (SELECT id FROM claude_jobs WHERE user_id = $1 AND status = 'pending' AND (kind = 'admin' OR $4)
+                   ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING *`,
     userId,
     tokenId,
     now,
+    canCode,
   );
   return row ?? null;
 }
@@ -354,6 +392,8 @@ export interface BridgeJob {
   files: ClaudeJob['files'];
   /** sessão do Claude Code do pedido anterior da mesma conversa (para --resume) */
   resume: string | null;
+  kind: JobKind;
+  meta: JobMeta;
 }
 
 /**
@@ -366,10 +406,11 @@ export async function nextJob(
   waitMs: number,
   closed: () => boolean,
   stillValid: () => Promise<boolean>,
+  canCode = false,
 ): Promise<{ job: BridgeJob; skill: string } | null> {
   const until = Date.now() + waitMs;
   for (;;) {
-    const row = await claim(userId, tokenId);
+    const row = await claim(userId, tokenId, canCode);
     if (row) {
       emit(userId, { id: row.id, status: 'running' });
       const prev = await q.one<{ session_id: string }>(
@@ -378,7 +419,15 @@ export async function nextJob(
         row.id,
       );
       return {
-        job: { id: row.id, threadId: row.thread_id, prompt: row.prompt, files: row.files ?? [], resume: prev?.session_id ?? null },
+        job: {
+          id: row.id,
+          threadId: row.thread_id,
+          prompt: row.prompt,
+          files: row.files ?? [],
+          resume: row.kind === 'admin' ? (prev?.session_id ?? null) : null,
+          kind: row.kind ?? 'admin',
+          meta: row.meta ?? {},
+        },
         skill: (await currentSkill(userId)).text,
       };
     }
@@ -450,10 +499,32 @@ export async function jobEvents(userId: string, tokenId: string, id: string, eve
   return { canceled: false };
 }
 
-export async function finishJob(userId: string, tokenId: string, id: string, ok: boolean, error: unknown, sessionId: unknown): Promise<void> {
-  const row = await q.one<{ status: JobStatus }>(
-    `UPDATE claude_jobs SET status = $4, error = $5, finished_at = $6, session_id = COALESCE($7, session_id)
-      WHERE id = $1 AND user_id = $2 AND token_id = $3 AND status = 'running' RETURNING status`,
+const BRANCH_RE = /^ideias\/[\w.-]{1,60}$/;
+
+/** O que o script devolve ao terminar um pedido de código (só campos conhecidos). */
+function cleanMeta(raw: unknown): JobMeta {
+  if (!raw || typeof raw !== 'object') return {};
+  const m = raw as Record<string, unknown>;
+  const out: JobMeta = {};
+  if (typeof m.branch === 'string' && BRANCH_RE.test(m.branch)) out.branch = m.branch;
+  if (typeof m.commits === 'number' && Number.isFinite(m.commits)) out.commits = Math.max(0, Math.min(999, Math.round(m.commits)));
+  if (typeof m.diffstat === 'string') out.diffstat = clip(m.diffstat, 4000);
+  if (m.checks === 'ok' || m.checks === 'falhou') out.checks = m.checks;
+  return out;
+}
+
+export async function finishJob(
+  userId: string,
+  tokenId: string,
+  id: string,
+  ok: boolean,
+  error: unknown,
+  sessionId: unknown,
+  rawMeta?: unknown,
+): Promise<void> {
+  const row = await q.one<{ status: JobStatus; kind: JobKind; meta: JobMeta }>(
+    `UPDATE claude_jobs SET status = $4, error = $5, finished_at = $6, session_id = COALESCE($7, session_id), meta = meta || $8::jsonb
+      WHERE id = $1 AND user_id = $2 AND token_id = $3 AND status = 'running' RETURNING status, kind, meta`,
     id,
     userId,
     tokenId,
@@ -461,8 +532,32 @@ export async function finishJob(userId: string, tokenId: string, id: string, ok:
     ok ? null : clip(error, 2000) || 'O Claude terminou com erro.',
     Date.now(),
     typeof sessionId === 'string' && SESSION_RE.test(sessionId) ? sessionId : null,
+    JSON.stringify(cleanMeta(rawMeta)),
   );
-  if (row) emit(userId, { id, status: row.status, error: ok ? null : clip(error, 2000) || 'O Claude terminou com erro.' });
+  if (!row) return;
+  // Versão publicada: as ideias do pedido ganham o check e a branch fica marcada como publicada.
+  if (ok && row.kind === 'publish') {
+    const ideaIds = (row.meta.ideaIds ?? []).filter((x) => typeof x === 'string');
+    if (ideaIds.length) await q.run(`UPDATE ideas SET done_at = $2, done_by = $3 WHERE id = ANY($1) AND done_at IS NULL`, ideaIds, Date.now(), userId);
+    if (row.meta.codeJobId) await q.run(`UPDATE claude_jobs SET meta = meta || '{"published": true}'::jsonb WHERE id = $1 AND user_id = $2`, row.meta.codeJobId, userId);
+  }
+  const job = await q.one<JobRow>('SELECT * FROM claude_jobs WHERE id = $1', id);
+  emit(userId, { id, status: row.status, error: ok ? null : clip(error, 2000) || 'O Claude terminou com erro.', ...(job ? { job: toJob(job) } : {}) });
+}
+
+/** Painel de ideias: o prompt que vai ao Claude para implementar as ideias escolhidas. */
+export function ideasPrompt(ideas: { text: string; handle: string }[]): string {
+  return [
+    'Implemente no OpenDiscord (Concord) as ideias da comunidade abaixo. Você está na raiz do repositório, numa branch nova criada para isto.',
+    'Servidor em Node/TypeScript (server/), página em React (web/) e app desktop em Tauri (desktop/). Siga o estilo do projeto: textos da interface em português, comentários curtos.',
+    'Para cada ideia: entenda onde ela entra, implemente o mínimo bem feito e, se uma ideia não fizer sentido ou for arriscada, pule e explique no fim.',
+    'Migrações: nunca altere uma migração existente em server/src/migrations.ts; crie uma versão nova, com SQL que aguente rodar duas vezes.',
+    'Antes de terminar, rode "npm run typecheck" e corrija o que quebrar. Faça commit (git add e git commit) com uma mensagem em português.',
+    'Não faça push, não troque de branch e não mexa na master: o painel publica depois que o superadmin aprovar.',
+    'No fim, escreva um resumo curto do que mudou em cada ideia.',
+    '',
+    ...ideas.map((i, n) => `${n + 1}. ${i.text.replace(/\s+/g, ' ').trim()} (ideia de ${i.handle})`),
+  ].join('\n');
 }
 
 /** Pedidos em andamento sem sinal do script viram erro (o script caiu ou a máquina desligou). */

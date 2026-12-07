@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { newId, q } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { toPublicUser } from '../repo.js';
+import { createJob, ideasPrompt } from '../claudeLink.js';
 import { isSuperadmin } from '../superadmin.js';
 
 export const ideasRouter = Router();
@@ -93,4 +94,25 @@ ideasRouter.patch('/admin/ideas/:id', async (req, res) => {
   );
   if (!n) throw new HttpError(404, 'Ideia não encontrada.');
   res.json(await listIdeas(me));
+});
+
+const implementSchema = z.object({ ideaIds: z.array(z.string().regex(/^[0-9a-f]{32}$/)).min(1, 'Escolha pelo menos uma ideia.').max(20, 'No máximo 20 ideias por versão.') });
+
+/**
+ * Administração: manda as ideias escolhidas para o Claude da máquina implementar numa branch (pedido
+ * 'code'). Só um script com a permissão dada na máquina pega esse pedido; publicar é outro clique.
+ */
+ideasRouter.post('/admin/ideas/implement', async (req, res) => {
+  const me = currentUserId(req);
+  if (!isSuperadmin(me)) throw new HttpError(403, 'Só para a administração.');
+  const { ideaIds } = parse(implementSchema, req.body ?? {});
+  const rows = await q.all<{ id: string; text: string; anonymous: boolean; username: string }>(
+    `SELECT i.id, i.text, i.anonymous, u.username FROM ideas i JOIN users u ON u.id = i.user_id
+      WHERE i.id = ANY($1) AND i.done_at IS NULL ORDER BY i.created_at`,
+    ideaIds,
+  );
+  if (!rows.length) throw new HttpError(400, 'Nenhuma dessas ideias está em aberto.');
+  const prompt = ideasPrompt(rows.map((r) => ({ text: r.text, handle: r.anonymous ? '@anônimo' : `@${r.username}` })));
+  const job = await createJob(me, prompt, [], null, 'code', { ideaIds: rows.map((r) => r.id) });
+  res.status(201).json(job);
 });
