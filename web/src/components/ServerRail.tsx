@@ -1,6 +1,7 @@
 import { APP_VERSION } from '../version';
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
-import { Folder, Plus, Volume2 } from 'lucide-react';
+import { Folder, Plus, Star, Volume2 } from 'lucide-react';
+import { hasTitleBar } from './TitleBar';
 import { goHome, saveServerLayout, selectServer } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { DM_SERVER, openModal, useApp } from '../state';
@@ -254,6 +255,14 @@ export function ServerRail() {
             <Plus size={22} />
           </span>
         </button>
+        {/* No app desktop a estrela fica na barra de título. */}
+        {!hasTitleBar() && (
+          <button className="rail-item add ideas" data-ideas-star onClick={() => openModal({ type: 'ideas' })} title="Ideias da comunidade" aria-label="Ideias da comunidade">
+            <span className="rail-icon">
+              <Star size={20} />
+            </span>
+          </button>
+        )}
       </div>
       <span
         className="rail-version"

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, AtSign, CircleHelp, Copy, Download, Hash, Minus, Square, Users, Volume2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, AtSign, CircleHelp, Copy, Download, Hash, Minus, Square, Star, Users, Volume2, X } from 'lucide-react';
 import { dmTitle, goHome, openDm, selectChannel, selectServer } from '../actions';
 import { DM_SERVER, openModal, useApp } from '../state';
 import { cls } from '../util';
@@ -276,6 +276,9 @@ function TitleBarInner() {
         {me && (
           <>
             <InboxButton compact />
+            <button type="button" className="titlebar-btn titlebar-ideas" data-ideas-star onClick={() => openModal({ type: 'ideas' })} title="Ideias da comunidade" aria-label="Ideias da comunidade">
+              <Star size={16} />
+            </button>
             <button type="button" className="titlebar-btn" onClick={() => openModal({ type: 'shortcuts' })} title="Ajuda e atalhos (Ctrl+/)" aria-label="Ajuda e atalhos">
               <CircleHelp size={16} />
             </button>

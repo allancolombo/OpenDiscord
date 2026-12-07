@@ -29,7 +29,8 @@ export type VoiceSettingsTab =
   | 'adminBots'
   | 'adminTurbo'
   | 'adminClaude'
-  | 'adminItems';
+  | 'adminItems'
+  | 'adminIdeas';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }
@@ -66,6 +67,7 @@ export type ModalState =
   /** I3: troca rápida (Ctrl+K) e lista de atalhos (Ctrl+/) */
   | { type: 'quickSwitcher' }
   | { type: 'shortcuts' }
+  | { type: 'ideas' }
   /** I4/I5 */
   | { type: 'appearance' }
   /** Início › Meus games: pôr um jogo do catálogo na lista */
@@ -105,7 +107,7 @@ export interface AppState {
   /** status que escolhi (U1) */
   myStatus: ChosenStatus;
   /** userId → jogo que a pessoa está jogando (detectado pelo app desktop e aprovado pelo admin) */
-  activities: Record<string, { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: import('./components/GameActivity').ValorantInfo | null }>;
+  activities: Record<string, { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: import('./components/GameActivity').ValorantInfo | null; lol?: import('./components/GameActivity').LolInfo | null }>;
   /** superadmin (users.is_superadmin): vê o grupo Admin das configurações */
   isAdmin: boolean;
   /** e-mail da conta (A1) */

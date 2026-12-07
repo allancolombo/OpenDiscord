@@ -1313,4 +1313,21 @@ CREATE TABLE notification_prefs (
       CREATE INDEX IF NOT EXISTS games_external_idx ON games (external_id) WHERE external_id IS NOT NULL;
     `,
   },
+  {
+    version: 71,
+    name: 'ideias da comunidade',
+    sql: `
+      -- Ideias de melhoria (estrela no topo do app). A administração marca como feita (done_at).
+      CREATE TABLE IF NOT EXISTS ideas (
+        id         TEXT PRIMARY KEY,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        text       TEXT NOT NULL,
+        created_at BIGINT NOT NULL,
+        done_at    BIGINT,
+        done_by    TEXT REFERENCES users(id) ON DELETE SET NULL
+      );
+      CREATE INDEX IF NOT EXISTS ideas_created_idx ON ideas (created_at DESC);
+      CREATE INDEX IF NOT EXISTS ideas_user_idx ON ideas (user_id, created_at DESC);
+    `,
+  },
 ];

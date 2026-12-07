@@ -54,7 +54,7 @@ import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { StreamViewers } from './StreamViewers';
-import { useActivity, useNow, valorantResult, type ValorantInfo } from './GameActivity';
+import { useActivity, useNow, valorantResult, type LolInfo, type ValorantInfo } from './GameActivity';
 import { contextMenuProps } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
@@ -138,7 +138,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
                 {participants.map((p) => (
                   <div key={p.socketId} className="lobby-avatar" title={members.get(p.userId)?.displayName}>
                     <Avatar user={members.get(p.userId)} size={52} />
-                    {p.screen && <span className="badge-live sm">AO VIVO</span>}
+                    {p.screen && <span className="badge-live sm">LIVE</span>}
                     {p.youtube && !p.screen && <span className="badge-yt sm">YOUTUBE</span>}
                     {p.activity && !p.screen && !p.youtube && (
                       <span className="badge-game sm" title={`Jogando ${p.activity}`}>
@@ -344,7 +344,7 @@ function Tile({
 
       {kind === 'screen' && (
         <div className="tile-badges">
-          <span className="badge-live">AO VIVO</span>
+          <span className="badge-live">LIVE</span>
           <StreamViewers streamer={p} participants={participants} members={members} selfId={selfId} />
           {isSelf ? (
             <SelfStreamInfo />
@@ -400,7 +400,7 @@ function Tile({
         {!isSelf && <UserVolumeBadge userId={p.userId} kind={kind === 'screen' ? 'stream' : 'voice'} />}
       </div>
 
-      {game?.valorant ? <ValorantHud v={game.valorant} /> : game?.detail && <TileScore detail={game.detail} color={game.color} />}
+      {game?.valorant ? <ValorantHud v={game.valorant} /> : game?.lol ? <LolHud l={game.lol} /> : game?.detail && <TileScore detail={game.detail} color={game.color} />}
 
       {game && (
         <span
@@ -811,6 +811,35 @@ function ValorantHud({ v }: { v: ValorantInfo }) {
     <div className="vhud" aria-label={`Valorant: ${sub}`}>
       {body}
       {sub && <div className="vhud-sub" title={v.party.length ? `Com ${v.party.join(', ')}` : undefined}>{sub}</div>}
+    </div>
+  );
+}
+
+/** Placar do LoL no topo do quadro: abates do seu time (azul) e do outro (vermelho), tempo e modo. */
+function LolHud({ l }: { l: LolInfo }) {
+  const clock = `${Math.floor(l.time / 60)}:${String(l.time % 60).padStart(2, '0')}`;
+  const me = [l.champion && `${l.champion} nv ${l.level}`, `${l.kills}/${l.deaths}/${l.assists}`, `${l.cs} CS`].filter(Boolean).join(' · ');
+  return (
+    <div className="lhud" aria-label={`League of Legends: ${me}`}>
+      <div className="lhud-row">
+        <span className="lhud-side ally">
+          <b>{l.allyKills}</b>
+          <small title="Torres e dragões">
+            {l.allyTowers}T · {l.allyDragons}D
+          </small>
+        </span>
+        <span className="lhud-mid">
+          <span className="lhud-clock">{clock}</span>
+          {l.mode && <span className="lhud-mode">{l.mode}</span>}
+        </span>
+        <span className="lhud-side enemy">
+          <small title="Torres e dragões">
+            {l.enemyTowers}T · {l.enemyDragons}D
+          </small>
+          <b>{l.enemyKills}</b>
+        </span>
+      </div>
+      <div className="lhud-sub">{l.rank ? `${me} · ${l.rank}` : me}</div>
     </div>
   );
 }

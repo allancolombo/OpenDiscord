@@ -16,6 +16,8 @@ mod overlay;
 mod titlebar;
 #[cfg(windows)]
 mod valorant;
+#[cfg(windows)]
+mod lol;
 #[cfg(desktop)]
 mod updater;
 
@@ -256,7 +258,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -288,6 +290,7 @@ pub fn run() {
                     .permission("allow-idle-state")
                     // Placar do Valorant (API local do cliente da Riot).
                     .permission("allow-valorant-match")
+                    .permission("allow-lol-match")
                     .permission("allow-capture-sources")
                     .permission("allow-capture-start")
                     .permission("allow-capture-stop")
