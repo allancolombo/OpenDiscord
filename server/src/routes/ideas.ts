@@ -1,6 +1,8 @@
 /**
  * Ideias da comunidade: qualquer pessoa manda uma ideia de melhoria (estrela no topo do app) e vê
  * o mural com as ideias de todos; a administração (superadmin) marca como feita.
+ * Ideia anônima: o servidor nunca manda quem foi (author null, o app mostra @anônimo), nem para a
+ * administração; só a própria pessoa sabe que é dela (mine), para poder apagar.
  */
 import { Router } from 'express';
 import { z } from 'zod';
@@ -20,6 +22,7 @@ type IdeaRow = {
   text: string;
   created_at: string;
   done_at: string | null;
+  anonymous: boolean;
   user_id: string;
   username: string;
   display_name: string | null;
@@ -29,7 +32,7 @@ type IdeaRow = {
 
 async function listIdeas(me: string) {
   const rows = await q.all<IdeaRow>(
-    `SELECT i.id, i.text, i.created_at, i.done_at, u.id AS user_id, u.username, u.display_name, u.avatar_color, u.avatar_id
+    `SELECT i.id, i.text, i.created_at, i.done_at, i.anonymous, u.id AS user_id, u.username, u.display_name, u.avatar_color, u.avatar_id
        FROM ideas i JOIN users u ON u.id = i.user_id
       ORDER BY (i.done_at IS NOT NULL), i.created_at DESC
       LIMIT 300`,
@@ -40,7 +43,8 @@ async function listIdeas(me: string) {
     createdAt: Number(r.created_at),
     doneAt: r.done_at === null ? null : Number(r.done_at),
     mine: r.user_id === me,
-    author: toPublicUser({ id: r.user_id, username: r.username, display_name: r.display_name, avatar_color: r.avatar_color, avatar_id: r.avatar_id } as Parameters<typeof toPublicUser>[0]),
+    anonymous: r.anonymous,
+    author: r.anonymous ? null : toPublicUser({ id: r.user_id, username: r.username, display_name: r.display_name, avatar_color: r.avatar_color, avatar_id: r.avatar_id } as Parameters<typeof toPublicUser>[0]),
   }));
 }
 
@@ -50,15 +54,16 @@ ideasRouter.get('/ideas', async (req, res) => {
 
 const ideaSchema = z.object({
   text: z.string().trim().min(5, 'Conte um pouco mais (pelo menos 5 letras).').max(1000, 'A ideia vai até 1000 caracteres.'),
+  anonymous: z.boolean().optional(),
 });
 
 ideasRouter.post('/ideas', async (req, res) => {
   const me = currentUserId(req);
-  const { text } = parse(ideaSchema, req.body ?? {});
+  const { text, anonymous = false } = parse(ideaSchema, req.body ?? {});
   const now = Date.now();
   const recent = await q.one<{ n: string }>(`SELECT COUNT(*) AS n FROM ideas WHERE user_id = $1 AND created_at > $2`, me, now - DAY);
   if (Number(recent?.n ?? 0) >= MAX_PER_DAY) throw new HttpError(429, `Você já mandou ${MAX_PER_DAY} ideias hoje. Volte amanhã.`);
-  await q.run(`INSERT INTO ideas (id, user_id, text, created_at) VALUES ($1, $2, $3, $4)`, newId(), me, text, now);
+  await q.run(`INSERT INTO ideas (id, user_id, text, created_at, anonymous) VALUES ($1, $2, $3, $4, $5)`, newId(), me, text, now, anonymous);
   res.status(201).json(await listIdeas(me));
 });
 

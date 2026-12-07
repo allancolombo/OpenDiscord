@@ -12805,3 +12805,7 @@ a.btn { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .ideas-pulse, .ideas-pulse svg, .ideas-coach, .ideas-coach-badge { animation: none; }
 }
+.idea-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.idea-who .pe-chip { display: inline-flex; align-items: center; gap: 4px; }
+.idea-anon-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--bg-active); color: var(--text-2); }
+.idea-you { color: var(--text-3); }

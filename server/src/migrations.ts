@@ -1324,8 +1324,11 @@ CREATE TABLE notification_prefs (
         text       TEXT NOT NULL,
         created_at BIGINT NOT NULL,
         done_at    BIGINT,
-        done_by    TEXT REFERENCES users(id) ON DELETE SET NULL
+        done_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+        -- anônima: ninguém vê quem mandou (aparece @anônimo), nem a administração.
+        anonymous  BOOLEAN NOT NULL DEFAULT FALSE
       );
+      ALTER TABLE ideas ADD COLUMN IF NOT EXISTS anonymous BOOLEAN NOT NULL DEFAULT FALSE;
       CREATE INDEX IF NOT EXISTS ideas_created_idx ON ideas (created_at DESC);
       CREATE INDEX IF NOT EXISTS ideas_user_idx ON ideas (user_id, created_at DESC);
     `,

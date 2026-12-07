@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, CheckCircle2, Circle, Copy, Lightbulb, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { Check, CheckCircle2, Circle, Copy, Lightbulb, Sparkles, Star, Trash2, VenetianMask, X } from 'lucide-react';
 import { api } from '../api';
 import { openModal, toast, useApp } from '../state';
 import type { User } from '../types';
@@ -19,8 +19,13 @@ export type Idea = {
   createdAt: number;
   doneAt: number | null;
   mine: boolean;
-  author: Pick<User, 'id' | 'username' | 'displayName' | 'avatarColor' | 'avatarUrl'>;
+  /** anônima: author vem null e aparece @anônimo para todos */
+  anonymous: boolean;
+  author: Pick<User, 'id' | 'username' | 'displayName' | 'avatarColor' | 'avatarUrl'> | null;
 };
+
+/** "@alan" ou "@anônimo". */
+const handle = (i: Idea) => (i.author ? `@${i.author.username}` : '@anônimo');
 
 const date = (ms: number) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 
@@ -43,8 +48,15 @@ function IdeaRow({ idea, actions }: { idea: Idea; actions?: React.ReactNode }) {
       <div className="idea-body">
         <p className="idea-text">{idea.text}</p>
         <span className="idea-meta">
-          <Avatar user={idea.author} size={16} />
-          {idea.author.displayName || idea.author.username} · {date(idea.createdAt)}
+          {idea.author ? (
+            <Avatar user={idea.author} size={16} />
+          ) : (
+            <span className="idea-anon-icon" aria-hidden>
+              <VenetianMask size={11} />
+            </span>
+          )}
+          {handle(idea)}
+          {idea.mine && idea.anonymous && <span className="idea-you"> (você)</span>} · {date(idea.createdAt)}
           {done && <b className="idea-done-tag">Feita</b>}
         </span>
       </div>
@@ -55,8 +67,10 @@ function IdeaRow({ idea, actions }: { idea: Idea; actions?: React.ReactNode }) {
 
 /** Mural aberto pela estrela do topo. */
 export function IdeasModal() {
+  const me = useApp((s) => s.me);
   const { ideas, setIdeas } = useIdeas();
   const [text, setText] = useState('');
+  const [anonymous, setAnonymous] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open = ideas?.filter((i) => i.doneAt === null) ?? [];
@@ -68,9 +82,9 @@ export function IdeasModal() {
     setBusy(true);
     setError(null);
     try {
-      setIdeas(await api<Idea[]>('/ideas', { method: 'POST', body: { text: t } }));
+      setIdeas(await api<Idea[]>('/ideas', { method: 'POST', body: { text: t, anonymous } }));
       setText('');
-      toast('Ideia enviada. Obrigado!');
+      toast(anonymous ? 'Ideia enviada como @anônimo. Obrigado!' : 'Ideia enviada. Obrigado!');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -107,7 +121,20 @@ export function IdeasModal() {
           aria-label="Sua ideia"
         />
         <div className="idea-form-row">
-          <span className={cls('field-note', error && 'error')}>{error ?? `${text.length}/1000`}</span>
+          <div className="idea-who" role="radiogroup" aria-label="Como a ideia aparece">
+            <span className="dim">Aparecer como:</span>
+            <button type="button" role="radio" aria-checked={!anonymous} className={cls('pe-chip', !anonymous && 'active')} onClick={() => setAnonymous(false)}>
+              {me ? `@${me.username}` : 'Meu nome'}
+            </button>
+            <button type="button" role="radio" aria-checked={anonymous} className={cls('pe-chip', anonymous && 'active')} onClick={() => setAnonymous(true)}>
+              <VenetianMask size={13} /> @anônimo
+            </button>
+          </div>
+        </div>
+        <div className="idea-form-row">
+          <span className={cls('field-note', error && 'error')}>
+            {error ?? (anonymous ? 'Ninguém vai saber que foi você, nem a administração.' : `${text.length}/1000`)}
+          </span>
           <button type="submit" className="btn primary sm" disabled={busy}>
             <Lightbulb size={14} /> Mandar ideia
           </button>
@@ -153,7 +180,7 @@ export function IdeasModal() {
 
 /** Prompt pronto para pedir ao Claude (ou a quem for implementar) as ideias escolhidas. */
 function buildPrompt(list: Idea[]) {
-  const items = list.map((i, n) => `${n + 1}. ${i.text.replace(/\s+/g, ' ').trim()} (ideia de @${i.author.username})`).join('\n');
+  const items = list.map((i, n) => `${n + 1}. ${i.text.replace(/\s+/g, ' ').trim()} (ideia de ${handle(i)})`).join('\n');
   return [
     'Você está trabalhando no Concord (OpenDiscord): servidor em Node/TypeScript (server/), página em React (web/) e app desktop em Tauri (desktop/).',
     'A comunidade sugeriu as melhorias abaixo. Para cada uma: diga se faz sentido, como ficaria na tela, o que muda no código e implemente, mantendo o estilo do projeto (textos em português).',
