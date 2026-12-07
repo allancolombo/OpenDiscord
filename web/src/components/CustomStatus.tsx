@@ -22,9 +22,10 @@ export function StatusLine({ user, className }: { user: Pick<User, 'customStatus
   const cs = liveStatus(user);
   if (game) {
     return (
-      <span className={cls('status-line game-line truncate', className)} title={`Jogando ${game.name}`}>
+      <span className={cls('status-line game-line truncate', className)} title={`Jogando ${game.name}${game.detail ? ` · ${game.detail}` : ''}`}>
         {game.icon && <img className="game-icon" src={game.icon} alt="" />}
         Jogando <strong>{game.name}</strong>
+        {game.detail && <span className="game-line-detail"> · {game.detail}</span>}
       </span>
     );
   }

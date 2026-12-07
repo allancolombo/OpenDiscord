@@ -5,7 +5,8 @@ import { verifyToken } from './auth.js';
 import { botTokenOf, isBot, verifyBotToken } from './bots.js';
 import { isSuperadmin } from './superadmin.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
-import { livekitEnabled, removeFromVoice, updateVoiceGrants, voiceToken, type VoiceGrants } from './livekit.js';
+import { removeFromVoice, updateVoiceGrants, voiceToken, type VoiceGrants } from './livekit.js';
+import { voiceMode } from './voiceMode.js';
 import { has, Perm } from './permissions.js';
 import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelIds, type PermSnapshot } from './channel-perms.js';
 import { q } from './db.js';
@@ -299,6 +300,8 @@ const sessionBySocket = new Map<string, Promise<string | null>>();
  * (gameSinceBySocket) anda para frente o tanto que ficou parado.
  */
 const idleSinceBySocket = new Map<string, number>();
+/** Detalhe da partida que o app manda (placar do Valorant: "Competitivo · Ascent · 8–5"). */
+const detailBySocket = new Map<string, string>();
 
 /** Fecha a sessão de histórico da conexão (parou de jogar, trocou de jogo, ficou ausente ou desconectou). */
 function endSession(socketId: string, at = Date.now()) {
@@ -310,7 +313,7 @@ function endSession(socketId: string, at = Date.now()) {
 }
 /** Último "jogando" avisado de cada pessoa (para só avisar quando muda). */
 /** since: início descontando o tempo ausente; pausedAt: ausente desde (contador parado). */
-type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt: number | null };
+type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null };
 const lastActivity = new Map<string, Activity>();
 
 /** Jogo que os outros veem (só aprovado, e nunca para quem está invisível). */
@@ -319,7 +322,7 @@ export function activityOf(userId: string): Activity | null {
   for (const id of socketsByUser.get(userId) ?? []) {
     const exe = gameBySocket.get(id);
     const game = exe ? approvedGame(exe) : null;
-    if (game) return { ...game, since: gameSinceBySocket.get(id) ?? Date.now(), pausedAt: idleSinceBySocket.get(id) ?? null };
+    if (game) return { ...game, since: gameSinceBySocket.get(id) ?? Date.now(), pausedAt: idleSinceBySocket.get(id) ?? null, detail: detailBySocket.get(id) ?? null };
   }
   return null;
 }
@@ -327,11 +330,11 @@ export function activityOf(userId: string): Activity | null {
 async function refreshActivity(userId: string) {
   const game = activityOf(userId);
   const before = lastActivity.get(userId) ?? null;
-  if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt) return;
+  if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt && before?.detail === game?.detail) return;
   if (before && before.name !== game?.name) gameEnded.set(userId, { name: before.name, at: Date.now() });
   if (game) lastActivity.set(userId, game);
   else lastActivity.delete(userId);
-  const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null };
+  const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null, detail: game?.detail ?? null };
   for (const id of await serverIdsForUser(userId)) emitToServer(id, 'activity', payload);
   const friends = await q.all<{ target_id: string }>(
     `SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`,
@@ -419,7 +422,7 @@ export function playersByGame(): Record<string, string[]> {
 }
 
 /** "Jogando" de quem divide servidor ou é amigo (enviado ao conectar). */
-type ActivityView = { userId: string; game: string; icon: string | null; color: string | null; since: number; pausedAt: number | null };
+type ActivityView = { userId: string; game: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null };
 async function activitiesFor(userId: string): Promise<ActivityView[]> {
   const mine = new Set(await serverIdsForUser(userId));
   const friends = new Set(
@@ -429,7 +432,7 @@ async function activitiesFor(userId: string): Promise<ActivityView[]> {
   );
   const out: ActivityView[] = [];
   for (const [other, game] of lastActivity) {
-    if (other === userId || friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt });
+    if (other === userId || friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt, detail: game.detail });
   }
   return out;
 }
@@ -759,8 +762,8 @@ function setGrants(p: VoiceParticipant, patch: Partial<VoiceGrants>) {
 function leaveVoice(socketId: string, reason?: string) {
   const p = voice.get(socketId);
   if (!p || !io) return;
-  lkGrants.delete(socketId);
-  void removeFromVoice(p.channelId, socketId);
+  // Só quem entrou pelo LiveKit está numa sala de lá.
+  if (lkGrants.delete(socketId)) void removeFromVoice(p.channelId, socketId);
   markVoice(socketId, Date.now(), true);
   voice.delete(socketId);
   clearViewers(p);
@@ -936,6 +939,11 @@ export function applyVoiceModeration(serverId: string, userId: string, state: { 
   broadcastVoice(serverId);
 }
 
+/** O superadmin trocou o modo de voz: todo mundo sai das chamadas e entra de novo no modo novo. */
+export function resetVoiceCalls() {
+  for (const id of [...voice.keys()]) leaveVoice(id, 'O modo de voz do Concord mudou. Entre de novo no canal.');
+}
+
 /** Pede ao app da pessoa para trocar de canal de voz (ela entra no novo canal sozinha). `self`: foi ela mesma. */
 export function moveVoiceUser(p: VoiceParticipant, channelId: string, self = false) {
   io?.to(p.socketId).emit('voice:move', { serverId: p.serverId, channelId, self });
@@ -1078,6 +1086,7 @@ async function handleConnection(socket: Socket) {
       gameSinceBySocket.delete(socket.id);
     }
     if (exe !== before) {
+      detailBySocket.delete(socket.id);
       endSession(socket.id, idleSinceBySocket.get(socket.id));
       idleSinceBySocket.delete(socket.id);
     }
@@ -1102,6 +1111,17 @@ async function handleConnection(socket: Socket) {
   });
 
   // App desktop: a pessoa parou de mexer no teclado/mouse (idle) ou voltou. `at` = último uso.
+  // App desktop: detalhe da partida (placar do Valorant). null = sem detalhe.
+  socket.on('activity:detail', (payload: unknown) => {
+    if (!gameBySocket.get(socket.id)) return;
+    const raw = field(payload, 'detail');
+    const detail = typeof raw === 'string' ? raw.trim().slice(0, 80) : '';
+    if ((detailBySocket.get(socket.id) ?? '') === detail) return;
+    if (detail) detailBySocket.set(socket.id, detail);
+    else detailBySocket.delete(socket.id);
+    void refreshActivity(userId).catch((err) => console.error('[socket] detalhe do jogo', err));
+  });
+
   socket.on('activity:idle', (payload: unknown) => {
     const exe = gameBySocket.get(socket.id);
     if (!exe) return;
@@ -1184,10 +1204,6 @@ async function handleConnection(socket: Socket) {
       }
       leaveVoice(socket.id);
 
-      if (!livekitEnabled()) {
-        reply({ error: 'As chamadas de voz não estão configuradas neste servidor.' });
-        return;
-      }
       const others = [...voice.values()].filter((p) => p.channelId === channel.id);
       if (others.length >= MAX_VOICE_PARTICIPANTS) {
         reply({ error: `Este canal está cheio (máximo de ${MAX_VOICE_PARTICIPANTS} pessoas).` });
@@ -1238,8 +1254,10 @@ async function handleConnection(socket: Socket) {
       });
       voiceSince.set(socket.id, Date.now());
       const grants: VoiceGrants = { canSpeak, canVideo: has(access, Perm.VIDEO), serverMuted: serverMuted || serverDeafened };
-      lkGrants.set(socket.id, grants);
-      const livekit = await voiceToken(socket.id, userId, channel.id, grants);
+      // Modo P2P (apps antigos): sem token, o app conecta direto com os outros (peers + voice:signal).
+      const useLivekit = voiceMode() === 'livekit';
+      if (useLivekit) lkGrants.set(socket.id, grants);
+      const livekit = useLivekit ? await voiceToken(socket.id, userId, channel.id, grants) : null;
       if (!voice.has(socket.id)) return;
       void socket.join(voiceRoom(channel.id));
       if (!isDm) logVoice(scope, userId, 'voice.join', channel.id);
@@ -1248,7 +1266,7 @@ async function handleConnection(socket: Socket) {
       reply({
         ok: true,
         peers: others.map((p) => ({ socketId: p.socketId, userId: p.userId })),
-        // Mídia pelo LiveKit (sala = canal, identity = socket.id). ICE só para o modo TV (P2P).
+        // Mídia pelo LiveKit (sala = canal, identity = socket.id); null = modo P2P.
         livekit,
         iceServers: ICE_SERVERS,
         canSpeak,
@@ -1624,6 +1642,7 @@ async function handleConnection(socket: Socket) {
       hiddenSockets.delete(socket.id);
       markOnline(userId);
       gameBySocket.delete(socket.id);
+      detailBySocket.delete(socket.id);
       gameSinceBySocket.delete(socket.id);
       // Ausente quando caiu: a sessão já foi fechada lá atrás (endSession não faz nada).
       endSession(socket.id);

@@ -81,4 +81,8 @@ export async function removeFromVoice(channelId: string, socketId: string) {
   }
 }
 
-const isNotFound = (err: unknown) => /not.?found|404/i.test(String((err as { message?: string })?.message ?? err));
+/** A pessoa (ou a sala) já não está no LiveKit: o status e o código vêm à parte da mensagem. */
+const isNotFound = (err: unknown) => {
+  const e = err as { status?: number; code?: string; message?: string } | null;
+  return e?.status === 404 || e?.code === 'not_found' || /not.?found|404|does not exist/i.test(String(e?.message ?? err));
+};

@@ -1,13 +1,10 @@
 /**
  * Motor de voz, câmera e transmissão de tela.
  *
- * Topologia em malha (mesh): cada participante abre um RTCPeerConnection com
- * cada um dos outros. O servidor só repassa a sinalização (SDP + ICE) via
- * Socket.IO. Funciona bem até ~8 pessoas por canal; acima disso o caminho é
- * trocar por um SFU (LiveKit, mediasoup) mantendo a mesma interface.
- *
- * Renegociação usa o padrão "perfect negotiation" do W3C, então qualquer lado
- * pode ligar câmera/tela a qualquer momento sem colisão de ofertas.
+ * Dois transportes, escolhidos pelo servidor (modo de voz do superadmin):
+ * - LiveKit (lk.ts): a mídia passa pelo SFU; o voice:join devolve o token;
+ * - P2P (p2p.ts): malha direta entre todos, compatível com os apps antigos;
+ *   o voice:join vem sem token e com a lista de quem já está no canal.
  *
  * Desempenho da transmissão: a captura é limitada ao preset escolhido
  * (resolução/FPS), cada envio tem teto de bitrate, o vídeo de tela prefere
@@ -48,6 +45,7 @@ import { fromServer, parseYoutube } from './youtube';
 import { activityAfterJoin, attachActivitySocket, type ActivitySession } from './activity';
 import { tuneRemoteDescription } from './sdp';
 import * as lk from './lk';
+import * as p2p from './p2p';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import { nextBuffer, sendEncoding, type BufferReading, type BufferState, type StreamBufferMode } from './streamBuffer';
 import levelWorkletUrl from './levelWorklet.js?url';
@@ -170,6 +168,7 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
     ok?: boolean;
     error?: string;
     livekit?: { url: string; token: string } | null;
+    peers?: { socketId: string }[];
     iceServers?: RTCIceServer[];
     canSpeak?: boolean;
     serverMuted?: boolean;
@@ -193,7 +192,6 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   }
 
   if (state().channelId !== channelId || audioCtx !== ctx) return; // saiu/trocou/reconectou durante a espera
-  if (res.ok && !res.livekit) res = { error: 'As chamadas de voz não estão configuradas neste servidor.' };
   if (!res.ok) {
     if (res.error && !timedOut) socket.emit('voice:leave');
     cleanup();
@@ -222,19 +220,27 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   // Mutar/desmutar durante o "conectando" não chegou ao servidor (o voice:join já tinha
   // saído com o estado antigo): manda o estado atual para os outros verem o certo.
   sendUpdate();
-  try {
-    await lk.connect(res.livekit!.url, res.livekit!.token, lkHooks);
-  } catch (err) {
-    console.warn('[voz] LiveKit', err);
+  if (res.livekit) {
+    useVoice.setState({ transport: 'livekit' });
+    try {
+      await lk.connect(res.livekit.url, res.livekit.token, lkHooks);
+    } catch (err) {
+      console.warn('[voz] LiveKit', err);
+      if (state().channelId !== channelId || audioCtx !== ctx) return;
+      socket.emit('voice:leave');
+      cleanup();
+      toast('Não foi possível conectar ao servidor de áudio e vídeo. Tente de novo.');
+      return;
+    }
     if (state().channelId !== channelId || audioCtx !== ctx) return;
-    socket.emit('voice:leave');
-    cleanup();
-    toast('Não foi possível conectar ao servidor de áudio e vídeo. Tente de novo.');
-    return;
+    publishAll();
+    for (const id of Object.keys(state().watching)) lk.setWatched(id, true);
+  } else {
+    // Modo P2P: conecta direto com cada um que já está no canal.
+    useVoice.setState({ transport: 'p2p' });
+    p2p.start(p2pDeps, iceServers);
+    for (const p of res.peers ?? []) p2p.addPeer(p.socketId);
   }
-  if (state().channelId !== channelId || audioCtx !== ctx) return;
-  publishAll();
-  for (const id of Object.keys(state().watching)) lk.setWatched(id, true);
   const queued = pending;
   pending = [];
   queued.forEach((fn) => fn());
@@ -387,6 +393,7 @@ export function leaveVoice() {
 
 function cleanup() {
   void lk.disconnect();
+  p2p.stop();
   remoteStats.clear();
   closeAllTvPeers();
   for (const slot of SLOTS) {
@@ -767,6 +774,7 @@ const screenEncoding = (p: StreamPreset): RTCRtpEncodingParameters => sendEncodi
 
 /** Modo TV: envios já abertos recebem o preset atual (a chamada recebe pelo LiveKit, em lk.ts). */
 function applyScreenEncoding() {
+  p2p.refreshEncodings();
   for (const tv of tvPeers.values()) {
     if (tv.senders.screenVideo) void applyEncoding(tv.senders.screenVideo, screenEncoding(presetById(state().quality)));
   }
@@ -911,9 +919,11 @@ export async function setStreamQuality(quality: StreamQuality) {
   }
   applyScreenEncoding();
   // Na chamada: republica com as camadas e o codec do novo preset (um instante sem imagem).
-  void lk.republish('screenVideo', publishOpts());
+  if (p2p.active()) p2p.refreshEncodings();
+  else void lk.republish('screenVideo', publishOpts());
   // Texto nítido usa outro codec: renegocia a TV para trocar sem parar a transmissão.
   if (hintChanged) {
+    p2p.renegotiateScreen();
     for (const tv of tvPeers.values()) {
       const t = tv.pc.getTransceivers().find((x) => x.sender === tv.senders.screenVideo);
       if (t) {
@@ -998,7 +1008,8 @@ useApp.subscribe(() => {
   const enc = micEncoding();
   if (enc.maxBitrate === appliedBitrate) return;
   appliedBitrate = enc.maxBitrate;
-  if (enc.maxBitrate) void lk.setMicBitrate(enc.maxBitrate);
+  if (p2p.active()) p2p.refreshEncodings();
+  else if (enc.maxBitrate) void lk.setMicBitrate(enc.maxBitrate);
 });
 
 /** S6: ficou tempo demais sem falar: vai sozinho para o canal de ausentes do servidor. */
@@ -1052,7 +1063,8 @@ function setSlot(slot: Slot, track: MediaStreamTrack | null) {
   if (old && old !== track) old.stop();
   if (track) tracks[slot] = track;
   else delete tracks[slot];
-  void lk.setTrack(slot, track, publishOpts());
+  if (p2p.active()) p2p.setTrack(slot, track);
+  else void lk.setTrack(slot, track, publishOpts());
   // Modo TV: as TVs recebem só a tela e o som da live.
   if (slot === 'screenVideo' || slot === 'screenAudio') {
     for (const tv of tvPeers.values()) {
@@ -1100,8 +1112,32 @@ const lkHooks: lk.LkHooks = {
   permissionsChanged: () => publishAll(),
 };
 
+const p2pDeps: p2p.P2pDeps = {
+  selfId: () => state().selfId ?? getSocket()?.id ?? '',
+  track: (slot) => tracks[slot],
+  container: (slot) => (slot === 'mic' || slot === 'cam' ? userContainer : screenContainer),
+  encoding: (slot) => (slot === 'mic' ? micEncoding() : encodingFor(slot)),
+  preferScreenCodecs: (t) => preferScreenCodecs(t, presetById(state().quality)),
+  applyEncoding,
+  streamIds(id) {
+    const p = findParticipant(id);
+    return { user: p?.userStreamId, screen: p?.screenStreamId };
+  },
+  watching: (id) => !!state().watching[id],
+  signal,
+  remoteChanged(id, view) {
+    if (state().status === 'idle') return;
+    useVoice.setState((s) => ({ remotes: { ...s.remotes, [id]: view }, version: s.version + 1 }));
+  },
+  voiceTrack: (id, track) => ensureMeter(id, track),
+  connection(id, st) {
+    if (state().status === 'idle') return;
+    useVoice.setState((s) => ({ connStates: { ...s.connStates, [id]: st } }));
+  },
+};
+
 // ---------------------------------------------------------------------------
-// Sinalização (só o modo TV ainda é P2P)
+// Sinalização (modo P2P e modo TV)
 // ---------------------------------------------------------------------------
 
 function signal(to: string, data: SignalData) {
@@ -1257,11 +1293,14 @@ useApp.subscribe(() => {
     for (const id of ended) delete next[id];
     useVoice.setState({ watching: next, focus: ended.some((id) => focus === `${id}:screen`) ? null : focus });
   }
+  // P2P: a live (ou o stream anunciado) de alguém pode ter mudado.
+  p2p.syncAll();
 });
 
 // Assina (ou deixa de assinar) no LiveKit a live de quem entrou ou saiu da lista de "assistindo".
 useVoice.subscribe((s, prev) => {
   if (s.watching === prev.watching || s.status === 'idle') return;
+  if (p2p.active()) return p2p.syncAll();
   for (const id of new Set([...Object.keys(s.watching), ...Object.keys(prev.watching)])) {
     if (!!s.watching[id] !== !!prev.watching[id]) lk.setWatched(id, !!s.watching[id]);
   }
@@ -1316,10 +1355,11 @@ export async function inboundVideoStats(
   socketId: string,
   track: MediaStreamTrack,
 ): Promise<{ width: number; height: number; fps: number; codec: string; bytes: number; at: number } | null> {
-  const remote = lk.findRemoteTrack(socketId, track);
-  if (!remote) return null;
+  const pc = p2p.pcOf(socketId);
+  const remote = pc ? null : lk.findRemoteTrack(socketId, track);
+  if (!pc && !remote) return null;
   try {
-    const report = await remote.getRTCStatsReport();
+    const report = pc ? await pc.getStats(track) : await remote!.getRTCStatsReport();
     if (!report) return null;
     let inbound: Record<string, unknown> | undefined;
     report.forEach((s: Record<string, unknown>) => {
@@ -1352,6 +1392,24 @@ async function tickNet() {
   const net: Record<string, NetStat> = {};
   const buffers: Record<string, number> = {};
   const now = Date.now();
+  if (p2p.active()) {
+    await Promise.all(
+      p2p.remoteIds().map(async (id) => {
+        const pc = p2p.pcOf(id);
+        if (pc?.connectionState !== 'connected') return;
+        try {
+          const st = statOf(id);
+          const { stat, counters } = readNetStats(await pc.getStats(), st.netCounters);
+          st.netCounters = counters;
+          net[id] = stat;
+          const target = await tuneWatchBuffer(id, st, stat, now);
+          if (target !== null) buffers[id] = target;
+        } catch {
+          /* conexão fechou no meio da leitura */
+        }
+      }),
+    );
+  }
   await Promise.all(
     lk.remoteIds().map(async (id) => {
       const list = lk.remoteTracks(id);
@@ -1404,19 +1462,21 @@ function setReceiverBuffer(receiver: RTCRtpReceiver, ms: number | null) {
 
 /** Quem assiste: recalcula a folga da live dessa pessoa e aplica no vídeo e no som. Devolve a folga (ms) ou null. */
 async function tuneWatchBuffer(id: string, peer: RemoteStat, net: NetStat, now: number): Promise<number | null> {
-  const screen = state().watching[id]
-    ? lk.remoteTracks(id).filter((t) => t.source === lk.Track.Source.ScreenShare || t.source === lk.Track.Source.ScreenShareAudio)
-    : [];
-  const receivers = screen.map((t) => t.track.receiver).filter((r): r is RTCRtpReceiver => !!r);
-  const videoTrack = screen.find((t) => t.source === lk.Track.Source.ScreenShare)?.track;
-  const video = videoTrack?.receiver;
-  if (!videoTrack || !video || !receivers.some((r) => receiverBuffer(r) !== undefined)) {
+  let receivers: RTCRtpReceiver[];
+  if (p2p.active()) receivers = p2p.watchedScreenReceivers(id);
+  else {
+    const screen = state().watching[id]
+      ? lk.remoteTracks(id).filter((t) => t.source === lk.Track.Source.ScreenShare || t.source === lk.Track.Source.ScreenShareAudio)
+      : [];
+    receivers = screen.map((t) => t.track.receiver).filter((r): r is RTCRtpReceiver => !!r);
+  }
+  const video = receivers.find((r) => r.track.kind === 'video');
+  if (!video || !receivers.some((r) => receiverBuffer(r) !== undefined)) {
     peer.buffer = undefined;
     peer.bufferCounters = undefined;
     return null;
   }
-  const report = await videoTrack.getRTCStatsReport();
-  if (!report) return peer.buffer?.target ?? null;
+  const report = await video.getStats();
   let inbound: Record<string, unknown> | undefined;
   report.forEach((s: Record<string, unknown>) => {
     if (s.type === 'inbound-rtp' && s.kind === 'video' && s.trackIdentifier === video.track.id) inbound = s;
@@ -1603,11 +1663,14 @@ export function attachVoiceSocket(socket: Socket) {
   attachActivitySocket(socket);
   socket.on('voice:peer-joined', ({ socketId }: { socketId: string }) => {
     whenConnected(() => {
-      if (socketId !== state().selfId) playSound('peerJoin');
+      if (socketId === state().selfId) return;
+      p2p.addPeer(socketId);
+      playSound('peerJoin');
     });
   });
   socket.on('voice:peer-left', ({ socketId }: { socketId: string }) => {
     if (state().status !== 'connected' || socketId === state().selfId) return;
+    p2p.removePeer(socketId);
     closeRemote(socketId);
     playSound('peerLeave');
   });
@@ -1713,6 +1776,7 @@ export function attachVoiceSocket(socket: Socket) {
     // Resposta de uma TV que assiste à minha live (não é alguém da chamada).
     const tv = tvPeers.get(from);
     if (tv) handleTvSignal(tv, data);
+    else whenConnected(() => p2p.active() && p2p.handleSignal(from, data));
   });
   // Modo TV: uma TV começou (ou parou) de assistir à minha live.
   socket.on('voice:tv-viewer', ({ socketId, userId, on }: { socketId: string; userId: string | null; on: boolean }) => {

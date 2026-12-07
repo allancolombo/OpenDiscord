@@ -10,6 +10,7 @@ import { api } from '../api';
 import { selectServer } from '../actions';
 import type { User } from '../types';
 import { cls, errorMessage, initials } from '../util';
+import { toast } from '../state';
 import { Avatar } from './Avatar';
 
 const MIN = 60_000;
@@ -169,6 +170,7 @@ export function AdminStatsView() {
           <Download size={15} /> Exportar CSV
         </button>
       </div>
+      <VoiceModeCard />
       {error && <div className="form-error">{error}</div>}
       {!s && !error && <LoaderCircle size={20} className="spin dim" />}
       {s && data && (
@@ -665,4 +667,65 @@ function exportCsv(s: Stats, period: Period) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+type VoiceMode = 'livekit' | 'p2p';
+interface VoiceModeView {
+  mode: VoiceMode;
+  choice: VoiceMode;
+  livekitAvailable: boolean;
+}
+
+/** Modo de voz do Concord todo: LiveKit (servidor de mídia) ou P2P (compatível com os apps antigos). */
+function VoiceModeCard() {
+  const [view, setView] = useState<VoiceModeView | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<VoiceModeView>('/admin/voice-mode').then(setView).catch(() => {});
+  }, []);
+  if (!view) return null;
+
+  const pick = async (mode: VoiceMode) => {
+    if (mode === view.mode || busy) return;
+    const label = mode === 'p2p' ? 'P2P' : 'LiveKit';
+    if (!confirm(`Trocar as chamadas de voz para ${label}? Quem está em chamada agora sai e precisa entrar de novo.`)) return;
+    setBusy(true);
+    try {
+      setView(await api<VoiceModeView>('/admin/voice-mode', { method: 'PUT', body: { mode } }));
+      toast(`Chamadas de voz agora em ${label}.`);
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="ast-voice">
+      <div className="ast-voice-text">
+        <strong>Modo de voz</strong>
+        <span>
+          {view.mode === 'p2p'
+            ? 'P2P: cada um conecta direto com os outros. Funciona com os apps antigos (até 0.1.184); bom para poucas pessoas por canal.'
+            : 'LiveKit: a mídia passa pelo servidor de mídia. Aguenta mais gente, mas quem está no app antigo não ouve ninguém.'}
+          {!view.livekitAvailable && ' O LiveKit não está configurado neste servidor.'}
+        </span>
+      </div>
+      <div className="audit-blocks ast-periods" role="radiogroup" aria-label="Modo de voz">
+        {(['livekit', 'p2p'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={view.mode === m}
+            className={cls('audit-block', view.mode === m && 'active')}
+            disabled={busy || (m === 'livekit' && !view.livekitAvailable)}
+            onClick={() => void pick(m)}
+          >
+            {m === 'livekit' ? 'LiveKit' : 'P2P'}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }

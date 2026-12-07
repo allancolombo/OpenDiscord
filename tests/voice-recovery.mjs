@@ -64,6 +64,12 @@ async function harness(storage = new Map(), navigation = { type: 'reload', at: D
     setMicBitrate: async () => {}, isPublished: () => false, setWatched() {}, remoteTracks: () => [],
     remoteIds: () => [], findRemoteTrack: () => undefined, Track: { Source: {} },
   };
+  // Malha P2P (p2p.ts): só entra quando o voice:join vem sem LiveKit.
+  const p2pApi = {
+    active: () => false, start() {}, stop() {}, addPeer() {}, removePeer() {}, handleSignal() {}, setTrack() {},
+    syncAll() {}, refreshEncodings() {}, renegotiateScreen() {}, remoteIds: () => [], pcOf: () => undefined,
+    watchedScreenReceivers: () => [],
+  };
   async function load(relative, overrides = {}) {
     const source = stripTypeScriptTypes(await readFile(new URL(relative, import.meta.url), 'utf8'));
     const mod = new SourceTextModule(source, {
@@ -71,9 +77,10 @@ async function harness(storage = new Map(), navigation = { type: 'reload', at: D
     });
     await mod.link((specifier) => {
       if (overrides[specifier]) return overrides[specifier];
-      if (specifier === './lk') {
-        return new SyntheticModule(Object.keys(lkApi), function () {
-          for (const [k, v] of Object.entries(lkApi)) this.setExport(k, v);
+      for (const [name, api] of [['./lk', lkApi], ['./p2p', p2pApi]]) {
+        if (specifier !== name) continue;
+        return new SyntheticModule(Object.keys(api), function () {
+          for (const [k, v] of Object.entries(api)) this.setExport(k, v);
         }, { context });
       }
       const pattern = /import\s+(?:\{([^}]+)\}|(\w+))\s+from\s+['"]([^'"]+)['"]/g;
