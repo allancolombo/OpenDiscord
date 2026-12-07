@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Concord",
-  "version": "0.1.194",
+  "version": "0.1.197",
   "identifier": "com.opendiscord.desktop",
   "build": {
     "frontendDist": "https://servidor-opendiscord.ul1ge4.easypanel.host"
