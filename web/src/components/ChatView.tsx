@@ -105,6 +105,7 @@ import { memberMenu } from './menus';
 import { MobileMenuButton } from './MobileMenuButton';
 import { GameInviteCard } from './MyGames';
 import { SearchBox } from './Search';
+import { GalleryButton } from './Gallery';
 import { isMobile, showPane, useIsMobile } from '../mobile';
 
 export function ChatView({ details, channel, side }: { details: ServerDetails; channel: Channel; side?: boolean }) {
@@ -202,6 +203,7 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
         {dmGroup && <GroupHeaderButtons dm={dmGroup} />}
         {channel.type !== 'dm' && <SearchBox details={details} />}
         <PinsButton channel={channel} />
+        <GalleryButton channel={channel} />
         {channel.type !== 'dm' && (
           <>
             <button

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ink-draw"
+description = "Enables the ink_draw command without any pre-configured scope."
+commands.allow = ["ink_draw"]
+
+[[permission]]
+identifier = "deny-ink-draw"
+description = "Denies the ink_draw command without any pre-configured scope."
+commands.deny = ["ink_draw"]

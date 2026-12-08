@@ -29,6 +29,7 @@ import { ActivitiesModal } from './Activities';
 import { TvLinkModal } from './TvLink';
 import { AddGameModal, GameInviteModal } from './MyGames';
 import { IdeasModal } from './Ideas';
+import { WhatsNewModal } from './WhatsNew';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -65,6 +66,8 @@ export function ModalHost() {
       return <QuickSwitcher />;
     case 'shortcuts':
       return <ShortcutsModal />;
+    case 'whatsNew':
+      return <WhatsNewModal />;
     case 'ideas':
       return <IdeasModal />;
     case 'appearance':

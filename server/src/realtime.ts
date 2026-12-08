@@ -5,7 +5,7 @@ import { verifyToken } from './auth.js';
 import { botTokenOf, isBot, verifyBotToken } from './bots.js';
 import { isSuperadmin } from './superadmin.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
-import { removeFromVoice, updateVoiceGrants, voiceToken, type VoiceGrants } from './livekit.js';
+import { companionIdentity, companionToken, removeFromVoice, updateVoiceGrants, voiceToken, type VoiceGrants } from './livekit.js';
 import { voiceMode } from './voiceMode.js';
 import { has, Perm } from './permissions.js';
 import { canView, channelAccess, getChannelAccess, loadSnapshot, visibleChannelIds, type PermSnapshot } from './channel-perms.js';
@@ -52,6 +52,15 @@ export interface VoiceParticipant {
   screenSince?: number;
   /** modo TV: contas que assistem a esta live por uma TV (fora da chamada) */
   tvWatchers?: string[];
+  /** webcam junto da tela: quem assiste à live vê a câmera de quem transmite num canto */
+  liveCam?: LiveCam | null;
+  /** celular como câmera: a câmera da pessoa vem de outro aparelho da mesma conta */
+  phoneCam?: boolean;
+}
+
+export interface LiveCam {
+  corner: 'tl' | 'tr' | 'bl' | 'br';
+  size: 's' | 'm' | 'l';
 }
 
 /** Painel de sons: até SOUND_BURST efeitos seguidos por pessoa a cada SOUND_WINDOW_MS. */
@@ -835,6 +844,7 @@ function leaveVoice(socketId: string, reason?: string) {
   // Quem passava o vídeo saiu: o vídeo acaba para todos.
   if (youtube.get(p.channelId)?.ownerSocketId === socketId) endYoutube(p.channelId);
   leaveActivity(socketId, p.channelId);
+  leaveVoiceExtras(p);
   const socket = io.sockets.sockets.get(socketId);
   void socket?.leave(voiceRoom(p.channelId));
   io.to(voiceRoom(p.channelId)).emit('voice:peer-left', { socketId });
@@ -1356,6 +1366,8 @@ async function handleConnection(socket: Socket) {
         youtube: youtubeView(youtube.get(channel.id)),
         // Atividade aberta no canal (quem entra pode entrar no jogo).
         activity: activityView(activities.get(channel.id)),
+        // Rádio da chamada: a fila que já está tocando no canal.
+        radio: radioView(radios.get(channel.id)),
         serverNow: Date.now(),
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
@@ -1602,10 +1614,21 @@ async function handleConnection(socket: Socket) {
         if ((key === 'camera' || key === 'screen') && value && !has(access, Perm.VIDEO)) continue;
         p[key] = value;
       }
+      // Webcam junto da tela: canto e tamanho escolhidos por quem transmite (null desliga).
+      const liveCam = field(payload, 'liveCam');
+      if (liveCam === null) p.liveCam = null;
+      else if (liveCam !== undefined) {
+        const corner = field(liveCam, 'corner');
+        const size = field(liveCam, 'size');
+        if (['tl', 'tr', 'bl', 'br'].includes(corner as string) && ['s', 'm', 'l'].includes(size as string)) {
+          p.liveCam = { corner: corner as LiveCam['corner'], size: size as LiveCam['size'] };
+        }
+      }
       if (p.screen) p.screenSince ??= Date.now();
       else {
         delete p.screenSince;
         clearViewers(p);
+        endStreamExtras(p.socketId);
       }
       broadcastVoice(p.serverId, p.channelId);
     }),
@@ -1702,6 +1725,8 @@ async function handleConnection(socket: Socket) {
     io.to(target.socketId).emit('voice:live-request', { socketId: socket.id, userId });
     reply({ ok: true });
   });
+
+  attachVoiceExtras(socket, userId);
 
   // Repassa ofertas/respostas SDP e candidatos ICE entre dois sockets do mesmo canal.
   socket.on('voice:signal', (payload: unknown) => {
@@ -1991,4 +2016,457 @@ function handleTvConnection(socket: Socket) {
       socket.emit('tv:lives', { lives });
     })
     .catch((err) => console.error('[tv] lives', err));
+}
+
+// ===========================================================================
+// Extras da chamada: prévia da live, rabiscos, controle da tela, sussurro,
+// celular como câmera e rádio. Tudo em memória, como o resto da voz.
+// ===========================================================================
+
+/** Janela simples de limite por socket: até `burst` eventos a cada `windowMs`. */
+function makeLimiter(burst: number, windowMs: number) {
+  const times = new Map<string, { start: number; n: number }>();
+  return {
+    ok(id: string) {
+      const now = Date.now();
+      const t = times.get(id);
+      if (!t || now - t.start > windowMs) {
+        times.set(id, { start: now, n: 1 });
+        if (times.size > 5000) for (const [k, v] of times) if (now - v.start > windowMs) times.delete(k);
+        return true;
+      }
+      return ++t.n <= burst;
+    },
+    forget: (id: string) => times.delete(id),
+  };
+}
+
+// --- Prévia da live ao passar o mouse ------------------------------------------
+/** socketId de quem transmite -> última miniatura (data URL JPEG) e quando chegou */
+const thumbs = new Map<string, { data: string; at: number }>();
+/** pedidos em andamento (vários olhando ao mesmo tempo: um pedido só para quem transmite) */
+const thumbAsks = new Map<string, Promise<string | null>>();
+const THUMB_FRESH_MS = 4000;
+const THUMB_MAX = 160 * 1024;
+const thumbLimiter = makeLimiter(30, 10_000);
+
+// --- Rabiscos na live --------------------------------------------------------------
+const inkLimiter = makeLimiter(80, 2000);
+
+// --- Pedir controle da tela ---------------------------------------------------------
+/** quem transmite -> quem está controlando a tela (um por vez) */
+const controlGrants = new Map<string, string>();
+/** "quem pediu>quem transmite" -> último pedido (evita spam) */
+const controlAsks = new Map<string, number>();
+const CONTROL_ASK_COOLDOWN_MS = 15_000;
+const controlInputLimiter = makeLimiter(400, 2000);
+const perfLimiter = makeLimiter(4, 4000);
+
+// --- Celular como câmera -------------------------------------------------------------
+/** socket do celular -> socket do PC na chamada */
+const companions = new Map<string, string>();
+
+// --- Rádio da chamada --------------------------------------------------------------------
+interface RadioItem {
+  id: string;
+  videoId: string;
+  title: string | null;
+  /** segundos (o primeiro app que abre a música informa) */
+  duration: number | null;
+  addedBy: string;
+}
+interface RadioSession {
+  /** a primeira é a que está tocando */
+  queue: RadioItem[];
+  playing: boolean;
+  /** segundo da música atual no instante `at` */
+  position: number;
+  at: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
+const radios = new Map<string, RadioSession>(); // chave: channelId
+const RADIO_MAX_QUEUE = 100;
+const radioLimiter = makeLimiter(20, 60_000);
+
+const radioView = (s: RadioSession | undefined) =>
+  s && s.queue.length
+    ? {
+        queue: s.queue.map((i) => ({ id: i.id, videoId: i.videoId, title: i.title, duration: i.duration, addedBy: i.addedBy })),
+        playing: s.playing,
+        position: s.position,
+        at: s.at,
+      }
+    : null;
+
+const radioNow = (s: RadioSession) => s.position + (s.playing ? (Date.now() - s.at) / 1000 : 0);
+
+function emitRadio(channelId: string) {
+  io?.to(voiceRoom(channelId)).emit('radio:state', { channelId, radio: radioView(radios.get(channelId)), serverNow: Date.now() });
+}
+
+/** Agenda a próxima música para quando a atual acabar (se já se sabe a duração). */
+function scheduleRadio(channelId: string) {
+  const s = radios.get(channelId);
+  if (!s) return;
+  if (s.timer) clearTimeout(s.timer);
+  s.timer = undefined;
+  const cur = s.queue[0];
+  if (!cur || !s.playing || !cur.duration) return;
+  const left = Math.max(0, cur.duration - radioNow(s));
+  s.timer = setTimeout(() => {
+    if (radios.get(channelId) === s && s.queue[0] === cur) nextRadio(channelId);
+  }, left * 1000 + 1500);
+}
+
+function nextRadio(channelId: string) {
+  const s = radios.get(channelId);
+  if (!s) return;
+  s.queue.shift();
+  s.position = 0;
+  s.at = Date.now();
+  s.playing = true;
+  if (!s.queue.length) return endRadio(channelId);
+  scheduleRadio(channelId);
+  emitRadio(channelId);
+}
+
+function endRadio(channelId: string) {
+  const s = radios.get(channelId);
+  if (!s) return;
+  if (s.timer) clearTimeout(s.timer);
+  radios.delete(channelId);
+  emitRadio(channelId);
+}
+
+/** A live acabou (parou de transmitir ou saiu): encerra a prévia e o controle da tela. */
+function endStreamExtras(streamerSocketId: string) {
+  thumbs.delete(streamerSocketId);
+  const controller = controlGrants.get(streamerSocketId);
+  if (controller) {
+    controlGrants.delete(streamerSocketId);
+    io?.to(controller).emit('voice:control-ended', { streamer: streamerSocketId });
+    io?.to(streamerSocketId).emit('voice:control-ended', { streamer: streamerSocketId });
+  }
+}
+
+function leaveVoiceExtras(p: VoiceParticipant) {
+  endStreamExtras(p.socketId);
+  // Quem controlava a tela de alguém saiu.
+  for (const [streamer, controller] of controlGrants) {
+    if (controller === p.socketId) {
+      controlGrants.delete(streamer);
+      io?.to(streamer).emit('voice:control-ended', { streamer });
+    }
+  }
+  inkLimiter.forget(p.socketId);
+  controlInputLimiter.forget(p.socketId);
+  // O celular que era a câmera desta pessoa sai da sala de mídia.
+  for (const [phone, owner] of companions) {
+    if (owner !== p.socketId) continue;
+    companions.delete(phone);
+    void removeFromVoice(p.channelId, companionIdentity(owner));
+    io?.to(phone).emit('voice:companion-end', { reason: 'A chamada no outro aparelho terminou.' });
+  }
+  // Canal vazio: a rádio para.
+  if (![...voice.values()].some((x) => x.channelId === p.channelId)) endRadio(p.channelId);
+}
+
+/** Pede a miniatura a quem transmite (um pedido por vez, mesmo com várias pessoas olhando). */
+function askThumb(streamer: VoiceParticipant): Promise<string | null> {
+  const cached = thumbs.get(streamer.socketId);
+  if (cached && Date.now() - cached.at < THUMB_FRESH_MS) return Promise.resolve(cached.data);
+  const running = thumbAsks.get(streamer.socketId);
+  if (running) return running;
+  const target = io?.sockets.sockets.get(streamer.socketId);
+  if (!target) return Promise.resolve(null);
+  const ask = target
+    .timeout(3000)
+    .emitWithAck('voice:thumb-req')
+    .then((data: unknown) => {
+      if (typeof data !== 'string' || data.length > THUMB_MAX || !/^data:image\/(jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(data)) {
+        return cached?.data ?? null;
+      }
+      if (voice.get(streamer.socketId)?.screen) thumbs.set(streamer.socketId, { data, at: Date.now() });
+      return data;
+    })
+    .catch(() => cached?.data ?? null)
+    .finally(() => thumbAsks.delete(streamer.socketId));
+  thumbAsks.set(streamer.socketId, ask);
+  return ask;
+}
+
+function attachVoiceExtras(socket: Socket, userId: string) {
+  const replyOf = (ack: unknown) => (typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {});
+
+  // --- Prévia da live: quem vê o canal (mesmo sem estar na chamada) passa o mouse no "LIVE".
+  socket.on(
+    'voice:thumb',
+    safe(async (payload: unknown, ack: unknown) => {
+      const reply = replyOf(ack);
+      const id = str(field(payload, 'socketId'));
+      const streamer = id ? voice.get(id) : undefined;
+      if (!streamer?.screen || streamer.socketId === socket.id) return reply({ error: 'gone' });
+      if (!thumbLimiter.ok(socket.id)) return reply({ error: 'slow' });
+      if (streamer.serverId === DM_VOICE) {
+        if (voice.get(socket.id)?.channelId !== streamer.channelId) return reply({ error: 'gone' });
+      } else {
+        if (!socket.rooms.has(serverRoom(streamer.serverId))) return reply({ error: 'gone' });
+        const access = await getChannelAccess(streamer.serverId, streamer.channelId, userId);
+        if (!has(access, Perm.VIEW_CHANNEL)) return reply({ error: 'gone' });
+      }
+      const data = await askThumb(streamer);
+      reply(data ? { ok: true, data } : { error: 'none' });
+    }),
+  );
+
+  // --- Rabiscos: quem assiste (ou quem transmite) desenha por cima da live; todos que veem a live recebem.
+  socket.on('voice:ink', (payload: unknown) => {
+    const me = voice.get(socket.id);
+    const to = str(field(payload, 'streamer'));
+    const streamer = to ? voice.get(to) : undefined;
+    if (!me || !streamer?.screen || streamer.channelId !== me.channelId) return;
+    if (streamer.socketId !== socket.id && !me.watching.includes(streamer.socketId)) return;
+    if (!inkLimiter.ok(socket.id)) return;
+    const clear = field(payload, 'clear') === true;
+    if (clear) {
+      io?.to(voiceRoom(me.channelId)).emit('voice:ink', { from: socket.id, userId, streamer: streamer.socketId, clear: true });
+      return;
+    }
+    const stroke = str(field(payload, 'id'), 32);
+    const color = str(field(payload, 'color'), 9);
+    const pts = field(payload, 'pts');
+    if (!stroke || !color || !/^#[0-9a-fA-F]{6}$/.test(color) || !Array.isArray(pts) || pts.length > 400 || pts.length % 2) return;
+    if (!pts.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 10_000)) return;
+    socket.to(voiceRoom(me.channelId)).emit('voice:ink', {
+      from: socket.id,
+      userId,
+      streamer: streamer.socketId,
+      id: stroke,
+      color,
+      pts,
+      end: field(payload, 'end') === true,
+    });
+  });
+
+  // --- FPS e ping de quem está jogando (app desktop, a cada ~2 s) --------------------
+  socket.on('voice:perf', (payload: unknown) => {
+    const me = voice.get(socket.id);
+    if (!me || !perfLimiter.ok(socket.id)) return;
+    const num = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v) : null);
+    const fps = num(field(payload, 'fps'), 1000);
+    const ping = num(field(payload, 'ping'), 5000);
+    socket.to(voiceRoom(me.channelId)).emit('voice:perf', { socketId: socket.id, fps, ping });
+  });
+
+  // --- Pedir controle da tela ------------------------------------------------------
+  socket.on('voice:control-ask', (payload: unknown, ack: unknown) => {
+    const reply = replyOf(ack);
+    const me = voice.get(socket.id);
+    const to = str(field(payload, 'to'));
+    const streamer = to ? voice.get(to) : undefined;
+    if (!me || !streamer || streamer.socketId === socket.id || streamer.channelId !== me.channelId) {
+      return reply({ error: 'Essa pessoa não está mais na chamada.' });
+    }
+    if (!streamer.screen) return reply({ error: 'Essa pessoa não está transmitindo.' });
+    const current = controlGrants.get(streamer.socketId);
+    if (current === socket.id) return reply({ error: 'Você já está controlando essa tela.' });
+    if (current) return reply({ error: 'Outra pessoa já está controlando essa tela.' });
+    const key = `${socket.id}>${streamer.socketId}`;
+    const now = Date.now();
+    const last = controlAsks.get(key) ?? 0;
+    if (now - last < CONTROL_ASK_COOLDOWN_MS) {
+      return reply({ error: `Você já pediu. Espere ${Math.ceil((CONTROL_ASK_COOLDOWN_MS - (now - last)) / 1000)} s.` });
+    }
+    controlAsks.set(key, now);
+    if (controlAsks.size > 5000) for (const [k, t] of controlAsks) if (now - t > CONTROL_ASK_COOLDOWN_MS) controlAsks.delete(k);
+    io?.to(streamer.socketId).emit('voice:control-ask', { socketId: socket.id, userId });
+    reply({ ok: true });
+  });
+
+  // Quem transmite responde: permite (só uma pessoa por vez) ou recusa.
+  socket.on('voice:control-answer', (payload: unknown) => {
+    const me = voice.get(socket.id);
+    const to = str(field(payload, 'to'));
+    const asker = to ? voice.get(to) : undefined;
+    if (!me?.screen || !asker || asker.channelId !== me.channelId || asker.socketId === socket.id) return;
+    if (field(payload, 'allow') !== true) {
+      const reason = field(payload, 'reason') === 'browser' ? 'browser' : undefined;
+      io?.to(asker.socketId).emit('voice:control-denied', { streamer: socket.id, reason });
+      return;
+    }
+    const previous = controlGrants.get(socket.id);
+    if (previous && previous !== asker.socketId) io?.to(previous).emit('voice:control-ended', { streamer: socket.id });
+    controlGrants.set(socket.id, asker.socketId);
+    io?.to(asker.socketId).emit('voice:control-granted', { streamer: socket.id });
+  });
+
+  // Encerrar: quem transmite (tira de quem estiver controlando) ou quem controla (devolve).
+  socket.on('voice:control-stop', (payload: unknown) => {
+    const streamer = str(field(payload, 'streamer')) ?? socket.id;
+    const controller = controlGrants.get(streamer);
+    if (!controller || (streamer !== socket.id && controller !== socket.id)) return;
+    controlGrants.delete(streamer);
+    io?.to(controller).emit('voice:control-ended', { streamer });
+    io?.to(streamer).emit('voice:control-ended', { streamer });
+  });
+
+  // Mouse e teclado de quem controla, só para a tela que foi liberada para ele.
+  socket.on('voice:control-input', (payload: unknown) => {
+    const to = str(field(payload, 'to'));
+    if (!to || controlGrants.get(to) !== socket.id || !voice.get(to)?.screen) return;
+    if (!controlInputLimiter.ok(socket.id)) return;
+    const e = field(payload, 'e');
+    if (!e || typeof e !== 'object') return;
+    if (JSON.stringify(e).length > 300) return;
+    io?.to(to).emit('voice:control-input', { from: socket.id, e });
+  });
+
+  // --- Sussurro: avisa as pessoas escolhidas que estou falando só com elas.
+  socket.on('voice:whisper', (payload: unknown) => {
+    const me = voice.get(socket.id);
+    const list = field(payload, 'targets');
+    if (!me || !Array.isArray(list)) return;
+    const on = field(payload, 'on') === true;
+    for (const raw of list.slice(0, MAX_VOICE_PARTICIPANTS)) {
+      const id = str(raw);
+      const target = id ? voice.get(id) : undefined;
+      if (!target || target.socketId === socket.id || target.channelId !== me.channelId) continue;
+      io?.to(target.socketId).emit('voice:whisper', { from: socket.id, userId, on });
+    }
+  });
+
+  // --- Celular como câmera ------------------------------------------------------------
+  socket.on(
+    'voice:companion',
+    safe(async (payload: unknown, ack: unknown) => {
+      const reply = replyOf(ack);
+      const action = field(payload, 'action');
+      if (action === 'leave') {
+        dropCompanion(socket.id);
+        return reply({ ok: true });
+      }
+      if (voice.has(socket.id)) return reply({ error: 'Saia da chamada neste aparelho para usá-lo como câmera.' });
+      const owner = [...voice.values()].find((p) => p.userId === userId);
+      if (!owner) return reply({ error: 'Entre na chamada no outro aparelho primeiro.' });
+      const grants = lkGrants.get(owner.socketId);
+      if (!grants) return reply({ error: 'O celular como câmera precisa do servidor de mídia (LiveKit) ligado.' });
+      if (!grants.canVideo) return reply({ error: 'Seu cargo não permite usar câmera neste canal.' });
+      for (const [phone, o] of companions) {
+        if (o === owner.socketId && phone !== socket.id) {
+          companions.delete(phone);
+          io?.to(phone).emit('voice:companion-end', { reason: 'Outro aparelho virou a câmera.' });
+        }
+      }
+      const livekit = await companionToken(owner.socketId, userId, owner.channelId);
+      if (!livekit || voice.get(owner.socketId) !== owner) return reply({ error: 'A chamada no outro aparelho terminou.' });
+      companions.set(socket.id, owner.socketId);
+      owner.phoneCam = true;
+      broadcastVoice(owner.serverId, owner.channelId);
+      io?.to(owner.socketId).emit('voice:companion-on', { on: true });
+      reply({ ok: true, livekit, channelId: owner.channelId, serverId: owner.serverId });
+    }),
+  );
+
+  // --- Rádio da chamada --------------------------------------------------------------------
+  socket.on('radio:add', (payload: unknown, ack: unknown) => {
+    const reply = replyOf(ack);
+    const p = voice.get(socket.id);
+    if (!p) return reply({ error: 'Entre numa chamada para usar a rádio.' });
+    const videoId = str(field(payload, 'videoId'), 16);
+    if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return reply({ error: 'Link do YouTube inválido.' });
+    if (!radioLimiter.ok(socket.id)) return reply({ error: 'Calma: espere um pouco para adicionar mais músicas.' });
+    let s = radios.get(p.channelId);
+    if (!s) {
+      s = { queue: [], playing: true, position: 0, at: Date.now() };
+      radios.set(p.channelId, s);
+    }
+    if (s.queue.length >= RADIO_MAX_QUEUE) return reply({ error: `A fila já tem ${RADIO_MAX_QUEUE} músicas.` });
+    const title = str(field(payload, 'title'), 200);
+    s.queue.push({ id: randomBytes(6).toString('hex'), videoId, title, duration: null, addedBy: userId });
+    if (s.queue.length === 1) {
+      s.position = 0;
+      s.at = Date.now();
+      s.playing = true;
+    }
+    scheduleRadio(p.channelId);
+    emitRadio(p.channelId);
+    reply({ ok: true, position: s.queue.length - 1 });
+  });
+
+  // Qualquer um da chamada controla: tocar/pausar, pular, tirar da fila, encerrar.
+  socket.on('radio:control', (payload: unknown) => {
+    const p = voice.get(socket.id);
+    const s = p ? radios.get(p.channelId) : undefined;
+    if (!p || !s || !s.queue.length) return;
+    const action = field(payload, 'action');
+    if (action === 'play' || action === 'pause') {
+      s.position = radioNow(s);
+      s.playing = action === 'play';
+      s.at = Date.now();
+    } else if (action === 'skip') {
+      const id = str(field(payload, 'itemId'), 32);
+      if (id && s.queue[0]?.id !== id) return; // já pulou
+      return nextRadio(p.channelId);
+    } else if (action === 'remove') {
+      const id = str(field(payload, 'itemId'), 32);
+      const i = id ? s.queue.findIndex((x) => x.id === id) : -1;
+      if (i <= 0) return; // a que está tocando sai pelo "pular"
+      s.queue.splice(i, 1);
+    } else if (action === 'stop') {
+      return endRadio(p.channelId);
+    } else return;
+    scheduleRadio(p.channelId);
+    emitRadio(p.channelId);
+  });
+
+  // O app que abriu a música conta a duração e o título (quem chegar primeiro).
+  socket.on('radio:meta', (payload: unknown) => {
+    const p = voice.get(socket.id);
+    const s = p ? radios.get(p.channelId) : undefined;
+    const id = str(field(payload, 'itemId'), 32);
+    const item = s && id ? s.queue.find((x) => x.id === id) : undefined;
+    if (!p || !s || !item) return;
+    let changed = false;
+    const duration = Number(field(payload, 'duration'));
+    if (!item.duration && Number.isFinite(duration) && duration > 0 && duration < 12 * 3600) {
+      item.duration = Math.round(duration);
+      changed = true;
+    }
+    const title = str(field(payload, 'title'), 200);
+    if (title && !item.title) {
+      item.title = title;
+      changed = true;
+    }
+    if (!changed) return;
+    if (s.queue[0] === item) scheduleRadio(p.channelId);
+    emitRadio(p.channelId);
+  });
+
+  // Música que não abre (removida, bloqueada para embutir): pula para a próxima.
+  socket.on('radio:broken', (payload: unknown) => {
+    const p = voice.get(socket.id);
+    const s = p ? radios.get(p.channelId) : undefined;
+    const id = str(field(payload, 'itemId'), 32);
+    if (!p || !s || !id || s.queue[0]?.id !== id) return;
+    nextRadio(p.channelId);
+  });
+
+  socket.on('disconnect', () => {
+    dropCompanion(socket.id);
+    thumbLimiter.forget(socket.id);
+    radioLimiter.forget(socket.id);
+  });
+}
+
+/** O celular deixou de ser a câmera (encerrou, fechou o app ou caiu). */
+function dropCompanion(phoneSocketId: string) {
+  const owner = companions.get(phoneSocketId);
+  if (!owner) return;
+  companions.delete(phoneSocketId);
+  const p = voice.get(owner);
+  if (!p) return;
+  void removeFromVoice(p.channelId, companionIdentity(owner));
+  p.phoneCam = false;
+  broadcastVoice(p.serverId, p.channelId);
+  io?.to(owner).emit('voice:companion-on', { on: false });
 }

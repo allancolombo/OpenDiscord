@@ -119,6 +119,8 @@ export interface PlayerInfo {
   state: number;
   duration: number;
   title: string | null;
+  /** erro do player (ex.: 101/150 = o dono do vídeo não deixa tocar fora do YouTube) */
+  error: number | null;
 }
 
 /** Endereço do player: sem os controles do YouTube para quem só assiste. */
@@ -144,7 +146,7 @@ export function embedUrl(videoId: string, opts: { start: number; controls: boole
  * comandos. Só aceita mensagens desse iframe e da origem do YouTube.
  */
 export function connectPlayer(iframe: HTMLIFrameElement, onInfo: (info: PlayerInfo) => void) {
-  const info: PlayerInfo = { ready: false, time: 0, state: YT.UNSTARTED, duration: 0, title: null };
+  const info: PlayerInfo = { ready: false, time: 0, state: YT.UNSTARTED, duration: 0, title: null, error: null };
   const post = (msg: object) => {
     try {
       iframe.contentWindow?.postMessage(JSON.stringify({ ...msg, id: 1, channel: 'widget' }), EMBED_ORIGIN);
@@ -164,6 +166,7 @@ export function connectPlayer(iframe: HTMLIFrameElement, onInfo: (info: PlayerIn
     if (data.event === 'onReady' || data.event === 'initialDelivery') info.ready = true;
     const i = data.info;
     if (data.event === 'onStateChange' && typeof i === 'number') info.state = i;
+    if (data.event === 'onError') info.error = typeof i === 'number' ? i : 0;
     if (i && typeof i === 'object') {
       info.ready = true;
       if (typeof i.currentTime === 'number') info.time = i.currentTime;

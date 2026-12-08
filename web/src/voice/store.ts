@@ -17,6 +17,19 @@ import type { NetStat } from './netStats';
 import type { StreamBufferMode } from './streamBuffer';
 import type { YoutubeState } from './youtube';
 import type { ActivitySession } from './activity';
+import type { LiveCam } from '../types';
+import { readLocal } from '../util';
+
+const LIVE_CAM_KEY = 'opendiscord.liveCam';
+function loadLiveCam(): LiveCam | null {
+  try {
+    const v = JSON.parse(readLocal(LIVE_CAM_KEY) ?? 'null') as LiveCam | null;
+    return v && ['tl', 'tr', 'bl', 'br'].includes(v.corner) && ['s', 'm', 'l'].includes(v.size) ? v : null;
+  } catch {
+    return null;
+  }
+}
+export { LIVE_CAM_KEY };
 
 /** O que chega de alguém da chamada (montado em lk.ts a partir das faixas do LiveKit). */
 export interface RemoteView {
@@ -102,6 +115,18 @@ export interface VoiceState {
   /** V4: sensibilidade automática ou limite fixo (dB) */
   vadAuto: boolean;
   vadThreshold: number;
+  /** webcam junto da tela (preferência salva): canto e tamanho da câmera na minha live; null = desligado */
+  liveCam: LiveCam | null;
+  /** sussurro: com quem falo quando sussurro (socketIds da chamada) */
+  whisperTargets: string[];
+  /** estou sussurrando agora (tecla apertada ou botão travado) */
+  whisperActive: boolean;
+  /** o botão de sussurro está travado (sussurrando sem segurar a tecla) */
+  whisperLocked: boolean;
+  /** quem está sussurrando para mim agora (socketId) */
+  whisperFrom: Record<string, true>;
+  /** celular como câmera: um celular meu está mandando a câmera para esta chamada */
+  phoneCam: boolean;
 }
 
 export const idleVoice = {
@@ -132,6 +157,11 @@ export const idleVoice = {
   serverMuted: false,
   serverDeafened: false,
   pttActive: false,
+  whisperTargets: [] as string[],
+  whisperActive: false,
+  whisperLocked: false,
+  whisperFrom: {} as Record<string, true>,
+  phoneCam: false,
 };
 
 export const useVoice = create<VoiceState>(() => ({
@@ -151,4 +181,5 @@ export const useVoice = create<VoiceState>(() => ({
   pttDelay: loadPttDelay(),
   vadAuto: loadVadAuto(),
   vadThreshold: loadVadThreshold(),
+  liveCam: loadLiveCam(),
 }));

@@ -67,6 +67,7 @@ export type ModalState =
   /** I3: troca rápida (Ctrl+K) e lista de atalhos (Ctrl+/) */
   | { type: 'quickSwitcher' }
   | { type: 'shortcuts' }
+  | { type: 'whatsNew' }
   | { type: 'ideas' }
   /** I4/I5 */
   | { type: 'appearance' }
