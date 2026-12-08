@@ -1,4 +1,5 @@
 import type { Socket } from 'socket.io-client';
+import { create } from 'zustand';
 import { dropSelected } from './selection';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
 import { installPushToTalk } from './voice/ptt';
@@ -2311,11 +2312,32 @@ export async function loadProfile(userId: string, fresh = false): Promise<UserPr
 /** Esquece o cartão guardado (ex.: depois de dar uma insígnia a alguém). */
 export const forgetProfile = (userId: string) => void profileCache.delete(userId);
 
+/** Moldura de quem ativou "mostrar no card da chamada" (null = sem moldura na chamada). */
+export const useCallDecos = create<Record<string, string | null>>(() => ({}));
+
+const callDecoOf = (style: ProfileStyle | null | undefined) => (style?.decorationInCall && style.decoration) || null;
+
+/** Busca (uma vez por pessoa) a moldura que vai no card da chamada. */
+export function loadCallDeco(userId: string) {
+  if (userId in useCallDecos.getState()) return;
+  useCallDecos.setState({ [userId]: null });
+  loadProfile(userId).then(
+    (p) => useCallDecos.setState({ [userId]: callDecoOf(p.style) }),
+    () => useCallDecos.setState((s) => {
+      const { [userId]: _, ...rest } = s;
+      return rest;
+    }, true),
+  );
+}
+
 /** U9: tema, decoração, efeito, estilo do nome e insígnias ocultas. */
 export async function saveProfileStyle(style: ProfileStyle): Promise<ProfileStyle> {
   const saved = await api<ProfileStyle>('/me/profile-style', { method: 'PUT', body: style });
   const me = useApp.getState().me;
-  if (me) profileCache.delete(me.id);
+  if (me) {
+    profileCache.delete(me.id);
+    useCallDecos.setState({ [me.id]: callDecoOf(saved) });
+  }
   return saved;
 }
 

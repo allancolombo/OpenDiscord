@@ -397,6 +397,8 @@ export interface SteamAchievement {
 export interface ProfileStyle {
   theme: { primary: string; accent: string } | null;
   decoration: string | null;
+  /** a moldura também aparece no card da chamada */
+  decorationInCall: boolean;
   effect: string | null;
   nameFont: string | null;
   nameColor: { from: string; to: string | null } | null;

@@ -12,6 +12,7 @@ import { customId, ensureFont, fontFamilyOf, loadProfileItems, useProfileItems }
 export const EMPTY_STYLE: ProfileStyle = {
   theme: null,
   decoration: null,
+  decorationInCall: false,
   effect: null,
   nameFont: null,
   nameColor: null,

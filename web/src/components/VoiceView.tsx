@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
-import { setVoiceChat } from '../actions';
+import { loadCallDeco, setVoiceChat, useCallDecos } from '../actions';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
 import { uiZoom } from '../appearance';
@@ -49,6 +49,7 @@ import { presetById, STREAM_PRESETS } from '../voice/settings';
 import { NET_LABEL } from '../voice/netStats';
 import { useVoice, type RemoteView } from '../voice/store';
 import { Avatar } from './Avatar';
+import { DecoratedAvatar } from './ProfileCard';
 import { VoiceStateIcon } from './ChannelSidebar';
 import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
@@ -281,6 +282,11 @@ function Tile({
   const effect = useVoice((s) => (kind === 'user' ? s.effects[p.socketId] : undefined));
   /** Jogo que a pessoa está jogando (app desktop): a imagem dele no canto do quadro. */
   const game = useActivity(kind === 'user' ? p.userId : undefined);
+  /** Moldura do perfil, se a pessoa ativou para aparecer na chamada. */
+  const callDeco = useCallDecos((s) => (kind === 'user' ? s[p.userId] : null));
+  useEffect(() => {
+    if (kind === 'user') loadCallDeco(p.userId);
+  }, [kind, p.userId]);
   const closedLive = kind === 'screen' && !watching;
   const videoTrack = stream?.getVideoTracks()[0];
   const hasAudio = !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
@@ -332,7 +338,7 @@ function Tile({
         </div>
       ) : (
         <div className="tile-avatar" style={{ '--tile-color': member?.avatarColor ?? '#4b5263' } as CSSProperties}>
-          <Avatar user={member} size={focused ? 112 : 76} speaking={speaking} />
+          <DecoratedAvatar user={member} size={focused ? 112 : 76} speaking={speaking} decoration={callDeco} />
         </div>
       )}
 

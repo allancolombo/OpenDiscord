@@ -89,7 +89,7 @@ try {
   let mine = await request(`/users/${ana.user.id}/profile`, { token: ana.token });
   ok(badge(mine, 'beta'), 'beta aberto: conta nova ganha a insígnia do beta');
   ok(mine.progress && typeof mine.progress.games === 'number', 'próprio perfil traz o progresso');
-  equal(mine.style, { theme: null, decoration: null, effect: null, nameFont: null, nameColor: null, hiddenBadges: [] });
+  equal(mine.style, { theme: null, decoration: null, decorationInCall: false, effect: null, nameFont: null, nameColor: null, hiddenBadges: [] });
   let seen = await request(`/users/${ana.user.id}/profile`, { token: bia.token });
   equal(seen.progress, undefined);
   ok(badge(seen, 'beta'));

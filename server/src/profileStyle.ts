@@ -52,6 +52,8 @@ export const profileStyleSchema = z.object({
   theme: z.object({ primary: hex, accent: hex }).nullable().default(null),
   /** moldura animada em volta da foto */
   decoration: option(DECORATIONS, 'decoration', 'Decoração').nullable().default(null),
+  /** a moldura também aparece no card da chamada */
+  decorationInCall: z.boolean().default(false),
   /** animação por cima do cartão */
   effect: option(EFFECTS, 'effect', 'Efeito').nullable().default(null),
   /** fonte do nome de exibição no cartão */

@@ -251,6 +251,15 @@ export function ProfileModal() {
                     </Tile>
                   ))}
                 </div>
+                <label className="pe-check">
+                  <input
+                    type="checkbox"
+                    checked={style.decorationInCall}
+                    disabled={!style.decoration}
+                    onChange={(e) => changeStyle({ decorationInCall: e.target.checked })}
+                  />
+                  Mostrar a moldura no meu card da chamada
+                </label>
               </Section>
 
               <Section title="Nome de exibição">
