@@ -23,9 +23,10 @@ const nameOf = (members: Map<string, Member>, participants: VoiceParticipant[], 
 /** Avisos em cima dos controles da chamada. */
 export function CallPrompts({ participants, members }: { participants: VoiceParticipant[]; members: Map<string, Member> }) {
   const c = useControl(useShallow((s) => ({ asks: s.asks, controlledBy: s.controlledBy, controlling: s.controlling })));
-  const w = useVoice(
-    useShallow((s) => ({ targets: s.whisperTargets, active: s.whisperActive, locked: s.whisperLocked, from: Object.keys(s.whisperFrom) })),
-  );
+  const w0 = useVoice(useShallow((s) => ({ targets: s.whisperTargets, active: s.whisperActive, locked: s.whisperLocked })));
+  // Lista à parte: o useShallow só compara o primeiro nível (um array novo dentro do objeto travaria a tela).
+  const from = useVoice(useShallow((s) => Object.keys(s.whisperFrom)));
+  const w = { ...w0, from };
   const askPerf = usePerf((s) => s.state === 'permission' && s.pref !== 'off');
   const granting = usePerf((s) => s.granting);
   const name = (id: string) => nameOf(members, participants, id);

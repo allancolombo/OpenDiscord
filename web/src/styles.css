@@ -12987,8 +12987,10 @@ a.btn { text-decoration: none; }
 }
 .ink-tools {
   position: absolute;
-  right: 10px;
-  bottom: 44px;
+  /* embaixo no meio: o nome fica à esquerda, "Pedir controle" à direita e a câmera nos cantos */
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 10px;
   z-index: 4;
   display: flex;
   align-items: center;
