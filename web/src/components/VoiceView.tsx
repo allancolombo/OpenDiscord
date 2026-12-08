@@ -395,28 +395,22 @@ function Tile({
 
       <div className="tile-name">
         {kind === 'user' && <VoiceStateIcon p={p} />}
-        {isSelf ? (
-          <span className="truncate">
-            {kind === 'screen' ? `Tela de ${name}` : name}
-            {kind === 'user' ? ' (você)' : ''}
-          </span>
-        ) : (
-          // Clicar no nome abre o perfil da pessoa: volume, a live dela e "Conversar com @nome".
-          <button
-            type="button"
-            className="tile-name-btn truncate"
-            onClick={(e) => {
-              e.stopPropagation();
-              const el = e.currentTarget;
-              setPopAnchor((cur) => (cur ? null : el));
-            }}
-            title={`Perfil e volume de ${name}`}
-            aria-haspopup="dialog"
-            aria-expanded={!!popAnchor}
-          >
-            {kind === 'screen' ? `Tela de ${name}` : name}
-          </button>
-        )}
+        {/* Clicar no nome abre o perfil (o próprio também): volume, a live e "Conversar com @nome". */}
+        <button
+          type="button"
+          className="tile-name-btn truncate"
+          onClick={(e) => {
+            e.stopPropagation();
+            const el = e.currentTarget;
+            setPopAnchor((cur) => (cur ? null : el));
+          }}
+          title={isSelf ? 'Seu perfil' : `Perfil e volume de ${name}`}
+          aria-haspopup="dialog"
+          aria-expanded={!!popAnchor}
+        >
+          {kind === 'screen' ? `Tela de ${name}` : name}
+          {isSelf && kind === 'user' ? ' (você)' : ''}
+        </button>
         {!isSelf && kind === 'user' && <TileNetBadge socketId={p.socketId} />}
         {!isSelf && <UserVolumeBadge userId={p.userId} kind={kind === 'screen' ? 'stream' : 'voice'} />}
       </div>
