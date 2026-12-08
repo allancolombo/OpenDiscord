@@ -198,6 +198,15 @@ export interface VoiceParticipant {
   screenSince?: number;
   /** modo TV: contas que assistem a esta live por uma TV (fora da chamada) */
   tvWatchers?: string[];
+  /** webcam junto da tela: quem assiste à live vê a câmera de quem transmite num canto */
+  liveCam?: LiveCam | null;
+  /** celular como câmera: a câmera da pessoa vem de outro aparelho da mesma conta */
+  phoneCam?: boolean;
+}
+
+export interface LiveCam {
+  corner: 'tl' | 'tr' | 'bl' | 'br';
+  size: 's' | 'm' | 'l';
 }
 
 export interface ServerDetails {

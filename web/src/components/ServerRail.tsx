@@ -1,4 +1,5 @@
 import { APP_VERSION } from '../version';
+import { openWhatsNew } from './WhatsNew';
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { Folder, Plus, Star, Volume2 } from 'lucide-react';
 import { hasTitleBar } from './TitleBar';
@@ -264,15 +265,18 @@ export function ServerRail() {
           </button>
         )}
       </div>
-      <span
+      <button
+        type="button"
         className="rail-version"
-        title={`Concord ${APP_VERSION.version}
+        onClick={openWhatsNew}
+        aria-label={`Concord ${APP_VERSION.version}: ver as novidades`}
+        title={`Concord ${APP_VERSION.version} · clique para ver as novidades
 commit ${APP_VERSION.commit}${APP_VERSION.dirty ? ' (com alterações locais)' : ''}
 gerado em ${new Date(APP_VERSION.builtAt).toLocaleString('pt-BR')}`}
       >
         v{APP_VERSION.version}
         {APP_VERSION.dirty && <i>*</i>}
-      </span>
+      </button>
     </nav>
   );
 }

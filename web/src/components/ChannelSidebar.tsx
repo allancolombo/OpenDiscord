@@ -63,6 +63,7 @@ import { GameAvatar, gameRowStyle, VoiceClock, WithGameCard } from './GameActivi
 import { contextMenuProps } from './ContextMenu';
 import { channelMenu, voiceMemberMenu } from './menus';
 import { VoiceUserPopover } from './VoiceUserPopover';
+import { LivePreviewHover } from './LivePreview';
 import { StreamViewers } from './StreamViewers';
 import { openNoiseMenu, openSoundboard } from './voiceMenus';
 import { openYoutubeMenu } from './Youtube';
@@ -701,19 +702,20 @@ function VoiceChannelItem({
                     (isMe ? (
                       <span className="badge-live sm">LIVE</span>
                     ) : (
-                      <button
-                        type="button"
-                        className="badge-live sm as-btn"
-                        title={`Assistir à transmissão de ${name}`}
-                        aria-label={`Assistir à transmissão de ${name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPop(null);
-                          watchStream(channel.serverId, channel.id, p.socketId);
-                        }}
-                      >
-                        LIVE
-                      </button>
+                      <LivePreviewHover socketId={p.socketId} name={name}>
+                        <button
+                          type="button"
+                          className="badge-live sm as-btn"
+                          aria-label={`Assistir à transmissão de ${name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPop(null);
+                            watchStream(channel.serverId, channel.id, p.socketId);
+                          }}
+                        >
+                          LIVE
+                        </button>
+                      </LivePreviewHover>
                     ))}
                   {p.screen && (
                     <StreamViewers streamer={p} participants={participants} members={members} selfId={selfId} variant="list" />
@@ -752,7 +754,7 @@ function VoiceChannelItem({
                       JOGANDO
                     </button>
                   )}
-                  {p.camera && <Video size={14} />}
+                  {(p.camera || p.phoneCam) && <Video size={14} />}
                   <VoiceStateIcon p={p} />
                 </span>
               </li>

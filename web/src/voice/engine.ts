@@ -51,6 +51,16 @@ import { nextBuffer, sendEncoding, type BufferReading, type BufferState, type St
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
 import { levelDb, newSpeakingState, SPEAK_WINDOW, updateSpeaking, type SpeakingState } from './speaking';
+import { attachThumbSocket } from './thumb';
+import { attachRadioSocket, radioAfterJoin, type RadioWire } from './radio';
+import { attachInkSocket } from './ink';
+import { attachControlSocket } from './control';
+import { attachWhisperSocket, whisperCleanup } from './whisper';
+import { attachCompanionSocket } from './companion';
+import { attachPerfSocket } from './perf';
+import { LIVE_CAM_KEY } from './store';
+import { writeLocal } from '../util';
+import type { LiveCam } from '../types';
 
 type Slot = lk.Slot;
 const SLOTS: Slot[] = ['mic', 'cam', 'screenVideo', 'screenAudio'];
@@ -175,6 +185,7 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
     serverDeafened?: boolean;
     youtube?: Parameters<typeof fromServer>[0];
     activity?: ActivitySession | null;
+    radio?: RadioWire | null;
     serverNow?: number;
   };
   let timedOut = false;
@@ -216,6 +227,7 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
     activity: res.activity ?? null,
   });
   activityAfterJoin(channelId, res.activity ?? null, recovering);
+  radioAfterJoin(channelId, res.radio ?? null, res.serverNow ?? Date.now());
   applyMicEnabled();
   // Mutar/desmutar durante o "conectando" não chegou ao servidor (o voice:join já tinha
   // saído com o estado antigo): manda o estado atual para os outros verem o certo.
@@ -392,6 +404,7 @@ export function leaveVoice() {
 }
 
 function cleanup() {
+  whisperCleanup();
   void lk.disconnect();
   p2p.stop();
   remoteStats.clear();
@@ -480,10 +493,13 @@ const micBlocked = () => !speakAllowed || state().serverMuted || state().serverD
 const effectiveMuted = () => state().muted || state().deafened || !tracks.mic || micBlocked();
 
 /** No modo apertar para falar, o microfone só transmite com a tecla apertada (V3). */
-const pttGate = () => state().inputMode !== 'ptt' || state().pttActive;
+const pttGate = () => state().inputMode !== 'ptt' || state().pttActive || state().whisperActive;
 
 /** No modo detecção de voz, só transmite com o portão aberto (V4). */
 const vadGate = () => state().inputMode !== 'voice' || !gateMeter || gate.open;
+
+/** Recalcula se o microfone transmite (usado também pelo sussurro). */
+export const refreshMic = () => applyMicEnabled();
 
 function applyMicEnabled() {
   const { muted, deafened, serverDeafened } = state();
@@ -595,9 +611,22 @@ export function setPttDelay(ms: number) {
 
 function sendUpdate() {
   if (state().status !== 'connected') return;
-  const { deafened, serverDeafened, camera, screen } = state();
-  getSocket()?.emit('voice:update', { muted: effectiveMuted(), deafened: deafened || serverDeafened, camera, screen });
+  const { deafened, serverDeafened, camera, screen, liveCam } = state();
+  getSocket()?.emit('voice:update', { muted: effectiveMuted(), deafened: deafened || serverDeafened, camera, screen, liveCam });
 }
+
+/** Webcam junto da tela: canto e tamanho da minha câmera na live (null desliga). Vale na hora. */
+export function setLiveCam(liveCam: LiveCam | null) {
+  writeLocal(LIVE_CAM_KEY, JSON.stringify(liveCam));
+  useVoice.setState({ liveCam });
+  sendUpdate();
+}
+
+/** Faixa da minha transmissão de tela (para a miniatura da prévia e o controle da tela). */
+export const screenTrack = (): MediaStreamTrack | null => tracks.screenVideo ?? null;
+
+/** A captura nativa (app desktop) que está rodando, para mapear o controle e os rabiscos. */
+export const nativeCapture = () => native;
 
 export async function toggleMute() {
   const { muted, deafened, status, serverId } = state();
@@ -1661,6 +1690,19 @@ function whenConnected(fn: () => void) {
 export function attachVoiceSocket(socket: Socket) {
   socket.on('connect', () => scheduleVoiceRecovery(0));
   attachActivitySocket(socket);
+  attachThumbSocket(socket);
+  attachRadioSocket(socket);
+  attachInkSocket(socket);
+  attachControlSocket(socket);
+  attachWhisperSocket(socket);
+  attachCompanionSocket(socket);
+  attachPerfSocket(socket);
+  // Celular como câmera: um celular meu começou (ou parou) de mandar a câmera para esta chamada.
+  socket.on('voice:companion-on', ({ on }: { on: boolean }) => {
+    if (state().status === 'idle') return;
+    useVoice.setState({ phoneCam: !!on });
+    toast(on ? '📱 Seu celular agora é a sua câmera nesta chamada.' : '📱 O celular deixou de ser a sua câmera.');
+  });
   socket.on('voice:peer-joined', ({ socketId }: { socketId: string }) => {
     whenConnected(() => {
       if (socketId === state().selfId) return;

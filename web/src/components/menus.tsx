@@ -27,6 +27,8 @@ import {
 } from '../actions';
 import { askForLive, setWatching, toggleDeafen, toggleMute } from '../voice/engine';
 import { useVoice } from '../voice/store';
+import { keyLabel, loadWhisperKey, toggleWhisperTarget } from '../voice/whisper';
+import { askControl } from '../voice/control';
 import { toggleSoft, useSoft } from '../softSensor';
 import { setUserAudio, useStreamAudio, userAudioOf, useUserAudio } from '../voice/userAudio';
 import { UserVolumeControls } from './UserVolume';
@@ -114,6 +116,15 @@ export function memberMenu(user: MenuUser, serverId: string | null, p?: VoicePar
       onClick: () => setUserAudio(user.id, { muted: !userAudioOf(useStreamAudio.getState(), user.id).muted }, 'stream'),
     },
     inMyCall && !voice.screen && { label: 'Pedir live', onClick: () => askForLive(voice.socketId) },
+    // Sussurro: falar só com essa pessoa (e com quem mais estiver marcado) enquanto segura a tecla.
+    inMyCall && {
+      label: 'Sussurrar para esta pessoa',
+      hint: `Segure ${keyLabel(loadWhisperKey())}`,
+      useChecked: () => useVoice((s) => s.whisperTargets.includes(voice.socketId)),
+      onClick: () => toggleWhisperTarget(voice.socketId),
+    },
+    // Controle da tela: só de quem está ao vivo e com a live aberta para mim.
+    inMyCall && voice.screen && !!v.watching[voice.socketId] && { label: 'Pedir controle da tela', onClick: () => askControl(voice.socketId) },
   ] : [];
 
   // Apps: as atividades (jogos) da chamada em que estou, comigo ou com quem está nela.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remote-release"
+description = "Enables the remote_release command without any pre-configured scope."
+commands.allow = ["remote_release"]
+
+[[permission]]
+identifier = "deny-remote-release"
+description = "Denies the remote_release command without any pre-configured scope."
+commands.deny = ["remote_release"]

@@ -6,6 +6,8 @@ import { AuthScreen, ResetPasswordScreen } from './components/AuthScreen';
 import { ChannelSidebar } from './components/ChannelSidebar';
 import { ChatView } from './components/ChatView';
 import { VoiceAudioLayer } from './components/Media';
+import { RadioDock } from './components/Radio';
+import { CompanionScreen } from './components/Companion';
 import { MemberList } from './components/MemberList';
 import { SearchPanel } from './components/Search';
 import { ModalHost } from './components/Modals';
@@ -25,6 +27,7 @@ import { ScreenReaderAnnouncer } from './components/AppearanceModal';
 import { DesktopAppBar, DesktopAppCard, syncDesktopGame, syncOverlayCall } from './components/DesktopApp';
 import { syncAndroidCall } from './androidApp';
 import { IdeasCoach } from './components/Ideas';
+import { useWhatsNewOnce } from './components/WhatsNew';
 import { TitleBar } from './components/TitleBar';
 import { syncGlobalKeys } from './voice/globalKeys';
 import { ActivityFrame } from './components/Activities';
@@ -84,6 +87,8 @@ function Shell() {
   useEffect(() => syncGlobalKeys(), []);
   useEffect(() => syncDesktopGame(), []);
   useEffect(() => syncAndroidCall(), []);
+  // Novidades da versão: uma vez quando chega uma versão nova.
+  useWhatsNewOnce();
   const activeServerId = useApp((s) => s.activeServerId);
   const details = useApp((s) => (activeServerId ? s.details[activeServerId] : undefined));
   const channelId = useApp((s) => (activeServerId ? s.activeChannelByServer[activeServerId] : undefined));
@@ -149,6 +154,10 @@ function Shell() {
       )}
       {pane === 'members' && <div className="mobile-backdrop" onClick={() => showPane('main')} aria-hidden />}
       <VoiceAudioLayer />
+      {/* Rádio da chamada: continua tocando em qualquer tela enquanto estou na chamada. */}
+      <RadioDock />
+      {/* Celular como câmera: a tela da câmera enquanto este aparelho manda a imagem. */}
+      <CompanionScreen />
       {/* O jogo da atividade: fica aqui para não recarregar ao trocar de tela. */}
       <ActivityFrame />
       <ScreenReaderAnnouncer />

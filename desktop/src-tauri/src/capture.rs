@@ -56,6 +56,16 @@ struct Running {
     generation: u64,
 }
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+/// O que está sendo transmitido agora (rabiscos e controle da tela usam a posição na tela).
+static TARGET: Mutex<Option<Target>> = Mutex::new(None);
+
+/// Tela ou janela da captura em andamento (None: não está transmitindo pelo app).
+pub fn current_target() -> Option<Target> {
+    if RUNNING.lock().map(|r| r.is_none()).unwrap_or(true) {
+        return None;
+    }
+    *TARGET.lock().unwrap_or_else(|e| e.into_inner())
+}
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command]
@@ -72,6 +82,7 @@ pub fn capture_start(args: StartArgs) -> Result<Started, String> {
     let max_h = args.max_height.clamp(180, 2160);
     // Abre a captura já aqui: se a tela não puder ser capturada, a página fica sabendo na hora.
     let screen = imp::Capture::open(target).map_err(|e| format!("Não foi possível capturar: {e}"))?;
+    *TARGET.lock().unwrap_or_else(|e| e.into_inner()) = Some(target);
     let (sw, sh) = screen.size();
     let (w, h) = fit(sw, sh, max_w, max_h);
 
@@ -106,6 +117,7 @@ pub fn capture_stop() {
     if let Some(r) = RUNNING.lock().unwrap().take() {
         r.stop.store(true, Ordering::SeqCst);
     }
+    *TARGET.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 #[derive(Clone, Copy, Debug)]

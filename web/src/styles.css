@@ -12820,3 +12820,716 @@ a.btn { text-decoration: none; }
 .tile-avatar > .tile-crown{grid-area:1/1;--av:clamp(44px, 50cqmin, 136px);font-size:calc(var(--av) * .42);line-height:1;z-index:2;pointer-events:none;transform:translateY(calc(var(--av) * -.62)) rotate(-8deg);filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));animation:tile-crown-in .5s cubic-bezier(.3,1.6,.5,1)}
 .tile-avatar > .avatar, .tile-avatar > .deco{grid-area:1/1}
 @keyframes tile-crown-in{from{transform:translateY(calc(var(--av) * -1)) scale(.3);opacity:0}}
+
+/* ===========================================================================
+   Extras da chamada: prévia da live, câmera na live, rabiscos, controle da tela,
+   sussurro, rádio, celular como câmera e galeria do canal.
+   =========================================================================== */
+
+/* Prévia da live ao passar o mouse (lista de canais) */
+.live-preview-anchor {
+  display: inline-flex;
+}
+.live-preview {
+  position: fixed;
+  z-index: 60;
+  width: 260px;
+  padding: 6px;
+  background: var(--bg-rail);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  animation: pop 0.12s ease-out;
+}
+.live-preview-img {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--bg-stage);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+.live-preview-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.live-preview-img .badge-live {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+}
+.live-preview-empty {
+  font-size: 12px;
+  padding: 0 12px;
+  text-align: center;
+}
+.live-preview-name {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+/* Webcam junto da live */
+.live-cam {
+  position: absolute;
+  z-index: 2;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.live-cam video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.live-cam.size-s {
+  width: 16%;
+}
+.live-cam.size-m {
+  width: 24%;
+}
+.live-cam.size-l {
+  width: 34%;
+}
+.live-cam.at-tl {
+  left: 10px;
+  top: 44px;
+}
+.live-cam.at-tr {
+  right: 10px;
+  top: 44px;
+}
+.live-cam.at-bl {
+  left: 10px;
+  bottom: 44px;
+}
+.live-cam.at-br {
+  right: 10px;
+  bottom: 44px;
+}
+.live-cam-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+.live-cam-toggle {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.live-cam-toggle input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.live-cam-toggle span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.live-cam-toggle small {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.live-cam-pickers {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.live-cam-group {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.live-cam-group button {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.live-cam-group button + button {
+  border-left: 1px solid var(--border);
+}
+.live-cam-group button:hover {
+  background: var(--bg-hover);
+}
+.live-cam-group button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Rabiscos na tela */
+.ink-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+  touch-action: none;
+}
+.ink-canvas.active {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.ink-tools {
+  position: absolute;
+  /* embaixo no meio: o nome fica à esquerda, "Pedir controle" à direita e a câmera nos cantos */
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 10px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.tile:hover .ink-tools,
+.ink-tools.open,
+.ink-tools:focus-within {
+  opacity: 1;
+}
+.ink-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--text-2);
+}
+.ink-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.ink-btn.active {
+  color: #fff;
+  background: var(--accent-fill);
+}
+.ink-color {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  background: var(--ink, #fff);
+}
+.ink-color.active {
+  border-color: #fff;
+  transform: scale(1.15);
+}
+
+/* Controle da tela */
+.control-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: default;
+  outline: none;
+}
+.control-layer:focus-visible,
+.control-layer:focus {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.control-layer.paused {
+  pointer-events: none;
+}
+.tile-control-ask {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 4;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.tile:hover .tile-control-ask,
+.tile-control-ask:focus-visible {
+  opacity: 1;
+}
+
+/* Sussurro */
+.tile-whisper {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 3;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(124, 92, 255, 0.85);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Avisos em cima dos controles da chamada */
+.call-prompts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+.call-prompt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  max-width: min(640px, 100%);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.call-prompt > span {
+  flex: 1 1 200px;
+}
+.call-prompt.ask {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.call-prompt.ask > svg,
+.call-prompt.info > svg {
+  color: var(--accent);
+}
+.call-prompt.warn {
+  border-color: color-mix(in srgb, var(--yellow) 55%, transparent);
+}
+.call-prompt.warn > svg {
+  color: var(--yellow);
+}
+.call-prompt.whisper,
+.call-prompt.whisper-in {
+  border-color: rgba(124, 92, 255, 0.5);
+}
+.call-prompt.whisper.active {
+  background: color-mix(in srgb, #7c5cff 22%, var(--bg-elev));
+}
+.whisper-emoji {
+  font-size: 17px;
+  flex: 0 0 auto !important;
+}
+.whisper-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.whisper-chip button {
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 4px;
+  color: var(--text-3);
+}
+.whisper-chip button:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+/* Rádio da chamada */
+.radio-dock {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  background: var(--bg-rail);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.radio-dock-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.radio-dock-icon {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+.radio-dock-title {
+  flex: 1;
+  min-width: 0;
+}
+.radio-video {
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+.radio-video iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+/* Recolhido: o player continua tocando, só que fora da vista. */
+.radio-video.hidden {
+  position: absolute;
+  width: 200px;
+  height: 113px;
+  left: -10000px;
+  top: 0;
+  aspect-ratio: auto;
+}
+.radio-off {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 64px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.radio-bar {
+  padding: 6px 8px 8px;
+}
+.radio-progress {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bg-active);
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.radio-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 1s linear;
+}
+.radio-buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.radio-time {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.radio-volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  padding: 0 4px;
+}
+.radio-volume input {
+  width: 64px;
+  accent-color: var(--accent);
+}
+.danger-text:hover {
+  color: var(--red) !important;
+}
+.radio-panel {
+  width: min(380px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 4px;
+}
+.radio-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.radio-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px;
+  border-radius: 8px;
+}
+.radio-row:hover {
+  background: var(--bg-hover);
+}
+.radio-row.current {
+  background: var(--accent-soft);
+}
+.radio-row img {
+  width: 56px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 5px;
+  flex: 0 0 auto;
+}
+.radio-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+
+/* Celular como câmera */
+.companion-offer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 10px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13.5px;
+}
+.companion-offer > svg {
+  color: var(--accent);
+}
+.companion-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  background: #000;
+  text-align: center;
+}
+.companion-video {
+  position: relative;
+  width: 100%;
+  max-width: 720px;
+  flex: 1;
+  min-height: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #111;
+}
+.companion-video video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.companion-live {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.companion-actions {
+  display: flex;
+  gap: 14px;
+}
+.companion-actions .call-btn {
+  width: 60px;
+  height: 52px;
+  background: var(--bg-elev);
+  color: var(--text);
+}
+.companion-actions .call-btn.danger {
+  background: var(--red);
+  color: #fff;
+}
+
+/* Galeria do canal */
+.gallery-panel {
+  width: min(520px, calc(100vw - 24px));
+  max-height: min(78vh, 680px);
+}
+.gallery-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 10px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.gallery-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.gallery-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.gallery-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 4px;
+}
+.gallery-cell {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-stage);
+}
+.gallery-cell img,
+.gallery-cell video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.15s;
+}
+.gallery-cell:hover img,
+.gallery-cell:hover video {
+  transform: scale(1.04);
+}
+.gallery-video-icon {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  color: #fff;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+.gallery-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-radius: 8px;
+}
+.gallery-row:hover {
+  background: var(--bg-hover);
+}
+.gallery-row > svg {
+  flex: 0 0 auto;
+}
+.gallery-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13.5px;
+}
+.gallery-more {
+  align-self: center;
+  margin: 8px auto 4px;
+  display: flex;
+}
+
+/* FPS e ping de quem está jogando */
+.tile-perf {
+  position: absolute;
+  /* ao lado do botão de tela cheia (canto de cima à direita) */
+  right: 50px;
+  top: 14px;
+  z-index: 3;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--green);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.tile-perf.bad {
+  color: var(--yellow);
+}
+
+/* Novidades da versão */
+button.rail-version {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.whats-new {
+  width: min(560px, calc(100vw - 24px));
+}
+.whats-new-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 14px;
+}
+.whats-new-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.whats-new-head strong {
+  font-size: 16px;
+}
+.whats-new-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.whats-new-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(56vh, 520px);
+  overflow-y: auto;
+}
+.whats-new-list li {
+  display: flex;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--bg-hover);
+}
+.whats-new-list li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+.whats-new-list li strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.whats-new-emoji {
+  font-size: 20px;
+  line-height: 1.3;
+  flex: none;
+}
+.whats-new-actions {
+  margin-top: 14px;
+}

@@ -9,8 +9,9 @@ import { comboFor, useShortcutBindings } from '../shortcuts';
 import { setPushToTalk, toggleDeafen, toggleMute } from './engine';
 import { isCapturingKey } from './ptt';
 import { useVoice } from './store';
+import { loadWhisperKey, setWhisperKey } from './whisper';
 
-type GlobalKey = { id: 'toggleMute' | 'toggleDeafen' | 'ptt'; combo: string; hold: boolean };
+type GlobalKey = { id: 'toggleMute' | 'toggleDeafen' | 'ptt' | 'whisper'; combo: string; hold: boolean };
 
 function wantedKeys(): GlobalKey[] {
   const v = useVoice.getState();
@@ -20,6 +21,8 @@ function wantedKeys(): GlobalKey[] {
     if (combo) keys.push({ id, combo, hold: false });
   }
   if (v.inputMode === 'ptt' && v.pttKey) keys.push({ id: 'ptt', combo: v.pttKey, hold: true });
+  // Sussurro: a tecla só vale com alguém escolhido (para não prender uma letra à toa no jogo).
+  if (v.whisperTargets.length) keys.push({ id: 'whisper', combo: loadWhisperKey(), hold: true });
   return keys;
 }
 
@@ -30,7 +33,9 @@ export function syncGlobalKeys(): () => void {
   w.__concordGlobalKey = (id, down) => {
     if (isCapturingKey()) return;
     const v = useVoice.getState();
-    if (id === 'ptt') {
+    if (id === 'whisper') {
+      if (v.status !== 'idle') setWhisperKey(down);
+    } else if (id === 'ptt') {
       if (v.inputMode === 'ptt' && v.status !== 'idle') setPushToTalk(down);
     } else if (down) {
       if (id === 'toggleMute') void toggleMute();

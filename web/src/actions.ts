@@ -679,6 +679,11 @@ export async function openVoiceChannel(serverId: string, channelId: string) {
     toast('Você não tem permissão para entrar neste canal de voz.');
     return;
   }
+  // Minha conta já está nesta chamada por outro aparelho (o PC): não entra de novo. A tela do
+  // canal mostra "Entrar na chamada" e "Usar este aparelho como câmera" (celular como câmera).
+  const s = useApp.getState();
+  const mine = s.details[serverId]?.voice[channelId]?.some((p) => p.userId === s.me?.id);
+  if (mine && useVoice.getState().status === 'idle') return;
   await joinVoice(serverId, channelId);
 }
 

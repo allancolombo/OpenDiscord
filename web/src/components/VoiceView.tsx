@@ -25,17 +25,19 @@ import {
   Eye,
   EyeOff,
   Gamepad2,
+  Music,
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
 import { loadProfile, setVoiceChat } from '../actions';
-import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
+import type { Channel, LiveCam, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
 import { uiZoom, useAppearance } from '../appearance';
 import { DecoratedAvatar } from './ProfileCard';
 import {
   inboundVideoStats,
   setStreamQuality,
+  setLiveCam,
   joinVoice,
   leaveVoice,
   setWatching,
@@ -64,6 +66,10 @@ import { openYoutubeMenu, YoutubeTile } from './Youtube';
 import { ActivityTile } from './Activities';
 import { ACTIVITY_TILE } from '../voice/activity';
 import { MobileMenuButton } from './MobileMenuButton';
+import { InkLayer } from './InkLayer';
+import { openRadioMenu, useRadioOn } from './Radio';
+import { CallPrompts, ControlLayer, PerfBadge, TileExtraBadges } from './CallExtras';
+import { CompanionOffer } from './Companion';
 
 interface TileData {
   id: string;
@@ -73,6 +79,8 @@ interface TileData {
   member?: Member;
   isSelf: boolean;
   stream: MediaStream | null;
+  /** quadro da live: a câmera de quem transmite (webcam junto da tela) */
+  camStream?: MediaStream | null;
 }
 
 function pickRemoteStreams(remote: RemoteView | undefined, _p: VoiceParticipant) {
@@ -159,6 +167,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
               Entrar na chamada
             </button>
             {!canConnect && <p className="dim small">Seu cargo não permite entrar em canais de voz neste servidor.</p>}
+            <CompanionOffer participants={participants} />
           </div>
         </div>
       </section>
@@ -168,9 +177,14 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
   const tiles: TileData[] = [];
   for (const p of participants) {
     const isSelf = p.socketId === v.selfId;
-    const streams = isSelf ? { user: v.localCam, screen: v.localScreen } : pickRemoteStreams(v.remotes[p.socketId], p);
+    // A minha câmera pode vir do celular (celular como câmera): chega como faixa remota com o meu id.
+    const streams = isSelf
+      ? { user: v.localCam ?? v.remotes[p.socketId]?.user ?? null, screen: v.localScreen }
+      : pickRemoteStreams(v.remotes[p.socketId], p);
     const member = members.get(p.userId);
-    if (p.screen) tiles.push({ id: `${p.socketId}:screen`, kind: 'screen', participant: p, member, isSelf, stream: streams.screen });
+    if (p.screen) {
+      tiles.push({ id: `${p.socketId}:screen`, kind: 'screen', participant: p, member, isSelf, stream: streams.screen, camStream: streams.user });
+    }
     tiles.push({ id: `${p.socketId}:user`, kind: 'user', participant: p, member, isSelf, stream: streams.user });
   }
   // Assistir juntos: o vídeo do canal vira um quadro (de quem passou).
@@ -253,6 +267,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
           </div>
         )}
       </div>
+      <CallPrompts participants={participants} members={members} />
       <CallControls />
     </section>
   );
@@ -308,7 +323,7 @@ function Tile({
   const closedLive = kind === 'screen' && !watching;
   const videoTrack = stream?.getVideoTracks()[0];
   const hasAudio = !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
-  const wantsVideo = kind === 'screen' ? p.screen : p.camera;
+  const wantsVideo = kind === 'screen' ? p.screen : p.camera || !!p.phoneCam;
   const showVideo = wantsVideo && !closedLive && !!videoTrack && videoTrack.readyState === 'live';
   const name = member?.displayName ?? 'Usuário';
   /** Cartão de perfil (com o volume) aberto pelo nome do quadro. */
@@ -364,6 +379,16 @@ function Tile({
           <DecoratedAvatar user={member} size={focused ? 112 : 76} speaking={speaking} decoration={decoration} />
         </div>
       )}
+
+      {kind === 'screen' && showVideo && <LiveCamPip p={p} stream={tile.camStream ?? null} isSelf={isSelf} />}
+
+      {kind === 'screen' && showVideo && !isSelf && <ControlLayer streamer={p.socketId} />}
+
+      {kind === 'screen' && showVideo && <InkLayer streamer={p.socketId} isSelf={isSelf} />}
+
+      <TileExtraBadges p={p} kind={kind} isSelf={isSelf} watching={watching && showVideo} />
+
+      {kind === 'user' && <PerfBadge socketId={p.socketId} isSelf={isSelf} />}
 
       {effect && (
         <span key={effect.key} className="tile-effect" aria-hidden>
@@ -454,6 +479,22 @@ function Tile({
       {popAnchor && (
         <VoiceUserPopover anchor={popAnchor} participant={p} serverId={p.serverId} onClose={closePop} />
       )}
+    </div>
+  );
+}
+
+/**
+ * Webcam junto da tela: a câmera de quem transmite num canto da live, no canto e tamanho que ele
+ * escolheu. Não é misturada na imagem da tela: cada um recebe a câmera (que já chega sempre) e o app
+ * desenha por cima, sem custo extra para quem transmite.
+ */
+function LiveCamPip({ p, stream, isSelf }: { p: VoiceParticipant; stream: MediaStream | null; isSelf: boolean }) {
+  const cam = p.liveCam;
+  const track = stream?.getVideoTracks()[0];
+  if (!cam || !(p.camera || p.phoneCam) || !track || track.readyState !== 'live') return null;
+  return (
+    <div className={cls('live-cam', `at-${cam.corner}`, `size-${cam.size}`)} aria-hidden>
+      <VideoView stream={stream!} mirror={isSelf && !p.phoneCam} fit="cover" />
     </div>
   );
 }
@@ -625,10 +666,73 @@ function SelfStreamInfo() {
                 <small>{p.detail}</small>
               </button>
             ))}
+            <LiveCamOptions />
           </div>,
           document.getElementById('root') ?? document.body,
         )}
     </span>
+  );
+}
+
+const CORNERS: { id: LiveCam['corner']; label: string }[] = [
+  { id: 'tl', label: '↖' },
+  { id: 'tr', label: '↗' },
+  { id: 'bl', label: '↙' },
+  { id: 'br', label: '↘' },
+];
+const SIZES: { id: LiveCam['size']; label: string }[] = [
+  { id: 's', label: 'P' },
+  { id: 'm', label: 'M' },
+  { id: 'l', label: 'G' },
+];
+
+/** No menu da minha live: mostrar a webcam num canto da transmissão (canto e tamanho). */
+function LiveCamOptions() {
+  const liveCam = useVoice((s) => s.liveCam);
+  const camOn = useVoice((s) => s.camera || s.phoneCam);
+  const cur = liveCam ?? { corner: 'br' as const, size: 'm' as const };
+  return (
+    <div className="live-cam-options" role="group" aria-label="Câmera na live">
+      <label className="live-cam-toggle">
+        <input type="checkbox" checked={!!liveCam} onChange={(e) => setLiveCam(e.target.checked ? cur : null)} />
+        <span>
+          <strong>Câmera na live</strong>
+          <small>{camOn ? 'Sua câmera aparece num canto da transmissão.' : 'Ligue a câmera para aparecer na transmissão.'}</small>
+        </span>
+      </label>
+      {liveCam && (
+        <div className="live-cam-pickers">
+          <span className="live-cam-group" aria-label="Canto">
+            {CORNERS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={cls(cur.corner === c.id && 'active')}
+                aria-pressed={cur.corner === c.id}
+                onClick={() => setLiveCam({ ...cur, corner: c.id })}
+                title="Canto da câmera"
+              >
+                {c.label}
+              </button>
+            ))}
+          </span>
+          <span className="live-cam-group" aria-label="Tamanho">
+            {SIZES.map((z) => (
+              <button
+                key={z.id}
+                type="button"
+                className={cls(cur.size === z.id && 'active')}
+                aria-pressed={cur.size === z.id}
+                onClick={() => setLiveCam({ ...cur, size: z.id })}
+                title="Tamanho da câmera"
+              >
+                {z.label}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -646,6 +750,7 @@ function CallControls() {
       activity: !!s.activity,
     })),
   );
+  const radioOn = useRadioOn();
   const videoAllowed = can(useAccess(v.serverId, v.channelId), Perm.VIDEO);
   const ready = v.status === 'connected' && videoAllowed;
   const micOff = v.muted || v.deafened;
@@ -709,6 +814,16 @@ function CallControls() {
           aria-haspopup="dialog"
         >
           <Gamepad2 size={22} />
+        </button>
+        <button
+          className={cls('call-btn', radioOn && 'on-soft')}
+          onClick={(e) => openRadioMenu(e.currentTarget)}
+          disabled={v.status !== 'connected'}
+          title={radioOn ? 'Rádio da chamada: ver a fila' : 'Rádio da chamada: ouvir músicas juntos'}
+          aria-label="Rádio da chamada"
+          aria-haspopup="menu"
+        >
+          <Music size={22} />
         </button>
         <button
           className="call-btn"
