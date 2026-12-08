@@ -6,6 +6,10 @@ Chat em tempo real no estilo Discord: servidores, canais de texto, canais de voz
 - **Front:** React 19 + Vite, Zustand
 - **Voz, câmera e tela:** WebRTC por um **LiveKit** (SFU) self-hosted: cada um envia uma vez, o LiveKit repassa (tela em simulcast)
 
+## Regras do projeto
+
+As decisões e regras que todo mundo segue (pessoas e agentes) ficam em [`docs/adr/`](docs/adr/README.md). A principal hoje: toda funcionalidade nova e toda correção de bug entram na janela de novidades (`web/src/changelog.ts`).
+
 ## Rodando
 
 Precisa de um PostgreSQL. O jeito mais simples é subir o do Docker Compose:
