@@ -27,6 +27,7 @@ import { ScreenReaderAnnouncer } from './components/AppearanceModal';
 import { DesktopAppBar, DesktopAppCard, syncDesktopGame, syncOverlayCall } from './components/DesktopApp';
 import { syncAndroidCall } from './androidApp';
 import { IdeasCoach } from './components/Ideas';
+import { useWhatsNewOnce } from './components/WhatsNew';
 import { TitleBar } from './components/TitleBar';
 import { syncGlobalKeys } from './voice/globalKeys';
 import { ActivityFrame } from './components/Activities';
@@ -86,6 +87,8 @@ function Shell() {
   useEffect(() => syncGlobalKeys(), []);
   useEffect(() => syncDesktopGame(), []);
   useEffect(() => syncAndroidCall(), []);
+  // Novidades da versão: uma vez quando chega uma versão nova.
+  useWhatsNewOnce();
   const activeServerId = useApp((s) => s.activeServerId);
   const details = useApp((s) => (activeServerId ? s.details[activeServerId] : undefined));
   const channelId = useApp((s) => (activeServerId ? s.activeChannelByServer[activeServerId] : undefined));

@@ -13460,3 +13460,76 @@ a.btn { text-decoration: none; }
 .tile-perf.bad {
   color: var(--yellow);
 }
+
+/* Novidades da versão */
+button.rail-version {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.whats-new {
+  width: min(560px, calc(100vw - 24px));
+}
+.whats-new-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 14px;
+}
+.whats-new-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.whats-new-head strong {
+  font-size: 16px;
+}
+.whats-new-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.whats-new-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(56vh, 520px);
+  overflow-y: auto;
+}
+.whats-new-list li {
+  display: flex;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--bg-hover);
+}
+.whats-new-list li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+.whats-new-list li strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.whats-new-emoji {
+  font-size: 20px;
+  line-height: 1.3;
+  flex: none;
+}
+.whats-new-actions {
+  margin-top: 14px;
+}
