@@ -68,7 +68,7 @@ import { ACTIVITY_TILE } from '../voice/activity';
 import { MobileMenuButton } from './MobileMenuButton';
 import { InkLayer } from './InkLayer';
 import { openRadioMenu, useRadioOn } from './Radio';
-import { CallPrompts, ControlLayer, TileExtraBadges } from './CallExtras';
+import { CallPrompts, ControlLayer, PerfBadge, TileExtraBadges } from './CallExtras';
 import { CompanionOffer } from './Companion';
 
 interface TileData {
@@ -387,6 +387,8 @@ function Tile({
       {kind === 'screen' && showVideo && <InkLayer streamer={p.socketId} isSelf={isSelf} />}
 
       <TileExtraBadges p={p} kind={kind} isSelf={isSelf} watching={watching && showVideo} />
+
+      {kind === 'user' && <PerfBadge socketId={p.socketId} isSelf={isSelf} />}
 
       {effect && (
         <span key={effect.key} className="tile-effect" aria-hidden>

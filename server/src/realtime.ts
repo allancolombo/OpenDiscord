@@ -2060,6 +2060,7 @@ const controlGrants = new Map<string, string>();
 const controlAsks = new Map<string, number>();
 const CONTROL_ASK_COOLDOWN_MS = 15_000;
 const controlInputLimiter = makeLimiter(400, 2000);
+const perfLimiter = makeLimiter(4, 4000);
 
 // --- Celular como câmera -------------------------------------------------------------
 /** socket do celular -> socket do PC na chamada */
@@ -2245,6 +2246,16 @@ function attachVoiceExtras(socket: Socket, userId: string) {
       pts,
       end: field(payload, 'end') === true,
     });
+  });
+
+  // --- FPS e ping de quem está jogando (app desktop, a cada ~2 s) --------------------
+  socket.on('voice:perf', (payload: unknown) => {
+    const me = voice.get(socket.id);
+    if (!me || !perfLimiter.ok(socket.id)) return;
+    const num = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v) : null);
+    const fps = num(field(payload, 'fps'), 1000);
+    const ping = num(field(payload, 'ping'), 5000);
+    socket.to(voiceRoom(me.channelId)).emit('voice:perf', { socketId: socket.id, fps, ping });
   });
 
   // --- Pedir controle da tela ------------------------------------------------------

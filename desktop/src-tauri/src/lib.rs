@@ -15,6 +15,8 @@ mod overlay;
 #[cfg(windows)]
 mod stream_extras;
 #[cfg(windows)]
+mod perf;
+#[cfg(windows)]
 mod titlebar;
 #[cfg(windows)]
 mod valorant;
@@ -241,6 +243,14 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // FPS e ping: o próprio app aberto como administrador uma vez, só para dar a permissão (perf.rs).
+    #[cfg(windows)]
+    {
+        let args: Vec<String> = std::env::args().collect();
+        if let Some(i) = args.iter().position(|a| a == "--concord-perf-grant") {
+            std::process::exit(perf::grant_main(args.get(i + 1).map(String::as_str).unwrap_or("")));
+        }
+    }
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     #[cfg(desktop)]
     let builder = builder
@@ -260,7 +270,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release, perf::perf_sample, perf::perf_grant]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -297,6 +307,8 @@ pub fn run() {
                     .permission("allow-ink-clear")
                     .permission("allow-remote-input")
                     .permission("allow-remote-release")
+                    .permission("allow-perf-sample")
+                    .permission("allow-perf-grant")
                     .permission("allow-lol-match")
                     .permission("allow-capture-sources")
                     .permission("allow-capture-start")
@@ -343,6 +355,9 @@ pub fn run() {
             if let Err(err) = stream_extras::start(handle, BROWSER_ARGS) {
                 eprintln!("rabiscos na live desativados: {err}");
             }
+            // FPS e ping: para a sessão de medição quando ninguém mais pergunta.
+            #[cfg(windows)]
+            perf::start_watchdog();
             // Silenciar, ensurdecer e apertar para falar com o jogo (ou outro programa) em foco.
             #[cfg(windows)]
             hotkeys::start(handle);

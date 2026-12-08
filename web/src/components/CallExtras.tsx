@@ -13,6 +13,7 @@ import { answerControl, askControl, sendControl, stopControl, useControl } from 
 import { clearWhisperTargets, keyLabel, loadWhisperKey, toggleWhisperLock, toggleWhisperTarget } from '../voice/whisper';
 import { useInk } from '../voice/ink';
 import { videoContentRect } from './InkLayer';
+import { grantPerf, perfLabel, setSharePerf, usePerf } from '../voice/perf';
 
 const nameOf = (members: Map<string, Member>, participants: VoiceParticipant[], socketId: string) => {
   const p = participants.find((x) => x.socketId === socketId);
@@ -25,9 +26,11 @@ export function CallPrompts({ participants, members }: { participants: VoicePart
   const w = useVoice(
     useShallow((s) => ({ targets: s.whisperTargets, active: s.whisperActive, locked: s.whisperLocked, from: Object.keys(s.whisperFrom) })),
   );
+  const askPerf = usePerf((s) => s.state === 'permission' && s.pref !== 'off');
+  const granting = usePerf((s) => s.granting);
   const name = (id: string) => nameOf(members, participants, id);
   const userOf = (userId: string) => members.get(userId)?.displayName ?? 'Alguém';
-  if (!c.asks.length && !c.controlledBy && !c.controlling && !w.targets.length && !w.from.length) return null;
+  if (!c.asks.length && !c.controlledBy && !c.controlling && !w.targets.length && !w.from.length && !askPerf) return null;
   return (
     <div className="call-prompts">
       {c.asks.map((ask) => (
@@ -94,6 +97,22 @@ export function CallPrompts({ participants, members }: { participants: VoicePart
           </button>
           <button type="button" className="btn ghost sm" onClick={clearWhisperTargets} title="Parar de sussurrar">
             Encerrar
+          </button>
+        </div>
+      )}
+      {askPerf && (
+        <div className="call-prompt info" role="status">
+          <span className="whisper-emoji" aria-hidden>
+            📊
+          </span>
+          <span>
+            Mostrar o seu <strong>FPS e ping</strong> para a chamada enquanto joga? O Windows pede uma permissão de administrador, só desta vez.
+          </span>
+          <button type="button" className="btn primary sm" disabled={granting} onClick={() => void grantPerf()}>
+            Permitir
+          </button>
+          <button type="button" className="btn ghost sm" disabled={granting} onClick={() => setSharePerf(false)}>
+            Agora não
           </button>
         </div>
       )}
@@ -222,5 +241,19 @@ export function ControlLayer({ streamer }: { streamer: string }) {
       }}
       onBlur={releaseKeys}
     />
+  );
+}
+
+/** FPS e ping de quem está jogando, no quadro da pessoa. */
+export function PerfBadge({ socketId, isSelf }: { socketId: string; isSelf: boolean }) {
+  const p = usePerf((s) => (isSelf ? s.mine : (s.bySocket[socketId] ?? null)));
+  if (!p) return null;
+  const label = perfLabel(p);
+  if (!label) return null;
+  const bad = (p.fps !== null && p.fps < 30) || (p.ping !== null && p.ping > 120);
+  return (
+    <span className={cls('tile-perf', bad && 'bad')} title="FPS e ping no jogo">
+      {label}
+    </span>
   );
 }

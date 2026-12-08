@@ -57,6 +57,7 @@ import { attachInkSocket } from './ink';
 import { attachControlSocket } from './control';
 import { attachWhisperSocket, whisperCleanup } from './whisper';
 import { attachCompanionSocket } from './companion';
+import { attachPerfSocket } from './perf';
 import { LIVE_CAM_KEY } from './store';
 import { writeLocal } from '../util';
 import type { LiveCam } from '../types';
@@ -1695,6 +1696,7 @@ export function attachVoiceSocket(socket: Socket) {
   attachControlSocket(socket);
   attachWhisperSocket(socket);
   attachCompanionSocket(socket);
+  attachPerfSocket(socket);
   // Celular como câmera: um celular meu começou (ou parou) de mandar a câmera para esta chamada.
   socket.on('voice:companion-on', ({ on }: { on: boolean }) => {
     if (state().status === 'idle') return;

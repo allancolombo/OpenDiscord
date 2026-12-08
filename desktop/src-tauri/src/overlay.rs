@@ -192,6 +192,11 @@ pub struct Game {
 
 static GAME: Mutex<Option<Game>> = Mutex::new(None);
 
+/// Processo do jogo aberto agora (para medir o FPS, perf.rs).
+pub(crate) fn current_game_pid() -> Option<u32> {
+    GAME.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|g| g.pid)
+}
+
 /// A página pergunta ao carregar (depois o app avisa a cada troca em `window.__concordGame`).
 #[tauri::command]
 pub fn current_game() -> Option<Game> {
