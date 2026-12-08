@@ -12809,3 +12809,8 @@ a.btn { text-decoration: none; }
 .idea-who .pe-chip { display: inline-flex; align-items: center; gap: 4px; }
 .idea-anon-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--bg-active); color: var(--text-2); }
 .idea-you { color: var(--text-3); }
+
+/* Sensor de pinto mole: coroa em cima da foto no quadro da chamada */
+.tile-avatar > .tile-crown{grid-area:1/1;--av:clamp(44px, 50cqmin, 136px);font-size:calc(var(--av) * .42);line-height:1;z-index:2;pointer-events:none;transform:translateY(calc(var(--av) * -.62)) rotate(-8deg);filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));animation:tile-crown-in .5s cubic-bezier(.3,1.6,.5,1)}
+.tile-avatar > .avatar{grid-area:1/1}
+@keyframes tile-crown-in{from{transform:translateY(calc(var(--av) * -1)) scale(.3);opacity:0}}

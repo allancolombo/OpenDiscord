@@ -53,6 +53,7 @@ import { VoiceStateIcon } from './ChannelSidebar';
 import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { VoiceUserPopover } from './VoiceUserPopover';
+import { useSoft } from '../softSensor';
 import { StreamViewers } from './StreamViewers';
 import { useActivity, useNow, valorantResult, type LolInfo, type ValorantInfo } from './GameActivity';
 import { contextMenuProps } from './ContextMenu';
@@ -281,6 +282,8 @@ function Tile({
   const effect = useVoice((s) => (kind === 'user' ? s.effects[p.socketId] : undefined));
   /** Jogo que a pessoa está jogando (app desktop): a imagem dele no canto do quadro. */
   const game = useActivity(kind === 'user' ? p.userId : undefined);
+  /** Sensor de pinto mole ligado pelo superadmin: coroa em cima da foto. */
+  const soft = useSoft((s) => !!s.users[p.userId]);
   const closedLive = kind === 'screen' && !watching;
   const videoTrack = stream?.getVideoTracks()[0];
   const hasAudio = !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
@@ -332,6 +335,11 @@ function Tile({
         </div>
       ) : (
         <div className="tile-avatar" style={{ '--tile-color': member?.avatarColor ?? '#4b5263' } as CSSProperties}>
+          {soft && (
+            <span className="tile-crown" title="Sensor de pinto mole" aria-label="Sensor de pinto mole">
+              👑
+            </span>
+          )}
           <Avatar user={member} size={focused ? 112 : 76} speaking={speaking} />
         </div>
       )}
@@ -393,6 +401,7 @@ function Tile({
             aria-haspopup="dialog"
             aria-expanded={!!popAnchor}
           >
+            {soft && kind === 'user' && '👑 '}
             {kind === 'screen' ? `Tela de ${name}` : name}
           </button>
         )}
