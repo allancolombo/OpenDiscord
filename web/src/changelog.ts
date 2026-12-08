@@ -5,6 +5,9 @@
  * Para anunciar uma versão nova, ponha a entrada NO COMEÇO da lista com um `id` novo (a data,
  * por exemplo). Quem ainda não viu esse `id` vê a janela uma vez, no próximo carregamento.
  * O número da versão do app muda a cada commit, por isso o aviso segue o `id`, não o número.
+ *
+ * Regra do projeto (docs/adr/0001-novidades-na-janela-de-atualizacao.md): toda funcionalidade nova e
+ * toda correção de bug visível para quem usa entra aqui, no mesmo commit da mudança.
  */
 export interface ReleaseItem {
   emoji: string;
