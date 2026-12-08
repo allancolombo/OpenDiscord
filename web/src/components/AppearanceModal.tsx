@@ -213,6 +213,15 @@ function AppearanceTab() {
         </div>
         <p className="ap-note">100% é o tamanho normal.</p>
       </Section>
+
+      <Section title="Chamadas">
+        <SwitchRow
+          checked={a.callDecorations}
+          onChange={(v) => updateAppearance({ callDecorations: v })}
+          label="Mostrar molduras nos quadros"
+          detail="A decoração da foto de cada pessoa aparece em volta dela no quadro da chamada."
+        />
+      </Section>
     </>
   );
 }

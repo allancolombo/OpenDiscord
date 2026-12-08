@@ -28,10 +28,11 @@ import {
 } from 'lucide-react';
 import { can, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
-import { setVoiceChat } from '../actions';
+import { loadProfile, setVoiceChat } from '../actions';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls } from '../util';
-import { uiZoom } from '../appearance';
+import { uiZoom, useAppearance } from '../appearance';
+import { DecoratedAvatar } from './ProfileCard';
 import {
   inboundVideoStats,
   setStreamQuality,
@@ -256,6 +257,24 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
   );
 }
 
+/** Decoração do perfil de quem está no quadro, só com a opção "Mostrar molduras nos quadros" ligada. */
+function useCallDecoration(userId: string | undefined) {
+  const on = useAppearance((s) => s.callDecorations);
+  const [deco, setDeco] = useState<{ userId: string; value: string | null } | null>(null);
+  useEffect(() => {
+    if (!on || !userId) return;
+    let alive = true;
+    loadProfile(userId).then(
+      (pr) => alive && setDeco({ userId, value: pr.style?.decoration ?? null }),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [on, userId]);
+  return on && userId && deco?.userId === userId ? deco.value : null;
+}
+
 function Tile({
   tile,
   participants,
@@ -281,6 +300,8 @@ function Tile({
   const effect = useVoice((s) => (kind === 'user' ? s.effects[p.socketId] : undefined));
   /** Jogo que a pessoa está jogando (app desktop): a imagem dele no canto do quadro. */
   const game = useActivity(kind === 'user' ? p.userId : undefined);
+  /** Moldura da foto no quadro (opção em Aparência). */
+  const decoration = useCallDecoration(kind === 'user' ? p.userId : undefined);
   const closedLive = kind === 'screen' && !watching;
   const videoTrack = stream?.getVideoTracks()[0];
   const hasAudio = !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
@@ -332,7 +353,7 @@ function Tile({
         </div>
       ) : (
         <div className="tile-avatar" style={{ '--tile-color': member?.avatarColor ?? '#4b5263' } as CSSProperties}>
-          <Avatar user={member} size={focused ? 112 : 76} speaking={speaking} />
+          <DecoratedAvatar user={member} size={focused ? 112 : 76} speaking={speaking} decoration={decoration} />
         </div>
       )}
 
