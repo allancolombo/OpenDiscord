@@ -12693,6 +12693,17 @@ a.btn { text-decoration: none; }
 .idea-text { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; color: var(--text); }
 .idea-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
 .idea-done-tag { color: var(--green); font-weight: 600; }
+.idea-form-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.idea-images { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+.idea-images a, .idea-image-pending { position: relative; display: block; width: 96px; height: 72px; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); background: var(--bg); }
+.idea-images img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.idea-images a:hover { border-color: var(--text-3); }
+.idea-images.pending { margin: 6px 0 2px; }
+.idea-image-pending button {
+  position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; cursor: pointer; padding: 0;
+}
+.idea-image-pending button:hover { background: rgba(0, 0, 0, 0.85); }
 .idea-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .idea-pick { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); cursor: pointer; }
 .idea-prompt { margin: 12px 0 14px; }

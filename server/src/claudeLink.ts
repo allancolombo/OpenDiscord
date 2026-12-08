@@ -11,7 +11,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
-import { SERVER_ROOT } from './config.js';
+import { PUBLIC_URL, SERVER_ROOT } from './config.js';
 import { newId, q } from './db.js';
 import { HttpError } from './http.js';
 import { detectImage } from './media.js';
@@ -546,7 +546,7 @@ export async function finishJob(
 }
 
 /** Painel de ideias: o prompt que vai ao Claude para implementar as ideias escolhidas. */
-export function ideasPrompt(ideas: { text: string; handle: string }[]): string {
+export function ideasPrompt(ideas: { text: string; handle: string; images?: string[] }[]): string {
   return [
     'Implemente no OpenDiscord (Concord) as ideias da comunidade abaixo. Você está na raiz do repositório, numa branch nova criada para isto.',
     'Servidor em Node/TypeScript (server/), página em React (web/) e app desktop em Tauri (desktop/). Siga o estilo do projeto: textos da interface em português, comentários curtos.',
@@ -556,7 +556,10 @@ export function ideasPrompt(ideas: { text: string; handle: string }[]): string {
     'Não faça push, não troque de branch e não mexa na master: o painel publica depois que o superadmin aprovar.',
     'No fim, escreva um resumo curto do que mudou em cada ideia.',
     '',
-    ...ideas.map((i, n) => `${n + 1}. ${i.text.replace(/\s+/g, ' ').trim()} (ideia de ${i.handle})`),
+    ...ideas.map((i, n) => {
+      const imgs = i.images?.length ? ` Imagens anexadas pela pessoa: ${i.images.map((id) => `${PUBLIC_URL}/api/media/${id}`).join(' ')}` : '';
+      return `${n + 1}. ${i.text.replace(/\s+/g, ' ').trim()} (ideia de ${i.handle})${imgs}`;
+    }),
   ].join('\n');
 }
 

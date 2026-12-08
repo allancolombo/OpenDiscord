@@ -1353,4 +1353,13 @@ CREATE TABLE notification_prefs (
       ALTER TABLE claude_jobs ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;
     `,
   },
+  {
+    // 75 (e não 74): a 74 (jogos privados na Steam) veio em outro commit da desenv.
+    version: 75,
+    name: 'ideias com imagens',
+    sql: `
+      -- Imagens que a pessoa anexou à ideia (ids da tabela media, servidas em /api/media/<id>).
+      ALTER TABLE ideas ADD COLUMN IF NOT EXISTS image_ids TEXT[] NOT NULL DEFAULT '{}';
+    `,
+  },
 ];
