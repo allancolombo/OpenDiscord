@@ -1353,4 +1353,14 @@ CREATE TABLE notification_prefs (
       ALTER TABLE claude_jobs ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;
     `,
   },
+  {
+    version: 74,
+    name: 'jogos privados na Steam',
+    sql: `
+      -- Jogo marcado como privado na Steam: as conquistas dele não aparecem nem contam platina.
+      ALTER TABLE steam_games ADD COLUMN IF NOT EXISTS private_game BOOLEAN NOT NULL DEFAULT FALSE;
+      -- Força uma nova busca de tudo: a sincronização antiga pulava jogos (ver steam.ts).
+      UPDATE steam_games SET fetched_at = NULL;
+    `,
+  },
 ];

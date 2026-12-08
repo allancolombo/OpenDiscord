@@ -380,6 +380,8 @@ export interface SteamSummary extends SteamAccountInfo {
   games: number;
   achievements: number;
   platinums: number;
+  /** jogos marcados como privados na Steam (ficam fora da conta); só vem para a própria pessoa */
+  privateGames?: number;
   /** as 7 platinas mais recentes */
   recentPlatinums: SteamGame[];
   nearPlatinum: SteamGame[];
