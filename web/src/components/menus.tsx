@@ -2,7 +2,7 @@
  * I2: o que cada menu de contexto oferece (pessoa, canal, servidor).
  * Cada função roda na hora de abrir, então lê permissões e estado atuais.
  */
-import { AtSign, Bell, BellOff, CheckCheck, Copy, LogOut, MessageSquare, Pencil, Phone, Settings, Trash, UserPlus } from 'lucide-react';
+import { AtSign, Crown, Bell, BellOff, CheckCheck, Copy, LogOut, MessageSquare, Pencil, Phone, Settings, Trash, UserPlus } from 'lucide-react';
 import {
   acceptFriend,
   banMember,
@@ -27,6 +27,7 @@ import {
 } from '../actions';
 import { askForLive, setWatching, toggleDeafen, toggleMute } from '../voice/engine';
 import { useVoice } from '../voice/store';
+import { toggleSoft, useSoft } from '../softSensor';
 import { setUserAudio, useStreamAudio, userAudioOf, useUserAudio } from '../voice/userAudio';
 import { UserVolumeControls } from './UserVolume';
 import { isMutedPref, prefOf, saveNotifPref, useNotifPrefs } from '../notifPrefs';
@@ -156,6 +157,12 @@ export function memberMenu(user: MenuUser, serverId: string | null, p?: VoicePar
     !isMe && !blocked && !user.bot && { label: 'Ligar', onClick: () => void startDm(user.id).then((dm) => startDmCall(dm.id)).catch(fail) },
     'sep',
     ...voiceItems,
+    !!voice && s.isAdmin && {
+      label: 'Sensor de pinto mole',
+      icon: <Crown size={15} />,
+      useChecked: () => useSoft((x) => !!x.users[user.id]),
+      onClick: () => toggleSoft(user.id),
+    },
     isMe && { label: 'Silenciar', useChecked: () => useVoice((x) => x.muted || x.deafened), onClick: () => void toggleMute() },
     isMe && { label: 'Desativar áudio', useChecked: () => useVoice((x) => x.deafened), onClick: toggleDeafen },
     isMe && canNick && { label: 'Editar perfil por servidor', onClick: () => openModal({ type: 'nickname', serverId: serverId!, userId: user.id }) },

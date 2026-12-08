@@ -1002,6 +1002,9 @@ export function applyVoiceModeration(serverId: string, userId: string, state: { 
   broadcastVoice(serverId);
 }
 
+/** Quem está com o sensor de pinto mole ligado (só em memória; zera quando o servidor reinicia). */
+const softUsers = new Set<string>();
+
 /** O superadmin trocou o modo de voz: todo mundo sai das chamadas e entra de novo no modo novo. */
 export function resetVoiceCalls() {
   for (const id of [...voice.keys()]) leaveVoice(id, 'O modo de voz do Concord mudou. Entre de novo no canal.');
@@ -1374,6 +1377,16 @@ async function handleConnection(socket: Socket) {
   );
 
   socket.on('voice:leave', () => leaveVoice(socket.id));
+  // Sensor de pinto mole (brincadeira, só o superadmin liga/desliga): coroa no quadro + alarme para todos.
+  socket.on('voice:soft', (payload: unknown) => {
+    if (!isSuperadmin(userId)) return;
+    const target = field(payload, 'userId');
+    if (typeof target !== 'string' || target.length > 64) return;
+    const on = !softUsers.has(target);
+    if (on) softUsers.add(target);
+    else softUsers.delete(target);
+    io?.emit('voice:soft', { userId: target, on });
+  });
 
   // --- Assistir juntos (YouTube) ----------------------------------------------
   // Passar um vídeo: quem pode transmitir no canal (permissão de vídeo). Um por canal.
@@ -1741,6 +1754,7 @@ async function handleConnection(socket: Socket) {
   for (const id of serverIds) void socket.join(serverRoom(id));
   if (cameOnline || !lastPresence.has(userId)) await refreshPresence(userId);
   socket.emit('activity:all', await activitiesFor(userId));
+  socket.emit('voice:soft:all', [...softUsers]);
   for (const hook of connectHooks) hook(userId);
 }
 

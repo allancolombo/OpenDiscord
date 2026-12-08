@@ -1,3 +1,4 @@
+import { bindSoft } from './softSensor';
 import type { Socket } from 'socket.io-client';
 import { dropSelected } from './selection';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
@@ -422,6 +423,7 @@ function wireSocket(socket: Socket) {
   // Jogando agora (app desktop + jogo aprovado pelo admin).
   type ActivityMsg = { userId: string; game: string | null; icon?: string | null; color?: string | null; since?: number | null; pausedAt?: number | null; detail?: string | null; valorant?: import('./components/GameActivity').ValorantInfo | null; lol?: import('./components/GameActivity').LolInfo | null };
   const toActivity = (a: ActivityMsg) => ({ name: a.game!, icon: a.icon ?? null, color: a.color ?? null, since: a.since ?? Date.now(), pausedAt: a.pausedAt ?? null, detail: a.detail ?? null, valorant: a.valorant ?? null, lol: a.lol ?? null });
+  bindSoft(socket);
   socket.on('activity:all', (list: ActivityMsg[]) =>
     useApp.setState({ activities: Object.fromEntries(list.map((a) => [a.userId, toActivity(a)])) }),
   );
