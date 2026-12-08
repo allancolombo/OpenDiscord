@@ -3,9 +3,9 @@
  * com check). Na administração (Configurações > Admin > Ideias): marcar como feita, apagar e
  * copiar um prompt pronto com as ideias em aberto.
  */
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Check, CheckCircle2, Circle, Copy, GitBranch, Lightbulb, Rocket, Sparkles, Star, Trash2, VenetianMask, X } from 'lucide-react';
+import { Bot, Check, CheckCircle2, Circle, Copy, GitBranch, ImagePlus, Lightbulb, Rocket, Sparkles, Star, Trash2, VenetianMask, X } from 'lucide-react';
 import { api } from '../api';
 import { openModal, toast, useApp } from '../state';
 import type { User } from '../types';
@@ -21,11 +21,21 @@ export type Idea = {
   mine: boolean;
   /** anônima: author vem null e aparece @anônimo para todos */
   anonymous: boolean;
+  /** ids de mídia das imagens anexadas (servidas em /api/media/<id>) */
+  images?: string[];
   author: Pick<User, 'id' | 'username' | 'displayName' | 'avatarColor' | 'avatarUrl'> | null;
 };
 
 /** "@alan" ou "@anônimo". */
 const handle = (i: Idea) => (i.author ? `@${i.author.username}` : '@anônimo');
+
+const imageUrl = (id: string) => `/api/media/${id}`;
+
+/** Imagens anexadas a uma ideia: mesmos limites do servidor. */
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+type PendingImage = { file: File; url: string };
 
 const date = (ms: number) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 
@@ -47,6 +57,15 @@ function IdeaRow({ idea, actions }: { idea: Idea; actions?: React.ReactNode }) {
       </span>
       <div className="idea-body">
         <p className="idea-text">{idea.text}</p>
+        {!!idea.images?.length && (
+          <div className="idea-images">
+            {idea.images.map((id) => (
+              <a key={id} href={imageUrl(id)} target="_blank" rel="noreferrer" title="Abrir a imagem">
+                <img src={imageUrl(id)} alt="Imagem da ideia" loading="lazy" />
+              </a>
+            ))}
+          </div>
+        )}
         <span className="idea-meta">
           {idea.author ? (
             <Avatar user={idea.author} size={16} />
@@ -73,8 +92,42 @@ export function IdeasModal() {
   const [anonymous, setAnonymous] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const open = ideas?.filter((i) => i.doneAt === null) ?? [];
   const done = ideas?.filter((i) => i.doneAt !== null) ?? [];
+
+  // Libera as prévias quando o mural fecha.
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+  useEffect(() => () => imagesRef.current.forEach((i) => URL.revokeObjectURL(i.url)), []);
+
+  /** Anexa imagens (botão, colar ou arrastar), conferindo tipo, tamanho e quantidade. */
+  const addImages = (files: File[]) => {
+    const list = files.filter((f) => f.type.startsWith('image/'));
+    if (!list.length) return;
+    const room = MAX_IMAGES - images.length;
+    if (room <= 0) return setError(`No máximo ${MAX_IMAGES} imagens por ideia.`);
+    const added: PendingImage[] = [];
+    for (const file of list.slice(0, room)) {
+      if (!IMAGE_TYPES.includes(file.type)) {
+        setError('Formato não suportado. Use PNG, JPG, WEBP ou GIF.');
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        setError('Imagem grande demais (máximo de 2 MB).');
+        continue;
+      }
+      added.push({ file, url: URL.createObjectURL(file) });
+    }
+    if (list.length > room) setError(`No máximo ${MAX_IMAGES} imagens por ideia.`);
+    if (added.length) setImages((cur) => [...cur, ...added]);
+  };
+  const removeImage = (img: PendingImage) => {
+    URL.revokeObjectURL(img.url);
+    setImages((cur) => cur.filter((i) => i !== img));
+    setError(null);
+  };
 
   const send = async () => {
     const t = text.trim();
@@ -82,8 +135,13 @@ export function IdeasModal() {
     setBusy(true);
     setError(null);
     try {
-      setIdeas(await api<Idea[]>('/ideas', { method: 'POST', body: { text: t, anonymous } }));
+      // Cada imagem sobe antes; a ideia leva só os ids.
+      const ids: string[] = [];
+      for (const img of images) ids.push((await api<{ id: string }>('/ideas/images', { method: 'POST', file: img.file })).id);
+      setIdeas(await api<Idea[]>('/ideas', { method: 'POST', body: { text: t, anonymous, images: ids } }));
       setText('');
+      images.forEach((i) => URL.revokeObjectURL(i.url));
+      setImages([]);
       toast(anonymous ? 'Ideia enviada como @anônimo. Obrigado!' : 'Ideia enviada. Obrigado!');
     } catch (err) {
       setError(errorMessage(err));
@@ -108,17 +166,54 @@ export function IdeasModal() {
           e.preventDefault();
           void send();
         }}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.files.length) return;
+          e.preventDefault();
+          addImages([...e.dataTransfer.files]);
+        }}
       >
         <textarea
           value={text}
           maxLength={1000}
           rows={3}
-          placeholder="Ex.: mostrar o placar do Fortnite na chamada"
+          placeholder="Ex.: mostrar o placar do Fortnite na chamada (dá para colar um print aqui)"
           onChange={(e) => {
             setText(e.target.value);
             setError(null);
           }}
+          onPaste={(e) => {
+            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+            if (!files.length) return;
+            e.preventDefault();
+            addImages(files);
+          }}
           aria-label="Sua ideia"
+        />
+        {images.length > 0 && (
+          <div className="idea-images pending">
+            {images.map((img) => (
+              <span key={img.url} className="idea-image-pending">
+                <img src={img.url} alt={img.file.name || 'Imagem anexada'} />
+                <button type="button" onClick={() => removeImage(img)} title="Tirar a imagem" aria-label="Tirar a imagem">
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          accept={IMAGE_TYPES.join(',')}
+          multiple
+          hidden
+          onChange={(e) => {
+            addImages([...(e.target.files ?? [])]);
+            e.target.value = '';
+          }}
         />
         <div className="idea-form-row">
           <div className="idea-who" role="radiogroup" aria-label="Como a ideia aparece">
@@ -135,9 +230,20 @@ export function IdeasModal() {
           <span className={cls('field-note', error && 'error')}>
             {error ?? (anonymous ? 'Ninguém vai saber que foi você, nem a administração.' : `${text.length}/1000`)}
           </span>
-          <button type="submit" className="btn primary sm" disabled={busy}>
-            <Lightbulb size={14} /> Mandar ideia
-          </button>
+          <span className="idea-form-actions">
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy || images.length >= MAX_IMAGES}
+              onClick={() => fileInput.current?.click()}
+              title={`Anexar imagem (até ${MAX_IMAGES}, 2 MB cada). Também dá para colar ou arrastar.`}
+            >
+              <ImagePlus size={14} /> Imagem
+            </button>
+            <button type="submit" className="btn primary sm" disabled={busy}>
+              <Lightbulb size={14} /> {busy ? 'Enviando…' : 'Mandar ideia'}
+            </button>
+          </span>
         </div>
       </form>
       {ideas === null ? (
@@ -180,7 +286,12 @@ export function IdeasModal() {
 
 /** Prompt pronto para pedir ao Claude (ou a quem for implementar) as ideias escolhidas. */
 function buildPrompt(list: Idea[]) {
-  const items = list.map((i, n) => `${n + 1}. ${i.text.replace(/\s+/g, ' ').trim()} (ideia de ${handle(i)})`).join('\n');
+  const items = list
+    .map((i, n) => {
+      const imgs = i.images?.length ? ` Imagens: ${i.images.map((id) => `${location.origin}${imageUrl(id)}`).join(' ')}` : '';
+      return `${n + 1}. ${i.text.replace(/\s+/g, ' ').trim()} (ideia de ${handle(i)})${imgs}`;
+    })
+    .join('\n');
   return [
     'Você está trabalhando no Concord (OpenDiscord): servidor em Node/TypeScript (server/), página em React (web/) e app desktop em Tauri (desktop/).',
     'A comunidade sugeriu as melhorias abaixo. Para cada uma: diga se faz sentido, como ficaria na tela, o que muda no código e implemente, mantendo o estilo do projeto (textos em português).',
