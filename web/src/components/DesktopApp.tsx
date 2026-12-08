@@ -169,6 +169,14 @@ export const desktopOverlay = {
   set: (settings: OverlaySettings) => desktopInvoke<OverlaySettings>('set_overlay_settings', { settings }),
 };
 
+/** Iniciar com o Windows: liga/desliga e se abre só na bandeja (sem a janela). */
+export type AutostartSettings = { enabled: boolean; minimized: boolean };
+
+export const desktopAutostart = {
+  get: () => desktopInvoke<AutostartSettings>('autostart_settings'),
+  set: (settings: AutostartSettings) => desktopInvoke<AutostartSettings>('set_autostart', { settings }),
+};
+
 // ---------------------------------------------------------------------------
 // Chamada no ícone flutuante: quem está na chamada e quem fala (estilo Discord)
 // ---------------------------------------------------------------------------

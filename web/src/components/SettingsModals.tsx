@@ -15,7 +15,15 @@ import { useVoice } from '../voice/store';
 import { PITCH_MAX, PITCH_MIN, pitchLabel, VOICE_EFFECTS } from '../voice/voiceFx';
 import { useCanUseVoiceFx } from '../voice/fxAccess';
 import { loadTurbo } from '../turbo';
-import { desktopOverlay, isDesktopApp, OVERLAY_POSITIONS, OVERLAY_SIZES, type OverlaySettings } from './DesktopApp';
+import {
+  desktopAutostart,
+  desktopOverlay,
+  isDesktopApp,
+  OVERLAY_POSITIONS,
+  OVERLAY_SIZES,
+  type AutostartSettings,
+  type OverlaySettings,
+} from './DesktopApp';
 import { Logo } from './Logo';
 import { ShortcutsTable } from './QuickSwitcher';
 import { AdminGamesPanel } from './AdminGames';
@@ -105,6 +113,7 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
           {tab === 'connections' && <SteamConnections />}
           {tab === 'desktop' && (
             <>
+              <AutostartPanel />
               <OverlaySettingsPanel />
               <GamePicker />
             </>
@@ -149,6 +158,65 @@ function ShortcutSettings() {
           'Apertar para falar: escolha o modo e a tecla na aba Voz.'
         )}
       </p>
+    </div>
+  );
+}
+
+/** Iniciar com o Windows (app desktop): gravado no próprio Windows, não na conta. */
+function AutostartPanel() {
+  const [settings, setSettings] = useState<AutostartSettings | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    desktopAutostart.get().then(setSettings, () => setFailed(true));
+  }, []);
+
+  const change = (next: Partial<AutostartSettings>) => {
+    if (!settings) return;
+    const wanted = { ...settings, ...next };
+    setSettings(wanted);
+    desktopAutostart.set(wanted).then(setSettings, (err) => {
+      setSettings(settings);
+      toast(errorMessage(err));
+    });
+  };
+
+  if (failed) {
+    return (
+      <div className="field">
+        <span>Iniciar com o Windows</span>
+        <p className="field-note">Esta versão do app não abre sozinha com o Windows. Baixe a versão nova do Concord para Windows.</p>
+      </div>
+    );
+  }
+  if (!settings) {
+    return (
+      <div className="field">
+        <LoaderCircle size={18} className="spin dim" />
+      </div>
+    );
+  }
+  return (
+    <div className="field">
+      <span>Iniciar com o Windows</span>
+      <label className="switch-row">
+        <input type="checkbox" checked={settings.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
+        <span>
+          <strong>Abrir o Concord quando o computador ligar</strong>
+          <small>O Concord abre sozinho quando você entra no Windows, para não perder mensagens e chamadas.</small>
+        </span>
+      </label>
+      <label className={cls('switch-row', !settings.enabled && 'disabled')}>
+        <input
+          type="checkbox"
+          checked={settings.minimized}
+          disabled={!settings.enabled}
+          onChange={(e) => change({ minimized: e.target.checked })}
+        />
+        <span>
+          <strong>Abrir só na bandeja</strong>
+          <small>Sem mostrar a janela. Clique no ícone do Concord perto do relógio para abrir.</small>
+        </span>
+      </label>
     </div>
   );
 }

@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-08-iniciar-com-windows',
+    date: '2026-12-08',
+    title: 'Concord abrindo junto com o Windows',
+    items: [
+      { emoji: '🚀', title: 'Iniciar com o Windows', text: 'Em Configurações > App desktop, ligue "Abrir o Concord quando o computador ligar". Dá para abrir só na bandeja, sem a janela (só no app para Windows).' },
+    ],
+  },
+  {
     id: '2026-12-08-chamadas',
     date: '2026-12-08',
     title: 'Chamadas com muito mais coisa',

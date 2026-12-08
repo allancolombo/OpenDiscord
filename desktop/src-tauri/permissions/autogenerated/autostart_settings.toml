@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-autostart-settings"
+description = "Enables the autostart_settings command without any pre-configured scope."
+commands.allow = ["autostart_settings"]
+
+[[permission]]
+identifier = "deny-autostart-settings"
+description = "Denies the autostart_settings command without any pre-configured scope."
+commands.deny = ["autostart_settings"]

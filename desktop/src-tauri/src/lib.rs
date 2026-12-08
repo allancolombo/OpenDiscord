@@ -3,6 +3,8 @@
 //! tela nativa, atualização automática) fica em `cfg(desktop)` / `cfg(windows)`.
 
 #[cfg(windows)]
+mod autostart;
+#[cfg(windows)]
 mod capture;
 #[cfg(windows)]
 mod exe_icon;
@@ -189,8 +191,16 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
     #[cfg(desktop)]
     {
         let _ = window.restore_state(window_state_flags());
-        window.show()?;
-        window.set_focus()?;
+        // Aberto pelo Windows ao entrar na conta com "só na bandeja": a janela fica escondida até
+        // clicar no ícone da bandeja ou abrir o atalho de novo (autostart.rs).
+        #[cfg(windows)]
+        let hidden = autostart::started_hidden();
+        #[cfg(not(windows))]
+        let hidden = false;
+        if !hidden {
+            window.show()?;
+            window.set_focus()?;
+        }
     }
     Ok(window)
 }
@@ -270,7 +280,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release, perf::perf_sample, perf::perf_grant]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release, perf::perf_sample, perf::perf_grant, autostart::autostart_settings, autostart::set_autostart]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -310,6 +320,9 @@ pub fn run() {
                     .permission("allow-perf-sample")
                     .permission("allow-perf-grant")
                     .permission("allow-lol-match")
+                    // Iniciar com o Windows (aba App desktop).
+                    .permission("allow-autostart-settings")
+                    .permission("allow-set-autostart")
                     .permission("allow-capture-sources")
                     .permission("allow-capture-start")
                     .permission("allow-capture-stop")
@@ -327,6 +340,9 @@ pub fn run() {
             )?;
             #[cfg(windows)]
             overlay::load_setting(handle);
+            // Iniciar com o Windows ligado: o registro acompanha o .exe se ele mudou de pasta.
+            #[cfg(windows)]
+            autostart::refresh();
             #[cfg(desktop)]
             build_tray(handle)?;
             build_main_window(handle)?;
