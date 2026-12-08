@@ -20,6 +20,8 @@ export interface Appearance {
   underlineLinks: boolean;
   /** anuncia mensagens novas do canal aberto para leitores de tela */
   announce: boolean;
+  /** decoração da foto (moldura) dentro dos quadros da chamada */
+  callDecorations: boolean;
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -31,6 +33,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   highContrast: false,
   underlineLinks: false,
   announce: true,
+  callDecorations: false,
 };
 
 export const CHAT_FONTS = [12, 13, 14, 15, 16, 18, 20];

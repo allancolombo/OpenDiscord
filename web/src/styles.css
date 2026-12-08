@@ -1660,7 +1660,13 @@ a.menu-item {
 }
 /* A foto acompanha o tamanho do quadro: maior nos quadros grandes, menor na faixa de baixo.
    O !important vence o tamanho fixo que o <Avatar> põe no style. */
-.tile-avatar > .avatar {
+/* Com moldura (opção em Aparência): ela acompanha o tamanho da foto no quadro. */
+.tile-avatar > .deco {
+  --av: clamp(44px, 50cqmin, 136px);
+  --deco-size: var(--av) !important;
+}
+.tile-avatar > .avatar,
+.tile-avatar > .deco > .avatar {
   --av: clamp(44px, 50cqmin, 136px);
   width: var(--av) !important;
   height: var(--av) !important;
