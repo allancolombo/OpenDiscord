@@ -669,10 +669,9 @@ function VoiceChannelItem({
                 {...(m ? contextMenuProps(() => voiceMemberMenu(m, p), m.displayName, { hideTitle: true }) : {})}
                 className={cls('voice-user', p.screen && 'streaming', pop?.socketId === p.socketId && 'open', activity && 'in-game')}
                 style={gameRowStyle(activity)}
-                // Clicar no nome de outra pessoa abre o perfil dela: volume, "assistir" (se estiver
+                // Clicar no nome abre o perfil (o meu também): volume, "assistir" (se estiver
                 // ao vivo) e "Conversar com @nome". Pelo teclado: Tab até o nome e Enter.
                 onClick={(e) => {
-                  if (isMe) return open();
                   const el = e.currentTarget;
                   setPop((cur) => (cur?.socketId === p.socketId ? null : { socketId: p.socketId, el }));
                 }}
@@ -682,9 +681,9 @@ function VoiceChannelItem({
                   e.currentTarget.click();
                 }}
                 tabIndex={0}
-                title={isMe ? undefined : `Perfil e volume de ${name}`}
-                aria-haspopup={isMe ? undefined : 'dialog'}
-                aria-expanded={isMe ? undefined : pop?.socketId === p.socketId}
+                title={isMe ? 'Seu perfil' : `Perfil e volume de ${name}`}
+                aria-haspopup="dialog"
+                aria-expanded={pop?.socketId === p.socketId}
               >
                 <WithGameCard activity={activity} userId={p.userId} side="right">
                   <GameAvatar user={m} activity={activity} size={22} speaking={connectedHere && !!speaking[p.socketId]} />
