@@ -7,6 +7,7 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_UPLOAD_BYTES,
   removeFiles,
+  toAttachment,
 } from '../attachments.js';
 import { isBot } from '../bots.js';
 import { q, tx } from '../db.js';
@@ -491,6 +492,62 @@ export const MAX_PINS = 50;
 /** Até quantas mensagens o salto para uma mensagem antiga carrega de uma vez. */
 const MAX_JUMP = 5000;
 const canPin = (access: Access | null) => has(access, Perm.PIN_MESSAGES) || has(access, Perm.MANAGE_MESSAGES);
+
+/**
+ * Galeria do canal: as imagens e vídeos, os outros arquivos e os links que já mandaram, do mais
+ * novo para o mais antigo. `before` = id da mensagem a partir da qual continuar.
+ */
+const GALLERY_PAGE = 60;
+const URL_RE = /https?:\/\/[^\s<>()"']+[^\s<>()"'.,;:!?]/gi;
+messagesRouter.get('/channels/:id/gallery', async (req, res) => {
+  const { channel } = await requireTextChannel(param(req, 'id'), currentUserId(req));
+  const kind = req.query.kind === 'links' ? 'links' : req.query.kind === 'files' ? 'files' : 'media';
+  const beforeRaw = Number(req.query.before);
+  const before = Number.isSafeInteger(beforeRaw) && beforeRaw > 0 ? beforeRaw : null;
+  if (kind === 'links') {
+    const rows = await q.all<{ id: number; author_id: string | null; created_at: number; content: string }>(
+      `SELECT id, author_id, created_at, content FROM messages
+        WHERE channel_id = $1 AND ($2::bigint IS NULL OR id < $2) AND content ~* 'https?://'
+        ORDER BY id DESC LIMIT $3`,
+      channel.id,
+      before,
+      GALLERY_PAGE + 1,
+    );
+    const page = rows.slice(0, GALLERY_PAGE);
+    const items = page.flatMap((m) =>
+      [...new Set(m.content.match(URL_RE) ?? [])].slice(0, 5).map((url) => ({ messageId: m.id, authorId: m.author_id, createdAt: m.created_at, url })),
+    );
+    res.json({ items, next: rows.length > GALLERY_PAGE ? page[page.length - 1]!.id : null });
+    return;
+  }
+  const media = kind === 'media';
+  const rows = await q.all<{ id: string; filename: string; mime: string; size: number; message_id: number; author_id: string | null; created_at: number }>(
+    `SELECT a.id, a.filename, a.mime, a.size, a.message_id, m.author_id, m.created_at
+       FROM attachments a JOIN messages m ON m.id = a.message_id
+      WHERE m.channel_id = $1 AND ($2::bigint IS NULL OR m.id < $2)
+        AND ((a.mime LIKE 'image/%' OR a.mime LIKE 'video/%') = $3)
+      ORDER BY m.id DESC, a.position LIMIT $4`,
+    channel.id,
+    before,
+    media,
+    GALLERY_PAGE + 1,
+  );
+  const page = rows.slice(0, GALLERY_PAGE);
+  // Não corta uma mensagem no meio: a próxima página continua da última mensagem inteira.
+  let next: number | null = null;
+  if (rows.length > GALLERY_PAGE) {
+    const last = page[page.length - 1]!.message_id;
+    const whole = page.filter((r) => r.message_id !== last);
+    if (whole.length) {
+      page.length = whole.length;
+      next = whole[whole.length - 1]!.message_id;
+    } else next = last;
+  }
+  res.json({
+    items: page.map((r) => ({ messageId: r.message_id, authorId: r.author_id, createdAt: r.created_at, attachment: toAttachment(r) })),
+    next,
+  });
+});
 
 messagesRouter.get('/channels/:id/pins', async (req, res) => {
   const { channel } = await requireTextChannel(param(req, 'id'), currentUserId(req));

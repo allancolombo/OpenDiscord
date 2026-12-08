@@ -74,6 +74,13 @@ const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
   return next;
 };
 
+/**
+ * Celular como câmera: o celular entra na sala como `<socket do PC>~cam`. As faixas dele contam
+ * como sendo da pessoa (o PC), e ele sair não é a pessoa saindo.
+ */
+const ownerOf = (identity: string) => identity.split('~')[0]!;
+const isCompanion = (identity: string) => identity.includes('~');
+
 const isScreenSource = (s: Track.Source) => s === Track.Source.ScreenShare || s === Track.Source.ScreenShareAudio;
 
 function streamsOf(id: string): RemoteStreams {
@@ -95,21 +102,23 @@ function syncSubscription(participant: RemoteParticipant, pub: RemoteTrackPublic
 }
 
 function onSubscribed(track: RemoteTrack, pub: RemoteTrackPublication, participant: RemoteParticipant) {
-  const s = streamsOf(participant.identity);
+  const id = ownerOf(participant.identity);
+  const s = streamsOf(id);
   const target = isScreenSource(pub.source) ? s.screen : s.user;
   const mst = track.mediaStreamTrack;
   if (!target.getTracks().includes(mst)) target.addTrack(mst);
-  if (pub.source === Track.Source.Microphone) hooks?.voiceTrack(participant.identity, mst);
-  hooks?.remoteChanged(participant.identity, s);
+  if (pub.source === Track.Source.Microphone) hooks?.voiceTrack(id, mst);
+  hooks?.remoteChanged(id, s);
 }
 
 function onUnsubscribed(track: RemoteTrack, _pub: RemoteTrackPublication, participant: RemoteParticipant) {
-  const s = remotes.get(participant.identity);
+  const id = ownerOf(participant.identity);
+  const s = remotes.get(id);
   if (!s) return;
   const mst = track.mediaStreamTrack;
   s.user.removeTrack(mst);
   s.screen.removeTrack(mst);
-  hooks?.remoteChanged(participant.identity, s);
+  hooks?.remoteChanged(id, s);
 }
 
 /** Entra na sala de mídia do canal. */
@@ -130,14 +139,19 @@ export async function connect(url: string, token: string, h: LkHooks): Promise<v
     .on(RoomEvent.TrackSubscribed, onSubscribed)
     .on(RoomEvent.TrackUnsubscribed, onUnsubscribed)
     .on(RoomEvent.TrackMuted, (_pub, participant) => {
-      const s = remotes.get(participant.identity);
-      if (s && participant.identity !== r.localParticipant.identity) hooks?.remoteChanged(participant.identity, s);
+      const id = ownerOf(participant.identity);
+      const s = remotes.get(id);
+      if (s && participant.identity !== r.localParticipant.identity) hooks?.remoteChanged(id, s);
     })
     .on(RoomEvent.TrackUnmuted, (_pub, participant) => {
-      const s = remotes.get(participant.identity);
-      if (s && participant.identity !== r.localParticipant.identity) hooks?.remoteChanged(participant.identity, s);
+      const id = ownerOf(participant.identity);
+      const s = remotes.get(id);
+      if (s && participant.identity !== r.localParticipant.identity) hooks?.remoteChanged(id, s);
     })
+    .on(RoomEvent.ParticipantConnected, () => refreshWhisper())
     .on(RoomEvent.ParticipantDisconnected, (participant) => {
+      // O celular-câmera saiu: só as faixas dele somem (já tiradas no TrackUnsubscribed).
+      if (isCompanion(participant.identity)) return;
       remotes.delete(participant.identity);
       hooks?.remoteLeft(participant.identity);
     })
@@ -181,6 +195,7 @@ export async function disconnect() {
   published.clear();
   remotes.clear();
   watched.clear();
+  whisperTargets = null;
   queue = Promise.resolve();
   if (!r) return;
   leaving = true;
@@ -253,6 +268,7 @@ export function setTrack(slot: Slot, track: MediaStreamTrack | null, o: PublishO
       const pub = await r.localParticipant.publishTrack(track, publishOptions(slot, o));
       if (room !== r) return;
       published.set(slot, { track, pub });
+      refreshWhisper();
     } catch (err) {
       // Sem permissão (moderação/cargo) ou faixa encerrada no meio: fica fora até poder.
       console.warn('[voz] publish', slot, err);
@@ -322,3 +338,42 @@ export function findRemoteTrack(id: string, mst: MediaStreamTrack): RemoteTrack 
 }
 
 export { Track };
+
+/**
+ * Sussurro: enquanto `targets` não for null, só essas pessoas recebem o meu microfone (as outras
+ * continuam recebendo câmera e tela). O LiveKit impõe isso no servidor de mídia.
+ */
+let whisperTargets: string[] | null = null;
+export async function setWhisper(targets: string[] | null) {
+  whisperTargets = targets;
+  await applyWhisper();
+}
+
+async function applyWhisper() {
+  const r = room;
+  if (!r) return;
+  const lp = r.localParticipant;
+  try {
+    if (!whisperTargets) {
+      lp.setTrackSubscriptionPermissions(true);
+      return;
+    }
+    const micSid = published.get('mic')?.pub.trackSid;
+    const otherSids = [...published.entries()].filter(([slot]) => slot !== 'mic').map(([, v]) => v.pub.trackSid).filter((x): x is string => !!x);
+    const perms = [...r.remoteParticipants.keys()].map((identity) => {
+      const owner = identity.split('~')[0]!;
+      return whisperTargets!.includes(owner)
+        ? { participantIdentity: identity, allowAll: true }
+        : { participantIdentity: identity, allowAll: false, allowedTrackSids: otherSids };
+    });
+    void micSid;
+    lp.setTrackSubscriptionPermissions(false, perms);
+  } catch (err) {
+    console.warn('[voz] sussurro', err);
+  }
+}
+
+/** Alguém entrou no meio do sussurro: refaz as permissões (sem isso ele não receberia nada). */
+export function refreshWhisper() {
+  if (whisperTargets) void applyWhisper();
+}

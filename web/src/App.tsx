@@ -6,6 +6,8 @@ import { AuthScreen, ResetPasswordScreen } from './components/AuthScreen';
 import { ChannelSidebar } from './components/ChannelSidebar';
 import { ChatView } from './components/ChatView';
 import { VoiceAudioLayer } from './components/Media';
+import { RadioDock } from './components/Radio';
+import { CompanionScreen } from './components/Companion';
 import { MemberList } from './components/MemberList';
 import { SearchPanel } from './components/Search';
 import { ModalHost } from './components/Modals';
@@ -149,6 +151,10 @@ function Shell() {
       )}
       {pane === 'members' && <div className="mobile-backdrop" onClick={() => showPane('main')} aria-hidden />}
       <VoiceAudioLayer />
+      {/* Rádio da chamada: continua tocando em qualquer tela enquanto estou na chamada. */}
+      <RadioDock />
+      {/* Celular como câmera: a tela da câmera enquanto este aparelho manda a imagem. */}
+      <CompanionScreen />
       {/* O jogo da atividade: fica aqui para não recarregar ao trocar de tela. */}
       <ActivityFrame />
       <ScreenReaderAnnouncer />

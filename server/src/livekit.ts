@@ -51,6 +51,32 @@ export async function voiceToken(socketId: string, userId: string, channelId: st
   return { url: LIVEKIT.url, token: await at.toJwt() };
 }
 
+/**
+ * Celular como câmera: um segundo aparelho da mesma conta entra na sala só para publicar a câmera.
+ * identity = `<socket do PC>~cam`, para os apps juntarem essa câmera à pessoa que está na chamada.
+ * Não assina nada (não ouve a chamada nem gasta a internet do celular com os outros).
+ */
+export async function companionToken(ownerSocketId: string, userId: string, channelId: string) {
+  if (!LIVEKIT) return null;
+  const at = new AccessToken(LIVEKIT.apiKey, LIVEKIT.apiSecret, {
+    identity: companionIdentity(ownerSocketId),
+    metadata: JSON.stringify({ userId, companionOf: ownerSocketId }),
+    ttl: 6 * 60 * 60,
+  });
+  at.addGrant({
+    roomJoin: true,
+    room: channelId,
+    canSubscribe: false,
+    canPublish: true,
+    canPublishSources: [TrackSource.CAMERA],
+    canPublishData: false,
+    canUpdateOwnMetadata: false,
+  });
+  return { url: LIVEKIT.url, token: await at.toJwt() };
+}
+
+export const companionIdentity = (ownerSocketId: string) => `${ownerSocketId}~cam`;
+
 /** Atualiza o que a pessoa pode publicar (ex.: um moderador silenciou ou liberou). */
 export async function updateVoiceGrants(channelId: string, socketId: string, g: VoiceGrants) {
   if (!rooms) return;

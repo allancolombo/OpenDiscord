@@ -13,6 +13,8 @@ mod hotkeys;
 #[cfg(windows)]
 mod overlay;
 #[cfg(windows)]
+mod stream_extras;
+#[cfg(windows)]
 mod titlebar;
 #[cfg(windows)]
 mod valorant;
@@ -250,7 +252,7 @@ pub fn run() {
                 .with_state_flags(window_state_flags())
                 .skip_initial_state(MAIN)
                 // A bolinha e os avisos dos jogos se posicionam sozinhos no monitor do jogo.
-                .with_denylist(&["overlay", "overlay-toast"])
+                .with_denylist(&["overlay", "overlay-toast", "stream-ink"])
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -258,7 +260,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -290,6 +292,11 @@ pub fn run() {
                     .permission("allow-idle-state")
                     // Placar do Valorant (API local do cliente da Riot).
                     .permission("allow-valorant-match")
+                    // Rabiscos e controle da tela durante a transmissão nativa.
+                    .permission("allow-ink-draw")
+                    .permission("allow-ink-clear")
+                    .permission("allow-remote-input")
+                    .permission("allow-remote-release")
                     .permission("allow-lol-match")
                     .permission("allow-capture-sources")
                     .permission("allow-capture-start")
@@ -330,6 +337,11 @@ pub fn run() {
             #[cfg(windows)]
             if let Err(err) = overlay::start(handle, BROWSER_ARGS) {
                 eprintln!("ícone flutuante desativado: {err}");
+            }
+            // Rabiscos da live por cima da tela transmitida.
+            #[cfg(windows)]
+            if let Err(err) = stream_extras::start(handle, BROWSER_ARGS) {
+                eprintln!("rabiscos na live desativados: {err}");
             }
             // Silenciar, ensurdecer e apertar para falar com o jogo (ou outro programa) em foco.
             #[cfg(windows)]

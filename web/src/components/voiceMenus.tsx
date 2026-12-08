@@ -5,9 +5,9 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Check, Headphones, HeadphoneOff, Settings2, Upload, Volume2 } from 'lucide-react';
+import { Check, Headphones, HeadphoneOff, Settings2, Smartphone, Upload, Volume2 } from 'lucide-react';
 import { can, myAccess, Perm } from '../permissions';
-import { DM_SERVER, openModal, useApp } from '../state';
+import { DM_SERVER, openModal, toast, useApp } from '../state';
 import type { CustomSound } from '../types';
 import { cls } from '../util';
 import { canPickOutput, deviceLabel, listDevices } from '../voice/devices';
@@ -95,6 +95,16 @@ export function openMoreMenu(anchor: HTMLElement) {
   const deaf = deafened || serverDeafened;
   openMenuAt(anchor, [
     { label: deaf ? 'Ativar áudio' : 'Ensurdecer', icon: deaf ? <Headphones size={15} /> : <HeadphoneOff size={15} />, onClick: toggleDeafen },
+    {
+      label: useVoice.getState().phoneCam ? 'Celular como câmera: ligado' : 'Usar o celular como câmera',
+      icon: <Smartphone size={15} />,
+      onClick: () =>
+        toast(
+          useVoice.getState().phoneCam
+            ? '📱 Seu celular já é a sua câmera. Para parar, toque em "Encerrar" no celular.'
+            : '📱 Abra o Concord no celular (mesma conta), entre neste canal de voz e toque em "Usar este aparelho como câmera".',
+        ),
+    },
     'sep',
     { label: 'Configurações de voz e vídeo', icon: <Settings2 size={15} />, onClick: () => openModal({ type: 'voiceSettings' }) },
   ]);

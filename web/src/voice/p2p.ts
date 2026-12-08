@@ -307,3 +307,17 @@ export function watchedScreenReceivers(id: string): RTCRtpReceiver[] {
   }
   return out;
 }
+
+/** Sussurro (modo P2P): o microfone só vai para essas pessoas; null volta a ir para todos. */
+let micOnly: string[] | null = null;
+export function setMicOnlyFor(ids: string[] | null) {
+  micOnly = ids;
+  if (!deps) return;
+  const mic = deps.track('mic') ?? null;
+  for (const peer of peers.values()) {
+    const sender = peer.senders.mic;
+    if (!sender) continue;
+    const want = !micOnly || micOnly.includes(peer.id) ? mic : null;
+    if (sender.track !== want) void sender.replaceTrack(want).catch((e) => console.warn('[voz p2p] sussurro', e));
+  }
+}

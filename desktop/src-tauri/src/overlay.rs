@@ -387,6 +387,9 @@ fn page() -> String {
 
 /// Página da bolinha e, em /toast, a dos avisos (registrada no Builder com `register_uri_scheme_protocol`).
 pub fn serve<R: Runtime>(_ctx: UriSchemeContext<'_, R>, request: http::Request<Vec<u8>>) -> http::Response<Cow<'static, [u8]>> {
+    if request.uri().path().starts_with("/ink") {
+        return crate::stream_extras::serve_ink();
+    }
     let body = if request.uri().path().starts_with("/toast") { toast_page() } else { page() };
     http::Response::builder()
         .header("Content-Type", "text/html; charset=utf-8")
@@ -785,7 +788,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
 /// Janela "de enfeite" por cima do jogo: sem borda, transparente, sempre no topo, fora da barra de
 /// tarefas, nunca com foco e escondida até ter jogo. Mínimo e máximo iguais ao tamanho: sem eles o
 /// Windows alarga a janela para 136 px (largura mínima de janela).
-fn passive_window<'a, R: Runtime>(
+pub(crate) fn passive_window<'a, R: Runtime>(
     app: &'a AppHandle<R>,
     label: &str,
     path: &str,
@@ -817,7 +820,7 @@ fn passive_window<'a, R: Runtime>(
 }
 
 /// Cliques passam direto para o jogo e a janela nunca fica ativa. Devolve o HWND.
-fn make_passive<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<HWND> {
+pub(crate) fn make_passive<R: Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<HWND> {
     // Cliques passam direto para o jogo (WS_EX_TRANSPARENT | WS_EX_LAYERED). Pelo Tauri, para ele
     // não tirar esses estilos quando mexer na janela.
     window.set_ignore_cursor_events(true)?;
