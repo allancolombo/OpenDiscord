@@ -980,6 +980,7 @@ export async function enforceVoicePermissions(serverId: string) {
       p.camera = false;
       p.screen = false;
       clearViewers(p);
+      endStreamExtras(p.socketId);
       if (p.youtube) endYoutube(p.channelId);
       revoke.video = true;
     }
@@ -1659,6 +1660,7 @@ async function handleConnection(socket: Socket) {
       socket.to(id).emit('voice:viewer-joined', { socketId: socket.id, userId: p.userId });
     }
     if (viewerPings.size > 5000) for (const [k, t] of viewerPings) if (now - t > VIEWER_PING_EVERY_MS) viewerPings.delete(k);
+    for (const id of p.watching) if (!next.includes(id)) endInkAccess(id, socket.id);
     p.watching = next;
     broadcastVoice(p.serverId, p.channelId);
   });
@@ -2052,6 +2054,25 @@ const thumbLimiter = makeLimiter(30, 10_000);
 
 // --- Rabiscos na live --------------------------------------------------------------
 const inkLimiter = makeLimiter(80, 2000);
+const inkAskLimiter = makeLimiter(5, 60_000);
+const inkGrants = new Map<string, Set<string>>();
+const inkAsks = new Map<string, { streamer: string; from: string; requestId: string; timer: ReturnType<typeof setTimeout> }>();
+
+/** Cancela o pedido ou a autorização e apaga imediatamente os traços dessa pessoa. */
+function endInkAccess(streamer: string, from: string) {
+  const key = `${from}>${streamer}`;
+  const ask = inkAsks.get(key);
+  if (ask) clearTimeout(ask.timer);
+  inkAsks.delete(key);
+  const grants = inkGrants.get(streamer);
+  const granted = grants?.delete(from);
+  if (!grants?.size) inkGrants.delete(streamer);
+  if (!ask && !granted) return;
+  io?.to(from).emit('voice:ink-ended', { streamer, from });
+  io?.to(streamer).emit('voice:ink-ended', { streamer, from });
+  const channelId = voice.get(streamer)?.channelId ?? voice.get(from)?.channelId;
+  if (granted && channelId) io?.to(voiceRoom(channelId)).emit('voice:ink', { streamer, from, clear: true });
+}
 
 // --- Pedir controle da tela ---------------------------------------------------------
 /** quem transmite -> quem está controlando a tela (um por vez) */
@@ -2141,6 +2162,8 @@ function endRadio(channelId: string) {
 /** A live acabou (parou de transmitir ou saiu): encerra a prévia e o controle da tela. */
 function endStreamExtras(streamerSocketId: string) {
   thumbs.delete(streamerSocketId);
+  for (const from of [...(inkGrants.get(streamerSocketId) ?? [])]) endInkAccess(streamerSocketId, from);
+  for (const ask of [...inkAsks.values()]) if (ask.streamer === streamerSocketId) endInkAccess(ask.streamer, ask.from);
   const controller = controlGrants.get(streamerSocketId);
   if (controller) {
     controlGrants.delete(streamerSocketId);
@@ -2151,6 +2174,9 @@ function endStreamExtras(streamerSocketId: string) {
 
 function leaveVoiceExtras(p: VoiceParticipant) {
   endStreamExtras(p.socketId);
+  for (const [streamer, grants] of inkGrants) if (grants.has(p.socketId)) endInkAccess(streamer, p.socketId);
+  for (const ask of [...inkAsks.values()]) if (ask.from === p.socketId) endInkAccess(ask.streamer, ask.from);
+  inkAskLimiter.forget(p.socketId);
   // Quem controlava a tela de alguém saiu.
   for (const [streamer, controller] of controlGrants) {
     if (controller === p.socketId) {
@@ -2219,13 +2245,60 @@ function attachVoiceExtras(socket: Socket, userId: string) {
     }),
   );
 
-  // --- Rabiscos: quem assiste (ou quem transmite) desenha por cima da live; todos que veem a live recebem.
+  // --- Rabiscos: só quem transmite pode autorizar cada pessoa que assiste.
+  socket.on('voice:ink-ask', (payload: unknown, ack: unknown) => {
+    const reply = replyOf(ack);
+    const me = voice.get(socket.id);
+    const to = str(field(payload, 'streamer'));
+    const streamer = to ? voice.get(to) : undefined;
+    if (!me || !streamer?.screen || streamer.socketId === socket.id || streamer.channelId !== me.channelId || !me.watching.includes(streamer.socketId)) {
+      return reply({ error: 'Assista a uma transmissão ativa para pedir permissão.' });
+    }
+    const key = `${socket.id}>${streamer.socketId}`;
+    if (inkGrants.get(streamer.socketId)?.has(socket.id)) return reply({ error: 'Você já tem permissão para desenhar.' });
+    if (inkAsks.has(key)) return reply({ error: 'Seu pedido ainda está aguardando resposta.' });
+    if (!inkAskLimiter.ok(socket.id)) return reply({ error: 'Espere um minuto antes de pedir novamente.' });
+    const requestId = randomBytes(16).toString('hex');
+    const timer = setTimeout(() => endInkAccess(streamer.socketId, socket.id), 30_000);
+    inkAsks.set(key, { streamer: streamer.socketId, from: socket.id, requestId, timer });
+    io?.to(streamer.socketId).emit('voice:ink-ask', { socketId: socket.id, userId, requestId });
+    reply({ ok: true });
+  });
+
+  socket.on('voice:ink-answer', (payload: unknown) => {
+    const me = voice.get(socket.id);
+    const to = str(field(payload, 'to'));
+    const asker = to ? voice.get(to) : undefined;
+    if (!me?.screen || !asker || asker.channelId !== me.channelId || !asker.watching.includes(socket.id)) return;
+    const key = `${asker.socketId}>${socket.id}`;
+    const ask = inkAsks.get(key);
+    if (!ask || ask.requestId !== field(payload, 'requestId')) return;
+    if (field(payload, 'allow') !== true) {
+      endInkAccess(socket.id, asker.socketId);
+      return;
+    }
+    clearTimeout(ask.timer);
+    inkAsks.delete(key);
+    const grants = inkGrants.get(socket.id) ?? new Set<string>();
+    grants.add(asker.socketId);
+    inkGrants.set(socket.id, grants);
+    const result = { streamer: socket.id, from: asker.socketId };
+    io?.to(asker.socketId).emit('voice:ink-granted', result);
+    io?.to(socket.id).emit('voice:ink-granted', result);
+  });
+
+  socket.on('voice:ink-revoke', (payload: unknown) => {
+    const from = str(field(payload, 'from'));
+    if (from) endInkAccess(socket.id, from);
+  });
+
   socket.on('voice:ink', (payload: unknown) => {
     const me = voice.get(socket.id);
     const to = str(field(payload, 'streamer'));
     const streamer = to ? voice.get(to) : undefined;
     if (!me || !streamer?.screen || streamer.channelId !== me.channelId) return;
     if (streamer.socketId !== socket.id && !me.watching.includes(streamer.socketId)) return;
+    if (streamer.socketId !== socket.id && !inkGrants.get(streamer.socketId)?.has(socket.id)) return;
     if (!inkLimiter.ok(socket.id)) return;
     const clear = field(payload, 'clear') === true;
     if (clear) {

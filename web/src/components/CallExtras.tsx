@@ -5,13 +5,13 @@
  */
 import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Lock, LockOpen, MousePointer2, MousePointerClick, X } from 'lucide-react';
+import { Lock, LockOpen, MousePointer2, MousePointerClick, Pencil, X } from 'lucide-react';
 import type { Member, VoiceParticipant } from '../types';
 import { cls } from '../util';
 import { useVoice } from '../voice/store';
 import { answerControl, askControl, sendControl, stopControl, useControl } from '../voice/control';
 import { clearWhisperTargets, keyLabel, loadWhisperKey, toggleWhisperLock, toggleWhisperTarget } from '../voice/whisper';
-import { useInk } from '../voice/ink';
+import { answerInk, revokeInk, useInk } from '../voice/ink';
 import { videoContentRect } from './InkLayer';
 import { grantPerf, perfLabel, setSharePerf, usePerf } from '../voice/perf';
 
@@ -22,6 +22,7 @@ const nameOf = (members: Map<string, Member>, participants: VoiceParticipant[], 
 
 /** Avisos em cima dos controles da chamada. */
 export function CallPrompts({ participants, members }: { participants: VoiceParticipant[]; members: Map<string, Member> }) {
+  const ink = useInk(useShallow((s) => ({ asks: s.asks, allowedViewers: s.allowedViewers })));
   const c = useControl(useShallow((s) => ({ asks: s.asks, controlledBy: s.controlledBy, controlling: s.controlling })));
   const w0 = useVoice(useShallow((s) => ({ targets: s.whisperTargets, active: s.whisperActive, locked: s.whisperLocked })));
   // Lista à parte: o useShallow só compara o primeiro nível (um array novo dentro do objeto travaria a tela).
@@ -31,9 +32,24 @@ export function CallPrompts({ participants, members }: { participants: VoicePart
   const granting = usePerf((s) => s.granting);
   const name = (id: string) => nameOf(members, participants, id);
   const userOf = (userId: string) => members.get(userId)?.displayName ?? 'Alguém';
-  if (!c.asks.length && !c.controlledBy && !c.controlling && !w.targets.length && !w.from.length && !askPerf) return null;
+  if (!ink.asks.length && !ink.allowedViewers.length && !c.asks.length && !c.controlledBy && !c.controlling && !w.targets.length && !w.from.length && !askPerf) return null;
   return (
     <div className="call-prompts">
+      {ink.asks.map((ask) => (
+        <div key={ask.requestId} className="call-prompt ask" role="alertdialog" aria-label="Pedido para desenhar na transmissão">
+          <Pencil size={18} />
+          <span><strong>{userOf(ask.userId)}</strong> pediu para desenhar na sua transmissão.</span>
+          <button type="button" className="btn primary sm" onClick={() => answerInk(ask, true)}>Permitir</button>
+          <button type="button" className="btn ghost sm" onClick={() => answerInk(ask, false)}>Recusar</button>
+        </div>
+      ))}
+      {ink.allowedViewers.map((id) => (
+        <div key={id} className="call-prompt info" role="status">
+          <Pencil size={18} />
+          <span><strong>{name(id)}</strong> tem permissão para desenhar na sua transmissão.</span>
+          <button type="button" className="btn danger sm" onClick={() => revokeInk(id)}>Revogar permissão</button>
+        </div>
+      ))}
       {c.asks.map((ask) => (
         <div key={ask.socketId} className="call-prompt ask" role="alertdialog" aria-label="Pedido de controle da tela">
           <MousePointerClick size={18} />
