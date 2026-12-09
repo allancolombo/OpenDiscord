@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-09-permissao-para-desenhar',
+    date: '2026-12-09',
+    title: 'Você decide quem desenha na sua live',
+    items: [
+      { emoji: '✏️', title: 'Permissão para desenhar', text: 'Use o lápis no canto da live para pedir permissão para desenhar. Quem transmite pode permitir, recusar e revogar a autorização nos avisos da chamada.' },
+    ],
+  },
+  {
     id: '2026-12-08-iniciar-com-windows',
     date: '2026-12-08',
     title: 'Concord abrindo junto com o Windows',

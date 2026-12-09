@@ -13034,6 +13034,13 @@ a.btn { text-decoration: none; }
   color: #fff;
   background: var(--accent-fill);
 }
+.ink-btn.pending {
+  width: auto;
+  gap: 6px;
+  padding: 0 8px;
+  white-space: nowrap;
+  font-size: 11px;
+}
 .ink-color {
   width: 18px;
   height: 18px;

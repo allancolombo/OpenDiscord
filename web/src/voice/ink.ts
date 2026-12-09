@@ -1,6 +1,7 @@
 /**
  * Rabiscos na live: quem assiste (ou quem transmite) desenha por cima da transmissão e todos que
- * estão vendo aquela live veem o traço por alguns segundos.
+ * estão vendo aquela live veem o traço por alguns segundos. Quem assiste precisa primeiro pedir
+ * e receber a autorização de quem transmite; ela acaba ao parar de assistir ou encerrar a live.
  *
  * Os pontos viajam de 0 a 10000 dentro da imagem da live (não do quadro, que muda de tamanho de
  * pessoa para pessoa): o traço cai no mesmo lugar da tela para todo mundo. Cada traço vai em
@@ -15,6 +16,14 @@ import { getSocket } from '../socket';
 import { desktopInvoke } from '../components/DesktopApp';
 import { useVoice } from './store';
 import { nativeCapture } from './engine';
+import { toast } from '../state';
+import { playSound } from '../sounds';
+
+export interface InkAsk {
+  socketId: string;
+  userId: string;
+  requestId: string;
+}
 
 export interface Stroke {
   key: string;
@@ -33,6 +42,10 @@ const FLUSH_MS = 40;
 const MAX_POINTS = 1200;
 
 interface InkState {
+  asks: InkAsk[];
+  pending: string[];
+  allowed: string[];
+  allowedViewers: string[];
   /** socketId de quem transmite -> traços por cima da live dele */
   strokes: Record<string, Stroke[]>;
   /** live (socketId) em que estou com o lápis na mão */
@@ -42,7 +55,33 @@ interface InkState {
   tick: number;
 }
 
-export const useInk = create<InkState>(() => ({ strokes: {}, drawing: null, color: INK_COLORS[0], tick: 0 }));
+export const useInk = create<InkState>(() => ({ asks: [], pending: [], allowed: [], allowedViewers: [], strokes: {}, drawing: null, color: INK_COLORS[0], tick: 0 }));
+
+export function canDraw(streamer: string) {
+  const v = useVoice.getState();
+  return v.status === 'connected' && (streamer === v.selfId ? v.screen : !!v.watching[streamer] && useInk.getState().allowed.includes(streamer));
+}
+
+export function askInk(streamer: string) {
+  const socket = getSocket();
+  if (!socket?.connected || useInk.getState().pending.includes(streamer)) return;
+  useInk.setState((s) => ({ pending: [...s.pending, streamer] }));
+  socket.timeout(5000).emit('voice:ink-ask', { streamer }, (err: Error | null, res?: { ok?: boolean; error?: string }) => {
+    if (err || !res?.ok) {
+      useInk.setState((s) => ({ pending: s.pending.filter((id) => id !== streamer) }));
+      toast(res?.error ?? 'Não foi possível enviar o pedido. Tente novamente.');
+    } else toast('Pedido enviado. Aguarde a autorização para desenhar.');
+  });
+}
+
+export function answerInk(ask: InkAsk, allow: boolean) {
+  useInk.setState((s) => ({ asks: s.asks.filter((a) => a.requestId !== ask.requestId) }));
+  getSocket()?.emit('voice:ink-answer', { to: ask.socketId, requestId: ask.requestId, allow });
+}
+
+export function revokeInk(from: string) {
+  getSocket()?.emit('voice:ink-revoke', { from });
+}
 
 let seq = 0;
 let current: { streamer: string; id: string; stroke: Stroke; unsent: number[] } | null = null;
@@ -106,6 +145,10 @@ function flush() {
   flushTimer = undefined;
   if (!current) return;
   const c = current;
+  if (!canDraw(c.streamer)) {
+    current = null;
+    return;
+  }
   const pts = c.unsent.splice(0);
   if (!pts.length && !c.stroke.done) return;
   getSocket()?.emit('voice:ink', { streamer: c.streamer, id: c.id, color: c.stroke.color, pts, end: c.stroke.done });
@@ -120,6 +163,7 @@ const q = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 10_000);
 
 /** Começa um traço (x e y de 0 a 1 dentro da imagem da live). */
 export function beginStroke(streamer: string, x: number, y: number) {
+  if (!canDraw(streamer)) return;
   if (current) endStroke();
   const selfId = useVoice.getState().selfId ?? 'eu';
   const id = `${Date.now().toString(36)}${(++seq).toString(36)}`;
@@ -133,7 +177,7 @@ export function beginStroke(streamer: string, x: number, y: number) {
 
 export function extendStroke(x: number, y: number) {
   const c = current;
-  if (!c || c.stroke.pts.length >= MAX_POINTS * 2) return;
+  if (!c || !canDraw(c.streamer) || c.stroke.pts.length >= MAX_POINTS * 2) return;
   const px = q(x);
   const py = q(y);
   const n = c.stroke.pts.length;
@@ -159,6 +203,7 @@ export function endStroke() {
 
 /** Liga ou desliga o lápis numa live (só uma por vez). */
 export function setDrawing(streamer: string | null) {
+  if (streamer && !canDraw(streamer)) return;
   if (current) endStroke();
   useInk.setState({ drawing: streamer });
 }
@@ -174,6 +219,46 @@ export function clearMyInk(streamer: string) {
 }
 
 export function attachInkSocket(socket: Socket) {
+  socket.on('voice:ink-ask', (ask: InkAsk) => {
+    const v = useVoice.getState();
+    if (v.status !== 'connected' || !v.screen) return;
+    useInk.setState((s) => ({ asks: [...s.asks.filter((a) => a.socketId !== ask.socketId), ask] }));
+    playSound('streamStart');
+  });
+  socket.on('voice:ink-granted', ({ streamer, from }: { streamer: string; from: string }) => {
+    const v = useVoice.getState();
+    if (v.status !== 'connected') return;
+    if (streamer === v.selfId && v.screen) {
+      useInk.setState((s) => ({ allowedViewers: [...new Set([...s.allowedViewers, from])], asks: s.asks.filter((a) => a.socketId !== from) }));
+    } else if (from === v.selfId && v.watching[streamer]) {
+      useInk.setState((s) => ({ allowed: [...new Set([...s.allowed, streamer])], pending: s.pending.filter((id) => id !== streamer) }));
+      setDrawing(streamer);
+      toast('Permissão concedida. Você já pode desenhar nesta live.');
+    }
+  });
+  socket.on('voice:ink-ended', ({ streamer, from }: { streamer: string; from: string }) => {
+    const v = useVoice.getState();
+    if (from === v.selfId) {
+      if (current?.streamer === streamer) current = null;
+      useInk.setState((s) => ({
+        allowed: s.allowed.filter((id) => id !== streamer),
+        pending: s.pending.filter((id) => id !== streamer),
+        drawing: s.drawing === streamer ? null : s.drawing,
+        strokes: { ...s.strokes, [streamer]: (s.strokes[streamer] ?? []).filter((st) => st.from !== from) },
+      }));
+      toast('A permissão para desenhar foi encerrada ou o pedido não foi aceito.');
+    }
+    if (streamer === v.selfId) useInk.setState((s) => ({ asks: s.asks.filter((a) => a.socketId !== from), allowedViewers: s.allowedViewers.filter((id) => id !== from) }));
+    touch();
+  });
+  const reset = () => {
+    current = null;
+    window.clearTimeout(flushTimer);
+    flushTimer = undefined;
+    useInk.setState({ strokes: {}, drawing: null, asks: [], pending: [], allowed: [], allowedViewers: [] });
+    void pushDesktop();
+  };
+  socket.on('disconnect', reset);
   socket.on(
     'voice:ink',
     (m: { from: string; streamer: string; id?: string; color?: string; pts?: number[]; end?: boolean; clear?: boolean }) => {
@@ -193,9 +278,22 @@ export function attachInkSocket(socket: Socket) {
   // Saiu da chamada ou a live acabou: limpa.
   useVoice.subscribe((s, prev) => {
     if (s.status === 'idle' && prev.status !== 'idle') {
-      useInk.setState({ strokes: {}, drawing: null });
-      void pushDesktop();
-    } else if (!s.screen && prev.screen) void pushDesktop();
+      reset();
+    } else {
+      if (!s.screen && prev.screen) {
+        useInk.setState({ asks: [], allowedViewers: [] });
+        if (s.selfId) useInk.setState((ink) => ({ strokes: { ...ink.strokes, [s.selfId!]: [] } }));
+        void pushDesktop();
+      }
+      if (s.watching !== prev.watching) {
+        useInk.setState((ink) => ({ allowed: ink.allowed.filter((id) => s.watching[id]), pending: ink.pending.filter((id) => s.watching[id]) }));
+      }
+      const drawing = useInk.getState().drawing;
+      if (drawing && !canDraw(drawing)) {
+        current = null;
+        useInk.setState({ drawing: null });
+      }
+    }
   });
 }
 

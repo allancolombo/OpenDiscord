@@ -5,7 +5,7 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { Eraser, Pencil, X } from 'lucide-react';
 import { cls } from '../util';
-import { beginStroke, clearMyInk, endStroke, extendStroke, INK_COLORS, setDrawing, setInkColor, strokeAlpha, useInk } from '../voice/ink';
+import { askInk, beginStroke, clearMyInk, endStroke, extendStroke, INK_COLORS, setDrawing, setInkColor, strokeAlpha, useInk } from '../voice/ink';
 
 /** Onde a imagem da live fica dentro do quadro (o vídeo usa "contain": pode sobrar faixa preta). */
 export function videoContentRect(box: HTMLElement): DOMRect | null {
@@ -18,10 +18,13 @@ export function videoContentRect(box: HTMLElement): DOMRect | null {
   return new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h);
 }
 
-export function InkLayer({ streamer, isSelf: _isSelf }: { streamer: string; isSelf: boolean }) {
+export function InkLayer({ streamer, isSelf }: { streamer: string; isSelf: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useInk((s) => s.drawing === streamer);
   const color = useInk((s) => s.color);
+  const allowed = useInk((s) => s.allowed.includes(streamer));
+  const pending = useInk((s) => s.pending.includes(streamer));
+  const label = drawing ? 'Parar de rabiscar' : pending ? 'Aguardando autorização para desenhar' : isSelf || allowed ? 'Rabiscar na live' : 'Pedir permissão para desenhar';
   const pointer = useRef<number | null>(null);
 
   // Redesenha a cada mudança nos traços (e enquanto algum some aos poucos).
@@ -129,16 +132,18 @@ export function InkLayer({ streamer, isSelf: _isSelf }: { streamer: string; isSe
           endStroke();
         }}
       />
-      <div className={cls('ink-tools', drawing && 'open')} onClick={(e) => e.stopPropagation()}>
+      <div className={cls('ink-tools', (drawing || pending) && 'open')} onClick={(e) => e.stopPropagation()}>
         <button
           type="button"
-          className={cls('ink-btn', drawing && 'active')}
-          onClick={() => setDrawing(drawing ? null : streamer)}
-          title={drawing ? 'Parar de rabiscar' : 'Rabiscar na live (todos que assistem veem)'}
+          className={cls('ink-btn', drawing && 'active', pending && 'pending')}
+          onClick={() => isSelf || allowed ? setDrawing(drawing ? null : streamer) : askInk(streamer)}
+          disabled={pending}
+          title={label}
           aria-pressed={drawing}
-          aria-label="Rabiscar na live"
+          aria-label={label}
         >
           {drawing ? <X size={15} /> : <Pencil size={15} />}
+          {pending && <span>Aguardando autorização</span>}
         </button>
         {drawing && (
           <>
