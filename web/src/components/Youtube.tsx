@@ -285,7 +285,7 @@ export function openYoutubeMenu(anchor: HTMLElement) {
   openMenuAt(anchor, [{ key: 'yt', content: <YoutubePanel /> }], 'Assistir juntos (YouTube)');
 }
 
-function YoutubePanel() {
+export function YoutubePanel() {
   const v = useVoice(
     useShallow((s) => ({ youtube: s.youtube, watching: s.watchingYoutube, selfId: s.selfId, serverId: s.serverId, channelId: s.channelId })),
   );

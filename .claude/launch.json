@@ -5,6 +5,7 @@
       "name": "opendiscord",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
+      "env": { "DATABASE_URL": "postgres://opendiscord:opendiscord@localhost:5433/opendiscord" },
       "port": 5173
     }
   ]

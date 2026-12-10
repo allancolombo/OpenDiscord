@@ -59,15 +59,15 @@ import { VoiceUserPopover } from './VoiceUserPopover';
 import { useSoft } from '../softSensor';
 import { StreamViewers } from './StreamViewers';
 import { useActivity, useNow, valorantResult, type LolInfo, type ValorantInfo } from './GameActivity';
-import { contextMenuProps } from './ContextMenu';
+import { contextMenuProps, openMenuAt, type MenuEntry } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
-import { openYoutubeMenu, YoutubeTile } from './Youtube';
+import { YoutubePanel, YoutubeTile } from './Youtube';
 import { ActivityTile } from './Activities';
 import { ACTIVITY_TILE } from '../voice/activity';
 import { MobileMenuButton } from './MobileMenuButton';
 import { InkLayer } from './InkLayer';
-import { openRadioMenu, useRadioOn } from './Radio';
+import { RadioPanel, useRadioOn } from './Radio';
 import { CallPrompts, ControlLayer, PerfBadge, TileExtraBadges } from './CallExtras';
 import { CompanionOffer } from './Companion';
 
@@ -736,6 +736,11 @@ function LiveCamOptions() {
   );
 }
 
+/** Para de assistir a todas as transmissões abertas de uma vez (a própria live continua indo). */
+function stopWatchingAll() {
+  for (const id of Object.keys(useVoice.getState().watching)) setWatching(id, false);
+}
+
 function CallControls() {
   const v = useVoice(
     useShallow((s) => ({
@@ -751,10 +756,13 @@ function CallControls() {
     })),
   );
   const radioOn = useRadioOn();
+  // Quantas transmissões de outras pessoas estou assistindo agora (a minha prévia não entra aqui).
+  const watchingOthers = useVoice((s) => Object.keys(s.watching).length);
   const videoAllowed = can(useAccess(v.serverId, v.channelId), Perm.VIDEO);
   const ready = v.status === 'connected' && videoAllowed;
   const micOff = v.muted || v.deafened;
-  // Padrão do Discord: [microfone ▾ | câmera]  [tela | sons | …]  [desconectar]
+  // Bar enxuto: [microfone ▾ | câmera]  [tela | (parar de assistir) | …]  [desconectar]. Assistir
+  // juntos, atividades e o painel de sons ficam dentro do "…".
   return (
     <div className="call-controls">
       <div className="call-group">
@@ -795,49 +803,36 @@ function CallControls() {
         >
           {v.screen ? <ScreenShareOff size={22} /> : <ScreenShare size={22} />}
         </button>
+        {watchingOthers > 0 && (
+          <button
+            className="call-btn"
+            onClick={stopWatchingAll}
+            title={watchingOthers === 1 ? 'Parar de assistir à transmissão' : 'Parar de assistir às transmissões'}
+            aria-label="Parar de assistir às transmissões da chamada"
+          >
+            <EyeOff size={22} />
+          </button>
+        )}
         <button
-          className={cls('call-btn', v.youtube && 'on-soft')}
-          onClick={(e) => openYoutubeMenu(e.currentTarget)}
-          disabled={v.status !== 'connected'}
-          title={v.youtube ? 'Vídeo do YouTube no canal' : 'Assistir juntos: passar um vídeo do YouTube'}
-          aria-label="Assistir juntos (YouTube)"
-          aria-haspopup="menu"
-        >
-          <TvMinimalPlay size={22} />
-        </button>
-        <button
-          className={cls('call-btn', v.activity && 'on-soft')}
-          onClick={() => v.serverId && openModal({ type: 'activities', serverId: v.serverId, channelId: v.channelId })}
-          disabled={v.status !== 'connected'}
-          title={v.activity ? 'Atividade aberta no canal' : 'Atividades: jogar com o pessoal da chamada'}
-          aria-label="Atividades (jogos)"
-          aria-haspopup="dialog"
-        >
-          <Gamepad2 size={22} />
-        </button>
-        <button
-          className={cls('call-btn', radioOn && 'on-soft')}
-          onClick={(e) => openRadioMenu(e.currentTarget)}
-          disabled={v.status !== 'connected'}
-          title={radioOn ? 'Rádio da chamada: ver a fila' : 'Rádio da chamada: ouvir músicas juntos'}
-          aria-label="Rádio da chamada"
-          aria-haspopup="menu"
-        >
-          <Music size={22} />
-        </button>
-        <button
-          className="call-btn"
-          onClick={(e) => openSoundboard(e.currentTarget)}
-          disabled={v.status !== 'connected'}
-          title="Painel de sons"
-          aria-label="Painel de sons"
-          aria-haspopup="menu"
-        >
-          <Sparkles size={22} />
-        </button>
-        <button
-          className={cls('call-btn', v.deafened && 'off')}
-          onClick={(e) => openMoreMenu(e.currentTarget)}
+          className={cls('call-btn', (v.youtube || radioOn || v.activity) && 'on-soft', v.deafened && 'off')}
+          onClick={(e) => {
+            const anchor = e.currentTarget;
+            // Assistir juntos, atividades e sons agora moram aqui dentro, para o bar ficar enxuto.
+            const leading: MenuEntry[] =
+              v.status === 'connected'
+                ? [
+                    { label: 'Assistir e ouvir juntos', icon: <WatchListenIcon size={15} />, onClick: () => openMediaMenu(anchor) },
+                    {
+                      label: v.activity ? 'Atividade aberta no canal' : 'Atividades (jogos)',
+                      icon: <Gamepad2 size={15} />,
+                      onClick: () => v.serverId && openModal({ type: 'activities', serverId: v.serverId, channelId: v.channelId }),
+                    },
+                    { label: 'Painel de sons', icon: <Sparkles size={15} />, onClick: () => openSoundboard(anchor) },
+                    'sep',
+                  ]
+                : [];
+            openMoreMenu(anchor, leading);
+          }}
           title="Mais opções"
           aria-label="Mais opções"
           aria-haspopup="menu"
@@ -986,5 +981,42 @@ function LolHud({ l }: { l: LolInfo }) {
       </div>
       <div className="lhud-sub">{l.rank ? `${me} · ${l.rank}` : me}</div>
     </div>
+  );
+}
+
+/** Um botão só para assistir (YouTube) e ouvir (rádio) juntos: o card mostra os dois, em abas. */
+function openMediaMenu(anchor: HTMLElement) {
+  openMenuAt(anchor, [{ key: 'media', content: <MediaPanel /> }], 'Assistir e ouvir juntos');
+}
+
+function MediaPanel() {
+  const youtubeOn = useVoice((s) => !!s.youtube);
+  const radioOn = useRadioOn();
+  const [tab, setTab] = useState<'youtube' | 'radio'>(radioOn && !youtubeOn ? 'radio' : 'youtube');
+  return (
+    <div className="media-panel">
+      <div className="media-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'youtube'} className={cls(tab === 'youtube' && 'on')} onClick={() => setTab('youtube')}>
+          <TvMinimalPlay size={16} /> Assistir{youtubeOn && <span className="media-dot" />}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'radio'} className={cls(tab === 'radio' && 'on')} onClick={() => setTab('radio')}>
+          <Music size={16} /> Rádio{radioOn && <span className="media-dot" />}
+        </button>
+      </div>
+      {tab === 'youtube' ? <YoutubePanel /> : <RadioPanel />}
+    </div>
+  );
+}
+
+/** Mistura dos ícones: a TV do "assistir" cortada à direita, com a nota da música no corte. */
+function WatchListenIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3" />
+      <path d="M7 21h6" />
+      <path d="M8 7.5v5l4-2.5z" />
+      <path d="M19 19.5V11l3-1" />
+      <circle cx="17" cy="19.5" r="2" />
+    </svg>
   );
 }

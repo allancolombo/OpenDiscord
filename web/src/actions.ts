@@ -45,6 +45,7 @@ import { mentionsUser } from './mentions';
 import { pushBadgeNotice } from './badges';
 import { pushFriendGame, setFriendGameOpener, type FriendGameMsg } from './components/FriendGame';
 import { readInvite } from './myGames';
+import { receiveNudge, setNudgeFeature } from './components/Nudge';
 import { loadProfileItems } from './profileItems';
 import { setTurboStatus, type TurboStatus } from './turbo';
 import { loadSteam, useSteam } from './steam';
@@ -395,6 +396,9 @@ function wireSocket(socket: Socket) {
       typing: { ...s.typing, [channelId]: { ...s.typing[channelId], [userId]: Date.now() + 4000 } },
     }));
   });
+
+  socket.on('nudge', receiveNudge);
+  socket.on('features', (f: { nudge?: boolean }) => setNudgeFeature(f.nudge !== false));
 
   socket.on('user:email', (e: { email: string | null; emailVerified: boolean }) =>
     useApp.setState((s) => ({ account: { ...s.account, ...e } })),
@@ -907,6 +911,13 @@ export async function createChannel(
   });
   applyChannelCreate(channel);
   if (type === 'text') selectChannel(serverId, channel.id);
+}
+
+/** Duplica um canal de texto ou de voz com as mesmas configurações e permissões. */
+export async function duplicateChannel(channel: Channel) {
+  const copy = await api<Channel>(`/channels/${channel.id}/duplicate`, { method: 'POST' });
+  applyChannelCreate(copy);
+  toast(`Canal duplicado: ${copy.name}`);
 }
 
 export async function updateChannel(
@@ -1773,13 +1784,15 @@ async function consumeVerifyParam() {
 export const readResetParam = () => new URLSearchParams(window.location.search).get(RESET_PARAM);
 export const clearResetParam = () => void takeParam(RESET_PARAM);
 
-export async function setEmail(email: string, password: string) {
-  const res = await api<AccountEmail>('/auth/email', { method: 'PUT', body: { email, password: password || undefined } });
-  useApp.setState({ account: { email: res.email, emailVerified: res.emailVerified, emailEnabled: res.emailEnabled, hasPassword: res.hasPassword } });
+/** Passo 1 (A1): pede um código de confirmação para o e-mail informado (serve também de reenvio). */
+export async function requestEmailCode(email: string) {
+  await api('/auth/email/code', { method: 'POST', body: { email } });
 }
 
-export async function resendVerification() {
-  await api('/auth/email/resend', { method: 'POST' });
+/** Passo 2 (A1): confirma o código e vincula o e-mail à conta. */
+export async function confirmEmailCode(code: string) {
+  const res = await api<AccountEmail>('/auth/email/confirm', { method: 'POST', body: { code } });
+  useApp.setState({ account: { email: res.email, emailVerified: res.emailVerified, emailEnabled: res.emailEnabled, hasPassword: res.hasPassword } });
 }
 
 export async function forgotPassword(login: string) {

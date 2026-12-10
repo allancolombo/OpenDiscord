@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Check, Headphones, HeadphoneOff, Settings2, Smartphone, Upload, Volume2 } from 'lucide-react';
+import { Check, Headphones, HeadphoneOff, Settings, Smartphone, Upload, Volume2 } from 'lucide-react';
 import { can, myAccess, Perm } from '../permissions';
 import { DM_SERVER, openModal, toast, useApp } from '../state';
 import type { CustomSound } from '../types';
@@ -83,17 +83,18 @@ export async function openMicMenu(anchor: HTMLElement) {
       section('fx', 'Modificador de voz'),
       ...fxEntries(),
       'sep',
-      { label: 'Configurações de voz', icon: <Settings2 size={15} />, onClick: () => openModal({ type: 'voiceSettings' }) },
+      { label: 'Configurações de voz', icon: <Settings size={15} />, onClick: () => openModal({ type: 'voiceSettings' }) },
     ],
     'Microfone',
   );
 }
 
-/** "…" da barra da chamada: o que não cabe nos botões. */
-export function openMoreMenu(anchor: HTMLElement) {
+/** "…" da barra da chamada: o que não cabe nos botões. `leading` são itens extras no topo. */
+export function openMoreMenu(anchor: HTMLElement, leading: MenuEntry[] = []) {
   const { deafened, serverDeafened } = useVoice.getState();
   const deaf = deafened || serverDeafened;
   openMenuAt(anchor, [
+    ...leading,
     { label: deaf ? 'Ativar áudio' : 'Ensurdecer', icon: deaf ? <Headphones size={15} /> : <HeadphoneOff size={15} />, onClick: toggleDeafen },
     {
       label: useVoice.getState().phoneCam ? 'Celular como câmera: ligado' : 'Usar o celular como câmera',
@@ -106,7 +107,7 @@ export function openMoreMenu(anchor: HTMLElement) {
         ),
     },
     'sep',
-    { label: 'Configurações de voz e vídeo', icon: <Settings2 size={15} />, onClick: () => openModal({ type: 'voiceSettings' }) },
+    { label: 'Configurações de voz e vídeo', icon: <Settings size={15} />, onClick: () => openModal({ type: 'voiceSettings' }) },
   ]);
 }
 

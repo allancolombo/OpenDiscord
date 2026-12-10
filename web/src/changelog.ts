@@ -25,11 +25,33 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-09-msn',
+    date: '2026-12-09',
+    title: 'Chame a atenção como nos velhos tempos',
+    items: [
+      { emoji: '👉', title: 'Cutucar', text: 'Nas conversas privadas, use o raio ao lado do emoji para cutucar: a tela de quem recebe treme, com zumbido e tudo.' },
+      { emoji: '🕺', title: 'O gordão dançando', text: 'No mesmo botão, mande o gordão atravessar a tela da outra pessoa dançando, ou faça chover beijos, corações e risadas.' },
+    ],
+  },
+  {
     id: '2026-12-09-permissao-para-desenhar',
     date: '2026-12-09',
     title: 'Você decide quem desenha na sua live',
     items: [
       { emoji: '✏️', title: 'Permissão para desenhar', text: 'Use o lápis no canto da live para pedir permissão para desenhar. Quem transmite pode permitir, recusar e revogar a autorização nos avisos da chamada.' },
+      { emoji: '🎬', title: 'Assistir e ouvir num botão só', text: 'Na chamada, o YouTube e a rádio agora ficam juntos num botão com ícone novo: o card mostra os dois em abas, é só escolher.' },
+      { emoji: '👀', title: 'Quem está no servidor', text: 'Passe o mouse num servidor da barra da esquerda para ver quantas pessoas estão online e quem está em cada chamada, sem precisar abrir.' },
+      { emoji: '📑', title: 'Duplicar canal', text: 'Clique com o botão direito num canal de texto ou de voz e escolha "Duplicar canal": a cópia vem logo abaixo, com as mesmas configurações e permissões.' },
+      { emoji: '⚙️', title: 'Engrenagem nas configurações', text: 'O botão de configurações de voz, vídeo e sons agora é uma engrenagem, mais fácil de achar.' },
+      { emoji: '🧹', title: 'Barra de rolagem mais limpa', text: 'As barras de rolagem não têm mais setas nem fundo: só a barra, flutuando.' },
+      { emoji: '🎛️', title: 'Barra da chamada enxuta', text: 'Na chamada, "assistir juntos", atividades e o painel de sons agora ficam dentro do botão "…", deixando a barra mais limpa.' },
+      { emoji: '🙈', title: 'Parar de assistir às lives', text: 'Enquanto você assiste à transmissão de alguém, aparece um botão ao lado do compartilhar tela para parar de assistir a todas de uma vez.' },
+      { emoji: '📧', title: 'E-mails com a cara do Concord', text: 'Os e-mails de confirmação e de redefinição de senha agora chegam com o tema do app, a logo e um botão de ação. A administração configura o servidor de e-mail e testa o envio em Configurações > E-mail.' },
+      { emoji: '📩', title: 'Vincular e-mail por código', text: 'Em Conta e segurança, vincular o e-mail não pede mais a senha: você recebe um código de 6 dígitos no e-mail e digita para confirmar.' },
+      { emoji: '🔐', title: 'Aviso de novo acesso', text: 'Com o e-mail vinculado, você recebe um aviso por e-mail sempre que sua conta é acessada de um dispositivo novo.' },
+      { emoji: '🔗', title: 'E-mail do Google automático', text: 'Ao entrar ou conectar o Google (ou o GitHub), se a sua conta ainda não tinha e-mail, o e-mail verificado do provedor é vinculado sozinho.' },
+      { emoji: '🚪', title: 'Sair', text: 'O menu da sua conta (no canto de baixo) agora tem a opção "Sair" para encerrar a sessão neste aparelho.' },
+      { emoji: '🔊', title: 'Alarme do sensor no seu volume', text: 'O alarme do sensor de pinto mole agora respeita o volume e o liga/desliga de som em Configurações > Sons, em vez de tocar no máximo para todo mundo.' },
     ],
   },
   {

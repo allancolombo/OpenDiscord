@@ -18,7 +18,7 @@ import {
   ScreenShare,
   ScreenShareOff,
   Settings,
-  Settings2,
+
   Signal,
   SignalLow,
   SignalMedium,
@@ -43,6 +43,7 @@ import {
   confirmDeleteChannel,
   confirmDeleteServer,
   confirmLeaveServer,
+  logout,
   openVoiceChannel,
   reorderChannels,
   selectChannel,
@@ -1090,6 +1091,16 @@ function UserPanel() {
                 </button>
               )
             )}
+            <div className="menu-sep" />
+            <button
+              className="menu-item danger"
+              onClick={() => {
+                setStatusOpen(false);
+                logout();
+              }}
+            >
+              Sair <LogOut size={16} />
+            </button>
           </div>
         </>
       )}
@@ -1138,7 +1149,7 @@ function UserPanel() {
         aria-label="Configurações de voz, vídeo e sons"
         onClick={() => openModal({ type: 'voiceSettings' })}
       >
-        <Settings2 size={18} />
+        <Settings size={18} />
       </button>
     </div>
   );

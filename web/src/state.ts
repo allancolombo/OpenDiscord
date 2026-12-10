@@ -30,7 +30,9 @@ export type VoiceSettingsTab =
   | 'adminTurbo'
   | 'adminClaude'
   | 'adminItems'
-  | 'adminIdeas';
+  | 'adminIdeas'
+  | 'adminEmail'
+  | 'adminFeatures';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }

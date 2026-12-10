@@ -1,8 +1,8 @@
 import { isReservedUsername, isSuperadmin } from '../superadmin.js';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { confirmUserPassword, createSession, forgetSession, hasPassword, hashPassword, requireAuth, verifyPassword } from '../auth.js';
+import { clientIp, confirmUserPassword, createSession, forgetSession, hasPassword, hashPassword, requireAuth, verifyPassword } from '../auth.js';
 import * as rt from '../realtime.js';
 import { PUBLIC_URL } from '../config.js';
 import { emailConfigured, sendMail } from '../mail.js';
@@ -71,7 +71,10 @@ authRouter.post('/login', async (req, res) => {
   // A5: entrar de novo reativa a conta desativada.
   const reactivated = !!user.disabled_at;
   if (reactivated) await q.run('UPDATE users SET disabled_at = NULL WHERE id = $1', user.id);
-  res.json({ token: await createSession(user.id, req), user: selfView(user), ...(reactivated ? { reactivated: true } : {}) });
+  const token = await createSession(user.id, req);
+  // A1: avisa por e-mail se o acesso veio de um aparelho novo (não trava a resposta).
+  void notifyNewLogin(user, req);
+  res.json({ token, user: selfView(user), ...(reactivated ? { reactivated: true } : {}) });
 });
 
 /** Dados da própria conta: o perfil público mais o que só o dono vê. */
@@ -330,6 +333,8 @@ authRouter.post('/password', requireAuth, async (req, res) => {
 
 const VERIFY_TTL = 24 * 60 * 60_000;
 const RESET_TTL = 30 * 60_000;
+/** O código de vínculo de e-mail (A1) vale por 15 minutos. */
+const CODE_TTL = 15 * 60_000;
 const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 const emailSchema = z.string('Informe o e-mail').trim().max(254, 'E-mail longo demais').email('E-mail inválido');
 
@@ -346,6 +351,8 @@ export function limiter(max: number, windowMs: number) {
   };
 }
 const mailLimit = limiter(5, 15 * 60_000);
+/** Tentativas de confirmar o código (A1): trava força bruta dos 6 dígitos. */
+const confirmLimit = limiter(10, 15 * 60_000);
 
 async function issueToken(userId: string, kind: 'verify' | 'reset', email: string, ttl: number) {
   // Um link válido por vez para cada tipo: pedir outro invalida o anterior.
@@ -375,11 +382,72 @@ async function takeToken(token: string, kind: 'verify' | 'reset') {
 
 async function sendVerification(user: UserRow, email: string) {
   const token = await issueToken(user.id, 'verify', email, VERIFY_TTL);
-  await sendMail(
+  const link = `${PUBLIC_URL}/?verify=${token}`;
+  await sendMail(email, 'Confirme seu e-mail no Concord', {
+    heading: 'Confirme seu e-mail',
+    paragraphs: [
+      `Olá, ${user.display_name}! Para confirmar este e-mail na conta @${user.username}, toque no botão abaixo. O link vale por 24 horas.`,
+    ],
+    button: { label: 'Confirmar e-mail', href: link },
+    rawLink: link,
+    footer: 'Se não foi você, ignore esta mensagem.',
+  });
+}
+
+/**
+ * Vínculo de e-mail por código (A1): um código de 6 dígitos, por vez, por usuário. O hash guarda o
+ * usuário junto do código, para o código valer só para quem pediu (e não colidir entre contas).
+ */
+async function issueEmailCode(userId: string, email: string): Promise<string> {
+  await q.run("DELETE FROM email_tokens WHERE user_id = $1 AND kind = 'verify'", userId);
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  await q.run(
+    'INSERT INTO email_tokens (token_hash, user_id, kind, email, expires_at) VALUES ($1, $2, $3, $4, $5)',
+    hashToken(`${userId}:${code}`),
+    userId,
+    'verify',
     email,
-    'Confirme seu e-mail no Concord',
-    `Olá, ${user.display_name}!\n\nPara confirmar este e-mail na conta @${user.username}, abra o link abaixo (vale por 24 horas):\n\n${PUBLIC_URL}/?verify=${token}\n\nSe não foi você, ignore esta mensagem.`,
+    Date.now() + CODE_TTL,
   );
+  return code;
+}
+
+/** Consome o código (uso único) do próprio usuário. Null se não bate ou venceu. */
+async function takeEmailCode(userId: string, code: string) {
+  const row = await q.one<{ email: string; expires_at: string }>(
+    "DELETE FROM email_tokens WHERE token_hash = $1 AND kind = 'verify' AND user_id = $2 RETURNING email, expires_at",
+    hashToken(`${userId}:${code}`),
+    userId,
+  );
+  if (!row || Number(row.expires_at) < Date.now()) return null;
+  return row;
+}
+
+/**
+ * Aviso por e-mail de acesso em dispositivo novo (A1). Só com e-mail confirmado, nunca em sessão de
+ * TV. "Novo" = esta é a única sessão (fora TV) com este user-agent. Dispara sem travar a resposta.
+ */
+export async function notifyNewLogin(user: UserRow, req: Request) {
+  if (!user.email || !user.email_verified) return;
+  const ua = (req.headers['user-agent'] ?? '').slice(0, 300) || null;
+  const seen = await q.one<{ n: number }>(
+    "SELECT COUNT(*)::int AS n FROM sessions WHERE user_id = $1 AND kind <> 'tv' AND user_agent IS NOT DISTINCT FROM $2",
+    user.id,
+    ua,
+  );
+  // >1 significa que já havia uma sessão deste aparelho antes desta: não é novo.
+  if (!seen || seen.n > 1) return;
+  const when = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+  await sendMail(user.email, 'Novo acesso à sua conta do Concord', {
+    heading: 'Novo acesso à sua conta',
+    paragraphs: [
+      `Olá, ${user.display_name}! Detectamos um acesso novo à conta @${user.username}.`,
+      `Dispositivo: ${describeDevice(ua)}`,
+      `IP: ${clientIp(req) ?? 'desconhecido'}`,
+      `Quando: ${when}`,
+    ],
+    footer: 'Se não foi você, troque sua senha em Configurações > Conta e segurança.',
+  }).catch((err) => console.error('[e-mail] falha ao avisar novo acesso:', err));
 }
 
 /** Define ou troca o e-mail da conta. Pede a senha, porque o e-mail permite redefini-la. */
@@ -431,6 +499,53 @@ authRouter.post('/email/verify', async (req, res) => {
 });
 
 /**
+ * Passo 1 do vínculo por código (A1): manda um código de 6 dígitos para o e-mail informado, sem
+ * pedir senha (quem recebe o código prova que é dono do e-mail). Serve também para reenviar.
+ */
+authRouter.post('/email/code', requireAuth, async (req, res) => {
+  const me = currentUserId(req);
+  const { email } = parse(z.object({ email: emailSchema }), req.body);
+  mailLimit(`email:${me}`);
+  const taken = await q.one<{ id: string }>(
+    'SELECT id FROM users WHERE lower(email) = lower($1) AND email_verified AND id <> $2',
+    email,
+    me,
+  );
+  if (taken) throw new HttpError(409, 'Esse e-mail já está em uso em outra conta.');
+  const user = (await getUser(me))!;
+  const code = await issueEmailCode(me, email);
+  await sendMail(email, 'Seu código de confirmação do Concord', {
+    heading: 'Seu código de confirmação',
+    paragraphs: [
+      `Olá, ${user.display_name}! Use o código abaixo para vincular este e-mail à conta @${user.username}. Ele vale por 15 minutos.`,
+      code,
+    ],
+    footer: 'Se não foi você, ignore esta mensagem: nada muda na sua conta.',
+  });
+  res.json({ ok: true });
+});
+
+/** Passo 2: confirma o código e vincula o e-mail (sem senha). */
+authRouter.post('/email/confirm', requireAuth, async (req, res) => {
+  const me = currentUserId(req);
+  const { code } = parse(z.object({ code: z.string().trim().regex(/^\d{6}$/, 'O código tem 6 dígitos.') }), req.body);
+  confirmLimit(`email-confirm:${me}`);
+  const row = await takeEmailCode(me, code);
+  if (!row) throw new HttpError(400, 'Código inválido ou vencido. Peça outro.');
+  try {
+    await q.run('UPDATE users SET email = $2, email_verified = TRUE WHERE id = $1', me, row.email);
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Esse e-mail já está em uso em outra conta.');
+    throw err;
+  }
+  // Trocar o e-mail invalida pedidos de redefinição de senha pendentes.
+  await q.run("DELETE FROM email_tokens WHERE user_id = $1 AND kind = 'reset'", me);
+  const user = (await getUser(me))!;
+  rt.emitToUser(me, 'user:email', { email: user.email, emailVerified: true });
+  res.json(selfView(user));
+});
+
+/**
  * "Esqueci a senha": aceita usuário ou e-mail. Responde sempre igual, para não revelar
  * quais contas existem ou têm e-mail; o link só vai para e-mail confirmado.
  */
@@ -444,11 +559,16 @@ authRouter.post('/forgot', async (req, res) => {
   );
   if (user?.email && user.email_verified) {
     const token = await issueToken(user.id, 'reset', user.email, RESET_TTL);
-    await sendMail(
-      user.email,
-      'Redefinir sua senha do Concord',
-      `Olá, ${user.display_name}!\n\nRecebemos um pedido para redefinir a senha da conta @${user.username}. Abra o link abaixo para escolher uma nova senha (vale por 30 minutos):\n\n${PUBLIC_URL}/?reset=${token}\n\nSe não foi você, ignore esta mensagem: sua senha continua a mesma.`,
-    ).catch((err) => console.error('[e-mail] falha ao enviar redefinição:', err));
+    const link = `${PUBLIC_URL}/?reset=${token}`;
+    await sendMail(user.email, 'Redefinir sua senha do Concord', {
+      heading: 'Redefinir sua senha',
+      paragraphs: [
+        `Olá, ${user.display_name}! Recebemos um pedido para redefinir a senha da conta @${user.username}. Toque no botão abaixo para escolher uma nova senha — o link vale por 30 minutos.`,
+      ],
+      button: { label: 'Escolher nova senha', href: link },
+      rawLink: link,
+      footer: 'Se não foi você, ignore esta mensagem: sua senha continua a mesma.',
+    }).catch((err) => console.error('[e-mail] falha ao enviar redefinição:', err));
   }
   res.json({ ok: true });
 });

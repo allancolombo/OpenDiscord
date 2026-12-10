@@ -1,6 +1,7 @@
+import { AdminFeaturesPanel, NudgePreviewRow } from './Nudge';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Bell, Bot, BotMessageSquare, Check, Gamepad2, Headphones, Keyboard, Link2, LoaderCircle, Mic, Monitor, Palette, Play, Star, Video, Volume2, Zap } from 'lucide-react';
+import { Bell, Bot, BotMessageSquare, Check, Gamepad2, Headphones, Keyboard, Link2, LoaderCircle, Mail, Mic, Monitor, Palette, Play, Star, Video, Volume2, Zap } from 'lucide-react';
 import { playSound, previewTurboSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
 import { sendTestPush, setDesktopNotifications, setNotifyKind, useNotify, type PushState } from '../notify';
 import { toast, useApp, type VoiceSettingsTab } from '../state';
@@ -28,6 +29,7 @@ import { Logo } from './Logo';
 import { ShortcutsTable } from './QuickSwitcher';
 import { AdminGamesPanel } from './AdminGames';
 import { AdminProfileItemsPanel } from './AdminProfileItems';
+import { AdminEmailPanel } from './AdminEmail';
 import { AdminClaudePanel, ClaudeRequests } from './AdminClaude';
 import { AdminTurboPanel, TurboPanel } from './Turbo';
 import { AdminBotRequestsPanel } from './BotAccess';
@@ -57,6 +59,8 @@ const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode; admin?
   { id: 'adminClaude', label: 'Claude', icon: <Bot size={16} />, admin: true },
   { id: 'adminItems', label: 'Personalização', icon: <Palette size={16} />, admin: true },
   { id: 'adminIdeas', label: 'Ideias', icon: <Star size={16} />, admin: true },
+  { id: 'adminEmail', label: 'E-mail', icon: <Mail size={16} />, admin: true },
+  { id: 'adminFeatures', label: 'Recursos', icon: <Zap size={16} />, admin: true },
 ];
 
 export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: VoiceSettingsTab }) {
@@ -124,6 +128,8 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
           {tab === 'adminTurbo' && isAdmin && <AdminTurboPanel />}
           {tab === 'adminClaude' && isAdmin && <AdminClaudePanel onOpenRequests={() => setTab('adminItems')} />}
           {tab === 'adminIdeas' && isAdmin && <AdminIdeasPanel />}
+          {tab === 'adminEmail' && isAdmin && <AdminEmailPanel />}
+          {tab === 'adminFeatures' && isAdmin && <AdminFeaturesPanel />}
           {tab === 'adminItems' && isAdmin && (
             <>
               <ClaudeRequests onSetup={() => setTab('adminClaude')} />
@@ -597,6 +603,7 @@ function SoundSettings() {
             </button>
           </div>
         ))}
+        <NudgePreviewRow />
         {/* Só vale com "Entradas e saídas" ligado: desligado, nenhuma entrada toca som. */}
         <div className={cls('switch-row', sounds.enabled && !sounds.categories.calls && 'disabled')}>
           <input

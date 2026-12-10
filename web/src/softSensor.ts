@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import type { Socket } from 'socket.io-client';
 import { getSocket } from './socket';
+import { useSounds } from './sounds';
 
 export const useSoft = create<{ users: Record<string, true> }>(() => ({ users: {} }));
 
@@ -15,10 +16,16 @@ export function toggleSoft(userId: string) {
 }
 
 let ac: AudioContext | null = null;
-/** Alarme: sirene sobe e desce três vezes. */
+/** Alarme: sirene sobe e desce três vezes. Respeita o volume e o liga/desliga de som do usuário. */
 function playAlarm() {
+  // Mesma config dos outros sons (Configurações > Sons): sem som ou volume zero, não toca.
+  const { enabled, volume } = useSounds.getState();
+  if (!enabled || volume <= 0) return;
+  // O pico acompanha o volume do usuário (antes era fixo em 0.12 e estourava).
+  const peak = 0.12 * volume;
   try {
     ac ??= new AudioContext();
+    if (ac.state === 'suspended') void ac.resume();
     const t = ac.currentTime;
     const osc = ac.createOscillator();
     const gain = ac.createGain();
@@ -28,8 +35,8 @@ function playAlarm() {
       osc.frequency.linearRampToValueAtTime(440, t + i * 0.5 + 0.45);
     }
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.12, t + 0.03);
-    gain.gain.setValueAtTime(0.12, t + 1.4);
+    gain.gain.exponentialRampToValueAtTime(peak, t + 0.03);
+    gain.gain.setValueAtTime(peak, t + 1.4);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
     osc.connect(gain).connect(ac.destination);
     osc.start(t);

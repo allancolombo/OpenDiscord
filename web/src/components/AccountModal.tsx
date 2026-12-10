@@ -16,10 +16,10 @@ import {
   listSessions,
   loadLinkedAccounts,
   loadPrivacy,
+  confirmEmailCode,
   oauthAvailable,
-  resendVerification,
+  requestEmailCode,
   savePrivacy,
-  setEmail,
   startOAuth,
   unlinkAccount,
   type SessionInfo,
@@ -286,21 +286,51 @@ function DangerSection() {
 
 function EmailSection() {
   const account = useApp((s) => s.account);
-  const [editing, setEditing] = useState(false);
+  // step: 'idle' = só mostra o e-mail atual; 'email' = digitando o e-mail; 'code' = esperando o código.
+  const [step, setStep] = useState<'idle' | 'email' | 'code'>('idle');
   const [email, setEmailValue] = useState(account.email ?? '');
-  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  function start() {
+    setEmailValue(account.email ?? '');
+    setCode('');
+    setError(null);
+    setStep('email');
+  }
+
+  function cancel() {
+    setStep('idle');
+    setCode('');
+    setError(null);
+  }
+
+  async function sendCode(e?: FormEvent) {
+    e?.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await setEmail(email, password);
-      setEditing(false);
-      setPassword('');
-      toast(`Enviamos um link de confirmação para ${email}.`);
+      await requestEmailCode(email.trim());
+      setStep('code');
+      setCode('');
+      toast(`Enviamos um código para ${email.trim()}.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirm(e?: FormEvent) {
+    e?.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await confirmEmailCode(code.trim());
+      setStep('idle');
+      setCode('');
+      toast('E-mail vinculado.');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -311,76 +341,87 @@ function EmailSection() {
   return (
     <section className="account-section">
       <h3>E-mail</h3>
-      <p className="dim small">Com um e-mail confirmado, você consegue redefinir a senha se esquecê-la. Ninguém mais vê o seu e-mail.</p>
+      <p className="dim small">Com um e-mail vinculado, você consegue redefinir a senha se esquecê-la e recebe avisos de novos acessos. Ninguém mais vê o seu e-mail.</p>
       {!account.emailEnabled && (
         <p className="small account-warn">
-          <CircleAlert size={14} /> Este servidor ainda não tem envio de e-mail configurado: os links vão para o log do servidor.
+          <CircleAlert size={14} /> Este servidor ainda não tem envio de e-mail configurado: os e-mails vão para o log do servidor.
         </p>
       )}
-      {!editing ? (
+      {step === 'idle' && (
         <div className="email-current">
           {account.email ? (
             <>
               <span className="email-address">{account.email}</span>
               {account.emailVerified ? (
                 <span className="email-badge ok">
-                  <CircleCheck size={14} /> Confirmado
+                  <CircleCheck size={14} /> Vinculado
                 </span>
               ) : (
                 <span className="email-badge pending">
-                  <CircleAlert size={14} /> Aguardando confirmação
+                  <CircleAlert size={14} /> Não confirmado
                 </span>
               )}
             </>
           ) : (
-            <span className="dim">Nenhum e-mail cadastrado.</span>
+            <span className="dim">Nenhum e-mail vinculado.</span>
           )}
           <div className="spacer" />
-          {account.email && !account.emailVerified && (
-            <button
-              className="btn ghost sm"
-              onClick={() =>
-                void resendVerification()
-                  .then(() => toast('Link de confirmação reenviado.'))
-                  .catch((err) => toast(errorMessage(err)))
-              }
-            >
-              Reenviar link
-            </button>
-          )}
-          <button
-            className="btn sm"
-            onClick={() => {
-              setEmailValue(account.email ?? '');
-              setEditing(true);
-            }}
-          >
-            {account.email ? 'Trocar e-mail' : 'Adicionar e-mail'}
+          <button className="btn sm" onClick={start}>
+            {account.email && account.emailVerified ? 'Trocar e-mail' : account.email ? 'Confirmar e-mail' : 'Vincular e-mail'}
           </button>
         </div>
-      ) : (
-        <form onSubmit={(e) => void submit(e)}>
-          <div className="account-row">
-            <label className="field">
-              <span>E-mail</span>
-              <input autoFocus type="email" autoComplete="email" value={email} onChange={(e) => setEmailValue(e.target.value)} required />
-            </label>
-            {account.hasPassword && (
-              <label className="field">
-                <span>Sua senha</span>
-                <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-              </label>
-            )}
-          </div>
+      )}
+      {step === 'email' && (
+        <form onSubmit={(e) => void sendCode(e)}>
+          <label className="field">
+            <span>E-mail</span>
+            <input autoFocus type="email" autoComplete="email" value={email} onChange={(e) => setEmailValue(e.target.value)} required />
+          </label>
+          <p className="dim small">Enviamos um código de 6 dígitos para esse endereço. Digite o código para vincular.</p>
           {error && <div className="form-error">{error}</div>}
           <div className="modal-actions">
             <div className="spacer" />
-            <button type="button" className="btn ghost" onClick={() => setEditing(false)}>
+            <button type="button" className="btn ghost" onClick={cancel}>
               Cancelar
             </button>
-            <button className="btn primary" disabled={busy || !email || (account.hasPassword && !password)}>
+            <button className="btn primary" disabled={busy || !email.trim()}>
               {busy && <LoaderCircle size={16} className="spin" />}
-              Salvar e enviar confirmação
+              Enviar código
+            </button>
+          </div>
+        </form>
+      )}
+      {step === 'code' && (
+        <form onSubmit={(e) => void confirm(e)}>
+          <label className="field">
+            <span>Código enviado para {email.trim()}</span>
+            <input
+              autoFocus
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              className="email-code-input"
+              maxLength={6}
+              placeholder="000000"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              required
+            />
+          </label>
+          <button type="button" className="link-button small" disabled={busy} onClick={() => void sendCode()}>
+            Reenviar código
+          </button>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-actions">
+            <button type="button" className="btn ghost sm" onClick={() => setStep('email')}>
+              Trocar e-mail
+            </button>
+            <div className="spacer" />
+            <button type="button" className="btn ghost" onClick={cancel}>
+              Cancelar
+            </button>
+            <button className="btn primary" disabled={busy || code.length !== 6}>
+              {busy && <LoaderCircle size={16} className="spin" />}
+              Confirmar
             </button>
           </div>
         </form>

@@ -23,6 +23,7 @@ import { serverMenu } from './menus';
 import { cls, initials, readLocal, writeLocal } from '../util';
 import { Logo } from './Logo';
 import { usePendingCount } from './Friends';
+import { useServerPeek } from './ServerPeek';
 
 type Where = 'before' | 'after' | 'into';
 type Drag = { kind: 'server'; id: string } | { kind: 'folder'; id: string };
@@ -53,6 +54,7 @@ export function ServerRail() {
   );
   const mentions = useApp((s) => s.mentions);
   const pending = usePendingCount();
+  const { peekProps, closePeek, card: peekCard } = useServerPeek();
   const mentionsByServer = new Map<string, number>();
   for (const m of Object.values(mentions)) mentionsByServer.set(m.serverId, (mentionsByServer.get(m.serverId) ?? 0) + m.count);
   const home = !activeId || activeId === DM_SERVER;
@@ -141,10 +143,11 @@ export function ServerRail() {
         className={cls('rail-item', active && 'active', inFolder && 'in-folder')}
         onClick={() => void selectServer(s.id)}
         {...contextMenuProps(() => serverMenu(s), s.name)}
-        title={s.name}
+        {...peekProps(s)}
         aria-label={s.name}
         draggable
         onDragStart={(e) => {
+          closePeek();
           e.stopPropagation();
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', s.name);
@@ -240,7 +243,7 @@ export function ServerRail() {
         {homeCount > 0 && <MentionBadge count={homeCount} label={`${homeCount} avisos no início`} />}
       </button>
       <div className="rail-sep" />
-      <div className="rail-list">
+      <div className="rail-list" onScroll={closePeek}>
         {blocks.map((b) => {
           if (b.kind === 'folder') return folderView(b.folder);
           const s = byId.get(b.id);
@@ -277,6 +280,7 @@ gerado em ${new Date(APP_VERSION.builtAt).toLocaleString('pt-BR')}`}
         v{APP_VERSION.version}
         {APP_VERSION.dirty && <i>*</i>}
       </button>
+      {peekCard}
     </nav>
   );
 }

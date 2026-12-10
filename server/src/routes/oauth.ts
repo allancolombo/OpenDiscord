@@ -23,7 +23,8 @@ import { detectImage, storeImage } from '../media.js';
 import { getUser } from '../repo.js';
 import { isReservedUsername } from '../superadmin.js';
 import { announce } from '../badges.js';
-import { AVATAR_COLORS, limiter, selfView } from './auth.js';
+import * as rt from '../realtime.js';
+import { AVATAR_COLORS, limiter, notifyNewLogin, selfView } from './auth.js';
 import { dropBotsViaGithub, grantBotsViaGithub } from './botAccess.js';
 
 export const oauthRouter = Router();
@@ -455,11 +456,12 @@ oauthRouter.post('/finish', async (req, res) => {
     const reactivated = !!user.disabled_at;
     if (reactivated) await q.run('UPDATE users SET disabled_at = NULL WHERE id = $1', user.id);
     await q.run('UPDATE oauth_accounts SET label = $3 WHERE provider = $1 AND provider_user_id = $2', identity.provider, identity.id, identity.label);
-    res.json({
-      token: await createSession(user.id, req),
-      user: selfView((await getUser(user.id))!),
-      ...(reactivated ? { reactivated: true } : {}),
-    });
+    // A1: conta sem e-mail entrando pelo Google/GitHub ganha o e-mail (já confirmado) do provedor.
+    await autolinkEmail(user.id, identity.email);
+    const fresh = (await getUser(user.id))!;
+    const token = await createSession(user.id, req);
+    void notifyNewLogin(fresh, req);
+    res.json({ token, user: selfView(fresh), ...(reactivated ? { reactivated: true } : {}) });
     return;
   }
 
@@ -483,6 +485,24 @@ oauthRouter.post('/finish', async (req, res) => {
   if (identity.provider === 'github') await grantBotsViaGithub(userId);
   res.status(201).json({ token: await createSession(userId, req), user: selfView((await getUser(userId))!), created: true });
 });
+
+/**
+ * A1: se a conta ainda não tem e-mail, adota o e-mail (já confirmado) vindo do Google/GitHub,
+ * desde que nenhuma outra conta já o use. Não sobrescreve um e-mail existente.
+ */
+async function autolinkEmail(userId: string, email: string | null) {
+  if (!email) return;
+  const user = await getUser(userId);
+  if (!user || (user.email && user.email.trim())) return;
+  const taken = await q.one<{ id: string }>('SELECT id FROM users WHERE lower(email) = lower($1) AND id <> $2', email, userId);
+  if (taken) return;
+  try {
+    await q.run('UPDATE users SET email = $2, email_verified = TRUE WHERE id = $1', userId, email);
+    rt.emitToUser(userId, 'user:email', { email, emailVerified: true });
+  } catch (err) {
+    if ((err as { code?: string }).code !== '23505') throw err;
+  }
+}
 
 async function link(me: string, identity: Identity & { provider: OAuthProviderId }, name: string) {
   const other = await q.one<{ user_id: string }>(
@@ -515,6 +535,8 @@ async function link(me: string, identity: Identity & { provider: OAuthProviderId
       announce(me, [{ id: 'dev', tier: 1 }]);
     }
   }
+  // A1: conectar o Google/GitHub também adota o e-mail do provedor quando a conta não tem nenhum.
+  await autolinkEmail(me, identity.email);
   return { provider: identity.provider, label: identity.label };
 }
 

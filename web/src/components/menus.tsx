@@ -2,13 +2,14 @@
  * I2: o que cada menu de contexto oferece (pessoa, canal, servidor).
  * Cada função roda na hora de abrir, então lê permissões e estado atuais.
  */
-import { AtSign, Crown, Bell, BellOff, CheckCheck, Copy, LogOut, MessageSquare, Pencil, Phone, Settings, Trash, UserPlus } from 'lucide-react';
+import { AtSign, Crown, Bell, BellOff, CheckCheck, Copy, CopyPlus, LogOut, MessageSquare, Pencil, Phone, Settings, Trash, UserPlus } from 'lucide-react';
 import {
   acceptFriend,
   banMember,
   blockUser,
   confirmDeleteChannel,
   disconnectMember,
+  duplicateChannel,
   kickMember,
   moderateVoice,
   confirmDeleteServer,
@@ -358,6 +359,7 @@ export function channelMenu(channel: Channel): MenuEntry[] {
     'sep',
     can(access, Perm.CREATE_INVITE) && { label: 'Convidar pessoas', icon: <UserPlus size={15} />, onClick: () => openModal({ type: 'invite', serverId: channel.serverId }) },
     manage && { label: 'Editar canal', icon: <Pencil size={15} />, onClick: () => openModal({ type: 'editChannel', channelId: channel.id, serverId: channel.serverId }) },
+    manage && { label: 'Duplicar canal', icon: <CopyPlus size={15} />, onClick: () => void duplicateChannel(channel).catch(fail) },
     manage && { label: 'Excluir canal', icon: <Trash size={15} />, onClick: () => confirmDeleteChannel(channel), danger: true },
   ];
 }

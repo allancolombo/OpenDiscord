@@ -6,6 +6,7 @@ import { initJwtSecret, requireAuth } from './auth.js';
 import { PORT, WEB_DIST } from './config.js';
 import { migrate, pool, waitForDatabase } from './db.js';
 import { loadVoiceMode } from './voiceMode.js';
+import { loadMailConfig } from './mail.js';
 import { errorHandler } from './http.js';
 import { initRealtime } from './realtime.js';
 import * as rt from './realtime.js';
@@ -62,6 +63,8 @@ import { ideasRouter } from './routes/ideas.js';
 await waitForDatabase();
 await migrate();
 await loadVoiceMode();
+await loadMailConfig();
+await rt.loadNudgeSetting();
 await initJwtSecret();
 await loadBots();
 // Lorito, o bot que vem em todo servidor (o programa dele liga depois que o servidor estiver ouvindo).

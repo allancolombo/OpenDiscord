@@ -1,3 +1,4 @@
+import { NudgeLayer } from './components/Nudge';
 import { useEffect, useState } from 'react';
 import { LoaderCircle, WifiOff } from 'lucide-react';
 import { bootstrap, readResetParam } from './actions';
@@ -74,6 +75,7 @@ export function App() {
       {me && <IncomingCall />}
       {me && <IdeasCoach />}
       <Toast />
+      <NudgeLayer />
       <BadgeNoticeHost />
       <FriendGameHost />
     </>

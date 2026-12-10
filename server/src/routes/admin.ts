@@ -12,6 +12,7 @@ const MAX_PROFILE_ITEM_BYTES = 8 * 1024 * 1024;
 import { cleanColor, cleanExe, iconFromApp, seenGame, clearIcon, deleteGame, isAdmin, listGames, setIcon, updateGame } from '../games.js';
 import { reloadGame } from '../games.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
+import { getMailConfig, mailStatus, saveMailConfig, sendTestMail } from '../mail.js';
 import * as rt from '../realtime.js';
 import { applyCandidate, deleteAlias, findCandidates, listAliases, lookupGame, saveAlias, type Candidate } from '../gameLookup.js';
 
@@ -227,4 +228,57 @@ adminRouter.put('/admin/game-aliases', requireAdmin, async (req, res) => {
 adminRouter.delete('/admin/game-aliases/:keyword', requireAdmin, async (req, res) => {
   if (!(await deleteAlias(param(req, 'keyword')))) throw new HttpError(404, 'Palavra-chave não encontrada.');
   res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// E-mail (A1): configurar o SMTP e enviar um teste. Só superadmin (requireAdmin).
+// ---------------------------------------------------------------------------
+
+// Recursos que o superadmin liga e desliga para todo mundo.
+adminRouter.get('/admin/features', requireAdmin, async (_req, res) => {
+  res.json({ nudge: rt.isNudgeEnabled() });
+});
+
+adminRouter.put('/admin/features', requireAdmin, async (req, res) => {
+  const body = parse(z.object({ nudge: z.boolean() }), req.body);
+  await rt.setNudgeEnabled(body.nudge);
+  res.json({ nudge: rt.isNudgeEnabled() });
+});
+
+adminRouter.get('/admin/mail', requireAdmin, async (_req, res) => {
+  res.json(mailStatus());
+});
+
+const mailConfigSchema = z.object({
+  host: z.string().trim().min(1, 'Informe o servidor SMTP').max(255),
+  port: z.coerce.number().int().min(1).max(65535),
+  secure: z.boolean(),
+  user: z.string().trim().max(255).optional().default(''),
+  // Vazio = manter a senha já salva (o painel não recebe a senha de volta para reexibir).
+  pass: z.string().max(255).optional(),
+  from: z.string().trim().min(3, 'Informe o remetente').max(255),
+});
+
+adminRouter.put('/admin/mail', requireAdmin, async (req, res) => {
+  const body = parse(mailConfigSchema, req.body);
+  const current = getMailConfig();
+  const pass = body.pass && body.pass.length > 0 ? body.pass : (current?.pass ?? '');
+  await saveMailConfig({ host: body.host, port: body.port, secure: body.secure, user: body.user, pass, from: body.from });
+  res.json(mailStatus());
+});
+
+/** Volta a usar o ambiente (SMTP_URL), apagando a config do banco. */
+adminRouter.delete('/admin/mail', requireAdmin, async (_req, res) => {
+  await saveMailConfig(null);
+  res.json(mailStatus());
+});
+
+adminRouter.post('/admin/mail/test', requireAdmin, async (req, res) => {
+  const { to } = parse(z.object({ to: z.string().trim().max(254).email('E-mail inválido') }), req.body);
+  try {
+    await sendTestMail(to);
+  } catch (err) {
+    throw new HttpError(400, `Não deu para enviar: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  res.json({ ok: true });
 });

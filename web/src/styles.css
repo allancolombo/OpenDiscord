@@ -2131,19 +2131,72 @@ a.menu-item {
   }
 }
 
-/* barras de rolagem discretas */
+/* cartão ao passar o mouse num servidor da barra da esquerda */
+.server-peek {
+  position: fixed;
+  z-index: 300;
+  transform: translateY(-50%);
+  min-width: 200px;
+  max-width: 280px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--text);
+  font-size: 13px;
+  pointer-events: none;
+  animation: peek-in 0.12s ease-out;
+}
+@keyframes peek-in {
+  from { opacity: 0; transform: translate(-4px, -50%); }
+}
+.server-peek .peek-name { font-weight: 700; font-size: 14px; margin-bottom: 6px; overflow-wrap: anywhere; }
+.server-peek .peek-stats { display: flex; gap: 12px; color: var(--text-2); font-size: 12px; margin-bottom: 8px; }
+.server-peek .peek-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-2); opacity: 0.6; margin-right: 2px; }
+.server-peek .peek-dot.online { background: var(--green); opacity: 1; }
+.server-peek .peek-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; color: var(--text-2); margin-bottom: 4px; }
+.server-peek .peek-call + .peek-call { margin-top: 6px; }
+.server-peek .peek-channel { display: flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 12px; margin-bottom: 3px; }
+.server-peek .peek-people { display: flex; flex-direction: column; gap: 3px; padding-left: 4px; }
+.server-peek .peek-person { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.server-peek .peek-person > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-peek .peek-muted { color: var(--text-2); font-size: 12px; }
+
+/* barras de rolagem discretas: só a barra flutuando, sem setas nem fundo.
+   Atenção: no Chromium, `scrollbar-width`/`scrollbar-color` num elemento desligam estas regras
+   e trazem de volta a barra do sistema (com setas). Use só `scrollbar-width: none` para esconder. */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.12);
   border-radius: 10px;
   border: 3px solid transparent;
   background-clip: padding-box;
 }
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+:root[data-theme='light'] ::-webkit-scrollbar-thumb { background-color: rgba(15, 20, 30, 0.18); }
+:root[data-theme='light'] ::-webkit-scrollbar-thumb:hover { background-color: rgba(15, 20, 30, 0.3); }
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+/* Firefox não tem as regras acima: barra fina, sem fundo. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  }
 }
 
 /* ---------- fotos ---------- */
@@ -8712,8 +8765,8 @@ img.emoji-footer-big.custom {
 .rail-version:hover { opacity: 0.9; }
 .rail-version i { font-style: normal; margin-left: 1px; }
 /* Barra de rolagem da tela inicial: some quando o mouse não está em cima. */
-.friends-body { scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.friends-body:hover { scrollbar-color: color-mix(in srgb, var(--text-2) 35%, transparent) transparent; }
+.friends-body::-webkit-scrollbar-thumb { background-color: transparent; }
+.friends-body:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--text-2) 35%, transparent); }
 .friends-tabs-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .friends-tab.icon-only { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; }
 /* Painel do YouTube: o menu acompanha a largura do painel, que cresce com a tela. */
@@ -8786,7 +8839,6 @@ img.emoji-footer-big.custom {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 .profile-popout {
   position: fixed;
@@ -9442,7 +9494,6 @@ img.emoji-footer-big.custom {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  scrollbar-width: thin;
 }
 .role-picker-options button {
   width: 100%;
@@ -9643,7 +9694,6 @@ img.emoji-footer-big.custom {
   border-right: 1px solid var(--border);
   overflow-y: auto;
   background: color-mix(in srgb, var(--bg-rail) 55%, var(--bg-main));
-  scrollbar-width: thin;
 }
 .badges-heading {
   margin: 0 0 4px;
@@ -9771,7 +9821,6 @@ img.emoji-footer-big.custom {
 .badges-detail {
   padding: 30px 28px 24px;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .badge-detail {
   display: flex;
@@ -10999,12 +11048,10 @@ button.fg-body {
   min-height: 0;
   overflow-y: auto;
   padding-right: 10px;
-  scrollbar-width: thin;
 }
 .pe-preview {
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .pe-preview-label {
   margin: 10px 0 8px;
@@ -11237,7 +11284,6 @@ button.fg-body {
     gap: 8px;
     overflow-x: hidden;
     overflow-y: auto;
-    scrollbar-width: thin;
     /* folga para a marca do Turbo, que sai 5 px do canto das opções */
     padding: 0 6px;
   }
@@ -13551,3 +13597,211 @@ button.rail-version {
 .whats-new-actions {
   margin-top: 14px;
 }
+
+/* Card único de assistir (YouTube) e ouvir (rádio) juntos */
+.media-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 2px 2px 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.media-tabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted, inherit);
+  font: inherit;
+  cursor: pointer;
+}
+.media-tabs button:hover { background: var(--bg-hover); }
+.media-tabs button.on { background: var(--bg-hover); color: var(--text, inherit); font-weight: 600; }
+.media-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #5865f2); }
+
+/* Painel de admin: configuração de e-mail (SMTP) */
+.admin-email { display: flex; flex-direction: column; gap: 14px; max-width: 520px; }
+.admin-email .admin-head h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+.admin-email .admin-head p { margin: 0; }
+.admin-email code { background: var(--bg-input); padding: 1px 5px; border-radius: 5px; font-size: 12px; color: var(--text-2); }
+.admin-email-status { font-size: 13px; padding: 10px 12px; border-radius: 9px; background: var(--bg-elev); border: 1px solid rgba(255, 255, 255, 0.07); color: var(--text-2); }
+.admin-email-status.src-none { border-color: var(--yellow); color: var(--yellow); }
+.admin-email-status.src-db { border-color: var(--accent); }
+.admin-email-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.admin-email-row .field { flex: 1 1 160px; margin: 0; }
+.admin-email-check { flex-direction: row !important; align-items: center; gap: 8px; }
+.admin-email-check input { width: auto; }
+.admin-email-check span { font-size: 13px; color: var(--text-2); }
+.admin-email-actions { display: flex; gap: 10px; }
+.admin-email-test { border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 14px; }
+.admin-email-test h4 { margin: 0 0 4px; }
+.admin-email-test .admin-email-row { margin-top: 8px; }
+
+/* Chamar a atenção nas conversas privadas (estilo MSN): components/Nudge.tsx */
+.nudge-wrap {
+  position: relative;
+  display: flex;
+}
+.nudge-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 300;
+  min-width: 240px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-rail);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+.nudge-menu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-2);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.nudge-menu button:hover,
+.nudge-menu button:focus-visible {
+  background: var(--accent-fill);
+  color: #fff;
+}
+.nudge-emoji {
+  font-size: 18px;
+  width: 22px;
+  text-align: center;
+}
+
+.nudge-shake body {
+  animation: nudge-shake 0.85s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes nudge-shake {
+  0%, 100% { transform: translate(0, 0); }
+  10% { transform: translate(-14px, 6px); }
+  20% { transform: translate(12px, -8px); }
+  30% { transform: translate(-16px, -4px); }
+  40% { transform: translate(14px, 8px); }
+  50% { transform: translate(-10px, 4px); }
+  60% { transform: translate(10px, -6px); }
+  70% { transform: translate(-8px, 2px); }
+  80% { transform: translate(6px, -2px); }
+  90% { transform: translate(-3px, 1px); }
+}
+
+.nudge-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  overflow: hidden;
+}
+.nudge-drop {
+  position: absolute;
+  top: -60px;
+  opacity: 0;
+  animation: nudge-fall 2.2s ease-in forwards;
+}
+@keyframes nudge-fall {
+  0% { transform: translateY(0) rotate(0); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(calc(100vh + 80px)) rotate(var(--spin)); opacity: 0; }
+}
+
+.nudge-gordao {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: gordao-walk 5.2s linear forwards;
+  filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.45));
+}
+.gordao-body {
+  transform-origin: 60px 150px;
+  animation: gordao-wiggle 0.5s ease-in-out infinite alternate;
+}
+.gordao-arm-l { transform-origin: 28px 78px; animation: gordao-arm 0.25s ease-in-out infinite alternate; }
+.gordao-arm-r { transform-origin: 92px 78px; animation: gordao-arm 0.25s ease-in-out infinite alternate-reverse; }
+.gordao-leg-l { animation: gordao-leg 0.25s ease-in-out infinite alternate; }
+.gordao-leg-r { animation: gordao-leg 0.25s ease-in-out infinite alternate-reverse; }
+.gordao-notes {
+  order: -1;
+  font-size: 28px;
+  color: var(--accent);
+  animation: gordao-arm 0.5s ease-in-out infinite alternate;
+}
+@keyframes gordao-walk {
+  0% { transform: translateX(-220px); }
+  100% { transform: translateX(calc(100vw + 40px)); }
+}
+@keyframes gordao-wiggle {
+  from { transform: rotate(-9deg) translateY(0); }
+  to { transform: rotate(9deg) translateY(-14px); }
+}
+@keyframes gordao-arm {
+  from { transform: rotate(-25deg); }
+  to { transform: rotate(25deg); }
+}
+@keyframes gordao-leg {
+  from { transform: translateY(0); }
+  to { transform: translateY(-6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nudge-shake body,
+  .nudge-drop,
+  .nudge-gordao,
+  .gordao-body,
+  .gordao-notes,
+  .gordao-arm-l, .gordao-arm-r, .gordao-leg-l, .gordao-leg-r { animation-duration: 0.01ms; animation-iteration-count: 1; }
+}
+
+/* Conta e segurança: campo do código de confirmação de e-mail (A1) */
+.email-code-input { font-size: 20px; letter-spacing: 6px; font-variant-numeric: tabular-nums; text-align: center; max-width: 180px; }
+.nudge-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.nudge-item > button:first-child { flex: 1; }
+.nudge-menu .nudge-preview {
+  width: auto;
+  padding: 8px;
+  color: var(--text-3, var(--text-2));
+}
+.nudge-test {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+}
+.nudge-test small { color: var(--text-3, var(--text-2)); }
+.nudge-test-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.nudge-test-btn {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-rail);
+  color: var(--text-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.nudge-test-btn:hover { background: var(--accent-fill); color: #fff; }

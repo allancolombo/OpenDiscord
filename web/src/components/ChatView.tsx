@@ -1,3 +1,4 @@
+import { NudgeButton } from './Nudge';
 import { Fragment, useContext, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   AtSign,
@@ -2031,6 +2032,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           }}
           onClick={(e) => refreshSuggestions(e.currentTarget)}
         />
+        {canSend && channel.type === 'dm' && <NudgeButton channelId={channel.id} />}
         {canSend && (
           <button
             className={cls('composer-btn', pickerOpen && 'active')}

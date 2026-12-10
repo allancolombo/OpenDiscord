@@ -621,6 +621,43 @@ serversRouter.post('/servers/:id/channels', async (req, res) => {
   res.status(201).json(channel);
 });
 
+/** Duplica um canal de texto ou de voz: mesma categoria, configurações e permissões; fica logo abaixo do original. */
+serversRouter.post('/channels/:id/duplicate', async (req, res) => {
+  const me = currentUserId(req);
+  const source = await requireChannelManager(param(req, 'id'), me);
+  if (source.type !== 'text' && source.type !== 'voice') throw new HttpError(400, 'Só dá para duplicar canais de texto e de voz.');
+  const serverId = source.server_id;
+  const count = await q.one<{ n: number }>('SELECT COUNT(*)::int AS n FROM channels WHERE server_id = $1', serverId);
+  if ((count?.n ?? 0) >= 100) throw new HttpError(400, 'Limite de 100 canais por servidor');
+
+  const suffix = source.type === 'text' ? '-copia' : ' (cópia)';
+  const name = normalizeChannelName(source.name.slice(0, 40 - suffix.length) + suffix, source.type);
+  const id = randomUUID();
+  // Abre espaço logo abaixo do original.
+  await q.run('UPDATE channels SET position = position + 1 WHERE server_id = $1 AND position > $2', serverId, source.position);
+  await q.run(
+    `INSERT INTO channels (id, server_id, name, type, position, parent_id, topic, slowmode, user_limit, bitrate, created_at)
+     SELECT $2, server_id, $3, type, position + 1, parent_id, topic, slowmode, user_limit, bitrate, $4 FROM channels WHERE id = $1`,
+    source.id,
+    id,
+    name,
+    Date.now(),
+  );
+  await q.run(
+    `INSERT INTO channel_overwrites (channel_id, target_type, target_id, allow, deny)
+     SELECT $2, target_type, target_id, allow, deny FROM channel_overwrites WHERE channel_id = $1`,
+    source.id,
+    id,
+  );
+  const channel = await channelOut(id);
+  await rt.syncChannels(serverId);
+  await audit(serverId, me, 'channel.create', { type: 'channel', id, name: channel.name }, [
+    { key: 'type', new: source.type },
+    { key: 'duplicatedFrom', new: source.name },
+  ]);
+  res.status(201).json(channel);
+});
+
 /** MD4: intervalos aceitos no modo lento, em segundos (0 = desligado; 5 s a 6 h). */
 /** S6: qualidades de áudio aceitas (bits/s) e tempos para ir ao canal de ausentes (s). */
 export const BITRATES = [8000, 16000, 32000, 64000, 96000, 128000];

@@ -1115,6 +1115,28 @@ function safe<A extends unknown[]>(fn: (...args: A) => Promise<void>) {
 /** B2: o que um bot pode mandar pelo socket. Voz, jogos e o resto exigem um app de verdade. */
 const BOT_SOCKET_EVENTS = new Set(['typing']);
 
+const NUDGE_KINDS = new Set(['nudge', 'gordao', 'kiss', 'hearts', 'laugh']);
+const NUDGE_COOLDOWN_MS = 6000;
+/** `pessoa:canal` -> quando chamou a atenção pela última vez */
+const lastNudge = new Map<string, number>();
+const NUDGE_SETTING = 'features.nudge';
+/** Superadmin liga/desliga o "chamar a atenção" para todo mundo (Configurações > Recursos). */
+let nudgeEnabled = true;
+export const isNudgeEnabled = () => nudgeEnabled;
+export async function loadNudgeSetting() {
+  const row = await q.one<{ value: string }>('SELECT value FROM app_settings WHERE key = $1', NUDGE_SETTING);
+  nudgeEnabled = row?.value !== '0';
+}
+export async function setNudgeEnabled(on: boolean) {
+  await q.run(
+    'INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2',
+    NUDGE_SETTING,
+    on ? '1' : '0',
+  );
+  nudgeEnabled = on;
+  io?.emit('features', { nudge: on });
+}
+
 async function handleConnection(socket: Socket) {
   const userId = socket.data.userId as string;
   if (socket.data.isBot) {
@@ -1131,6 +1153,7 @@ async function handleConnection(socket: Socket) {
     socketsByUser.set(userId, sockets);
   }
   sockets.add(socket.id);
+  socket.emit('features', { nudge: nudgeEnabled });
   markOnline(userId);
   if (!chosenStatus.has(userId)) chosenStatus.set(userId, (socket.data.status as ChosenStatus | undefined) ?? 'online');
 
@@ -1252,6 +1275,34 @@ async function handleConnection(socket: Socket) {
       })
       .catch((err) => console.error('[socket] digitando', err));
   });
+
+  // Cutucar / chamar atenção nas conversas privadas, como no antigo MSN. Só repassa o efeito, não grava.
+  socket.on(
+    'nudge',
+    safe(async (payload: unknown, ack: unknown) => {
+      const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
+      const channelId = str(field(payload, 'channelId'));
+      const kind = str(field(payload, 'kind'), 16);
+      if (!nudgeEnabled) return reply({ error: 'Chamar a atenção está desligado neste Concord.' });
+      if (!channelId || !kind || !NUDGE_KINDS.has(kind)) return reply({ error: 'Pedido inválido.' });
+      const channel = await getChannel(channelId);
+      if (!channel || channel.type !== 'dm' || !(await getChannelAccess(null, channel.id, userId))) {
+        return reply({ error: 'Conversa não encontrada.' });
+      }
+      const key = `${userId}:${channel.id}`;
+      const now = Date.now();
+      const last = lastNudge.get(key) ?? 0;
+      if (now - last < NUDGE_COOLDOWN_MS) {
+        return reply({ error: 'Calma! Espere alguns segundos para chamar a atenção de novo.', wait: NUDGE_COOLDOWN_MS - (now - last) });
+      }
+      const why = await canCallDm(channel.id, userId);
+      if (why) return reply({ error: why.replace('ligar para', 'chamar a atenção de') });
+      if (lastNudge.size > 5000) lastNudge.clear();
+      lastNudge.set(key, now);
+      await emitToChannel(null, channel.id, 'nudge', { channelId: channel.id, userId, kind }, userId);
+      reply({ ok: true });
+    }),
+  );
 
   socket.on(
     'voice:join',

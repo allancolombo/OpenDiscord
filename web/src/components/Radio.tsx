@@ -39,7 +39,7 @@ export function openRadioMenu(anchor: HTMLElement) {
   openMenuAt(anchor, [{ key: 'radio', content: <RadioPanel /> }], 'Rádio da chamada');
 }
 
-function RadioPanel() {
+export function RadioPanel() {
   const radio = useRadio((s) => s.radio);
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
