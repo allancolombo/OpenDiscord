@@ -27,6 +27,7 @@ import { SteamModal } from './Steam';
 import { AddBotModal, DeveloperModal } from './Bots';
 import { ActivitiesModal } from './Activities';
 import { TvLinkModal } from './TvLink';
+import { SignupInvitesModal } from './SignupInvites';
 import { AddGameModal, GameInviteModal } from './MyGames';
 import { IdeasModal } from './Ideas';
 import { WhatsNewModal } from './WhatsNew';
@@ -106,6 +107,8 @@ export function ModalHost() {
       return <AddBotModal applicationId={modal.applicationId} permissions={modal.permissions} serverId={modal.serverId} />;
     case 'linkTv':
       return <TvLinkModal code={modal.code} />;
+    case 'signupInvites':
+      return <SignupInvitesModal />;
     case 'addGame':
       return <AddGameModal />;
     case 'gameInvite':

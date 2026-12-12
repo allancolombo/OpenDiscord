@@ -14385,3 +14385,110 @@ button.rail-version {
     display: none;
   }
 }
+
+/* Menu do perfil compacto: status em grade de 2 colunas e itens mais baixos. */
+.status-menu.compact .menu-item {
+  padding: 6px 10px;
+  font-size: 13.5px;
+}
+.status-menu.compact .status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+.status-menu.compact .status-item {
+  gap: 7px;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+.status-menu.compact .menu-sep {
+  margin: 4px 0;
+}
+
+/* Convites de cadastro */
+.signup-invites {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.signup-invites-balance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-active);
+}
+.signup-invites-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.signup-invites-row .btn.primary {
+  margin-left: auto;
+}
+.chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.chip.active {
+  background: var(--accent, #7c5cff);
+  border-color: transparent;
+  color: #fff;
+}
+.signup-invites-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.signup-invite {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.signup-invite.expired,
+.signup-invite.canceled {
+  opacity: 0.6;
+}
+.signup-invite-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.signup-invite-code {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.signup-invite-status {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-active);
+}
+.signup-invite-status.pending {
+  color: var(--yellow);
+}
+.signup-invite-status.used {
+  color: var(--green);
+}
+.signup-invite-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.auth-invite.ok {
+  margin-top: -4px;
+}

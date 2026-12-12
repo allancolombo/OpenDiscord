@@ -39,6 +39,7 @@ import {
   Smile,
   Bot,
   Gamepad2,
+  Ticket,
 } from 'lucide-react';
 import {
   confirmDeleteChannel,
@@ -1030,7 +1031,8 @@ function UserPanel() {
       {statusOpen && (
         <>
           <div className="menu-backdrop" onClick={() => setStatusOpen(false)} />
-          <div className="menu status-menu" role="menu" aria-label="Status">
+          <div className="menu status-menu compact" role="menu" aria-label="Status">
+            <div className="status-grid">
             {STATUS_OPTIONS.map((o) => (
               <button
                 key={o.value}
@@ -1043,12 +1045,12 @@ function UserPanel() {
                 }}
               >
                 <span className={cls('status-dot', o.value)} />
-                <span className="status-text">
+                <span className="status-text" title={o.detail ?? undefined}>
                   <span>{o.label}</span>
-                  {o.detail && <span className="dim small">{o.detail}</span>}
                 </span>
               </button>
             ))}
+            </div>
             <div className="menu-sep" />
             <button
               className="menu-item"
@@ -1076,6 +1078,15 @@ function UserPanel() {
               }}
             >
               Conta e segurança <KeyRound size={16} />
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => {
+                setStatusOpen(false);
+                openModal({ type: 'signupInvites' });
+              }}
+            >
+              Convites <Ticket size={16} />
             </button>
             <button
               className="menu-item"

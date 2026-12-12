@@ -91,7 +91,7 @@ export async function api<T>(
   const data = (await res.json().catch(() => null)) as { error?: string } | null;
   if (!res.ok) {
     if (res.status === 401 && token && !path.startsWith('/auth/')) unauthorizedHandler?.();
-    throw new ApiError(res.status, data?.error ?? `Erro ${res.status}`);
+    throw new ApiError(res.status, data?.error ?? `Erro ${res.status}`, data);
   }
   return data as T;
 }

@@ -14,6 +14,7 @@ import { removeFromGroup } from './dms.js';
 import { deleteMedia } from '../media.js';
 import { deleteApplicationsOf } from '../applications.js';
 import { describeTv } from './tv.js';
+import { announceInvitedFriend, checkSignupInvite, consumeSignupInvite } from '../signupInvites.js';
 
 export const authRouter = Router();
 
@@ -31,6 +32,8 @@ const registerSchema = z.object({
     .min(6, 'A senha precisa ter pelo menos 6 caracteres')
     .max(128, 'Senha longa demais'),
   displayName: z.string().trim().max(32, 'O nome de exibição pode ter no máximo 32 caracteres').optional(),
+  /** Código de indicação (cadastro só por convite). */
+  invite: z.string().max(40).optional(),
 });
 
 const loginSchema = z.object({
@@ -41,24 +44,30 @@ const loginSchema = z.object({
 authRouter.post('/register', async (req, res) => {
   const body = parse(registerSchema, req.body);
   if (isReservedUsername(body.username)) throw new HttpError(409, 'Esse nome de usuário já está em uso');
+  await checkSignupInvite(body.invite, null);
   const passwordHash = await hashPassword(body.password);
   const id = randomUUID();
   const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]!;
+  let inviter: string | null = null;
   try {
-    await q.run(
-      `INSERT INTO users (id, username, display_name, password_hash, avatar_color, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      id,
-      body.username,
-      body.displayName || body.username,
-      passwordHash,
-      color,
-      Date.now(),
-    );
+    inviter = await tx(async (t) => {
+      await t.run(
+        `INSERT INTO users (id, username, display_name, password_hash, avatar_color, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        id,
+        body.username,
+        body.displayName || body.username,
+        passwordHash,
+        color,
+        Date.now(),
+      );
+      return consumeSignupInvite(t, id, body.invite, null);
+    });
   } catch (err) {
     if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Esse nome de usuário já está em uso');
     throw err;
   }
+  announceInvitedFriend(inviter, id);
   res.status(201).json({ token: await createSession(id, req), user: selfView((await getUser(id))!) });
 });
 

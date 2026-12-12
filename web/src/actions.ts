@@ -1,3 +1,4 @@
+import { clearSignupInvite, readSignupInvite } from './signupInvite';
 import { bindSoft } from './softSensor';
 import type { Socket } from 'socket.io-client';
 import { dropSelected } from './selection';
@@ -131,11 +132,12 @@ export async function login(username: string, password: string) {
   if (res.reactivated) toast('Que bom te ver de volta! Sua conta foi reativada.');
 }
 
-export async function register(username: string, password: string, displayName: string) {
+export async function register(username: string, password: string, displayName: string, invite?: string) {
   const res = await api<{ token: string; user: User }>('/auth/register', {
     method: 'POST',
-    body: { username, password, displayName: displayName || undefined },
+    body: { username, password, displayName: displayName || undefined, invite: invite?.trim() || undefined },
   });
+  clearSignupInvite();
   setToken(res.token);
   await startSession(res.user, res.token);
 }
@@ -1935,8 +1937,9 @@ async function finishOAuth(code: string) {
   }
   const res = await api<{ token: string; user: SelfUser; created?: boolean; reactivated?: boolean }>('/auth/oauth/finish', {
     method: 'POST',
-    body: { code, verifier: pending.verifier },
+    body: { code, verifier: pending.verifier, invite: readSignupInvite() ?? undefined },
   });
+  if (res.created) clearSignupInvite();
   if (useApp.getState().me) logout({ remote: false });
   setToken(res.token);
   await startSession(res.user, res.token);

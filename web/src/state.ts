@@ -65,6 +65,8 @@ export type ModalState =
   | { type: 'linkTv'; code?: string }
   /** escritório virtual: o meu boneco (opções e a skin no molde) */
   | { type: 'officeAvatar' }
+  /** Convites de cadastro (menu do perfil) */
+  | { type: 'signupInvites' }
   /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
   | { type: 'group'; channelId?: string; preselect?: string[] }
   | { type: 'folder'; folderId: string }

@@ -7,6 +7,7 @@ import { PORT, WEB_DIST } from './config.js';
 import { migrate, pool, waitForDatabase } from './db.js';
 import { loadVoiceMode } from './voiceMode.js';
 import { loadMailConfig } from './mail.js';
+import { loadInviteSetting, signupInvitesPublicRouter, signupInvitesRouter } from './signupInvites.js';
 import { errorHandler } from './http.js';
 import { initRealtime } from './realtime.js';
 import * as rt from './realtime.js';
@@ -65,6 +66,7 @@ await waitForDatabase();
 await migrate();
 await loadVoiceMode();
 await loadMailConfig();
+await loadInviteSetting();
 await rt.loadNudgeSetting();
 await initJwtSecret();
 await loadBots();
@@ -112,6 +114,7 @@ app.use('/api/steam', steamPublicRouter);
 app.use('/api/attachments', attachmentsPublicRouter);
 // Atividades: arquivos dos jogos e o SDK (o <iframe> do jogo não manda login).
 app.use('/api/activities', activitiesPublicRouter);
+app.use('/api', signupInvitesPublicRouter);
 app.use('/api/auth/oauth', oauthRouter);
 app.use('/api/auth', authRouter);
 app.use('/api', webhookPublicRouter);
@@ -121,7 +124,7 @@ app.use('/api/claude-link', claudeLinkRouter);
 // Modo TV: pedir código e buscar o token (sem login) e as rotas da própria TV.
 app.use('/api', tvPublicRouter);
 app.use('/api/mcp', mcpRouter);
-app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, myGamesRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter, ideasRouter, officeLookRouter);
+app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, myGamesRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter, ideasRouter, officeLookRouter, signupInvitesRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Rota não encontrada' });
 });

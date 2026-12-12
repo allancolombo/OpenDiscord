@@ -26,6 +26,7 @@ import { announce } from '../badges.js';
 import * as rt from '../realtime.js';
 import { AVATAR_COLORS, limiter, notifyNewLogin, selfView } from './auth.js';
 import { dropBotsViaGithub, grantBotsViaGithub } from './botAccess.js';
+import { announceInvitedFriend, checkSignupInvite, consumeSignupInvite } from '../signupInvites.js';
 
 export const oauthRouter = Router();
 
@@ -421,7 +422,10 @@ function sendPage(res: Response, status: number, p: { title: string; text: strin
 /** Termina a entrada: só funciona com o segredo que a página recebeu em /begin. */
 oauthRouter.post('/finish', async (req, res) => {
   finishLimit(`ip:${req.ip}`);
-  const body = parse(z.object({ code: z.string().min(1).max(200), verifier: z.string().min(1).max(200) }), req.body);
+  const body = parse(
+    z.object({ code: z.string().min(1).max(200), verifier: z.string().min(1).max(200), invite: z.string().max(40).optional() }),
+    req.body,
+  );
   // Uso único: some do banco na primeira tentativa, dê certo ou não.
   const flow = await q.one<FlowRow>('DELETE FROM oauth_flows WHERE code_hash = $1 RETURNING *', sha(body.code));
   if (!flow?.identity || Number(flow.expires_at) < Date.now() || !sameHash(sha(body.verifier), flow.challenge)) {
@@ -480,7 +484,10 @@ oauthRouter.post('/finish', async (req, res) => {
     // Outra conta cadastrou o e-mail sem confirmar: a nova fica sem e-mail.
     if (owner) email = null;
   }
-  const userId = await createUser(identity, email);
+  // Cadastro só por convite: vale o código digitado ou uma indicação para o e-mail (já confirmado) do provedor.
+  await checkSignupInvite(body.invite, identity.email);
+  const { id: userId, inviter } = await createUser(identity, email, body.invite);
+  announceInvitedFriend(inviter, userId);
   // Conta criada pelo GitHub já nasce podendo criar bots (e com a insígnia Dev).
   if (identity.provider === 'github') await grantBotsViaGithub(userId);
   res.status(201).json({ token: await createSession(userId, req), user: selfView((await getUser(userId))!), created: true });
@@ -583,7 +590,7 @@ async function fetchAvatar(url: string | null): Promise<Buffer | null> {
   }
 }
 
-async function createUser(identity: Identity, email: string | null): Promise<string> {
+async function createUser(identity: Identity, email: string | null, invite: string | undefined): Promise<{ id: string; inviter: string | null }> {
   const avatar = await fetchAvatar(identity.avatarUrl);
   const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]!;
   for (let attempt = 0; ; attempt++) {
@@ -591,7 +598,7 @@ async function createUser(identity: Identity, email: string | null): Promise<str
     const displayName = (identity.name || identity.login || username).trim().slice(0, 32);
     const id = randomUUID();
     try {
-      await tx(async (t) => {
+      const inviter = await tx(async (t) => {
         await t.run(
           `INSERT INTO users (id, username, display_name, password_hash, avatar_color, created_at, email, email_verified)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -613,8 +620,9 @@ async function createUser(identity: Identity, email: string | null): Promise<str
           identity.label,
           Date.now(),
         );
+        return consumeSignupInvite(t, id, invite, identity.email);
       });
-      return id;
+      return { id, inviter };
     } catch (err) {
       const e = err as { code?: string; constraint?: string };
       if (e.code !== '23505' || attempt >= 3) throw err;

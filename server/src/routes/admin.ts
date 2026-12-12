@@ -14,6 +14,7 @@ import { reloadGame } from '../games.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { getMailConfig, mailStatus, saveMailConfig, sendTestMail } from '../mail.js';
 import * as rt from '../realtime.js';
+import { isInviteOnly, setInviteOnly } from '../signupInvites.js';
 import { applyCandidate, deleteAlias, findCandidates, listAliases, lookupGame, saveAlias, type Candidate } from '../gameLookup.js';
 
 export const adminRouter = Router();
@@ -236,13 +237,14 @@ adminRouter.delete('/admin/game-aliases/:keyword', requireAdmin, async (req, res
 
 // Recursos que o superadmin liga e desliga para todo mundo.
 adminRouter.get('/admin/features', requireAdmin, async (_req, res) => {
-  res.json({ nudge: rt.isNudgeEnabled() });
+  res.json({ nudge: rt.isNudgeEnabled(), inviteOnly: isInviteOnly() });
 });
 
 adminRouter.put('/admin/features', requireAdmin, async (req, res) => {
-  const body = parse(z.object({ nudge: z.boolean() }), req.body);
-  await rt.setNudgeEnabled(body.nudge);
-  res.json({ nudge: rt.isNudgeEnabled() });
+  const body = parse(z.object({ nudge: z.boolean().optional(), inviteOnly: z.boolean().optional() }), req.body);
+  if (body.nudge !== undefined) await rt.setNudgeEnabled(body.nudge);
+  if (body.inviteOnly !== undefined) await setInviteOnly(body.inviteOnly);
+  res.json({ nudge: rt.isNudgeEnabled(), inviteOnly: isInviteOnly() });
 });
 
 adminRouter.get('/admin/mail', requireAdmin, async (_req, res) => {

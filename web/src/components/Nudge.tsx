@@ -423,6 +423,8 @@ export function AdminFeaturesPanel() {
     }
   }
   return (
+    <>
+    <InviteOnlySwitch />
     <div className="switch-row">
       <input id="feature-nudge" type="checkbox" checked={enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
       <label htmlFor="feature-nudge">
@@ -430,6 +432,42 @@ export function AdminFeaturesPanel() {
         <small>
           Cutucar, gordão dançando e chuvas de emoji nas conversas privadas. Desligado, o botão de raio some para todo mundo
           e o servidor recusa os pedidos.
+        </small>
+      </label>
+    </div>
+    </>
+  );
+}
+
+/** Cadastro só por convite: ligado, ninguém cria conta sem um convite. */
+function InviteOnlySwitch() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<{ inviteOnly: boolean }>('/admin/features')
+      .then((r) => setOn(r.inviteOnly))
+      .catch(() => {});
+  }, []);
+  async function toggle(v: boolean) {
+    setBusy(true);
+    try {
+      const r = await api<{ inviteOnly: boolean }>('/admin/features', { method: 'PUT', body: { inviteOnly: v } });
+      setOn(r.inviteOnly);
+      toast(r.inviteOnly ? 'Agora só entra quem tem convite.' : 'Cadastro aberto para todo mundo.');
+    } catch (err) {
+      toast(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="switch-row">
+      <input id="feature-invite-only" type="checkbox" checked={!!on} disabled={busy || on === null} onChange={(e) => void toggle(e.target.checked)} />
+      <label htmlFor="feature-invite-only">
+        <strong>Cadastro só por convite</strong>
+        <small>
+          Ligado, só cria conta quem tem um código de convite (ou um convite para o e-mail do Google/GitHub). Cada pessoa tem
+          um saldo de convites que diminui a cada nível; o superadmin não tem limite.
         </small>
       </label>
     </div>

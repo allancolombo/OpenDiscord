@@ -1388,4 +1388,28 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 77,
+    name: 'cadastro por indicação',
+    sql: `
+      -- Indicações: quem já tem conta gera um código (ou link) para outra pessoa se cadastrar.
+      -- invite_quota = total de indicações que a pessoa pode ter em uso; quem entra por indicação
+      -- recebe o total de quem indicou menos 1 (o funil). invited_by forma a árvore.
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_quota INT NOT NULL DEFAULT 5;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS invited_by TEXT REFERENCES users(id) ON DELETE SET NULL;
+      CREATE TABLE IF NOT EXISTS signup_invites (
+        id          TEXT PRIMARY KEY,
+        code        TEXT NOT NULL UNIQUE,
+        created_by  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        email       TEXT,
+        created_at  BIGINT NOT NULL,
+        expires_at  BIGINT NOT NULL,
+        used_by     TEXT REFERENCES users(id) ON DELETE SET NULL,
+        used_at     BIGINT,
+        canceled_at BIGINT
+      );
+      CREATE INDEX IF NOT EXISTS signup_invites_creator_idx ON signup_invites (created_by, created_at DESC);
+      CREATE INDEX IF NOT EXISTS signup_invites_email_idx ON signup_invites (lower(email)) WHERE email IS NOT NULL AND used_at IS NULL;
+    `,
+  },
 ];

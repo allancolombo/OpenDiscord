@@ -7,9 +7,59 @@ import { cls, errorMessage } from '../util';
 import { Logo } from './Logo';
 import { DesktopAppCard } from './DesktopApp';
 import { OAuthIcon } from './OAuthIcon';
+import { api } from '../api';
+import { captureSignupInviteFromUrl, readSignupInvite, saveSignupInvite } from '../signupInvite';
+
+// O link /convite/CODIGO guarda o código no cookie assim que o app abre.
+const cameFromInviteLink = captureSignupInviteFromUrl();
+
+interface InviteInfo {
+  code: string;
+  expiresAt: number;
+  inviter: { displayName: string; username: string } | null;
+}
+
+/** Cadastro só por convite: o código (cookie ou digitado) e quem convidou. */
+function useSignupInvite() {
+  const [inviteOnly, setInviteOnly] = useState(true);
+  const [code, setCodeState] = useState(() => readSignupInvite() ?? '');
+  const [info, setInfo] = useState<InviteInfo | null>(null);
+  const [invalid, setInvalid] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<{ inviteOnly: boolean }>('/signup-config')
+      .then((r) => setInviteOnly(r.inviteOnly))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    setInfo(null);
+    setInvalid(null);
+    if (clean.length !== 8) return;
+    const t = setTimeout(() => {
+      api<InviteInfo>(`/signup-invites/${clean}`)
+        .then((r) => {
+          setInfo(r);
+          // Guarda até o convite vencer: vale também para a volta do Google/GitHub.
+          saveSignupInvite(r.code, (r.expiresAt - Date.now()) / 1000);
+        })
+        .catch((err) => setInvalid(errorMessage(err)));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [code]);
+
+  function setCode(v: string) {
+    setCodeState(v);
+    if (!v.trim()) saveSignupInvite('');
+  }
+
+  return { inviteOnly, code, setCode, info, invalid };
+}
 
 export function AuthScreen() {
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const invite = useSignupInvite();
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(cameFromInviteLink ? 'register' : 'login');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -17,6 +67,11 @@ export function AuthScreen() {
   const [busy, setBusy] = useState(false);
   // A6: erro da entrada pelo Google/GitHub (ex.: e-mail já usado por outra conta).
   const oauthError = useOAuth((s) => s.error);
+  // Tentou criar a conta pelo Google/GitHub sem convite: abre o cadastro com o campo do código.
+  useEffect(() => {
+    if (oauthError && /convite/i.test(oauthError)) setMode('register');
+  }, [oauthError]);
+  const showInviteField = mode === 'register' && (invite.inviteOnly || !!invite.code);
 
   const hasInvite = new URLSearchParams(window.location.search).has('convite');
 
@@ -28,7 +83,7 @@ export function AuthScreen() {
     useOAuth.setState({ error: null });
     try {
       if (mode === 'login') await login(username, password);
-      else await register(username, password, displayName);
+      else await register(username, password, displayName, invite.info?.code ?? invite.code);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -78,6 +133,39 @@ export function AuthScreen() {
             required
           />
         </label>
+
+        {showInviteField && (
+          <div className="auth-invite-code">
+            <label className="field">
+              <span>
+                Código de convite{!invite.inviteOnly && <em> (opcional)</em>}
+              </span>
+              <input
+                value={invite.code}
+                onChange={(e) => invite.setCode(e.target.value)}
+                placeholder="XXXX-XXXX"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={12}
+              />
+            </label>
+            {invite.info ? (
+              <div className="auth-invite ok small">
+                Convidado por <strong>{invite.info.inviter?.displayName ?? 'alguém'}</strong>
+                {invite.info.inviter && <> (@{invite.info.inviter.username})</>}. Ao criar a conta, vocês viram amigos.
+              </div>
+            ) : invite.invalid ? (
+              <div className="form-error small">{invite.invalid}</div>
+            ) : (
+              invite.inviteOnly && (
+                <p className="dim small">
+                  O cadastro é só por convite. Peça um código para quem já usa o Concord. Se o convite foi para o seu e-mail,
+                  dá para entrar direto com o Google ou o GitHub desse e-mail.
+                </p>
+              )
+            )}
+          </div>
+        )}
 
         {mode === 'register' && (
           <label className="field">
