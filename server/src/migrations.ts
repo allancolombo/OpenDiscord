@@ -1412,4 +1412,13 @@ CREATE TABLE notification_prefs (
       CREATE INDEX IF NOT EXISTS signup_invites_email_idx ON signup_invites (lower(email)) WHERE email IS NOT NULL AND used_at IS NULL;
     `,
   },
+  {
+    version: 78,
+    name: 'voz no escritório',
+    sql: `
+      -- Voz no mapa do escritório: cada escritório tem um canal de voz escondido (não aparece na
+      -- lista de canais). A chamada passa por ele; quem ouve quem sai das posições no mapa.
+      ALTER TABLE office_maps ADD COLUMN IF NOT EXISTS voice_channel_id TEXT REFERENCES channels(id) ON DELETE SET NULL;
+    `,
+  },
 ];

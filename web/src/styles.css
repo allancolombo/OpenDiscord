@@ -14036,6 +14036,10 @@ button.rail-version {
 }
 .office-header-hint {
   font-size: 13px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .office-zoom {
   margin-left: auto;
@@ -14057,8 +14061,11 @@ button.rail-version {
 .office-stage > .office-canvas {
   margin: auto;
   flex-shrink: 0;
-  image-rendering: pixelated;
   cursor: pointer;
+}
+.office-stage.dragging,
+.office-stage.dragging > .office-canvas {
+  cursor: grabbing;
 }
 .office-stage > .center-fill {
   display: flex;
@@ -14125,6 +14132,38 @@ button.rail-version {
 .office-zone.closed {
   color: var(--accent);
 }
+.office-voice {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.office-voice .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.office-voice-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.office-voice-state.on {
+  color: var(--green);
+}
+.office-voice-state.on::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
 .office-soon {
   margin-left: auto;
   padding: 2px 8px;
@@ -14140,6 +14179,303 @@ button.rail-version {
   }
   .office-status {
     flex-wrap: wrap;
+  }
+}
+
+/* ---------- escritório virtual: editor do mapa (OfficeEditor) ---------- */
+
+.office-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.office-stage.editing > .office-canvas {
+  cursor: crosshair;
+}
+.office-editor {
+  width: 300px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-side);
+  border-left: 1px solid var(--border);
+  font-size: 13px;
+}
+.office-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+  font-size: 14px;
+}
+.office-editor-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px;
+}
+.office-editor-tabs button,
+.office-seg button {
+  flex: 1;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.office-editor-tabs button:hover,
+.office-seg button:hover {
+  background: var(--bg-hover);
+}
+.office-editor-tabs button.on,
+.office-seg button.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.office-editor-hint {
+  margin: 8px 12px 0;
+  font-size: 12px;
+}
+.office-editor-note {
+  margin: 6px 12px 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 12px;
+}
+.office-editor-note.bad {
+  background: rgba(240, 84, 92, 0.15);
+  color: var(--text);
+}
+div.office-editor-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.office-editor-head b {
+  margin-right: auto;
+}
+.office-editor-draft {
+  margin-right: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(245, 184, 61, 0.18);
+  color: #f5b83d;
+  font-size: 11px;
+  font-weight: 600;
+}
+.office-draft-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f5b83d;
+  flex-shrink: 0;
+}
+.office-editor-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.office-editor-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+}
+.office-editor-sel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.office-editor-sel img {
+  width: 48px;
+  height: 40px;
+  object-fit: contain;
+}
+.office-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.office-editor .btn.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.office-editor .btn.danger {
+  background: transparent;
+  color: var(--red);
+}
+.office-editor .btn.danger:hover:not(:disabled) {
+  background: rgba(240, 84, 92, 0.12);
+}
+.office-editor-cat h4 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.office-catalog {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.office-catalog-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+.office-catalog-item:hover {
+  background: var(--bg-active);
+}
+.office-catalog-item.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.office-catalog-item img {
+  width: 100%;
+  height: 44px;
+  object-fit: contain;
+}
+.office-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.office-swatches button {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.office-swatches button.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.office-editor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.office-editor-field > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.office-seg {
+  display: flex;
+  gap: 4px;
+}
+.office-seg.wrap {
+  flex-wrap: wrap;
+}
+.office-seg.wrap button {
+  flex: 1 1 45%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.office-seg i,
+.office-zone-item i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.office-stepper > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.office-stepper-input {
+  width: 58px;
+  padding: 4px 6px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  -moz-appearance: textfield;
+}
+.office-stepper-input::-webkit-outer-spin-button,
+.office-stepper-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.office-editor-add {
+  align-self: flex-start;
+}
+.office-zone-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.office-zone-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.office-zone-item:hover {
+  background: var(--bg-hover);
+}
+.office-zone-item.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.office-zone-item span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-editor-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 760px) {
+  .office-body {
+    flex-direction: column;
+  }
+  .office-editor {
+    width: auto;
+    max-height: 45%;
+    border-left: 0;
+    border-top: 1px solid var(--border);
   }
 }
 

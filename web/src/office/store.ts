@@ -1,6 +1,7 @@
 /**
  * Estado do escritório virtual aberto e a conversa com o servidor pelo socket (server/src/office.ts).
- * A pessoa está no escritório enquanto a tela dele está aberta (OfficeView).
+ * A pessoa está no escritório enquanto a tela dele está aberta (OfficeView) ou enquanto está na voz
+ * dele (dá para ler um canal de texto sem sair da conversa no mapa).
  */
 import { create } from 'zustand';
 import type { Socket } from 'socket.io-client';
@@ -40,6 +41,8 @@ interface OfficeState {
   grants: string[];
   /** pedidos para eu responder */
   knocks: KnockRequest[];
+  /** canal de voz escondido do escritório (a voz no mapa); null = sem voz */
+  voiceChannelId: string | null;
 }
 
 export const useOffice = create<OfficeState>(() => ({
@@ -51,7 +54,10 @@ export const useOffice = create<OfficeState>(() => ({
   error: null,
   grants: [],
   knocks: [],
+  voiceChannelId: null,
 }));
+
+const EMPTY = { map: null, version: 0, people: {}, looks: {}, error: null, grants: [], knocks: [], voiceChannelId: null };
 
 const wireOf = (p: Partial<LookWire>): LookWire => ({ look: p.look ?? null, skin: p.skin ?? null });
 
@@ -78,18 +84,39 @@ interface EnterReply {
   map?: OfficeMap;
   version?: number;
   people?: OfficePerson[];
+  voiceChannelId?: string | null;
 }
 
-export function enterOffice(serverId: string) {
+/** Escritório com a tela aberta agora (fora dele a pessoa só fica no mapa se estiver na voz). */
+let viewOpen: string | null = null;
+export const officeViewOpen = () => viewOpen;
+
+/** A tela do escritório abriu: entra nele. */
+export function openOfficeView(serverId: string) {
+  viewOpen = serverId;
+  void enterOffice(serverId);
+}
+
+/**
+ * A tela fechou. Quem está na voz do escritório continua no mapa (e na conversa); sai quando sair
+ * da voz (office/hearing.ts).
+ */
+export function closeOfficeView(serverId: string, inVoice: boolean) {
+  if (viewOpen === serverId) viewOpen = null;
+  if (!inVoice) leaveOffice(serverId);
+}
+
+/** Entra no escritório (aparece no mapa). Resolve true quando o servidor confirmou. */
+export function enterOffice(serverId: string): Promise<boolean> {
   const same = useOffice.getState().serverId === serverId;
-  useOffice.setState(same ? { error: null } : { serverId, map: null, version: 0, people: {}, looks: {}, error: null, grants: [], knocks: [] });
+  useOffice.setState(same ? { error: null } : { serverId, ...EMPTY });
   const socket = getSocket();
-  if (!socket) return;
-  socket.timeout(10_000).emit('office:enter', { serverId }, (err: Error | null, res: EnterReply) => {
-    if (useOffice.getState().serverId !== serverId) return;
+  if (!socket) return Promise.resolve(false);
+  return new Promise((resolve) => socket.timeout(10_000).emit('office:enter', { serverId }, (err: Error | null, res: EnterReply) => {
+    if (useOffice.getState().serverId !== serverId) return resolve(false);
     if (err || !res || res.error || !res.map) {
       useOffice.setState({ error: res?.error ?? 'Não foi possível abrir o escritório. Tente de novo.' });
-      return;
+      return resolve(false);
     }
     const list = res.people ?? [];
     useOffice.setState({
@@ -98,15 +125,17 @@ export function enterOffice(serverId: string) {
       people: Object.fromEntries(list.map((p) => [p.userId, { i: p.i, j: p.j }])),
       looks: Object.fromEntries(list.map((p) => [p.userId, wireOf(p)])),
       error: null,
+      voiceChannelId: res.voiceChannelId ?? null,
     });
     fire({ type: 'enter', people: list });
-  });
+    resolve(true);
+  }));
 }
 
 export function leaveOffice(serverId: string) {
   if (useOffice.getState().serverId !== serverId) return;
   getSocket()?.emit('office:leave');
-  useOffice.setState({ serverId: null, map: null, version: 0, people: {}, looks: {}, error: null, grants: [], knocks: [] });
+  useOffice.setState({ serverId: null, ...EMPTY });
 }
 
 /** Meu boneco chegou num quadradinho. */

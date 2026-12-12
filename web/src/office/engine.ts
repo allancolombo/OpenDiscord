@@ -105,10 +105,28 @@ interface Bubble {
   cur?: number;
 }
 
-// --- desenho em pixels ---------------------------------------------------------
+// --- desenho ------------------------------------------------------------------------
+// As formas (paredes, piso, móveis) saem como polígonos de verdade, com borda suavizada; a cena
+// é desenhada na resolução da tela (OfficeScene.setResolution), então não serrilha no zoom.
+// Os bonecos continuam em pixel art. As funções em pixels de antes ficam para o modo nítido.
+
+/** true: polígonos suavizados; false: pixel art (cada pixel lógico vira K×K). */
+let SMOOTH = true;
 
 function fillPoly(c: CanvasRenderingContext2D, pts: Pt[], color: string, dx: number, dy: number, k = K) {
   c.fillStyle = color;
+  if (SMOOTH) {
+    c.beginPath();
+    pts.forEach((p, n) => (n ? c.lineTo((p[0] + dx) * k, (p[1] + dy) * k) : c.moveTo((p[0] + dx) * k, (p[1] + dy) * k)));
+    c.closePath();
+    c.fill();
+    // Um fio da mesma cor fecha a fresta clara entre dois polígonos vizinhos.
+    c.strokeStyle = color;
+    c.lineWidth = k * 0.35;
+    c.lineJoin = 'round';
+    c.stroke();
+    return;
+  }
   let y0 = Infinity;
   let y1 = -Infinity;
   for (const p of pts) {
@@ -133,6 +151,16 @@ function fillPoly(c: CanvasRenderingContext2D, pts: Pt[], color: string, dx: num
 }
 
 function line(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, color: string, dx: number, dy: number, k = K) {
+  if (SMOOTH) {
+    c.beginPath();
+    c.moveTo((x0 + dx) * k, (y0 + dy) * k);
+    c.lineTo((x1 + dx) * k, (y1 + dy) * k);
+    c.strokeStyle = color;
+    c.lineWidth = k;
+    c.lineCap = 'round';
+    c.stroke();
+    return;
+  }
   c.fillStyle = color;
   x0 = Math.round(x0);
   y0 = Math.round(y0);
@@ -159,6 +187,16 @@ function line(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y
 }
 
 function strokePoly(c: CanvasRenderingContext2D, pts: Pt[], color: string, dx: number, dy: number, k = K) {
+  if (SMOOTH) {
+    c.beginPath();
+    pts.forEach((p, n) => (n ? c.lineTo((p[0] + dx) * k, (p[1] + dy) * k) : c.moveTo((p[0] + dx) * k, (p[1] + dy) * k)));
+    c.closePath();
+    c.strokeStyle = color;
+    c.lineWidth = k;
+    c.lineJoin = 'round';
+    c.stroke();
+    return;
+  }
   for (let n = 0; n < pts.length; n++) {
     const p = pts[n];
     const q = pts[(n + 1) % pts.length];
@@ -168,6 +206,12 @@ function strokePoly(c: CanvasRenderingContext2D, pts: Pt[], color: string, dx: n
 
 function disc(c: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string, dx: number, dy: number, k = K) {
   c.fillStyle = color;
+  if (SMOOTH) {
+    c.beginPath();
+    c.arc((Math.round(cx) + 0.5 + dx) * k, (Math.round(cy) + 0.5 + dy) * k, (r + 0.5) * k, 0, Math.PI * 2);
+    c.fill();
+    return;
+  }
   cx = Math.round(cx);
   cy = Math.round(cy);
   for (let y = -r; y <= r; y++) {
@@ -291,11 +335,14 @@ function toProp(bx: Box | Foliage, P: Proj): Prop {
   return withBounds({ a0: bx.a0, a1: bx.a1, b0: bx.b0, b1: bx.b1, z0: bx.z0, shapes: boxShapes(bx, P) });
 }
 
-function makeSprite(p: Prop): Prop {
+/** O desenho de um móvel, pronto para colar; res: pixels de tela por pixel do canvas. */
+function makeSprite(p: Prop, res = 1): Prop {
   const cv = document.createElement('canvas');
-  cv.width = Math.max(1, (p.x1 - p.x0) * K);
-  cv.height = Math.max(1, (p.y1 - p.y0) * K);
-  paintShapes(cv.getContext('2d')!, p.shapes, -p.x0, -p.y0);
+  cv.width = Math.max(1, Math.ceil((p.x1 - p.x0) * K * res));
+  cv.height = Math.max(1, Math.ceil((p.y1 - p.y0) * K * res));
+  const c = cv.getContext('2d')!;
+  c.scale(res, res);
+  paintShapes(c, p.shapes, -p.x0, -p.y0);
   p.img = cv;
   return p;
 }
@@ -352,6 +399,41 @@ function dirOf(dx: number, dy: number): Dir | null {
 const WALK_SPEED = 3.4; // quadradinhos por segundo
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
+/** O que o editor do mapa (OfficeEditor) pede para desenhar por cima do escritório. */
+export interface EditOverlay {
+  /** quadradinhos marcados: o móvel escolhido, a sala sendo pintada… */
+  marks: { tiles: [number, number][]; fill: string; stroke?: string }[];
+  /** os móveis que seguem o mouse (vermelhos quando não cabem): um sendo posto, ou a seleção sendo levada */
+  ghost?: { items: OfficeItem[]; ok: boolean } | null;
+  /** a entrada (onde quem chega aparece) */
+  spawn?: { i: number; j: number } | null;
+}
+
+/** Miniatura de um móvel (para o catálogo do editor). */
+const thumbs = new Map<string, string>();
+export function itemThumb(type: string, color: string): string {
+  const key = `${type}:${color}`;
+  const hit = thumbs.get(key);
+  if (hit) return hit;
+  const P: Proj = (a, b, z = 0) => [(a - b) * TW, (a + b) * TH - z];
+  const g = itemGeom({ type, i: 0, j: 0, rot: 0, color });
+  const props = g.boxes.map((bx) => toProp(bx, P));
+  linkOrder(props);
+  const x0 = Math.min(...props.map((p) => p.x0));
+  const y0 = Math.min(...props.map((p) => p.y0));
+  const x1 = Math.max(...props.map((p) => p.x1));
+  const y1 = Math.max(...props.map((p) => p.y1));
+  const cv = document.createElement('canvas');
+  const k = 3;
+  cv.width = Math.max(1, (x1 - x0) * k);
+  cv.height = Math.max(1, (y1 - y0) * k);
+  const c = cv.getContext('2d')!;
+  for (const p of topoOrder(props)) paintShapes(c, p.shapes, -x0, -y0, k);
+  const url = cv.toDataURL();
+  thumbs.set(key, url);
+  return url;
+}
+
 // --- cena ----------------------------------------------------------------------------
 
 export class OfficeScene {
@@ -366,6 +448,10 @@ export class OfficeScene {
   props: Prop[] = [];
   private decals: Box[] = [];
   private staticCv: HTMLCanvasElement | null = null;
+  /** pixels de tela por pixel do canvas lógico (zoom × densidade da tela) */
+  private res = 1;
+  /** o editor do mapa aberto: marcas e móvel fantasma */
+  private edit: EditOverlay | null = null;
   avatars = new Map<string, Avatar>();
   bubbles: Bubble[] = [];
   hover: { i: number; j: number } | null = null;
@@ -378,6 +464,8 @@ export class OfficeScene {
   private dirty = true;
   /** logo do escritório (o ícone do servidor), pendurada na parede */
   private logo: HTMLImageElement | HTMLCanvasElement | null = null;
+  /** quem está falando agora na voz do escritório (contorno verde no nome) */
+  private speaking = new Set<string>();
 
   constructor(map: OfficeMap) {
     this.setMap(map);
@@ -390,8 +478,33 @@ export class OfficeScene {
     this.dirty = true;
   }
 
+  /**
+   * Resolução do desenho: pixels de tela por pixel do canvas (zoom × devicePixelRatio). Mudou:
+   * o piso, as paredes e os móveis são desenhados de novo nesse tamanho.
+   */
+  setResolution(res: number) {
+    if (Math.abs(res - this.res) < 1e-3) return;
+    this.res = res;
+    for (const p of this.props) makeSprite(p, res);
+    this.staticCv = null;
+    this.dirty = true;
+  }
+
+  /** Editor do mapa: o que desenhar por cima (null: editor fechado). */
+  setEditOverlay(o: EditOverlay | null) {
+    this.edit = o;
+    this.dirty = true;
+  }
+
   /** Algo mudou fora da cena (uma skin terminou de carregar): desenha de novo. */
   invalidate() {
+    this.dirty = true;
+  }
+
+  /** Quem está falando na voz do escritório (ids de usuário). */
+  setSpeaking(ids: Set<string>) {
+    if (ids.size === this.speaking.size && [...ids].every((id) => this.speaking.has(id))) return;
+    this.speaking = ids;
     this.dirty = true;
   }
 
@@ -418,7 +531,7 @@ export class OfficeScene {
       }
       for (const [i, j] of g.tiles) if (!d.walk) this.blocked.add(`${i},${j}`);
       for (const s of g.seats) this.seats.set(`${s.i},${s.j}`, s);
-      for (const bx of g.boxes) props.push(makeSprite(toProp(bx, this.P)));
+      for (const bx of g.boxes) props.push(makeSprite(toProp(bx, this.P), this.res));
     }
     linkOrder(props);
     this.props = props;
@@ -664,9 +777,10 @@ export class OfficeScene {
     const P = this.P;
     const fl = FLOORS[m.floor] ?? FLOORS.creme;
     const cv = document.createElement('canvas');
-    cv.width = this.LW * K;
-    cv.height = this.LH * K;
+    cv.width = Math.ceil(this.LW * K * this.res);
+    cv.height = Math.ceil(this.LH * K * this.res);
     const c = cv.getContext('2d')!;
+    c.scale(this.res, this.res);
     const q = (pts: Pt[], fill: string, stroke?: string) => {
       fillPoly(c, pts, fill, 0, 0);
       if (stroke) strokePoly(c, pts, stroke, 0, 0);
@@ -766,7 +880,7 @@ export class OfficeScene {
       const o = wall === 'right' ? P(s0 + du, 0, z1 - dz) : P(0, s1 - du, z1 - dz);
       const slope = wall === 'right' ? 0.5 : -0.5;
       c.save();
-      c.setTransform((K * dw) / iw, (K * dw * slope) / iw, 0, (K * dh) / ih, o[0] * K, o[1] * K);
+      c.transform((K * dw) / iw, (K * dw * slope) / iw, 0, (K * dh) / ih, o[0] * K, o[1] * K);
       c.imageSmoothingEnabled = true;
       c.imageSmoothingQuality = 'high';
       c.drawImage(img, 0, 0, iw, ih);
@@ -804,8 +918,12 @@ export class OfficeScene {
 
   draw(c: CanvasRenderingContext2D, meId: string | null) {
     if (!this.staticCv) this.buildStatic();
+    c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, c.canvas.width, c.canvas.height);
-    c.drawImage(this.staticCv!, 0, 0);
+    // Tudo daqui para baixo em pixels do canvas lógico; a escala leva para a resolução da tela.
+    c.setTransform(this.res, 0, 0, this.res, 0, 0);
+    c.imageSmoothingEnabled = true;
+    c.drawImage(this.staticCv!, 0, 0, this.LW * K, this.LH * K);
     const me = meId ? this.avatars.get(meId) : undefined;
     const h = this.hover;
     if (me) {
@@ -830,6 +948,21 @@ export class OfficeScene {
       }
     }
     if (h) strokePoly(c, this.tileQ(h.i, h.j), 'rgba(255,255,255,0.9)', 0, 0);
+    const ed = this.edit;
+    if (ed) {
+      for (const m of ed.marks) {
+        for (const [i, j] of m.tiles) {
+          fillPoly(c, this.tileQ(i, j), m.fill, 0, 0);
+          if (m.stroke) strokePoly(c, this.tileQ(i, j), m.stroke, 0, 0);
+        }
+      }
+      if (ed.spawn) {
+        const { i, j } = ed.spawn;
+        const P = this.P;
+        fillPoly(c, [P(i + 0.5, j + 0.1), P(i + 0.9, j + 0.5), P(i + 0.5, j + 0.9), P(i + 0.1, j + 0.5)], '#f5b83d', 0, 0);
+        strokePoly(c, [P(i + 0.5, j + 0.1), P(i + 0.9, j + 0.5), P(i + 0.5, j + 0.9), P(i + 0.1, j + 0.5)], OUT, 0, 0);
+      }
+    }
     const props = this.props;
     for (const p of props) p.extra = null;
     const avs: ActorNode[] = [...this.avatars.values()].map((av) => this.node(av));
@@ -843,7 +976,25 @@ export class OfficeScene {
     }
     for (const n of topoOrder<DepthNode>([...props, ...avs])) {
       if ('av' in n) this.drawAvatar(c, (n as ActorNode).av);
-      else if ((n as Prop).img) c.drawImage((n as Prop).img!, n.x0 * K, n.y0 * K);
+      else if ((n as Prop).img) {
+        const img = (n as Prop).img!;
+        c.imageSmoothingEnabled = true;
+        c.drawImage(img, n.x0 * K, n.y0 * K, img.width / this.res, img.height / this.res);
+      }
+    }
+    if (ed?.ghost?.items.length) {
+      const tint = ed.ghost.ok ? 'rgba(47,191,113,0.45)' : 'rgba(232,93,117,0.6)';
+      const ps: Prop[] = [];
+      for (const it of ed.ghost.items) {
+        if (!ITEMS[it.type]) continue;
+        const g = itemGeom(it);
+        for (const [i, j] of g.tiles) fillPoly(c, this.tileQ(i, j), tint, 0, 0);
+        for (const bx of g.boxes) ps.push(toProp(bx, this.P));
+      }
+      linkOrder(ps);
+      c.globalAlpha = ed.ghost.ok ? 0.8 : 0.5;
+      for (const p of topoOrder(ps)) paintShapes(c, p.shapes, 0, 0);
+      c.globalAlpha = 1;
     }
     // Placas das áreas por cima dos móveis (embaixo ficavam escondidas), mas abaixo dos nomes.
     this.drawZoneLabels(c);
@@ -934,6 +1085,11 @@ export class OfficeScene {
     const w = Math.round(c.measureText(av.name).width + 10);
     const x = Math.round(q[0] * K - w / 2);
     const y = Math.round(q[1] * K + 6);
+    if (this.speaking.has(av.userId)) {
+      // Falando: contorno verde em volta do nome, como o anel da chamada.
+      c.fillStyle = '#2fbf71';
+      c.fillRect(x - 2, y - 2, w + 4, 19);
+    }
     c.fillStyle = av.isMe ? '#0c8480' : 'rgba(11,13,18,0.78)';
     c.fillRect(x, y, w, 15);
     c.fillStyle = '#ffffff';
@@ -952,7 +1108,7 @@ export class OfficeScene {
     const target = head * K - 32 - b.slot * 26;
     b.cur = b.cur === undefined ? target : b.cur + (target - b.cur) * 0.2;
     const bx0 = q[0] * K;
-    const x = Math.max(4, Math.min(c.canvas.width - w - 4, Math.round(bx0 - w / 2)));
+    const x = Math.max(4, Math.min(this.LW * K - w - 4, Math.round(bx0 - w / 2)));
     const y = Math.round(b.cur);
     c.fillStyle = OUT;
     c.fillRect(x + 2, y, w - 4, hh);

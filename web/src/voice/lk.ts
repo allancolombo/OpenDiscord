@@ -182,6 +182,8 @@ export async function connect(url: string, token: string, h: LkHooks): Promise<v
   hooks.connection('connecting');
   await r.connect(url, token, { autoSubscribe: false });
   if (room !== r) return;
+  // Escritório: as permissões valem antes de o microfone ser publicado (ninguém longe ouve o começo).
+  if (whisperTargets || audience) await applyWhisper();
   // Quem já estava na sala: assina voz e câmera (a tela só se eu já escolhi assistir).
   for (const participant of r.remoteParticipants.values()) {
     for (const pub of participant.trackPublications.values()) syncSubscription(participant, pub);
@@ -349,31 +351,56 @@ export async function setWhisper(targets: string[] | null) {
   await applyWhisper();
 }
 
+/**
+ * Voz no escritório: enquanto não for null, só essas pessoas (ids de usuário) recebem qualquer
+ * faixa minha (voz, câmera, tela). Quem está longe ou do outro lado da porta não recebe nada, e o
+ * LiveKit impõe isso no servidor de mídia: nem um app alterado consegue ouvir.
+ */
+let audience: Set<string> | null = null;
+export async function setAudience(userIds: string[] | null) {
+  const next = userIds ? new Set(userIds) : null;
+  if (sameSet(next, audience)) return;
+  audience = next;
+  await applyWhisper();
+}
+const sameSet = (a: Set<string> | null, b: Set<string> | null) => (a === null || b === null ? a === b : a.size === b.size && [...a].every((x) => b.has(x)));
+
+/** Usuário dono de uma identity da sala (vem no metadata do token; o celular-câmera leva o do dono). */
+function userOf(participant: RemoteParticipant): string | null {
+  try {
+    const m = JSON.parse(participant.metadata || '{}') as { userId?: unknown };
+    return typeof m.userId === 'string' ? m.userId : null;
+  } catch {
+    return null;
+  }
+}
+
 async function applyWhisper() {
   const r = room;
   if (!r) return;
   const lp = r.localParticipant;
   try {
-    if (!whisperTargets) {
+    if (!whisperTargets && !audience) {
       lp.setTrackSubscriptionPermissions(true);
       return;
     }
-    const micSid = published.get('mic')?.pub.trackSid;
     const otherSids = [...published.entries()].filter(([slot]) => slot !== 'mic').map(([, v]) => v.pub.trackSid).filter((x): x is string => !!x);
-    const perms = [...r.remoteParticipants.keys()].map((identity) => {
-      const owner = identity.split('~')[0]!;
-      return whisperTargets!.includes(owner)
-        ? { participantIdentity: identity, allowAll: true }
-        : { participantIdentity: identity, allowAll: false, allowedTrackSids: otherSids };
+    const perms = [...r.remoteParticipants.values()].map((participant) => {
+      const identity = participant.identity;
+      const user = userOf(participant);
+      if (audience && (!user || !audience.has(user))) return { participantIdentity: identity, allowAll: false, allowedTrackSids: [] };
+      if (whisperTargets && !whisperTargets.includes(ownerOf(identity))) {
+        return { participantIdentity: identity, allowAll: false, allowedTrackSids: otherSids };
+      }
+      return { participantIdentity: identity, allowAll: true };
     });
-    void micSid;
     lp.setTrackSubscriptionPermissions(false, perms);
   } catch (err) {
-    console.warn('[voz] sussurro', err);
+    console.warn('[voz] permissões de quem recebe', err);
   }
 }
 
-/** Alguém entrou no meio do sussurro: refaz as permissões (sem isso ele não receberia nada). */
+/** Alguém entrou no meio do sussurro (ou do escritório): refaz as permissões (sem isso ele não receberia nada). */
 export function refreshWhisper() {
-  if (whisperTargets) void applyWhisper();
+  if (whisperTargets || audience) void applyWhisper();
 }

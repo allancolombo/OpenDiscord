@@ -24,7 +24,7 @@ export type SeatFn = (tu: number, tv: number, z: number, dir: Face) => void;
 
 export interface ItemDef {
   name: string;
-  cat: 'escritorio' | 'reuniao' | 'cafe' | 'deco' | 'diversao';
+  cat: 'paredes' | 'escritorio' | 'reuniao' | 'cafe' | 'deco' | 'diversao';
   /** largura e profundidade em quadradinhos (antes de girar) */
   w: number;
   d: number;
@@ -32,6 +32,8 @@ export interface ItemDef {
   walk?: boolean;
   /** desenhado no chão, por baixo de tudo (tapete) */
   decal?: boolean;
+  /** dá para colocar em fila, arrastando (divisórias): a fila segue a direção do arraste */
+  line?: boolean;
   colors: string[];
   build: (B: BoxFn, color: string, F: FoliageFn, seat: SeatFn) => void;
 }
@@ -43,7 +45,39 @@ export function shade(hex: string, f: number): string {
   return `rgb(${ch((n >> 16) & 255)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
 }
 
+const GLASS = { left: 'rgba(170,215,235,0.45)', right: 'rgba(140,195,220,0.45)', top: 'rgba(205,236,250,0.7)', stroke: 'rgba(27,23,38,0.35)' };
+
 export const ITEMS: Record<string, ItemDef> = {
+  // Divisórias: meia parede no meio do quadradinho, ao longo da largura. Encostadas, viram uma parede só.
+  divisoria: {
+    name: 'Divisória', cat: 'paredes', w: 1, d: 1, line: true, colors: ['#e8ebf0', '#9aa4b4', '#d4a06a', '#528db3', '#6b8f71', '#3a3f4b'],
+    build: (B, c) => {
+      B(0, 0.4, 1, 0.2, 0, 30, c);
+    },
+  },
+  divisoriaVidro: {
+    name: 'Divisória de vidro', cat: 'paredes', w: 1, d: 1, line: true, colors: ['#9aa4b4', '#3a3f4b', '#e8ebf0', '#d4a06a'],
+    build: (B, c) => {
+      B(0, 0.42, 1, 0.16, 0, 4, c);
+      B(0.02, 0.46, 0.96, 0.08, 4, 24, '#bfe3f2', GLASS);
+      B(0, 0.42, 1, 0.16, 28, 2, c);
+    },
+  },
+  divisoriaCanto: {
+    name: 'Canto da divisória', cat: 'paredes', w: 1, d: 1, colors: ['#e8ebf0', '#9aa4b4', '#d4a06a', '#528db3', '#6b8f71', '#3a3f4b'],
+    build: (B, c) => {
+      B(0, 0.4, 0.6, 0.2, 0, 30, c);
+      B(0.4, 0.6, 0.2, 0.4, 0, 30, c);
+    },
+  },
+  divisoriaPorta: {
+    name: 'Porta da divisória', cat: 'paredes', w: 1, d: 1, walk: true, colors: ['#e8ebf0', '#9aa4b4', '#d4a06a', '#528db3', '#6b8f71', '#3a3f4b'],
+    build: (B, c) => {
+      B(0, 0.4, 0.12, 0.2, 0, 30, c);
+      B(0.88, 0.4, 0.12, 0.2, 0, 30, c);
+      B(0.12, 0.4, 0.76, 0.2, 25, 5, c);
+    },
+  },
   mesa: {
     name: 'Mesa de trabalho', cat: 'escritorio', w: 2, d: 1, colors: ['#e8ebf0', '#d4a06a', '#3a3f4b'],
     build: (B, c) => {

@@ -126,6 +126,15 @@ const state = () => useVoice.getState();
 // Entrar / sair
 // ---------------------------------------------------------------------------
 
+/**
+ * Preparo antes do voice:join (o escritório usa: a voz dele só aceita quem está com o mapa aberto,
+ * então ao voltar depois de recarregar ou de uma queda ele entra no mapa primeiro).
+ */
+let beforeJoin: ((serverId: string, channelId: string) => Promise<void>) | null = null;
+export function setBeforeVoiceJoin(fn: (serverId: string, channelId: string) => Promise<void>) {
+  beforeJoin = fn;
+}
+
 export async function joinVoice(serverId: string, channelId: string) {
   if (state().status !== 'idle' && state().channelId === channelId) return;
   cancelVoiceRecovery();
@@ -190,6 +199,8 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
   };
   let timedOut = false;
   try {
+    await beforeJoin?.(serverId, channelId);
+    if (state().channelId !== channelId || audioCtx !== ctx) return; // saiu/trocou enquanto preparava
     res = await socket.timeout(10_000).emitWithAck('voice:join', {
       channelId,
       userStreamId: userContainer.id,

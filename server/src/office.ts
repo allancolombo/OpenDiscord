@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import type { Socket } from 'socket.io';
 import { z } from 'zod';
 import { q, tx, type Queries } from './db.js';
 import { HttpError } from './http.js';
 import { deleteMedia, detectImage, storeImage } from './media.js';
-import { emitToServer, emitToUser } from './realtime.js';
+import { emitToServer, emitToUser, syncChannels } from './realtime.js';
 import { mediaUrl } from './repo.js';
 
 /**
@@ -61,7 +62,7 @@ export interface OfficeMap {
   items: OfficeItem[];
 }
 
-export const MAP_LIMITS = { minWidth: 8, maxWidth: 30, minDepth: 8, maxDepth: 24, maxZones: 40, maxItems: 800 };
+export const MAP_LIMITS = { minWidth: 8, maxWidth: 50, minDepth: 8, maxDepth: 40, maxZones: 80, maxItems: 2000 };
 
 /** Tamanho de cada móvel no chão (largura x profundidade, antes de girar). */
 export const CATALOG: Record<string, { w: number; d: number }> = {
@@ -85,10 +86,14 @@ export const CATALOG: Record<string, { w: number; d: number }> = {
   fliperama: { w: 1, d: 1 },
   jukebox: { w: 1, d: 1 },
   sinuca: { w: 2, d: 1 },
+  divisoria: { w: 1, d: 1 },
+  divisoriaVidro: { w: 1, d: 1 },
+  divisoriaCanto: { w: 1, d: 1 },
+  divisoriaPorta: { w: 1, d: 1 },
 };
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida');
-const coord = z.number().int().min(0).max(40);
+const coord = z.number().int().min(0).max(60);
 
 /** Validação do mapa que chega do editor (PUT /servers/:id/office). */
 export const officeMapSchema = z
@@ -400,6 +405,69 @@ export async function saveOfficeMap(serverId: string, map: OfficeMap, userId: st
   return version;
 }
 
+// --- Voz no mapa -----------------------------------------------------------------
+//
+// A voz do escritório é uma chamada comum (voice:join, LiveKit) num canal de voz escondido do
+// servidor, criado na primeira vez que alguém abre o escritório. Quem ouve quem sai das posições:
+// o app de cada pessoa só libera o próprio microfone (no LiveKit) para quem está ao alcance, e as
+// posições quem garante é o servidor (ninguém entra numa sala privada sem poder).
+
+/** servidor -> canal de voz do escritório */
+const voiceChannels = new Map<string, string>();
+
+/** Canal de voz do escritório (cria se ainda não tem). */
+export async function officeVoiceChannel(serverId: string): Promise<string> {
+  const cached = voiceChannels.get(serverId);
+  if (cached) return cached;
+  let created = false;
+  const id = await tx(async (t) => {
+    // Trava a linha do mapa: duas pessoas abrindo ao mesmo tempo não criam dois canais.
+    const row = await t.one<{ voice_channel_id: string | null }>(
+      'SELECT voice_channel_id FROM office_maps WHERE server_id = $1 FOR UPDATE',
+      serverId,
+    );
+    if (!row) throw new HttpError(404, 'Este servidor não tem escritório.');
+    if (row.voice_channel_id) return row.voice_channel_id;
+    const stats = await t.one<{ p: number | null }>('SELECT MAX(position) AS p FROM channels WHERE server_id = $1', serverId);
+    const channelId = randomUUID();
+    await t.run(
+      'INSERT INTO channels (id, server_id, name, type, position, parent_id, created_at) VALUES ($1, $2, $3, $4, $5, NULL, $6)',
+      channelId,
+      serverId,
+      'Escritório',
+      'voice',
+      (stats?.p ?? -1) + 1,
+      Date.now(),
+    );
+    await t.run('UPDATE office_maps SET voice_channel_id = $2 WHERE server_id = $1', serverId, channelId);
+    created = true;
+    return channelId;
+  });
+  voiceChannels.set(serverId, id);
+  if (created) await syncChannels(serverId);
+  return id;
+}
+
+/** O canal é a voz de um escritório? Devolve o servidor do escritório. */
+export async function officeOfVoiceChannel(channelId: string): Promise<string | null> {
+  for (const [serverId, id] of voiceChannels) if (id === channelId) return serverId;
+  const row = await q.one<{ server_id: string }>('SELECT server_id FROM office_maps WHERE voice_channel_id = $1', channelId);
+  if (row) voiceChannels.set(row.server_id, channelId);
+  return row?.server_id ?? null;
+}
+
+/** A aba (socket) está com este escritório aberto? */
+export const inOffice = (socketId: string, serverId: string) => socketOffice.get(socketId) === serverId;
+
+const leaveHooks: ((socketId: string, serverId: string) => void)[] = [];
+/** Avisa quando uma aba sai do escritório (realtime.ts tira ela da voz do escritório). */
+export function onOfficeLeave(fn: (socketId: string, serverId: string) => void) {
+  leaveHooks.push(fn);
+}
+
+/** Canal de voz do escritório já conhecido (sem ir ao banco). */
+export const cachedOfficeVoiceChannel = (serverId: string) => voiceChannels.get(serverId) ?? null;
+
 // --- Quem pode entrar ----------------------------------------------------------
 
 /** Pela regra da sala (dono e lista), sem contar quem foi liberado na hora. */
@@ -570,6 +638,7 @@ function leaveOffice(socketId: string) {
   const serverId = socketOffice.get(socketId);
   if (!serverId) return;
   socketOffice.delete(socketId);
+  for (const hook of leaveHooks) hook(socketId, serverId);
   const office = offices.get(serverId);
   if (!office) return;
   for (const spot of office.values()) {
@@ -604,16 +673,26 @@ export function registerOfficeHandlers(socket: Socket, userId: string) {
     const reply = replyOf(ack);
     void (async () => {
       const serverId = str(field(payload, 'serverId'));
+      // Logo depois de reconectar a aba ainda pode não estar nas salas dos servidores.
+      await socket.data.roomsReady;
       if (!serverId || !inServer(serverId)) return reply({ error: 'Servidor não encontrado.' });
       const entry = await getOfficeMap(serverId);
       if (!entry) return reply({ error: 'Este servidor não tem escritório.' });
       const look = await getOfficeLook(userId);
+      // A voz no mapa: sem o canal (erro no banco) o escritório abre do mesmo jeito, só sem voz.
+      const voiceChannelId = await officeVoiceChannel(serverId).catch((err) => {
+        console.error('[escritório] canal de voz', err);
+        return null;
+      });
       if (socketOffice.get(socket.id) !== serverId) leaveOffice(socket.id);
       let office = offices.get(serverId);
       if (!office) offices.set(serverId, (office = new Map()));
       const before = office.get(userId);
       // Outra aba com o escritório aberto: a nova assume o boneco.
-      if (before && before.socketId !== socket.id) socketOffice.delete(before.socketId);
+      if (before && before.socketId !== socket.id) {
+        socketOffice.delete(before.socketId);
+        for (const hook of leaveHooks) hook(before.socketId, serverId);
+      }
       const { width, depth, spawn } = entry.map;
       const spot: Spot = before
         ? { ...before, socketId: socket.id, look }
@@ -622,7 +701,7 @@ export function registerOfficeHandlers(socket: Socket, userId: string) {
       socketOffice.set(socket.id, serverId);
       // Quem chega leva junto o boneco (os outros desenham com ele).
       emitToServer(serverId, 'office:move', { serverId, userId, i: spot.i, j: spot.j, ...look });
-      reply({ map: entry.map, version: entry.version, people: officePeople(serverId) });
+      reply({ map: entry.map, version: entry.version, people: officePeople(serverId), voiceChannelId });
     })().catch((err) => {
       console.error('[escritório] entrar', err);
       reply({ error: 'Não foi possível abrir o escritório.' });

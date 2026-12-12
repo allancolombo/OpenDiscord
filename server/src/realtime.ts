@@ -15,7 +15,7 @@ import { getChannel, getMessage, getServer, getUser, insertSystemMessage, listCh
 import { approvedGame, cleanColor, cleanExe, closeSession, iconFromApp, openSession, seenGame } from './games.js';
 import { getGame } from './activities.js';
 import { hasTurbo, turboSound } from './turbo.js';
-import { registerOfficeHandlers } from './office.js';
+import { inOffice, officeOfVoiceChannel, onOfficeLeave, registerOfficeHandlers } from './office.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -832,6 +832,15 @@ function setGrants(p: VoiceParticipant, patch: Partial<VoiceGrants>) {
   void updateVoiceGrants(p.channelId, p.socketId, next);
 }
 
+// Saiu do escritório (fechou a aba, foi tirado do servidor, abriu em outra aba): sai da voz dele.
+onOfficeLeave((socketId, serverId) => {
+  const p = voice.get(socketId);
+  if (!p || p.serverId !== serverId) return;
+  void officeOfVoiceChannel(p.channelId).then((office) => {
+    if (office === serverId && voice.get(socketId) === p) leaveVoice(socketId, 'Você saiu do escritório, então saiu da voz dele.');
+  });
+});
+
 function leaveVoice(socketId: string, reason?: string) {
   const p = voice.get(socketId);
   if (!p || !io) return;
@@ -1154,6 +1163,10 @@ async function handleConnection(socket: Socket) {
     socketsByUser.set(userId, sockets);
   }
   sockets.add(socket.id);
+  // Pronto quando a conexão já está nas salas dos servidores (logo abaixo, depois de ir ao banco).
+  // Quem pede algo assim que reconecta (voltar ao escritório, à chamada) espera por isso.
+  let roomsReady!: () => void;
+  socket.data.roomsReady = new Promise<void>((resolve) => (roomsReady = resolve));
   socket.emit('features', { nudge: nudgeEnabled });
   // Escritório virtual (office.ts): entrar, andar e bater na porta das salas privadas.
   if (!socket.data.isBot) registerOfficeHandlers(socket, userId);
@@ -1311,6 +1324,7 @@ async function handleConnection(socket: Socket) {
     'voice:join',
     safe(async (payload: unknown, ack: unknown) => {
       const reply = typeof ack === 'function' ? (ack as (res: unknown) => void) : () => {};
+      await socket.data.roomsReady;
       const channelId = str(field(payload, 'channelId'));
       const channel = channelId ? await getChannel(channelId) : undefined;
       const isDm = channel?.type === 'dm';
@@ -1337,6 +1351,19 @@ async function handleConnection(socket: Socket) {
       if (!has(access, Perm.CONNECT)) {
         reply({ error: 'Você não tem permissão para entrar neste canal de voz.' });
         return;
+      }
+      // Voz do escritório: só com o escritório aberto nesta aba, e só pelo LiveKit (é ele que impõe
+      // quem recebe o microfone de quem; no P2P cada app receberia todo mundo).
+      const office = isDm ? null : await officeOfVoiceChannel(channel.id);
+      if (office) {
+        if (voiceMode() !== 'livekit') {
+          reply({ error: 'A voz no escritório precisa do servidor de voz, que está desligado agora.' });
+          return;
+        }
+        if (!inOffice(socket.id, office)) {
+          reply({ error: 'Abra o escritório para entrar na voz dele.' });
+          return;
+        }
       }
       if (!socket.connected) return;
 
@@ -1830,9 +1857,10 @@ async function handleConnection(socket: Socket) {
 
   // Entra nas salas depois de registrar os handlers (nenhum evento do cliente se perde).
   void socket.join(userRoom(userId));
-  const serverIds = await serverIdsForUser(userId);
+  const serverIds = await serverIdsForUser(userId).finally(() => setTimeout(roomsReady, 0));
   if (!socket.connected) return;
   for (const id of serverIds) void socket.join(serverRoom(id));
+  roomsReady();
   if (cameOnline || !lastPresence.has(userId)) await refreshPresence(userId);
   socket.emit('activity:all', await activitiesFor(userId));
   socket.emit('voice:soft:all', [...softUsers]);

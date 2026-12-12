@@ -59,6 +59,7 @@ import { useVoice } from './voice/store';
 import { showPane } from './mobile';
 import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 import { OFFICE_VIEW, wireOfficeSocket } from './office/store';
+import { startOfficeHearing } from './office/hearing';
 
 const LAST_SERVER_KEY = 'opendiscord.lastServer';
 const INVITE_PARAM = 'convite';
@@ -166,6 +167,7 @@ async function startSession(full: SelfUser, token: string) {
   const socket = connectSocket(token);
   wireSocket(socket);
   wireOfficeSocket(socket);
+  startOfficeHearing();
   watchIdle(socket);
   attachVoiceSocket(socket);
   installPushToTalk();

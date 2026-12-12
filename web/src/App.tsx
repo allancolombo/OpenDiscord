@@ -122,7 +122,8 @@ function Shell() {
         <LoaderCircle size={24} className="spin dim" />
       </div>
     );
-  else if (channelId === OFFICE_VIEW && details.server.kind === 'office') main = <OfficeView key={details.server.id} details={details} />;
+  // No escritório, o canal de voz (escondido) também abre o mapa: a voz é nele.
+  else if ((channelId === OFFICE_VIEW || channel?.type === 'voice') && details.server.kind === 'office') main = <OfficeView key={details.server.id} details={details} />;
   else if (channel?.type === 'voice')
     main = (
       <div className={cls('voice-split', voiceChat && 'with-chat')}>

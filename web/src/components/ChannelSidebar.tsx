@@ -110,11 +110,11 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
   const lorito = useDefaultBot((s) => s.bot);
   const addLorito = lorito && can(access, Perm.MANAGE_SERVER) && !members.has(lorito.id) ? lorito : null;
   const [collapsed, toggleCollapsed] = useCollapsedCategories();
-  const categories = details.channels.filter((c) => c.type === 'category').sort((a, b) => a.position - b.position);
+  // No escritório a conversa por voz é no mapa: o canal de voz dele (e qualquer outro) não aparece na lista.
+  const listed = details.server.kind === 'office' ? details.channels.filter((c) => c.type !== 'voice') : details.channels;
+  const categories = listed.filter((c) => c.type === 'category').sort((a, b) => a.position - b.position);
   const categoryIds = new Set(categories.map((c) => c.id));
-  const loose = sortChannels(
-    details.channels.filter((c) => c.type !== 'category' && (!c.parentId || !categoryIds.has(c.parentId))),
-  );
+  const loose = sortChannels(listed.filter((c) => c.type !== 'category' && (!c.parentId || !categoryIds.has(c.parentId))));
 
   const dnd = useChannelDnd(details, canChannels);
   const meId = useApp((s) => s.me?.id);
@@ -235,7 +235,7 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         )}
         {loose.length > 0 && <section className="channel-group loose">{loose.map(renderChannel)}</section>}
         {categories.map((cat) => {
-          const children = sortChannels(details.channels.filter((c) => c.parentId === cat.id));
+          const children = sortChannels(listed.filter((c) => c.parentId === cat.id));
           const isCollapsed = collapsed.has(cat.id);
           // Recolhida, a categoria ainda mostra o canal aberto e as chamadas com gente.
           const visible = isCollapsed
@@ -857,7 +857,12 @@ function VoicePanel() {
           >
             <SignalIcon size={14} /> {label}
           </button>
-          <button className="voice-panel-where truncate" onClick={() => selectChannel(v.serverId!, v.channelId!)} title="Abrir o canal">
+          <button
+            className="voice-panel-where truncate"
+            // Voz do escritório: o "canal" é o mapa.
+            onClick={() => selectChannel(v.serverId!, details?.server.kind === 'office' ? OFFICE_VIEW : v.channelId!)}
+            title={details?.server.kind === 'office' ? 'Abrir o escritório' : 'Abrir o canal'}
+          >
             {channel?.name ?? 'Canal'} / {details?.server.name ?? ''}
           </button>
         </div>
