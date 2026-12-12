@@ -64,6 +64,7 @@ import { Modal } from './Modals';
 import { AutomodTab } from './Automod';
 import { InvitesTab } from './Invites';
 import { WebhooksTab } from './Webhooks';
+import { GameDealsTab } from './GameDeals';
 import { presenceOf } from '../presence';
 import { closeContextMenu, openMenuAt } from './ContextMenu';
 import { profileMoreMenu } from './menus';
@@ -116,6 +117,7 @@ export function ServerSettingsModal({
   if (can(access, Perm.BAN_MEMBERS)) tabs.push({ id: 'bans', label: 'Banimentos' });
   if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'invites', label: 'Convites' });
   if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'webhooks', label: 'Webhooks' });
+  if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'gameDeals', label: 'Promoções de jogos' });
   if (can(access, Perm.MANAGE_SERVER)) tabs.push({ id: 'automod', label: 'Filtro automático' });
   if (can(access, Perm.VIEW_AUDIT_LOG)) tabs.push({ id: 'insights', label: 'Painel' });
   if (can(access, Perm.VIEW_AUDIT_LOG)) tabs.push({ id: 'audit', label: 'Registro de auditoria' });
@@ -146,6 +148,7 @@ export function ServerSettingsModal({
             {tab === 'bans' && <BansTab serverId={serverId} />}
             {tab === 'invites' && <InvitesTab serverId={serverId} />}
             {tab === 'webhooks' && <WebhooksTab details={details} />}
+            {tab === 'gameDeals' && <GameDealsTab key={serverId} details={details} />}
             {tab === 'automod' && <AutomodTab details={details} />}
             {tab === 'insights' && <ServerInsightsTab details={details} />}
             {tab === 'audit' && <AuditLogTab details={details} />}

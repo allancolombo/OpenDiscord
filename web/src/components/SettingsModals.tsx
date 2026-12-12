@@ -34,6 +34,7 @@ import { AdminClaudePanel, ClaudeRequests } from './AdminClaude';
 import { AdminTurboPanel, TurboPanel } from './Turbo';
 import { AdminBotRequestsPanel } from './BotAccess';
 import { AdminIdeasPanel } from './Ideas';
+import { AdminIntegrationsPanel } from './AdminIntegrations';
 import { GamePicker } from './GamePicker';
 import { Modal } from './Modals';
 import { SteamConnections } from './Steam';
@@ -61,6 +62,7 @@ const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode; admin?
   { id: 'adminIdeas', label: 'Ideias', icon: <Star size={16} />, admin: true },
   { id: 'adminEmail', label: 'E-mail', icon: <Mail size={16} />, admin: true },
   { id: 'adminFeatures', label: 'Recursos', icon: <Zap size={16} />, admin: true },
+  { id: 'adminIntegrations', label: 'Integrações', icon: <Link2 size={16} />, admin: true },
 ];
 
 export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: VoiceSettingsTab }) {
@@ -130,6 +132,7 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
           {tab === 'adminIdeas' && isAdmin && <AdminIdeasPanel />}
           {tab === 'adminEmail' && isAdmin && <AdminEmailPanel />}
           {tab === 'adminFeatures' && isAdmin && <AdminFeaturesPanel />}
+          {tab === 'adminIntegrations' && isAdmin && <AdminIntegrationsPanel />}
           {tab === 'adminItems' && isAdmin && (
             <>
               <ClaudeRequests onSetup={() => setTab('adminClaude')} />

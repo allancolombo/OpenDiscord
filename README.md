@@ -132,6 +132,39 @@ Banda: quem transmite envia uma cópia só; o servidor envia uma cópia para cad
 Para conferir: clique no status "Voz conectada" na chamada; o topo mostra **LiveKit ligado**.
 - Não aponte o tunnel para a `5173` (servidor de dev do Vite).
 
+## Promoções de jogos (Steam, Nuuvem e Epic)
+
+As chaves podem ser gerenciadas em **Configurações > Admin > Integrações**, por um superadmin. O painel permite validar/salvar, substituir, testar e remover a chave da IsThereAnyDeal; mudanças valem nas próximas consultas sem reiniciar. Cada operação exige a senha atual; contas sem senha precisam de um login Google/GitHub com sessão criada há no máximo cinco minutos. A chave salva nunca é devolvida ao cliente. Até cinco operações sensíveis por conta a cada 15 minutos.
+
+### Configuração segura do cofre
+
+- Configure `INTEGRATION_MASTER_KEY` com **32 bytes aleatórios em base64**, no ambiente protegido do backend (`server/.env` em desenvolvimento ou segredo da infraestrutura em produção). Pode gerar com `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`; faça isso em um terminal privado e proteja o arquivo contra leitura por outros usuários. Não guarde a chave mestra no banco, no Git, no frontend ou junto de um backup do banco.
+- O backend usa AES-256-GCM com nonce aleatório de 12 bytes e tag de 16 bytes, vinculando o envelope à integração. O banco guarda ciphertext, nonce, tag, identificador da chave mestra e revisão; eventos de auditoria guardam ator, ação e data, sem valores secretos.
+- Em produção, use HTTPS entre o cliente e o proxy. Defina `PUBLIC_URL` com a origem HTTPS exata e `INTEGRATION_TRUSTED_PROXY_IPS` com os **IPs exatos** dos proxies que terminam TLS; eles devem sobrescrever `X-Forwarded-Proto`. O backend não confia em cabeçalhos de proxies desconhecidos. HTTP só é aceito para operação local, com conexão de loopback e `PUBLIC_URL` localhost. Restrinja também o acesso direto ao backend pela rede.
+- Ao iniciar com o cofre habilitado, uma `ITAD_API_KEY` antiga é importada se ainda não existir registro. Após confirmar a importação e testar a conexão, remova a variável antiga e reinicie. Remover a chave pelo painel deixa um registro sem segredo: ela não reaparece pela configuração antiga após reinício.
+- Sem chave mestra, o painel bloqueia gravações. Se houver envelope no banco e a chave mestra estiver ausente/incorreta, a integração falha fechada: não tenta usar a chave antiga do ambiente. Não há endpoint para exportar a chave salva.
+- Guarde a chave mestra em backup privado separado. Sem ela, restaurar somente o banco não recupera as credenciais. Criptografia no banco protege contra vazamento do banco; um backend comprometido ainda pode acessar os segredos durante o uso.
+
+### Rotação da chave mestra
+
+No container de produção, os scripts compilados ficam em `server/dist/scripts/`: execute `node dist/scripts/rotate-integration-key.js` a partir de `server/`, pois as dependências de desenvolvimento usadas pelo comando npm abaixo não são instaladas na imagem final.
+
+Guarde a antiga em `INTEGRATION_PREVIOUS_MASTER_KEY`, configure uma nova `INTEGRATION_MASTER_KEY` e execute `npm run secrets:rotate -w server`. O comando autentica o envelope antigo e o recriptografa numa transação, sem exibir o segredo; em seguida reinicie as instâncias usando a chave nova, valide a conexão e retire a variável anterior. Pause alterações no painel durante essa operação e coordene todas as instâncias para evitar que alguma continue gravando com a chave antiga. Para restaurar backups antigos, preserve as respectivas chaves sob acesso restrito. A rotação da chave de API propriamente dita é feita por **Validar e substituir chave** no painel.
+
+### Configuração anterior pelo ambiente
+
+1. Crie uma chave de API em [IsThereAnyDeal](https://isthereanydeal.com/apps/).
+2. Defina `ITAD_API_KEY` em `server/.env` (desenvolvimento) ou no ambiente do backend (produção). No Docker Compose, use o `.env` da raiz. Reinicie o backend.
+3. Abra **Configurações do servidor > Promoções de jogos**, escolha um canal de texto ou **Criar #promoções**, ajuste o desconto mínimo e salve.
+
+Quem tem **Gerenciar servidor** pode configurar e pausar a integração; criar o canal também requer **Gerenciar canais**. O canal segue suas permissões normais de leitura. A chave fica apenas no backend.
+
+A primeira consulta ocorre em até um minuto, depois a cada hora. São consultadas até 60 ofertas de maior desconto por loja, no Brasil; somente preços BRL com desconto real e sem expiração conhecida no passado são publicados. Cada ciclo publica até três ofertas novas de cada loja. Não é um catálogo completo nem um serviço separado de jogos grátis da Epic; ofertas de preço zero entram quando a ITAD as informa.
+
+As mensagens mostram loja, preço original, preço atual, desconto, cupom e validade quando disponíveis, além do link fornecido pela ITAD. Uma oferta com o mesmo jogo, loja, preço e cupom não se repete por sete dias, inclusive após reinícios ou troca de canal. Alterações de preço/cupom podem gerar outra mensagem. Falhas são exibidas nessa aba e tentadas novamente na hora seguinte; **Consultar agora** permite uma tentativa a cada cinco minutos, usando cache de até 15 minutos.
+
+Sem chave, o app continua funcionando e permite salvar o destino; nenhuma consulta externa é feita. As tabelas da integração são criadas pelas migrações 79 e 80 na inicialização. Bancos da prévia local que registraram promoções/cofre em 75/76 são reconhecidos pelo nome e reconciliados sem remover as tabelas existentes.
+
 ## Configuração (`server/.env`)
 
 Copie `server/.env.example` para `server/.env`:

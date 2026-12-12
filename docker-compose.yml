@@ -42,6 +42,10 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
       # Tamanho máximo de cada anexo, em MB
       MAX_UPLOAD_MB: 30
+      ITAD_API_KEY: ${ITAD_API_KEY:-}
+      INTEGRATION_MASTER_KEY: ${INTEGRATION_MASTER_KEY:-}
+      INTEGRATION_PREVIOUS_MASTER_KEY: ${INTEGRATION_PREVIOUS_MASTER_KEY:-}
+      INTEGRATION_TRUSTED_PROXY_IPS: ${INTEGRATION_TRUSTED_PROXY_IPS:-}
       # Entrar com Google/GitHub (README > "Entrar com Google e GitHub"). PUBLIC_URL = endereço público do app.
       # PUBLIC_URL: https://chat.seudominio.com
       # GOOGLE_CLIENT_ID: ...

@@ -11,7 +11,7 @@ import type { AccountEmail, Attachment, BadgeId, ChannelType, ChosenStatus, Dire
  */
 export const DM_SERVER = '@me';
 
-export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit' | 'insights' | 'webhooks';
+export type ServerSettingsTab = 'overview' | 'roles' | 'emojis' | 'sounds' | 'members' | 'bans' | 'invites' | 'automod' | 'audit' | 'insights' | 'webhooks' | 'gameDeals';
 
 /** Abas das configurações de voz, vídeo, sons e notificações. */
 export type VoiceSettingsTab =
@@ -32,7 +32,8 @@ export type VoiceSettingsTab =
   | 'adminItems'
   | 'adminIdeas'
   | 'adminEmail'
-  | 'adminFeatures';
+  | 'adminFeatures'
+  | 'adminIntegrations';
 
 export type ModalState =
   | { type: 'createServer'; tab?: 'create' | 'join' }

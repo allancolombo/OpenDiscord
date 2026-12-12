@@ -118,6 +118,9 @@ export async function waitForDatabase() {
  *   desenv, 65 e 66 rodam pela primeira vez e 64, 67, 68 e 69 rodam de novo (todas essas aguentam).
  */
 const RENUMBERED = { from: 56, to: 69 };
+// A prévia local de promoções/cofre usou 75/76 antes de integrar com a desenv.
+// Reaplica as migrações oficiais nesses slots; 79/80 adotam as tabelas existentes.
+const LOCAL_INTEGRATION_PREVIEW = new Map([[75, 'canal de promoções de jogos'], [76, 'cofre de integrações criptografado']]);
 
 /** Aplica as migrações pendentes. O advisory lock evita corrida entre duas instâncias. */
 export async function migrate() {
@@ -135,7 +138,8 @@ export async function migrate() {
     for (const m of MIGRATIONS) {
       const recorded = done.get(m.version);
       const redo =
-        recorded !== undefined && recorded !== m.name && m.version >= RENUMBERED.from && m.version <= RENUMBERED.to;
+        recorded !== undefined && recorded !== m.name &&
+        ((m.version >= RENUMBERED.from && m.version <= RENUMBERED.to) || LOCAL_INTEGRATION_PREVIEW.get(m.version) === recorded);
       if (recorded !== undefined && !redo) continue;
       await client.query('BEGIN');
       try {

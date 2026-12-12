@@ -1,5 +1,25 @@
 # Testes
 
+## Promoções de jogos
+
+O cofre tem testes adicionais: `node --import tsx --test tests/secret-crypto.mjs` e,
+com `DATABASE_URL` apontando ao banco `_test`, `node --import tsx --test tests/api-integration-secrets.mjs`.
+O segundo testa autorização, confirmação de senha, login recente sem senha, limite de tentativas,
+criptografia real no PostgreSQL, migração do ambiente, adulteração, revogação e rotação da chave mestra.
+Execute os testes de integração separadamente: usam a integração global `itad` no banco de testes.
+
+```powershell
+node --import tsx --test tests/game-deals.mjs
+$env:DATABASE_URL='postgres://opendiscord:opendiscord@localhost:5432/opendiscord_deals_test'
+node --import tsx --test tests/api-game-deals.mjs
+```
+
+Crie o banco terminado em `_test` antes de executar o teste de integração. Ele aplica
+as migrações e remove os próprios dados ao terminar. Usa PostgreSQL real e respostas
+simuladas da IsThereAnyDeal; não precisa de chave e não consulta lojas reais. Cobre
+filtros, moeda, expiração, permissões, publicação concorrente, retomada após reinício,
+deduplicação, pausa, erros externos e exclusão do canal.
+
 ## Áudio da transmissão desktop
 
 ```powershell

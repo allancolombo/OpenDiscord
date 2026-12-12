@@ -15,6 +15,8 @@ const portArg = process.argv.find((a) => a.startsWith('--port='))?.slice('--port
 export const PORT = Number(portArg ?? process.env.PORT ?? 3001);
 export const WEB_DIST = path.resolve(SERVER_ROOT, process.env.WEB_DIST ?? '../web/dist');
 export const MAX_VOICE_PARTICIPANTS = Number(process.env.MAX_VOICE_PARTICIPANTS ?? 25);
+/** Chave privada da IsThereAnyDeal, usada somente pelo servidor. */
+export const ITAD_API_KEY = process.env.ITAD_API_KEY?.trim() ?? '';
 /** Pasta dos anexos das mensagens (relativa a server/ se não for absoluta). */
 export const UPLOADS_DIR = path.resolve(SERVER_ROOT, process.env.UPLOADS_DIR ?? 'data/uploads');
 /** Tamanho máximo de cada anexo, em MB (guardado no banco, então no máximo 30 por enquanto). */

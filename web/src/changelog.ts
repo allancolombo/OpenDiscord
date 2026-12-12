@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-12-promocoes-integracoes',
+    date: '2026-12-12',
+    title: 'Promoções de jogos e integrações',
+    items: [
+      { emoji: '🏷️', title: 'Promoções de jogos', text: 'Em Configurações do servidor, abra Promoções de jogos para escolher um canal e receber ofertas da Steam, Nuuvem e Epic Games em reais. Ajuste o desconto mínimo e pause as publicações quando quiser.' },
+      { emoji: '🔐', title: 'Chaves de integrações', text: 'A administração do Concord pode cadastrar, testar e substituir a chave das promoções em Configurações > Admin > Integrações, confirmando a identidade. As mudanças valem sem reiniciar e a chave salva não aparece novamente.' },
+    ],
+  },
+  {
     id: '2026-12-11-escritorio-virtual',
     date: '2026-12-11',
     title: 'Escritório virtual e convites',

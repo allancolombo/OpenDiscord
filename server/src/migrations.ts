@@ -1421,4 +1421,55 @@ CREATE TABLE notification_prefs (
       ALTER TABLE office_maps ADD COLUMN IF NOT EXISTS voice_channel_id TEXT REFERENCES channels(id) ON DELETE SET NULL;
     `,
   },
+  {
+    version: 79,
+    name: 'canal de promoções de jogos',
+    sql: `
+      CREATE TABLE IF NOT EXISTS game_deal_feeds (
+        server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        min_cut INTEGER NOT NULL DEFAULT 50 CHECK (min_cut BETWEEN 0 AND 100),
+        revision INTEGER NOT NULL DEFAULT 1,
+        next_check_at BIGINT NOT NULL DEFAULT 0,
+        last_attempt_at BIGINT,
+        last_check_at BIGINT,
+        last_error TEXT
+      );
+      CREATE TABLE IF NOT EXISTS game_deal_posts (
+        server_id TEXT NOT NULL REFERENCES game_deal_feeds(server_id) ON DELETE CASCADE,
+        fingerprint TEXT NOT NULL,
+        posted_at BIGINT NOT NULL,
+        PRIMARY KEY (server_id, fingerprint)
+      );
+    `,
+  },
+  {
+    version: 80,
+    name: 'cofre de integrações criptografado',
+    sql: `
+      CREATE TABLE IF NOT EXISTS integration_secrets (
+        provider TEXT PRIMARY KEY CHECK (provider IN ('itad')),
+        ciphertext TEXT, iv TEXT, tag TEXT, key_id TEXT,
+        revision TEXT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+        validated_at BIGINT,
+        CHECK ((ciphertext IS NULL AND iv IS NULL AND tag IS NULL AND key_id IS NULL) OR
+               (ciphertext IS NOT NULL AND iv IS NOT NULL AND tag IS NOT NULL AND key_id IS NOT NULL))
+      );
+      CREATE TABLE IF NOT EXISTS integration_secret_events (
+        id BIGSERIAL PRIMARY KEY,
+        provider TEXT NOT NULL,
+        actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        action TEXT NOT NULL CHECK (action IN ('save','remove','import','test','test-failed','rotate-encryption')),
+        created_at BIGINT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS integration_secret_limits (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        window_at BIGINT NOT NULL,
+        attempts INTEGER NOT NULL
+      );
+    `,
+  },
 ];
