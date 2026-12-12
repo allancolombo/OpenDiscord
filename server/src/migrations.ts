@@ -1362,4 +1362,30 @@ CREATE TABLE notification_prefs (
       ALTER TABLE ideas ADD COLUMN IF NOT EXISTS image_ids TEXT[] NOT NULL DEFAULT '{}';
     `,
   },
+  {
+    version: 76,
+    name: 'escritório virtual',
+    sql: `
+      -- Tipo do servidor: 'voice' (canais de texto e de voz, como sempre) ou 'office' (escritório
+      -- virtual: um mapa em pixel art onde cada pessoa anda com um boneco).
+      ALTER TABLE servers ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'voice';
+      -- O mapa do escritório (office.ts): tamanho, piso, parede, áreas e móveis, tudo num JSON.
+      -- version sobe a cada edição, para o app saber se o mapa que tem é o mais novo.
+      CREATE TABLE IF NOT EXISTS office_maps (
+        server_id  TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+        data       JSONB NOT NULL,
+        version    INTEGER NOT NULL DEFAULT 1,
+        updated_at BIGINT NOT NULL,
+        updated_by TEXT REFERENCES users(id) ON DELETE SET NULL
+      );
+      -- O boneco de cada pessoa no escritório (vale em todos): as opções escolhidas (cabelo, cores,
+      -- roupa) e, se a pessoa enviou, a skin (PNG de 40 × 36 no molde) que passa na frente delas.
+      CREATE TABLE IF NOT EXISTS office_looks (
+        user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        look       JSONB,
+        skin_id    TEXT REFERENCES media(id) ON DELETE SET NULL,
+        updated_at BIGINT NOT NULL
+      );
+    `,
+  },
 ];

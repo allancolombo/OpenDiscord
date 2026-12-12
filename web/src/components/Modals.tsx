@@ -30,6 +30,8 @@ import { TvLinkModal } from './TvLink';
 import { AddGameModal, GameInviteModal } from './MyGames';
 import { IdeasModal } from './Ideas';
 import { WhatsNewModal } from './WhatsNew';
+import { OfficeLogoPicker, OfficeOptions, ServerKindPicker, type ServerKind } from './OfficeCreate';
+import { OfficeAvatarModal } from './OfficeAvatar';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -108,6 +110,8 @@ export function ModalHost() {
       return <AddGameModal />;
     case 'gameInvite':
       return <GameInviteModal game={modal.game} preselect={modal.preselect} />;
+    case 'officeAvatar':
+      return <OfficeAvatarModal />;
   }
 }
 
@@ -362,13 +366,32 @@ export function useSubmit(fn: () => Promise<unknown>, opts: { close?: boolean } 
 
 function CreateServerModal({ initialTab }: { initialTab: 'create' | 'join' }) {
   const me = useApp((s) => s.me);
+  // Escritório virtual: por enquanto só a administração do Concord cria (para os outros, "Em breve").
+  const officeOpen = useApp((s) => s.isAdmin);
   const [tab, setTab] = useState<'create' | 'join'>(initialTab);
-  const [name, setName] = useState(me ? `Servidor de ${me.displayName}` : '');
+  const [kind, setKind] = useState<ServerKind>('voice');
+  const [template, setTemplate] = useState('escritorio');
+  const [size, setSize] = useState('p');
+  const [logo, setLogo] = useState<Blob | null>(null);
+  const defaultName = (k: ServerKind) => (me ? `${k === 'office' ? 'Escritório' : 'Servidor'} de ${me.displayName}` : '');
+  const [name, setName] = useState(defaultName('voice'));
   const [code, setCode] = useState('');
-  const { busy, error, submit } = useSubmit(() => (tab === 'create' ? createServer(name) : joinServer(code)));
+  const office = tab === 'create' && kind === 'office';
+  const { busy, error, submit } = useSubmit(() =>
+    tab === 'create' ? createServer(name, office ? { template, size, logo } : undefined) : joinServer(code),
+  );
+  function pickKind(k: ServerKind) {
+    // O nome sugerido acompanha o tipo, enquanto a pessoa não escreveu outro.
+    if (name === defaultName(kind)) setName(defaultName(k));
+    setKind(k);
+  }
 
   return (
-    <Modal title="Adicionar servidor" subtitle="Crie um espaço para sua turma ou entre em um com um convite.">
+    <Modal
+      title="Adicionar servidor"
+      subtitle="Crie um espaço para sua turma ou entre em um com um convite."
+      className={tab === 'create' ? 'create-server' : undefined}
+    >
       <div className="tabs">
         <button type="button" className={cls('tab', tab === 'create' && 'active')} onClick={() => setTab('create')}>
           Criar servidor
@@ -379,10 +402,15 @@ function CreateServerModal({ initialTab }: { initialTab: 'create' | 'join' }) {
       </div>
       <form onSubmit={submit}>
         {tab === 'create' ? (
-          <label className="field">
-            <span>Nome do servidor</span>
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
-          </label>
+          <>
+            <ServerKindPicker kind={kind} onChange={pickKind} officeOpen={officeOpen} />
+            {office && <OfficeOptions template={template} size={size} onTemplate={setTemplate} onSize={setSize} />}
+            <label className="field">
+              <span>{office ? 'Nome do escritório' : 'Nome do servidor'}</span>
+              <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
+            </label>
+            {office && <OfficeLogoPicker logo={logo} onChange={setLogo} />}
+          </>
         ) : (
           <label className="field">
             <span>Código ou link de convite</span>

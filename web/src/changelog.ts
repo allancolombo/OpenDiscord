@@ -25,6 +25,18 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-11-escritorio-virtual',
+    date: '2026-12-11',
+    title: 'Vem aí o escritório virtual',
+    items: [
+      { emoji: '🏢', title: 'Escritório virtual', text: 'Em "Adicionar servidor", agora você escolhe o tipo: canais de voz, como sempre, ou um escritório virtual em pixel art, onde cada pessoa anda com um boneco. Por enquanto só a administração do Concord cria escritórios; para todo mundo a opção aparece como "Em breve".' },
+      { emoji: '🚪', title: 'Salas com porta', text: 'No escritório, clique no chão ou use as setas para andar. Numa sala privada, bata na porta: o dono da sala recebe o pedido e decide se você entra.' },
+      { emoji: '🧍', title: 'Seu boneco do seu jeito', text: 'Em "Meu boneco", no topo do escritório, escolha o cabelo e a cor dele, os olhos, a pele, a camisa, calça, bermuda ou saia e o sapato. O boneco vale em todos os escritórios.' },
+      { emoji: '🎨', title: 'Skin no molde', text: 'Na aba Skin, baixe o PNG do seu boneco, edite num editor de pixel art e envie de volta. Tem um prompt pronto para colar no Claude junto com a skin e pedir o que quiser.' },
+      { emoji: '🖼️', title: 'Logo do escritório', text: 'Quem cria o escritório pode enviar uma logo: ela vira o ícone do servidor e fica pendurada na parede do mapa.' },
+    ],
+  },
+  {
     id: '2026-12-09-msn',
     date: '2026-12-09',
     title: 'Chame a atenção como nos velhos tempos',

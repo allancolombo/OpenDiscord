@@ -63,6 +63,8 @@ export type ModalState =
   | { type: 'customStatus' }
   /** Modo TV: conectar uma TV pelo código (com o código do QR já preenchido) */
   | { type: 'linkTv'; code?: string }
+  /** escritório virtual: o meu boneco (opções e a skin no molde) */
+  | { type: 'officeAvatar' }
   /** D4: criar grupo (sem channelId) ou adicionar amigos a um grupo */
   | { type: 'group'; channelId?: string; preselect?: string[] }
   | { type: 'folder'; folderId: string }

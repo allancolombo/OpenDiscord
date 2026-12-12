@@ -179,6 +179,8 @@ function describe(e: AuditEntry, details: ServerDetails, nameOf: NameOf): { text
     }
     case 'server.icon':
       return { text: change(e, 'icon')?.new ? 'trocou o ícone do servidor' : 'removeu o ícone do servidor', lines };
+    case 'office.map':
+      return { text: 'editou o mapa do escritório', lines };
     case 'server.invite':
       return { text: 'gerou um novo link de convite (o antigo parou de funcionar)', lines };
     case 'bot.add':

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, AtSign, CircleHelp, Copy, Download, Hash, Minus, Square, Star, Users, Volume2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, AtSign, Building2, CircleHelp, Copy, Download, Hash, Minus, Square, Star, Users, Volume2, X } from 'lucide-react';
+import { OFFICE_VIEW } from '../office/store';
 import { dmTitle, goHome, openDm, selectChannel, selectServer } from '../actions';
 import { DM_SERVER, openModal, useApp } from '../state';
 import { cls } from '../util';
@@ -124,6 +125,7 @@ function useCurrentTitle(): { icon: React.ReactNode; title: string } {
     const icon = channel.type === 'voice' ? <Volume2 size={16} /> : <Hash size={16} />;
     return { icon, title: serverName ? `${channel.name} · ${serverName}` : channel.name };
   }
+  if (channelId === OFFICE_VIEW) return { icon: <Building2 size={16} />, title: serverName ? `Escritório · ${serverName}` : 'Escritório' };
   return { icon: null, title: serverName ?? 'Concord' };
 }
 

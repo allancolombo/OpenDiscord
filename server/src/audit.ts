@@ -14,6 +14,7 @@ export type AuditAction =
   | 'server.icon'
   | 'server.invite'
   | 'server.owner'
+  | 'office.map'
   | 'channel.create'
   | 'channel.update'
   | 'channel.delete'

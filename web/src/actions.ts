@@ -57,6 +57,7 @@ import { attachVoiceSocket, joinVoice, leaveVoice, resumeVoiceAfterReload, setWa
 import { useVoice } from './voice/store';
 import { showPane } from './mobile';
 import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
+import { OFFICE_VIEW, wireOfficeSocket } from './office/store';
 
 const LAST_SERVER_KEY = 'opendiscord.lastServer';
 const INVITE_PARAM = 'convite';
@@ -162,6 +163,7 @@ async function startSession(full: SelfUser, token: string) {
   });
   const socket = connectSocket(token);
   wireSocket(socket);
+  wireOfficeSocket(socket);
   watchIdle(socket);
   attachVoiceSocket(socket);
   installPushToTalk();
@@ -631,6 +633,11 @@ export async function selectServer(serverId: string) {
   if (!d || useApp.getState().activeServerId !== serverId) return;
 
   const current = useApp.getState().activeChannelByServer[serverId];
+  // Escritório virtual: abre no mapa (ou fica nele, se era onde a pessoa estava).
+  if (d.server.kind === 'office' && (current === OFFICE_VIEW || !current)) {
+    selectChannel(serverId, OFFICE_VIEW);
+    return;
+  }
   const channel = d.channels.find((c) => c.id === current);
   if (channel) {
     if (channel.type === 'text') void ensureMessages(channel.id);
@@ -865,9 +872,22 @@ function applyChannelDelete(channelId: string, serverId: string) {
   }
 }
 
-export async function createServer(name: string) {
-  const server = await api<ServerSummary>('/servers', { method: 'POST', body: { name } });
+/**
+ * `office`: escritório virtual, com o modelo e o tamanho do mapa (por enquanto só superadmin) e a
+ * logo, que vira o ícone do servidor e vai para a parede do mapa.
+ */
+export async function createServer(name: string, office?: { template: string; size: string; logo?: Blob | null }) {
+  const body = office ? { name, kind: 'office', template: office.template, size: office.size } : { name };
+  const server = await api<ServerSummary>('/servers', { method: 'POST', body });
   addServerLocal(server);
+  if (office?.logo) {
+    // O escritório já existe: se a logo falhar, avisa e segue (dá para enviar de novo nas configurações).
+    try {
+      await uploadServerIcon(server.id, office.logo);
+    } catch (err) {
+      toast(`O escritório foi criado, mas a logo não subiu: ${errorMessage(err)}`);
+    }
+  }
   await selectServer(server.id);
 }
 

@@ -15,6 +15,7 @@ import { getChannel, getMessage, getServer, getUser, insertSystemMessage, listCh
 import { approvedGame, cleanColor, cleanExe, closeSession, iconFromApp, openSession, seenGame } from './games.js';
 import { getGame } from './activities.js';
 import { hasTurbo, turboSound } from './turbo.js';
+import { registerOfficeHandlers } from './office.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -1154,6 +1155,8 @@ async function handleConnection(socket: Socket) {
   }
   sockets.add(socket.id);
   socket.emit('features', { nudge: nudgeEnabled });
+  // Escritório virtual (office.ts): entrar, andar e bater na porta das salas privadas.
+  if (!socket.data.isBot) registerOfficeHandlers(socket, userId);
   markOnline(userId);
   if (!chosenStatus.has(userId)) chosenStatus.set(userId, (socket.data.status as ChosenStatus | undefined) ?? 'online');
 

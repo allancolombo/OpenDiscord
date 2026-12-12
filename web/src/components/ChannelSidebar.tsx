@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, type DragEvent, type ReactNode } from '
 import { useShallow } from 'zustand/react/shallow';
 import {
   Bell,
+  Building2,
   ChevronDown,
   FolderPlus,
   Hash,
@@ -74,6 +75,7 @@ import { installApp, useCanInstall } from '../mobile';
 import { DESKTOP_DOWNLOAD, isWindowsBrowser, useDesktopDownload } from './DesktopApp';
 import { useDefaultBot } from '../botLinks';
 import { liveStatus, markServerRead, moderateVoice } from '../actions';
+import { OFFICE_VIEW, useOffice } from '../office/store';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
   return (
@@ -225,6 +227,11 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
       )}
 
       <div className="channel-scroll">
+        {server.kind === 'office' && (
+          <section className="channel-group loose">
+            <OfficeChannelItem serverId={server.id} active={activeChannelId === OFFICE_VIEW} />
+          </section>
+        )}
         {loose.length > 0 && <section className="channel-group loose">{loose.map(renderChannel)}</section>}
         {categories.map((cat) => {
           const children = sortChannels(details.channels.filter((c) => c.parentId === cat.id));
@@ -449,6 +456,30 @@ function CategoryGroup({
       </div>
       {children}
     </section>
+  );
+}
+
+/** Escritório virtual: o mapa do servidor, no topo da lista de canais. */
+function OfficeChannelItem({ serverId, active }: { serverId: string; active: boolean }) {
+  const here = useOffice((s) => (s.serverId === serverId ? Object.keys(s.people).length : 0));
+  return (
+    <div
+      className={cls('channel office-channel', active && 'active')}
+      onClick={() => selectChannel(serverId, OFFICE_VIEW)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => e.key === 'Enter' && selectChannel(serverId, OFFICE_VIEW)}
+    >
+      <span className="channel-icon-wrap">
+        <Building2 size={18} className="channel-icon" />
+      </span>
+      <span className="channel-name">Escritório</span>
+      {here > 0 && (
+        <span className="office-here" title="Pessoas no escritório agora">
+          {here}
+        </span>
+      )}
+    </div>
   );
 }
 

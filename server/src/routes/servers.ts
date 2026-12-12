@@ -1,4 +1,5 @@
-import { ensureMemberships } from '../superadmin.js';
+import { ensureMemberships, isSuperadmin } from '../superadmin.js';
+import { defaultOfficeMap, getOfficeMap, insertOfficeMap, OFFICE_TEMPLATES, officeMapSchema, officePeople, saveOfficeMap } from '../office.js';
 import { addLoritoTx, loritoJoined } from '../lorito.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Router } from 'express';
@@ -105,21 +106,35 @@ serversRouter.get('/servers', async (req, res) => {
 });
 
 serversRouter.post('/servers', async (req, res) => {
-  const { name } = parse(z.object({ name: serverName }), req.body);
+  const { name, kind, template, size } = parse(
+    z.object({
+      name: serverName,
+      // Escritório virtual: por enquanto só a administração do Concord cria (o app mostra "Em breve").
+      kind: z.enum(['voice', 'office'], 'Tipo de servidor inválido').default('voice'),
+      template: z.enum(OFFICE_TEMPLATES, 'Modelo de mapa inválido').default('escritorio'),
+      size: z.enum(['p', 'm', 'g'], 'Tamanho do mapa inválido').default('p'),
+    }),
+    req.body,
+  );
   const me = currentUserId(req);
+  if (kind === 'office' && !isSuperadmin(me)) {
+    throw new HttpError(403, 'O escritório virtual ainda está em teste. Em breve todo mundo vai poder criar.');
+  }
   const id = randomUUID();
   const now = Date.now();
 
   const inviteCode = newInviteCode();
   const withLorito = await tx(async (t) => {
     await t.run(
-      'INSERT INTO servers (id, name, owner_id, invite_code, created_at) VALUES ($1, $2, $3, $4, $5)',
+      'INSERT INTO servers (id, name, owner_id, invite_code, created_at, kind) VALUES ($1, $2, $3, $4, $5, $6)',
       id,
       name,
       me,
       inviteCode,
       now,
+      kind,
     );
+    if (kind === 'office') await insertOfficeMap(t, id, defaultOfficeMap(template, size, me), me, now);
     await t.run('INSERT INTO invites (code, server_id, creator_id, created_at) VALUES ($1, $2, $3, $4)', inviteCode, id, me, now);
     await t.run('INSERT INTO members (server_id, user_id, joined_at) VALUES ($1, $2, $3)', id, me, now);
     await t.run(
@@ -131,14 +146,22 @@ serversRouter.post('/servers', async (req, res) => {
       now,
     );
     let systemChannel: string | null = null;
-    const defaults: [string, ChannelType, string | null][] = [
-      ['Canais de texto', 'category', null],
-      ['Canais de voz', 'category', null],
-      ['geral', 'text', 'Canais de texto'],
-      ['avisos', 'text', 'Canais de texto'],
-      ['Geral', 'voice', 'Canais de voz'],
-      ['Transmissões', 'voice', 'Canais de voz'],
-    ];
+    // No escritório a conversa por voz é no mapa: ele começa só com os canais de texto.
+    const defaults: [string, ChannelType, string | null][] =
+      kind === 'office'
+        ? [
+            ['Canais de texto', 'category', null],
+            ['geral', 'text', 'Canais de texto'],
+            ['avisos', 'text', 'Canais de texto'],
+          ]
+        : [
+            ['Canais de texto', 'category', null],
+            ['Canais de voz', 'category', null],
+            ['geral', 'text', 'Canais de texto'],
+            ['avisos', 'text', 'Canais de texto'],
+            ['Geral', 'voice', 'Canais de voz'],
+            ['Transmissões', 'voice', 'Canais de voz'],
+          ];
     const categoryIds = new Map<string, string>();
     for (const [position, [channelName, type, parent]] of defaults.entries()) {
       const channelId = randomUUID();
@@ -241,6 +264,28 @@ serversRouter.get('/servers/:id', async (req, res) => {
     sounds: sounds.filter((s) => !s.channelId || visible.has(s.channelId)),
     voice: rt.voiceStates(serverId, visible),
   });
+});
+
+// --- Escritório virtual (office.ts) -----------------------------------------------
+
+serversRouter.get('/servers/:id/office', async (req, res) => {
+  const serverId = param(req, 'id');
+  await requireMember(serverId, currentUserId(req));
+  const entry = await getOfficeMap(serverId);
+  if (!entry) throw new HttpError(404, 'Este servidor não tem escritório.');
+  res.json({ map: entry.map, version: entry.version, updatedAt: entry.updatedAt, people: officePeople(serverId) });
+});
+
+// Editor do mapa: quem gerencia o servidor muda tamanho, piso, áreas e móveis.
+serversRouter.put('/servers/:id/office', async (req, res) => {
+  const serverId = param(req, 'id');
+  const me = currentUserId(req);
+  await requirePerm(serverId, me, Perm.MANAGE_SERVER, 'editar o mapa do escritório');
+  if (!(await getOfficeMap(serverId))) throw new HttpError(404, 'Este servidor não tem escritório.');
+  const { map } = parse(z.object({ map: officeMapSchema }), req.body);
+  const version = await saveOfficeMap(serverId, map, me);
+  await audit(serverId, me, 'office.map', { type: 'server', id: serverId, name: null }, []);
+  res.json({ map, version });
 });
 
 serversRouter.patch('/servers/:id', async (req, res) => {

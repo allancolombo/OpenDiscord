@@ -32,6 +32,8 @@ import { useWhatsNewOnce } from './components/WhatsNew';
 import { TitleBar } from './components/TitleBar';
 import { syncGlobalKeys } from './voice/globalKeys';
 import { ActivityFrame } from './components/Activities';
+import { OfficeView } from './components/OfficeView';
+import { OFFICE_VIEW } from './office/store';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -120,6 +122,7 @@ function Shell() {
         <LoaderCircle size={24} className="spin dim" />
       </div>
     );
+  else if (channelId === OFFICE_VIEW && details.server.kind === 'office') main = <OfficeView key={details.server.id} details={details} />;
   else if (channel?.type === 'voice')
     main = (
       <div className={cls('voice-split', voiceChat && 'with-chat')}>
