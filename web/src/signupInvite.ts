@@ -7,7 +7,23 @@ const MAX_AGE = 30 * 24 * 60 * 60;
 
 export function readSignupInvite(): string | null {
   const m = document.cookie.match(new RegExp(`(?:^|; )${COOKIE}=([^;]*)`));
-  return m ? decodeURIComponent(m[1]!) : null;
+  try { return m ? decodeURIComponent(m[1]!) : null; } catch { return null; }
+}
+
+/** Aceita o código ou o link de cadastro completo, sem confundir com o do servidor. */
+export function signupInviteCode(value: string): string | null {
+  const raw = value.trim();
+  let code = raw;
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const match = new URL(raw).pathname.match(/^\/convite\/([A-Za-z0-9-]{8,12})\/?$/);
+      if (!match) return null;
+      code = match[1]!;
+    } catch { return null; }
+  }
+  if (!/^[A-Za-z0-9\s-]+$/.test(code)) return null;
+  const clean = code.toUpperCase().replace(/[\s-]/g, '');
+  return clean.length === 8 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : null;
 }
 
 export function saveSignupInvite(code: string, maxAgeSeconds = MAX_AGE) {
@@ -25,7 +41,7 @@ export function captureSignupInviteFromUrl(): boolean {
   const m = window.location.pathname.match(/^\/convite\/([A-Za-z0-9-]{8,12})\/?$/);
   if (!m) return false;
   saveSignupInvite(m[1]!.toUpperCase());
-  window.history.replaceState(null, '', '/');
+  window.history.replaceState(null, '', '/' + window.location.search + window.location.hash);
   return true;
 }
 

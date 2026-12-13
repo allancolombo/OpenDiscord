@@ -57,6 +57,8 @@ try {
     const parent = chain.at(-1);
     const s = await request('/me/signup-invites', { method: 'POST', status: 201, token: parent.token, body: { days: 7 } });
     const code = s.invites[0].code;
+    assert.equal(s.createdInvite.code, code);
+    assert.equal(new URL(s.createdInvite.link).pathname, `/convite/${code}`);
     // Consulta pública (tela de cadastro), aceitando minúsculas e sem hífen.
     const info = await request(`/signup-invites/${code.toLowerCase().replace('-', '')}`);
     assert.equal(info.code, code);
@@ -74,6 +76,19 @@ try {
     assert.equal(after.invites[0].usedBy.id, u.user.id);
     chain.push({ token: u.token, id: u.user.id });
   }
+
+  // Link combinado: o acesso ao Concord continua obrigatório; depois a conta entra no servidor.
+  const server = await request('/servers', { method: 'POST', status: 201, token: root.token, body: { name: `Convite ${suffix}` } });
+  const serverCode = (await request(`/servers/${server.id}/invite`, { token: root.token })).code;
+  await reg('somente_servidor', serverCode, 403);
+  const combined = await request('/me/signup-invites', { method: 'POST', status: 201, token: root.token, body: { days: 7 } });
+  const url = new URL(combined.createdInvite.link);
+  url.searchParams.set('convite', serverCode);
+  const signupCode = url.pathname.split('/').pop();
+  const newcomer = await reg('combinado', signupCode);
+  const joined = await request('/servers/join', { method: 'POST', token: newcomer.token, body: { inviteCode: url.searchParams.get('convite') } });
+  assert.equal(joined.id, server.id);
+  await reg('combinado_reutilizado', signupCode, 403);
 
   // Saldo esgota e cancelar devolve. c tem 3.
   const c = chain.at(-1);

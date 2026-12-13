@@ -8,7 +8,8 @@ import { Logo } from './Logo';
 import { DesktopAppCard } from './DesktopApp';
 import { OAuthIcon } from './OAuthIcon';
 import { api } from '../api';
-import { captureSignupInviteFromUrl, readSignupInvite, saveSignupInvite } from '../signupInvite';
+import { captureSignupInviteFromUrl, readSignupInvite, saveSignupInvite, signupInviteCode } from '../signupInvite';
+import { readServerInvite } from '../serverInvite';
 
 // O link /convite/CODIGO guarda o código no cookie assim que o app abre.
 const cameFromInviteLink = captureSignupInviteFromUrl();
@@ -33,25 +34,30 @@ function useSignupInvite() {
   }, []);
 
   useEffect(() => {
-    const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const clean = signupInviteCode(code);
     setInfo(null);
     setInvalid(null);
-    if (clean.length !== 8) return;
+    if (!clean) return;
+    let active = true;
     const t = setTimeout(() => {
       api<InviteInfo>(`/signup-invites/${clean}`)
         .then((r) => {
+          if (!active) return;
           setInfo(r);
           // Guarda até o convite vencer: vale também para a volta do Google/GitHub.
           saveSignupInvite(r.code, (r.expiresAt - Date.now()) / 1000);
         })
-        .catch((err) => setInvalid(errorMessage(err)));
+        .catch((err) => { if (active) setInvalid(errorMessage(err)); });
     }, 250);
-    return () => clearTimeout(t);
+    return () => { active = false; clearTimeout(t); };
   }, [code]);
 
   function setCode(v: string) {
     setCodeState(v);
-    if (!v.trim()) saveSignupInvite('');
+    setInfo(null);
+    setInvalid(null);
+    // Salva antes do debounce: clicar no Google logo após colar não perde o código.
+    saveSignupInvite(signupInviteCode(v) ?? '');
   }
 
   return { inviteOnly, code, setCode, info, invalid };
@@ -73,7 +79,7 @@ export function AuthScreen() {
   }, [oauthError]);
   const showInviteField = mode === 'register' && (invite.inviteOnly || !!invite.code);
 
-  const hasInvite = new URLSearchParams(window.location.search).has('convite');
+  const hasInvite = new URLSearchParams(window.location.search).has('convite') || !!readServerInvite();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -83,7 +89,7 @@ export function AuthScreen() {
     useOAuth.setState({ error: null });
     try {
       if (mode === 'login') await login(username, password);
-      else await register(username, password, displayName, invite.info?.code ?? invite.code);
+      else await register(username, password, displayName, signupInviteCode(invite.code) ?? invite.code);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -103,7 +109,7 @@ export function AuthScreen() {
           </div>
         </div>
 
-        {hasInvite && <div className="auth-invite">Você recebeu um convite. Entre ou crie uma conta para aceitar.</div>}
+        {hasInvite && <div className="auth-invite">Você recebeu um convite para um servidor. Entre para aceitar.{invite.inviteOnly && ' Para criar uma conta, use também o convite de acesso ao Concord enviado por quem te convidou.'}</div>}
 
         {mode === 'forgot' ? (
           <ForgotPassword initial={username} onBack={() => setMode('login')} />
@@ -138,7 +144,7 @@ export function AuthScreen() {
           <div className="auth-invite-code">
             <label className="field">
               <span>
-                Código de convite{!invite.inviteOnly && <em> (opcional)</em>}
+                Convite de acesso ao Concord{!invite.inviteOnly && <em> (opcional)</em>}
               </span>
               <input
                 value={invite.code}
@@ -146,7 +152,7 @@ export function AuthScreen() {
                 placeholder="XXXX-XXXX"
                 autoCapitalize="characters"
                 spellCheck={false}
-                maxLength={12}
+                maxLength={500}
               />
             </label>
             {invite.info ? (
@@ -159,7 +165,7 @@ export function AuthScreen() {
             ) : (
               invite.inviteOnly && (
                 <p className="dim small">
-                  O cadastro é só por convite. Peça um código para quem já usa o Concord. Se o convite foi para o seu e-mail,
+                  O cadastro é só por convite. Peça um convite de acesso a quem já usa o Concord; o código do servidor sozinho não libera o cadastro. Você pode colar o código ou o link de acesso completo. Se o convite foi para o seu e-mail,
                   dá para entrar direto com o Google ou o GitHub desse e-mail.
                 </p>
               )

@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-13-convites-acesso',
+    date: '2026-12-13',
+    title: 'Convites para novos amigos',
+    items: [
+      { emoji: '🎟️', title: 'Convidar quem está chegando', text: 'Em Convidar para o servidor, use "Gerar convite para nova conta" para enviar um link que libera um cadastro e leva seu amigo ao servidor. Usa um convite do seu saldo e vale por 7 dias.' },
+      { emoji: '🐛', title: 'Convite após o Google', text: 'O convite do servidor fica guardado durante a entrada pelo Google ou GitHub. No cadastro, você também pode colar o link completo de acesso ao Concord.' },
+    ],
+  },
+  {
     id: '2026-12-13-midia-mobile',
     date: '2026-12-13',
     title: 'Chamadas melhores no celular',

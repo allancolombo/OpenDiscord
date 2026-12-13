@@ -33,6 +33,7 @@ import { IdeasModal } from './Ideas';
 import { WhatsNewModal } from './WhatsNew';
 import { OfficeLogoPicker, OfficeOptions, ServerKindPicker, type ServerKind } from './OfficeCreate';
 import { OfficeAvatarModal } from './OfficeAvatar';
+import { api } from '../api';
 
 export function ModalHost() {
   const modal = useApp((s) => s.modal);
@@ -562,6 +563,8 @@ function InviteModal({ serverId }: { serverId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [accessLink, setAccessLink] = useState<string | null>(null);
+  const [accessBusy, setAccessBusy] = useState(false);
 
   useEffect(() => {
     fetchInvite(serverId).then(setCode, (err) => setError(errorMessage(err)));
@@ -584,11 +587,25 @@ function InviteModal({ serverId }: { serverId: string }) {
     setBusy(true);
     try {
       setCode(await regenerateInvite(serverId));
+      setAccessLink(null);
     } catch (err) {
       toast(errorMessage(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function createAccessInvite() {
+    if (!code) return;
+    setAccessBusy(true);
+    setError(null);
+    try {
+      const result = await api<{ createdInvite: { link: string } }>('/me/signup-invites', { method: 'POST', body: { days: 7 } });
+      const combined = new URL(result.createdInvite.link);
+      combined.searchParams.set('convite', code);
+      setAccessLink(combined.toString());
+    } catch (err) { setError(errorMessage(err)); }
+    finally { setAccessBusy(false); }
   }
 
   return (
@@ -621,11 +638,21 @@ function InviteModal({ serverId }: { serverId: string }) {
             </div>
           </div>
           {canRegenerate && (
-            <button className="link-btn" onClick={() => void regenerate()} disabled={busy}>
+            <button className="link-btn" onClick={() => void regenerate()} disabled={busy || accessBusy}>
               <RefreshCw size={14} className={cls(busy && 'spin')} /> Gerar novo código (o antigo deixa de funcionar)
             </button>
           )}
           <CustomInviteForm serverId={serverId} />
+          <div className="field">
+            <span>Seu amigo ainda não tem conta?</span>
+            <p className="dim small">Gere um link de acesso ao Concord e a este servidor. Usa um convite do seu saldo, vale por 7 dias e permite um cadastro.</p>
+            {accessLink ? <div className="copy-row">
+              <input readOnly aria-label="Link para criar conta e entrar no servidor" value={accessLink} onFocus={(e) => e.target.select()} />
+              <button className="btn primary" onClick={() => void copy(accessLink, 'link')}><Copy size={16} /> Copiar</button>
+            </div> : <button className="btn ghost" disabled={accessBusy || busy} onClick={() => void createAccessInvite()}>
+              {accessBusy && <LoaderCircle size={16} className="spin" />} Gerar convite para nova conta
+            </button>}
+          </div>
         </>
       )}
     </Modal>

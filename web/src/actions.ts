@@ -1,4 +1,5 @@
 import { clearSignupInvite, readSignupInvite } from './signupInvite';
+import { captureServerInvite, consumeServerInvite } from './serverInvite';
 import { bindSoft } from './softSensor';
 import type { Socket } from 'socket.io-client';
 import { dropSelected } from './selection';
@@ -79,6 +80,7 @@ export async function bootstrap() {
   // O StrictMode do React roda efeitos duas vezes em dev: sem isso abriríamos dois sockets.
   if (bootstrapped) return;
   bootstrapped = true;
+  captureServerInvite();
   installDesktopOAuth();
   await consumeVerifyParam();
   // A6: volta do Google/GitHub (/?oauth=código ou /?oauth_error=mensagem).
@@ -193,7 +195,7 @@ async function startSession(full: SelfUser, token: string) {
   const tvCode = consumeTvParam();
   if (tvCode) openModal({ type: 'linkTv', code: tvCode });
 
-  const invite = consumeInviteParam();
+  const invite = consumeServerInvite();
   if (invite) {
     try {
       await joinServer(invite);
@@ -218,15 +220,6 @@ async function startSession(full: SelfUser, token: string) {
   if (last === HOME) return;
   const target = servers.find((s) => s.id === last) ?? servers[0];
   if (target) await selectServer(target.id);
-}
-
-function consumeInviteParam(): string | null {
-  const url = new URL(window.location.href);
-  const code = url.searchParams.get(INVITE_PARAM);
-  if (!code) return null;
-  url.searchParams.delete(INVITE_PARAM);
-  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
-  return code;
 }
 
 /** QR code da TV: "/?tv=CÓDIGO". Fica no endereço até a pessoa entrar (se ainda não entrou). */
@@ -1842,7 +1835,7 @@ export async function resetPassword(token: string, password: string) {
 const OAUTH_KEY = 'concord.oauth';
 type OAuthIntent = 'login' | 'link';
 /** steam: só conecta (conquistas no perfil); a espera e o aviso ficam com web/src/steam.ts */
-type PendingOAuth = { provider: OAuthProvider | 'steam'; intent: OAuthIntent; verifier: string; at: number };
+type PendingOAuth = { provider: OAuthProvider | 'steam'; intent: OAuthIntent; verifier: string; at: number; invite?: string };
 /** Cópia em memória, se o sessionStorage não estiver disponível. */
 let pendingOAuth: PendingOAuth | null = null;
 
@@ -1897,12 +1890,14 @@ export async function loadOAuthProviders() {
 
 /** Vai para o Google/GitHub. No app desktop, abre no navegador padrão e fica esperando a volta. */
 export async function startOAuth(provider: OAuthProvider | 'steam', intent: OAuthIntent = 'login') {
+  captureServerInvite();
+  const invite = readSignupInvite() ?? undefined;
   const desktop = inNativeApp();
   const res = await api<{ url: string; verifier: string }>(`/auth/oauth/${provider}/begin`, {
     method: 'POST',
     body: { intent, client: desktop ? 'desktop' : 'web' },
   });
-  writePendingOAuth({ provider, intent, verifier: res.verifier, at: Date.now() });
+  writePendingOAuth({ provider, intent, verifier: res.verifier, at: Date.now(), invite });
   if (provider === 'steam') useSteam.setState({ waiting: desktop });
   else useOAuth.setState({ error: null, waiting: desktop ? provider : null });
   // No app, sair do servidor abre o navegador padrão em vez de trocar a página (o Google não deixa
@@ -1939,7 +1934,7 @@ async function finishOAuth(code: string) {
   }
   const res = await api<{ token: string; user: SelfUser; created?: boolean; reactivated?: boolean }>('/auth/oauth/finish', {
     method: 'POST',
-    body: { code, verifier: pending.verifier, invite: readSignupInvite() ?? undefined },
+    body: { code, verifier: pending.verifier, invite: pending.invite ?? readSignupInvite() ?? undefined },
   });
   if (res.created) clearSignupInvite();
   if (useApp.getState().me) logout({ remote: false });

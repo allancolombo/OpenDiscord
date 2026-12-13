@@ -366,3 +366,8 @@ quem vê o canal (não para quem está fora do servidor nem para quem não vê o
 assistir avisa quem transmite, entra na contagem e nos estados da chamada; que a sinalização passa só entre a TV e
 quem ela assiste; que o fim da live avisa os dois lados e esvazia a lista; e que **Desconectar TV** derruba a conexão,
 some dos aparelhos e não mexe no app. Pare o servidor e o contêiner ao terminar.
+# Links de convite e cadastro
+
+`node --experimental-vm-modules --test tests/invite-links.mjs` valida o link combinado (cadastro + servidor), a preservação do servidor após o retorno do Google, o código colado como link completo e o descarte de convites inválidos ou antigos. O retorno do provedor é simulado; não usa uma conta Google real.
+
+`tests/api-convites-cadastro.mjs` também cobre o cadastro com o código de acesso seguido da entrada no servidor, a recusa de reutilização e a recusa de usar somente o código do servidor para cadastrar. Execute apenas em app local e banco terminado em `_test`, seguindo as instruções no começo do arquivo.

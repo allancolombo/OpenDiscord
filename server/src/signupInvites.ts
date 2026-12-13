@@ -269,7 +269,7 @@ signupInvitesRouter.post('/me/signup-invites', async (req, res) => {
       footer: 'Se você não esperava este convite, pode ignorar este e-mail.',
     }).catch((err) => console.error('[convite] falha ao mandar e-mail', err));
   }
-  res.status(201).json(await summary(me));
+  res.status(201).json({ ...await summary(me), createdInvite: { code, link: inviteLink(code) } });
 });
 
 signupInvitesRouter.delete('/me/signup-invites/:id', async (req, res) => {
