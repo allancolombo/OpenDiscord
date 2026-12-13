@@ -199,7 +199,7 @@ function RadioBar({ radio, item, listening }: { radio: RadioState; item: RadioIt
         </button>
         <label className="radio-volume" title="Volume da rádio (só para você)">
           {volume > 0 ? <Volume2 size={14} /> : <VolumeX size={14} />}
-          <input type="range" min={0} max={100} step={5} value={volume} aria-label="Volume da rádio" onChange={(e) => setRadioVolume(Number(e.target.value))} />
+          <input type="range" min={0} max={100} step={1} value={volume} aria-label="Volume da rádio" onChange={(e) => setRadioVolume(Number(e.target.value))} />
         </label>
         <button type="button" className="icon-btn sm danger-text" onClick={() => radioControl('stop')} title="Encerrar a rádio para todos" aria-label="Encerrar a rádio para todos">
           <Square size={14} />

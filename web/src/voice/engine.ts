@@ -12,6 +12,7 @@
  * sob aperto, o navegador sacrifica resolução (fluido) ou FPS (texto nítido).
  */
 import { nativeSources, pickSource, startNativeScreen, type NativeScreen } from './nativeScreen';
+import { hasAndroidMedia, startAndroidScreen, stopAndroidScreen } from './androidMedia';
 import type { Socket } from 'socket.io-client';
 import { can, myAccess, Perm } from '../permissions';
 import { playSound, preloadSounds } from '../sounds';
@@ -415,6 +416,8 @@ export function leaveVoice() {
 }
 
 function cleanup() {
+  stopAndroidScreen();
+  if (native) { const capture = native; native = null; capture.stop(); }
   whisperCleanup();
   void lk.disconnect();
   p2p.stop();
@@ -837,6 +840,24 @@ export async function toggleScreen() {
     return;
   }
   if (!requireVideoPermission()) return;
+  if (hasAndroidMedia()) {
+    const call = state().channelId;
+    const ctx = audioCtx;
+    try {
+      const cap = await startAndroidScreen(() => stopScreen());
+      if (state().status !== 'connected' || state().channelId !== call || audioCtx !== ctx) { cap.stop(); return; }
+      native = cap;
+      cap.track.contentHint = presetById(state().quality).hint;
+      setSlot('screenVideo', cap.track);
+      setSlot('screenAudio', null);
+      applyScreenEncoding();
+      useVoice.setState({ screen: true, localScreen: new MediaStream([cap.track]) });
+      sendUpdate();
+      playSound('streamStart');
+      toast('Transmitindo a tela do Android. O áudio interno dos aplicativos não é capturado.');
+    } catch (error) { if (!/cancelad|permission|permissão/i.test((error as Error).message)) toast((error as Error).message); }
+    return;
+  }
   // App desktop: captura nativa (sem a barra "está compartilhando sua tela").
   const sources = await nativeSources();
   if (sources) {
@@ -923,6 +944,7 @@ async function startNative(sources: Awaited<ReturnType<typeof nativeSources>> & 
 }
 
 function stopScreen() {
+  stopAndroidScreen();
   if (native) {
     const cap = native;
     native = null;

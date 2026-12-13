@@ -55,6 +55,8 @@ import { Avatar } from './Avatar';
 import { VoiceStateIcon } from './ChannelSidebar';
 import { VideoView } from './Media';
 import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
+import { AndroidAudioRouteButton } from './AndroidAudioRoute';
+import { canShareScreen, screenShareHint } from '../voice/androidMedia';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { useSoft } from '../softSensor';
 import { StreamViewers } from './StreamViewers';
@@ -797,12 +799,13 @@ function CallControls() {
         <button
           className={cls('call-btn', v.screen && 'live')}
           onClick={() => void toggleScreen()}
-          disabled={!ready}
-          title={v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
+          disabled={!ready || (!v.screen && !canShareScreen())}
+          title={v.screen ? 'Parar de compartilhar a tela' : screenShareHint()}
           aria-label={v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
         >
           {v.screen ? <ScreenShareOff size={22} /> : <ScreenShare size={22} />}
         </button>
+        <AndroidAudioRouteButton />
         {watchingOthers > 0 && (
           <button
             className="call-btn"

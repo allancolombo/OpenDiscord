@@ -366,7 +366,7 @@ function SoundForm({
           className="sound-form-range"
           min={5}
           max={100}
-          step={5}
+          step={1}
           value={Math.round(volume * 100)}
           onChange={(e) => setVolume(Number(e.target.value) / 100)}
         />

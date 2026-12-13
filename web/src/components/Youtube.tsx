@@ -144,7 +144,7 @@ function YoutubeVolume() {
         type="range"
         min={0}
         max={100}
-        step={5}
+        step={1}
         value={volume}
         aria-label="Volume do vídeo"
         onChange={(e) => setYoutubeVolume(Number(e.target.value))}

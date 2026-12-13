@@ -25,6 +25,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-13-midia-mobile',
+    date: '2026-12-13',
+    title: 'Chamadas melhores no celular',
+    items: [
+      { emoji: '📱', title: 'Transmitir pelo Android', text: 'No app Android atualizado, toque em compartilhar tela na chamada e autorize a captura. Pare pelo mesmo botão ou pela notificação do Android. A transmissão inclui a imagem, sem o áudio interno dos aplicativos.' },
+      { emoji: '🔊', title: 'Telefone ou viva-voz', text: 'No app Android atualizado, toque no botão de saída de áudio da chamada para alternar entre telefone, viva-voz e os fones disponíveis.' },
+      { emoji: '🎚️', title: 'Volume de um em um', text: 'Ajuste os controles de volume das pessoas, transmissões, sons e players em passos de 1%.' },
+      { emoji: '🐛', title: 'Digitar para ouvir junto', text: 'Os painéis de assistir e ouvir junto permanecem abertos quando o teclado do celular aparece. Digite ou cole o link sem perder o campo.' },
+    ],
+  },
+  {
     id: '2026-12-12-imagens-promocoes',
     date: '2026-12-12',
     title: 'Imagens nas promoções',

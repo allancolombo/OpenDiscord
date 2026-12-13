@@ -235,7 +235,7 @@ function SoundboardPanel() {
           type="range"
           min={0}
           max={100}
-          step={5}
+          step={1}
           value={Math.round(volume * 100)}
           aria-label="Volume do painel de sons"
           onChange={(e) => setBoardVolume(Number(e.target.value) / 100)}

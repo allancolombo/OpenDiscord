@@ -20,6 +20,7 @@ import { create } from 'zustand';
 import { Check, ChevronRight } from 'lucide-react';
 import { cls } from '../util';
 import { uiZoom } from '../appearance';
+import { placeMenu } from '../menuPlacement';
 
 export interface MenuAction {
   label: string;
@@ -160,35 +161,37 @@ export function ContextMenuHost() {
   // Mantém o menu dentro da tela.
   useLayoutEffect(() => {
     if (!open || !ref.current) return setPos(null);
-    // Com a escala da interface (I4), as coordenadas do mouse estão em pixels da tela.
-    const z = uiZoom();
-    const r = ref.current.getBoundingClientRect();
-    const x = open.x / z;
-    const y = open.y / z;
-    const w = r.width / z;
-    const vw = window.innerWidth / z;
-    const vh = window.innerHeight / z;
-    // Mais alto que a janela (ex.: pessoa com todas as ações de moderação): rola por dentro.
-    const maxHeight = r.height / z > vh - 16 ? vh - 16 : undefined;
-    const h = maxHeight ?? r.height / z;
-    const left = Math.max(8, Math.min(x, vw - w - 8));
-    let top: number;
-    if (open.anchor) {
-      const a = open.anchor.getBoundingClientRect();
-      const at = a.top / z;
-      const ab = a.bottom / z;
-      top = at - h - 8 >= 8 ? at - h - 8 : Math.min(ab + 8, vh - h - 8);
-    } else {
-      top = y + h + 8 > vh ? Math.max(8, y - h) : y;
-    }
-    setPos({ id: open.id, left, top: Math.max(8, top), maxHeight });
+    const place = () => {
+      const el = ref.current;
+      if (!el) return;
+      const z = uiZoom();
+      const viewport = window.visualViewport;
+      const bounds = { left: (viewport?.offsetLeft ?? 0) / z, top: (viewport?.offsetTop ?? 0) / z,
+        width: (viewport?.width ?? window.innerWidth) / z, height: (viewport?.height ?? window.innerHeight) / z };
+      const r = el.getBoundingClientRect();
+      const a = open.anchor?.getBoundingClientRect();
+      setPos({ id: open.id, ...placeMenu(open.x / z, open.y / z, r.width / z, el.scrollHeight, bounds,
+        a ? { top: a.top / z, bottom: a.bottom / z } : undefined) });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    observer?.observe(ref.current);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
+      observer?.disconnect();
+    };
   }, [open]);
 
   // O foco só entra depois de posicionar: escondido (visibility: hidden), o menu não aceita foco
   // e as setas do teclado não funcionavam.
   useLayoutEffect(() => {
-    if (pos) ref.current?.focus();
-  }, [pos]);
+    if (pos && !ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true });
+  }, [pos?.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -210,10 +213,10 @@ export function ContextMenuHost() {
     };
     window.addEventListener('mousedown', onDown, true);
     window.addEventListener('touchstart', onDown, true);
-    window.addEventListener('resize', close);
-    window.addEventListener('blur', close);
     // Rolar a página fecha; rolar dentro do próprio menu (ex.: muitos sons, muitos cargos) não.
     const onScroll = (e: Event) => {
+      // Abrir o teclado pode rolar o documento para revelar o campo. Não desmonta o formulário.
+      if (ref.current?.contains(document.activeElement) && document.activeElement?.matches('input,textarea,[contenteditable="true"]')) return;
       if (!ref.current?.contains(e.target as Node)) close();
     };
     document.addEventListener('scroll', onScroll, true);
@@ -221,8 +224,6 @@ export function ContextMenuHost() {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('mousedown', onDown, true);
       window.removeEventListener('touchstart', onDown, true);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('blur', close);
       document.removeEventListener('scroll', onScroll, true);
     };
   }, [open]);

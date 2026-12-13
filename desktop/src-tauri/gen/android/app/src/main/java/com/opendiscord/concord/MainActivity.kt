@@ -6,11 +6,22 @@ import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.content.Context
+import android.media.projection.MediaProjectionManager
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 class MainActivity : TauriActivity() {
+  private var mediaBridge: MobileMediaBridge? = null
+  private val screenConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    mediaBridge?.screenPermissionResult(result.resultCode, result.data)
+  }
+  fun requestScreenPermission() {
+    val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    screenConsent.launch(manager.createScreenCaptureIntent())
+  }
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
@@ -20,11 +31,14 @@ class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
     // Sons de entrar/sair e de mensagem nova tocam sem precisar de um toque antes (como no desktop).
     webView.settings.mediaPlaybackRequiresUserGesture = false
+    mediaBridge = MobileMediaBridge(this, webView)
     // A página avisa quando entra e sai de uma chamada (window.ConcordAndroid.setInCall).
     webView.addJavascriptInterface(Bridge(), "ConcordAndroid")
   }
 
   override fun onDestroy() {
+    mediaBridge?.close()
+    mediaBridge = null
     CallService.stop(this)
     super.onDestroy()
   }
@@ -34,6 +48,7 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun setInCall(inCall: Boolean, title: String?) {
       runOnUiThread {
+        mediaBridge?.setCallActive(inCall)
         if (inCall) {
           askNotificationPermission()
           CallService.start(this@MainActivity, title)

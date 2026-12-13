@@ -36,7 +36,7 @@ export function UserVolumeControls({
         type="range"
         min={0}
         max={200}
-        step={5}
+        step={1}
         value={pct}
         aria-label={label.volume}
         onChange={(e) => setUserAudio(userId, { volume: Number(e.target.value) / 100 }, kind)}

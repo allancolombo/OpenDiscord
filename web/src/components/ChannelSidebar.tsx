@@ -57,6 +57,8 @@ import { DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
 import { cls, errorMessage, readLocal, writeLocal } from '../util';
 import { leaveVoice, setPushToTalk, setWatchingYoutube, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
+import { AndroidAudioRouteButton } from './AndroidAudioRoute';
+import { canShareScreen, screenShareHint } from '../voice/androidMedia';
 import { keyLabel, NOISE_MODES } from '../voice/settings';
 import { useVoice } from '../voice/store';
 import { ACTIVITY_TILE } from '../voice/activity';
@@ -893,12 +895,13 @@ function VoicePanel() {
         <button
           className={cls('pill-btn', v.screen && 'live')}
           onClick={() => void toggleScreen()}
-          disabled={v.status !== 'connected' || !videoAllowed}
-          title={!videoAllowed ? 'Seu cargo não permite transmitir neste servidor' : v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
+          disabled={v.status !== 'connected' || !videoAllowed || (!v.screen && !canShareScreen())}
+          title={!videoAllowed ? 'Seu cargo não permite transmitir neste servidor' : v.screen ? 'Parar de compartilhar a tela' : screenShareHint()}
           aria-label={v.screen ? 'Parar de compartilhar a tela' : 'Compartilhar a tela'}
         >
           {v.screen ? <ScreenShareOff size={18} /> : <ScreenShare size={18} />}
         </button>
+        <AndroidAudioRouteButton compact />
         <button
           className={cls('pill-btn', v.youtube && 'on-soft')}
           onClick={(e) => openYoutubeMenu(e.currentTarget)}
