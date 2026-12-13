@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-13-aparencia-sons',
+    date: '2026-12-13',
+    title: 'Suas cores e seus sons',
+    items: [
+      { emoji: '🎨', title: 'Cores da interface', text: 'Em Aparência e acessibilidade, escolha Concord, Meia-noite, Floresta, Café, Rosa ou Grafite. Personalize também a cor de fundo e a de destaque: chat, barras laterais, campos e menus mudam na hora, só neste aparelho. Voltar ao padrão desfaz a personalização.' },
+      { emoji: '🔔', title: 'Só sons personalizados', text: 'Os áudios e avisos que vêm no Concord ficam desligados por padrão, inclusive a entrada Turbo padrão e os efeitos padrão do painel. Os sons personalizados enviados pelos usuários continuam disponíveis. Para reativar os avisos neste aparelho, abra Configurações > Sons > Áudios padrão do Concord.' },
+    ],
+  },
+  {
     id: '2026-12-13-convites-acesso',
     date: '2026-12-13',
     title: 'Correções nos convites',

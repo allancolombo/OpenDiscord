@@ -562,17 +562,21 @@ function SoundSettings() {
         />
         <span>
           <strong>Tocar sons do app</strong>
-          <small>Avisos curtos ao entrar e sair de chamadas, mutar, transmitir e receber mensagens.</small>
+          <small>Controla os avisos da interface e as entradas personalizadas da chamada. Os sons enviados no painel de sons têm volume próprio.</small>
         </span>
       </label>
       <div className={cls('sound-settings', !sounds.enabled && 'disabled')}>
+        <label className="switch-row">
+          <input type="checkbox" checked={sounds.defaultSounds} disabled={!sounds.enabled} onChange={e => updateSoundSettings({ defaultSounds: e.target.checked })} />
+          <span><strong>Áudios padrão do Concord</strong><small>Desligado por padrão: silencia os avisos e áudios que vêm no app, incluindo a entrada Turbo padrão, e oculta os efeitos padrão do painel. Os sons personalizados enviados pelos usuários continuam disponíveis.</small></span>
+        </label>
         <label className="volume-row">
           <span>Volume</span>
           <input
             type="range"
             min={0}
             max={1}
-            step={0.05}
+            step={0.01}
             value={sounds.volume}
             disabled={!sounds.enabled}
             onChange={(e) => updateSoundSettings({ volume: Number(e.target.value) })}
@@ -599,7 +603,7 @@ function SoundSettings() {
               className="icon-btn xs"
               title="Ouvir"
               aria-label={`Ouvir o som de ${c.label}`}
-              disabled={!sounds.enabled}
+              disabled={!sounds.enabled || !sounds.defaultSounds}
               onClick={() => playSound(c.sample, { force: true })}
             >
               <Play size={14} />
@@ -622,8 +626,8 @@ function SoundSettings() {
             </strong>
             <small>
               {sounds.turboJoin
-                ? 'Ativada: quem tem Turbo entra na chamada com o espirro do turbo (ou o som próprio dele), mais baixo que os outros sons.'
-                : 'Desativada: quando alguém com Turbo entra na chamada, você ouve o som de entrada normal.'}
+                ? 'Ouvir o som personalizado de quem entra. A entrada Turbo padrão só toca se os áudios padrão do Concord estiverem ligados.'
+                : 'Sons personalizados de entrada desligados neste aparelho.'}
             </small>
           </label>
           <button
@@ -631,7 +635,7 @@ function SoundSettings() {
             className="icon-btn xs"
             title="Ouvir"
             aria-label="Ouvir o som da Entrada Turbo"
-            disabled={!sounds.enabled || !sounds.categories.calls || !sounds.turboJoin}
+            disabled={!sounds.enabled || !sounds.defaultSounds || !sounds.categories.calls || !sounds.turboJoin}
             onClick={() => previewTurboSound(null)}
           >
             <Play size={14} />

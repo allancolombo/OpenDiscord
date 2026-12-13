@@ -6,6 +6,7 @@ import { DM_SERVER, useApp } from '../state';
 import { cls } from '../util';
 import { closeModal } from '../state';
 import { Modal } from './Modals';
+import { INTERFACE_PALETTES } from '../interfaceColors';
 
 const THEMES: { id: Theme; label: string; detail: string }[] = [
   { id: 'dark', label: 'Escuro', detail: 'O padrão.' },
@@ -98,6 +99,9 @@ function AppearanceTab() {
   const a = useAppearance();
   const ids = useId();
   const fontIndex = CHAT_FONTS.indexOf(a.chatFont);
+  const selectedPalette = INTERFACE_PALETTES.find(p => p.id === a.palette);
+  const background = selectedPalette ? (document.documentElement.dataset.theme === 'light' ? selectedPalette.light : selectedPalette.dark) : a.background;
+  const accent = selectedPalette?.accent ?? a.accent;
   return (
     <>
       <Section title="Tema" description="As cores do app inteiro.">
@@ -124,6 +128,25 @@ function AppearanceTab() {
             </label>
           ))}
         </div>
+      </Section>
+
+      <Section title="Cores da interface" description="Personalize o chat, as barras laterais, os campos e os menus.">
+        <div className="ap-palettes" role="radiogroup" aria-label="Paleta da interface">
+          {INTERFACE_PALETTES.map(p => <label key={p.id} className={cls('ap-card ap-palette', a.palette === p.id && 'active')}>
+            <input type="radio" className="sr-only" name={`${ids}-palette`} checked={a.palette === p.id} onChange={() => updateAppearance({ palette: p.id })} />
+            <span className="ap-palette-colors" aria-hidden><i style={{ background: p.dark }} /><i style={{ background: p.light }} /><i style={{ background: p.accent }} /></span>
+            <strong>{p.label}</strong><span className="ap-card-check" aria-hidden><Check size={14} /></span>
+          </label>)}
+          <label className={cls('ap-card ap-palette', a.palette === 'custom' && 'active')}>
+            <input type="radio" className="sr-only" name={`${ids}-palette`} checked={a.palette === 'custom'} onChange={() => updateAppearance({ palette: 'custom' })} />
+            <Palette size={20} aria-hidden /><strong>Personalizada</strong><span className="ap-card-check" aria-hidden><Check size={14} /></span>
+          </label>
+        </div>
+        <div className="ap-custom-colors">
+          <label className="field"><span>Cor de fundo</span><input type="color" value={background} onChange={e => updateAppearance({ palette: 'custom', background: e.target.value, accent })} /></label>
+          <label className="field"><span>Cor de destaque</span><input type="color" value={accent} onChange={e => updateAppearance({ palette: 'custom', background, accent: e.target.value })} /></label>
+        </div>
+        <p className="ap-note">Muda na hora e fica salvo neste aparelho. Nas cores personalizadas, o contraste do texto é automático. O alto contraste usa as cores de acessibilidade.</p>
       </Section>
 
       <Section title="Mensagens" description="Como as conversas aparecem na tela.">

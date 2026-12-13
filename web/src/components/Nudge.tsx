@@ -80,8 +80,8 @@ let audio: AudioContext | null = null;
  * configurações de som; com os sons desligados, só o efeito visual aparece.
  */
 function buzz(kind: NudgeKind) {
-  const { enabled, volume } = useSounds.getState();
-  if (!enabled || volume <= 0) return;
+  const { enabled, volume, defaultSounds } = useSounds.getState();
+  if (!enabled || !defaultSounds || volume <= 0) return;
   try {
     audio ??= new AudioContext();
     const ctx = audio;

@@ -19,8 +19,8 @@ let ac: AudioContext | null = null;
 /** Alarme: sirene sobe e desce três vezes. Respeita o volume e o liga/desliga de som do usuário. */
 function playAlarm() {
   // Mesma config dos outros sons (Configurações > Sons): sem som ou volume zero, não toca.
-  const { enabled, volume } = useSounds.getState();
-  if (!enabled || volume <= 0) return;
+  const { enabled, volume, defaultSounds } = useSounds.getState();
+  if (!enabled || !defaultSounds || volume <= 0) return;
   // O pico acompanha o volume do usuário (antes era fixo em 0.12 e estourava).
   const peak = 0.12 * volume;
   try {

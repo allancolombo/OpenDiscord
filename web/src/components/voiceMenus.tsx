@@ -10,6 +10,7 @@ import { can, myAccess, Perm } from '../permissions';
 import { DM_SERVER, openModal, toast, useApp } from '../state';
 import type { CustomSound } from '../types';
 import { cls } from '../util';
+import { useSounds } from '../sounds';
 import { canPickOutput, deviceLabel, listDevices } from '../voice/devices';
 import { setDevice, setNoiseMode, setVoiceFx, toggleDeafen } from '../voice/engine';
 import { NOISE_MODES } from '../voice/settings';
@@ -153,7 +154,8 @@ function SoundboardPanel() {
       server: list.filter((s) => !s.channelId).map(toPanel),
     };
   }, [details, channelId]);
-  const builtins: PanelSound[] = BOARD_SOUNDS.map((s) => ({ ...s, volume: 1 }));
+  const defaultSounds = useSounds(s => s.defaultSounds);
+  const builtins: PanelSound[] = defaultSounds ? BOARD_SOUNDS.map((s) => ({ ...s, volume: 1 })) : [];
 
   useEffect(() => preloadSounds([...here, ...server].map((s) => s.id)), [here, server]);
 
@@ -209,8 +211,8 @@ function SoundboardPanel() {
             {grid(server)}
           </>
         )}
-        {(here.length > 0 || server.length > 0) && <div className="menu-section">Padrão</div>}
-        {grid(builtins)}
+        {builtins.length > 0 && <><div className="menu-section">Padrão</div>{grid(builtins)}</>}
+        {here.length === 0 && server.length === 0 && builtins.length === 0 && <p className="dim small">Ainda não há sons personalizados neste canal ou servidor.</p>}
       </div>
       {canManage && (
         <button

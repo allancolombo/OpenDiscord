@@ -4,12 +4,16 @@
  */
 import { create } from 'zustand';
 import { readLocal, writeLocal } from './util';
+import { interfaceColors, INTERFACE_PALETTES, isHexColor, type InterfacePalette } from './interfaceColors';
 
 export type Theme = 'dark' | 'light' | 'system';
 export type Density = 'cozy' | 'compact';
 
 export interface Appearance {
   theme: Theme;
+  palette: InterfacePalette;
+  background: string;
+  accent: string;
   /** tamanho do texto das mensagens, em px */
   chatFont: number;
   density: Density;
@@ -26,6 +30,9 @@ export interface Appearance {
 
 export const DEFAULT_APPEARANCE: Appearance = {
   theme: 'dark',
+  palette: 'default',
+  background: '#181c25',
+  accent: '#10b4af',
   chatFont: 15,
   density: 'cozy',
   zoom: 100,
@@ -46,6 +53,9 @@ function load(): Appearance {
     const raw = JSON.parse(readLocal(KEY) ?? '{}') as Partial<Appearance>;
     const a = { ...DEFAULT_APPEARANCE, ...raw };
     if (!['dark', 'light', 'system'].includes(a.theme)) a.theme = 'dark';
+    if (a.palette !== 'custom' && !INTERFACE_PALETTES.some(p => p.id === a.palette)) a.palette = 'default';
+    if (!isHexColor(a.background)) a.background = DEFAULT_APPEARANCE.background;
+    if (!isHexColor(a.accent)) a.accent = DEFAULT_APPEARANCE.accent;
     if (!CHAT_FONTS.includes(a.chatFont)) a.chatFont = 15;
     if (!ZOOMS.includes(a.zoom)) a.zoom = 100;
     if (a.density !== 'compact') a.density = 'cozy';
@@ -58,10 +68,21 @@ function load(): Appearance {
 export const useAppearance = create<Appearance>(load);
 
 const media = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: light)') : undefined;
+let appliedColors: string[] = [];
 
 function apply(a: Appearance) {
   const root = document.documentElement;
-  const light = a.theme === 'light' || (a.theme === 'system' && !!media?.matches);
+  let light = a.theme === 'light' || (a.theme === 'system' && !!media?.matches);
+  // Remover também no reset e no alto contraste: as regras de acessibilidade do CSS prevalecem.
+  for (const key of appliedColors) root.style.removeProperty(key);
+  appliedColors = [];
+  if (a.palette !== 'default' && !a.highContrast) {
+    const preset = INTERFACE_PALETTES.find(p => p.id === a.palette);
+    const colors = interfaceColors(preset ? (light ? preset.light : preset.dark) : a.background, preset?.accent ?? a.accent);
+    light = colors.light;
+    for (const [key, value] of Object.entries(colors.tokens)) root.style.setProperty(key, value);
+    appliedColors = Object.keys(colors.tokens);
+  }
   root.dataset.theme = light ? 'light' : 'dark';
   root.dataset.density = a.density;
   root.style.setProperty('--chat-font', `${a.chatFont}px`);

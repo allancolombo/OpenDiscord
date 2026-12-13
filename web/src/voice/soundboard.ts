@@ -11,6 +11,7 @@ import { getSocket } from '../socket';
 import { toast } from '../state';
 import { readLocal, writeLocal } from '../util';
 import { useVoice } from './store';
+import { useSounds } from '../sounds';
 
 export interface BoardSound {
   id: string;
@@ -84,6 +85,10 @@ export function setBoardVolume(volume: number) {
 
 /** Toca um som para todos da chamada. Volta false se não deu (o motivo vira aviso). */
 export async function sendBoardSound(id: string): Promise<boolean> {
+  if (!isCustomSound(id) && !useSounds.getState().defaultSounds) {
+    toast('Os sons padrão estão desligados. Escolha um som personalizado.');
+    return false;
+  }
   const socket = getSocket();
   if (useVoice.getState().status !== 'connected' || !socket?.connected) {
     toast('Entre numa chamada para usar o painel de sons.');
@@ -419,6 +424,7 @@ export function playBoardSound(id: string, gain = 1) {
     void playCustomSound(id, gain);
     return;
   }
+  if (!useSounds.getState().defaultSounds) return;
   const synth = SYNTH[id];
   if (!synth || gain <= 0) return;
   const ac = audio();
