@@ -1,6 +1,6 @@
 import { integrationKeySnapshot } from './integrationSecrets.js';
 import { q, tx } from './db.js';
-import { DEAL_SHOPS, dealFingerprint, fetchGameDeals, formatGameDeal, type GameDeal } from './dealProvider.js';
+import { DEAL_SHOPS, dealFingerprint, fetchGameDeals, formatGameDeal, gameDealEmbeds, type GameDeal } from './dealProvider.js';
 import { getMessage } from './repo.js';
 import { emitToChannel } from './realtime.js';
 
@@ -56,9 +56,9 @@ export async function checkGameDeals(serverId: string, manual = false): Promise<
           );
           if (!claimed) continue;
           const message = await t.one<{ id: number }>(
-            `INSERT INTO messages (channel_id, author_id, content, created_at, reply_mention, webhook_id, webhook_name)
-             VALUES ($1,NULL,$2,$3,FALSE,$4,'Promoções de jogos') RETURNING id`,
-            current.channel_id, formatGameDeal(game), Date.now(), `game-deals:${serverId}`,
+            `INSERT INTO messages (channel_id, author_id, content, created_at, reply_mention, webhook_id, webhook_name, embeds)
+             VALUES ($1,NULL,$2,$3,FALSE,$4,'Promoções de jogos',$5::jsonb) RETURNING id`,
+            current.channel_id, formatGameDeal(game), Date.now(), `game-deals:${serverId}`, JSON.stringify(gameDealEmbeds(game)),
           );
           ids.push(message!.id);
           if (++count >= 3) break;

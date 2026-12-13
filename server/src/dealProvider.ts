@@ -1,11 +1,17 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import type { Embed } from './linkPreview.js';
 
 // IDs publicados por /service/shops/v1?country=BR.
 export const DEAL_SHOPS = [{ id: 61, name: 'Steam' }, { id: 50, name: 'Nuuvem' }, { id: 16, name: 'Epic Games' }] as const;
 const money = z.object({ amount: z.number().finite().nonnegative(), currency: z.literal('BRL') });
 const item = z.object({
   id: z.string().uuid(), title: z.string().trim().min(1).max(500),
+  // Metadados opcionais: uma imagem inválida nunca deve descartar a oferta.
+  assets: z.object({
+    banner600: z.unknown().optional(), banner400: z.unknown().optional(),
+    banner300: z.unknown().optional(), banner145: z.unknown().optional(), boxart: z.unknown().optional(),
+  }).catch({}).optional(),
   deal: z.object({
     shop: z.object({ id: z.number().int() }), price: money, regular: money,
     cut: z.number().min(0).max(100), voucher: z.string().max(100).nullish(),
@@ -17,6 +23,27 @@ const item = z.object({
   }),
 });
 export type GameDeal = z.infer<typeof item>;
+
+/** Usa somente imagens da CDN oficial, referentes ao mesmo jogo, sem repassar a chave da API. */
+export function gameDealImage(game: GameDeal): string | null {
+  for (const candidate of [game.assets?.banner600, game.assets?.banner400, game.assets?.banner300, game.assets?.banner145, game.assets?.boxart]) {
+    if (typeof candidate !== 'string' || candidate.length > 2048) continue;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol !== 'https:' || url.hostname !== 'assets.isthereanydeal.com' || url.port || url.username || url.password) continue;
+      if (!url.pathname.startsWith(`/${game.id}/`) || !/\/(?:banner(?:600|400|300|145)|boxart)\.(?:png|jpe?g|webp|avif)$/i.test(url.pathname)) continue;
+      return url.href;
+    } catch { /* tenta o próximo tamanho ou a capa */ }
+  }
+  return null;
+}
+
+export function gameDealEmbeds(game: GameDeal): Embed[] {
+  const image = gameDealImage(game);
+  if (!image) return [];
+  return [{ url: game.deal.url, siteName: DEAL_SHOPS.find((s) => s.id === game.deal.shop.id)!.name,
+    title: game.title, description: null, image, largeImage: true, color: null }];
+}
 
 export async function fetchGameDeals(key: string, minCut: number, fetcher: typeof fetch = fetch, now = Date.now()): Promise<GameDeal[]> {
   const deals: GameDeal[] = [];

@@ -31,6 +31,7 @@ test('migração, permissões, publicação concorrente, deduplicação persiste
       const shop = JSON.parse(options.body).shops[0];
       return new Response(JSON.stringify({ list: Array.from({ length: 3 }, (_, i) => ({
         id: `018d937e-e9ec-7103-97a0-732d4301eb7${i}`, title: `Oferta ${i}`,
+        ...(i === 0 ? { assets: { banner600: `https://assets.isthereanydeal.com/018d937e-e9ec-7103-97a0-732d4301eb7${i}/banner600.jpg` } } : {}),
         deal: { shop: { id: shop }, price: { amount: price, currency: 'BRL' }, regular: { amount: 100, currency: 'BRL' },
           cut: 90, voucher: null, expiry: null, url: 'https://itad.link/test/' },
       })) }));
@@ -82,11 +83,16 @@ test('migração, permissões, publicação concorrente, deduplicação persiste
     assert.equal(concurrent.filter((r) => r.checked).length, 1);
     assert.equal(await count(), 9);
     assert.equal(externalCalls, 3);
-    const row = await q.one('SELECT id FROM messages WHERE channel_id = $1 LIMIT 1', channelId);
+    const row = await q.one('SELECT id FROM messages WHERE channel_id = $1 ORDER BY id LIMIT 1', channelId);
     const message = await getMessage(row.id);
     assert.equal(message.author.displayName, 'Promoções de jogos');
     assert.equal(message.webhookId, `game-deals:${serverId}`);
     assert.deepEqual(message.mentions, { users: [], roles: [], everyone: false });
+    assert.equal(message.embeds.length, 1);
+    assert.equal(message.embeds[0].image, 'https://assets.isthereanydeal.com/018d937e-e9ec-7103-97a0-732d4301eb70/banner600.jpg');
+    assert.equal(message.embeds[0].largeImage, true);
+    const plain = await q.one('SELECT id FROM messages WHERE channel_id = $1 ORDER BY id OFFSET 1 LIMIT 1', channelId);
+    assert.deepEqual((await getMessage(plain.id)).embeds, []);
     await request('POST', undefined, owner, 429, '/check');
 
     // Um módulo recarregado representa a perda de todo o cache em um reinício.

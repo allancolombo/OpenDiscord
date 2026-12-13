@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-12-imagens-promocoes',
+    date: '2026-12-12',
+    title: 'Imagens nas promoções',
+    items: [
+      { emoji: '🖼️', title: 'Jogos com imagem', text: 'As novas ofertas do canal de promoções mostram o banner ou a capa do jogo quando estiver disponível. O preço, o desconto e o link continuam na mesma mensagem.' },
+    ],
+  },
+  {
     id: '2026-12-12-promocoes-integracoes',
     date: '2026-12-12',
     title: 'Promoções de jogos e integrações',
