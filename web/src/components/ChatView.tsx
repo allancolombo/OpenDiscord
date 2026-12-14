@@ -1,4 +1,5 @@
 import { NudgeButton } from './Nudge';
+import { VoiceRecorder } from './VoiceRecorder';
 import { Fragment, useContext, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   AtSign,
@@ -19,6 +20,7 @@ import {
   Timer,
   Link2,
   MailWarning,
+  Mic,
   Phone,
   PhoneMissed,
   ArrowRight,
@@ -818,7 +820,7 @@ function MessageRow({
 
 const IMAGE_MIME = /^image\/(png|jpeg|gif|webp|avif)$/;
 const VIDEO_MIME = /^video\/(mp4|webm)$/;
-const AUDIO_MIME = /^audio\/(mpeg|ogg|wav|webm)$/;
+const AUDIO_MIME = /^audio\/(mpeg|ogg|wav|webm|mp4|aac)$/;
 
 /** Cartões de prévia dos links (M7). */
 function LinkPreviews({ message, canRemove }: { message: Message; canRemove: boolean }) {
@@ -925,7 +927,9 @@ function Attachments({ items, onRemove }: { items: Attachment[]; onRemove?: (a: 
         ) : (
           <div key={a.id} className={cls('attachment-file attachment-wrap', AUDIO_MIME.test(a.mime) && 'audio')}>
             <div className="attachment-file-row">
-              {previewKind(a) === 'pdf' ? (
+              {AUDIO_MIME.test(a.mime) && a.filename.startsWith('mensagem-de-voz-') ? (
+                <Mic size={30} className="attachment-file-icon" />
+              ) : previewKind(a) === 'pdf' ? (
                 <FileText size={30} className="attachment-file-icon" />
               ) : previewKind(a) === 'text' ? (
                 <FileCode size={30} className="attachment-file-icon" />
@@ -939,7 +943,7 @@ function Attachments({ items, onRemove }: { items: Attachment[]; onRemove?: (a: 
                   </button>
                 ) : (
                   <a href={a.url} download={a.filename} className="truncate">
-                    {a.filename}
+                    {AUDIO_MIME.test(a.mime) && a.filename.startsWith('mensagem-de-voz-') ? 'Mensagem de voz' : a.filename}
                   </a>
                 )}
                 <span className="dim">{formatBytes(a.size)}</span>
@@ -958,7 +962,7 @@ function Attachments({ items, onRemove }: { items: Attachment[]; onRemove?: (a: 
                 </button>
               )}
             </div>
-            {AUDIO_MIME.test(a.mime) && <audio src={a.url} controls preload="metadata" />}
+            {AUDIO_MIME.test(a.mime) && <audio src={a.url} controls preload="metadata" aria-label={a.filename.startsWith('mensagem-de-voz-') ? 'Ouvir mensagem de voz' : `Ouvir ${a.filename}`} />}
           </div>
         ),
       )}
@@ -1805,6 +1809,19 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     }
   }
 
+  async function sendVoice(file: File) {
+    if (!canAttach || sending) throw new Error('Você não pode enviar áudio neste canal agora.');
+    if (slowWait > 0) throw new Error(`Modo lento: espere ${countdown(slowWait)} para enviar o áudio.`);
+    const reply = replying ? { messageId: replying.message.id, mention: replying.mention } : null;
+    setProgress({ loaded: 0, total: file.size });
+    try {
+      await sendMessage(channel.id, '', reply, [{ key: `voice-${Date.now()}`, file, preview: null }], (loaded, total) => setProgress({ loaded, total }));
+      if (slowSecs > 0 && !slowExempt) startSlowmode(channel.id, slowSecs * 1000);
+      setReplying(channel.id, null);
+    } catch (err) { slowmodeFromError(channel.id, err); throw err; }
+    finally { setProgress(null); }
+  }
+
   async function send() {
     const raw = text.trim();
     const content = encodeMentions(raw, picks, details);
@@ -2032,6 +2049,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
           }}
           onClick={(e) => refreshSuggestions(e.currentTarget)}
         />
+        {canAttach && <VoiceRecorder key={channel.id} disabled={sending || slowWait > 0} onSend={sendVoice} />}
         {canSend && channel.type === 'dm' && <NudgeButton channelId={channel.id} />}
         {canSend && (
           <button

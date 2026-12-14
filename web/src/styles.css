@@ -1323,6 +1323,31 @@ a.menu-item {
   text-decoration: underline;
 }
 
+.voice-recorder {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  box-shadow: 0 8px 24px #0004;
+  display: grid;
+  gap: 10px;
+}
+.voice-recorder-head, .voice-recorder-row, .voice-recorder-head strong, .voice-recorder > p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-recorder-head { justify-content: space-between; }
+.voice-recorder-row { flex-wrap: wrap; }
+.voice-recorder-row time { font-variant-numeric: tabular-nums; }
+.voice-recorder-row .btn:first-of-type { margin-left: auto; }
+.voice-recorder audio { width: 100%; min-width: 0; height: 42px; }
+.voice-recorder-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
 .composer-wrap {
   padding: 0 16px;
   flex-shrink: 0;

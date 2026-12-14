@@ -24,6 +24,8 @@ const INLINE_TYPES = new Set([
   'audio/ogg',
   'audio/wav',
   'audio/webm',
+  'audio/mp4',
+  'audio/aac',
 ]);
 
 export const isInline = (mime: string) => INLINE_TYPES.has(mime);

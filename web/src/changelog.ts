@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-13-mensagens-voz',
+    date: '2026-12-13',
+    title: 'Mensagens de voz no chat',
+    items: [
+      { emoji: '🎙️', title: 'Gravar e enviar áudio', text: 'No chat de um canal ou conversa privada, toque no microfone, autorize a gravação e fale por até 3 minutos. Pare para ouvir a prévia e escolha Enviar áudio ou Descartar. Funciona no celular e no PC com navegador ou app compatível, respeitando as permissões de anexos do canal.' },
+    ],
+  },
+  {
     id: '2026-12-13-aparencia-sons',
     date: '2026-12-13',
     title: 'Suas cores e seus sons',

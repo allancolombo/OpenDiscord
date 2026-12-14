@@ -366,8 +366,17 @@ quem vê o canal (não para quem está fora do servidor nem para quem não vê o
 assistir avisa quem transmite, entra na contagem e nos estados da chamada; que a sinalização passa só entre a TV e
 quem ela assiste; que o fim da live avisa os dois lados e esvazia a lista; e que **Desconectar TV** derruba a conexão,
 some dos aparelhos e não mexe no app. Pare o servidor e o contêiner ao terminar.
+
 # Links de convite e cadastro
 
 `node --experimental-vm-modules --test tests/invite-links.mjs` valida o link combinado (cadastro + servidor), a preservação do servidor após o retorno do Google, o código colado como link completo e o descarte de convites inválidos ou antigos. O retorno do provedor é simulado; não usa uma conta Google real.
 
 `tests/api-convites-cadastro.mjs` também cobre o cadastro com o código de acesso seguido da entrada no servidor, a recusa de reutilização e a recusa de usar somente o código do servidor para cadastrar. Execute apenas em app local e banco terminado em `_test`, seguindo as instruções no começo do arquivo.
+
+## Mensagens de voz
+
+`node --experimental-vm-modules --test tests/voice-messages.mjs` testa o gravador com mídia simulada: permissão recusada, cancelamento com permissão pendente, liberação do microfone, limite de duração, arquivo vazio/grande e escolha do formato MP4.
+
+`tests/api-voice-messages.mjs` exige um servidor local isolado, `DATABASE_URL` terminado em `_test` e a conta `ci_root` preparada conforme o teste de convites. Valida envio e histórico de áudio, reprodução inline de MP4, pedidos de trechos do arquivo, ausência de acesso de quem não pertence ao servidor e modo lento. O teste usa bytes fictícios para validar o transporte, sem gravar o microfone.
+
+Na validação manual, conferir gravação e prévia em celular Android, iPhone e desktop, com permissão negada, troca de canal, app em segundo plano e falha de conexão ao enviar. Confirmar que o rascunho de texto permanece e que não há envio antes de tocar em Enviar áudio.
