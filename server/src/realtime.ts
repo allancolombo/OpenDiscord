@@ -323,18 +323,41 @@ type ValorantInfo = {
   partyId: string;
   party: string[];
   rank: string;
+  /** Jogadores da partida (aliados primeiro); elo só dos aliados. */
+  players: ValorantPlayer[];
   last: { won: boolean | null; ally: number; enemy: number; kills: number; deaths: number; assists: number; map: string; queue: string; endedAt: number } | null;
 };
+type ValorantPlayer = { name: string; agent: string; ally: boolean; me: boolean; rank: string };
+type LolPlayer = { name: string; champion: string; level: number; kills: number; deaths: number; assists: number; cs: number; ally: boolean; me: boolean; rank: string };
 const valorantBySocket = new Map<string, ValorantInfo>();
 /** Partida do LoL (app desktop): campeão, K/D/A, farm e placar dos times. */
 type LolInfo = {
   champion: string; level: number; kills: number; deaths: number; assists: number; cs: number; gold: number; time: number;
   allyKills: number; enemyKills: number; allyTowers: number; enemyTowers: number; allyDragons: number; enemyDragons: number;
-  mode: string; rank: string;
+  mode: string; rank: string; players: LolPlayer[];
 };
 const lolBySocket = new Map<string, LolInfo>();
 const vStr = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const vInt = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : min);
+const vBool = (v: unknown) => v === true;
+/** Lista de jogadores: no máximo 10, só objetos. */
+function cleanList<T>(v: unknown, each: (o: Record<string, unknown>) => T): T[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .slice(0, 10)
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x))
+    .map(each);
+}
+const cleanLolPlayer = (o: Record<string, unknown>): LolPlayer => ({
+  name: vStr(o.name, 40), champion: vStr(o.champion, 30), level: vInt(o.level, 0, 30),
+  kills: vInt(o.kills, 0, 999), deaths: vInt(o.deaths, 0, 999), assists: vInt(o.assists, 0, 999), cs: vInt(o.cs, 0, 9999),
+  ally: vBool(o.ally), me: vBool(o.me), rank: vStr(o.rank, 30),
+});
+const cleanValorantPlayer = (o: Record<string, unknown>): ValorantPlayer => {
+  const ally = vBool(o.ally);
+  // Elo de inimigo não passa, nem se o app mandar.
+  return { name: vStr(o.name, 40), agent: vStr(o.agent, 30), ally, me: vBool(o.me), rank: ally ? vStr(o.rank, 30) : '' };
+};
 function cleanLol(v: unknown): LolInfo | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -344,6 +367,7 @@ function cleanLol(v: unknown): LolInfo | null {
     cs: n('cs', 9999), gold: n('gold', 999_999), time: n('time', 36_000),
     allyKills: n('allyKills'), enemyKills: n('enemyKills'), allyTowers: n('allyTowers', 30), enemyTowers: n('enemyTowers', 30),
     allyDragons: n('allyDragons', 10), enemyDragons: n('enemyDragons', 10), mode: vStr(o.mode, 30), rank: vStr(o.rank, 40),
+    players: cleanList(o.players, cleanLolPlayer),
   };
 }
 function cleanValorant(v: unknown): ValorantInfo | null {
@@ -360,6 +384,7 @@ function cleanValorant(v: unknown): ValorantInfo | null {
     partyId: vStr(o.partyId, 64),
     party: Array.isArray(o.party) ? o.party.slice(0, 4).map((x) => vStr(x, 40)).filter(Boolean) : [],
     rank: vStr(o.rank, 30),
+    players: cleanList(o.players, cleanValorantPlayer),
     last: l
       ? {
           won: typeof l.won === 'boolean' ? l.won : null,

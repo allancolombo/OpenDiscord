@@ -23,8 +23,12 @@ export type ValorantInfo = {
   partyId: string;
   party: string[];
   rank: string;
+  /** Jogadores da partida, aliados primeiro (elo só dos aliados). Vazio fora da partida. */
+  players?: ValorantPlayer[];
   last: { won: boolean | null; ally: number; enemy: number; kills: number; deaths: number; assists: number; map: string; queue: string; endedAt: number } | null;
 };
+export type ValorantPlayer = { name: string; agent: string; ally: boolean; me: boolean; rank: string };
+export type LolPlayer = { name: string; champion: string; level: number; kills: number; deaths: number; assists: number; cs: number; ally: boolean; me: boolean; rank: string };
 /** LoL (app desktop): campeão, K/D/A, farm e placar dos times. */
 export type LolInfo = {
   champion: string;
@@ -44,6 +48,8 @@ export type LolInfo = {
   enemyDragons: number;
   mode: string;
   rank: string;
+  /** Os 10 jogadores, aliados primeiro. */
+  players?: LolPlayer[];
 };
 export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: ValorantInfo | null; lol?: LolInfo | null };
 
@@ -183,7 +189,7 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
   const paused = !!activity.pausedAt;
   const total = hist ? hist.totalMs + (hist.open && !paused ? now - hist.at : 0) : null;
   return (
-    <span className="game-card" role="tooltip" style={{ '--game-color': color } as CSSProperties}>
+    <span className={cls('game-card', matchPlayers(activity).length > 0 && 'with-players')} role="tooltip" style={{ '--game-color': color } as CSSProperties}>
       <span className="game-card-cover">
         {activity.icon ? <img src={activity.icon} alt="" draggable={false} /> : <Gamepad2 size={28} />}
       </span>
@@ -207,6 +213,7 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
             {activity.lol.rank && ` · ${activity.lol.rank}`}
           </span>
         )}
+        <MatchPlayers players={matchPlayers(activity)} />
         {userId && (
           <span className="game-card-time">
             <Clock size={12} /> Horas totais: <b>{total === null ? '…' : formatHours(total)}</b>
@@ -376,4 +383,64 @@ function ValorantCardLines({ v }: { v: ValorantInfo }) {
       )}
     </>
   )
+}
+
+/** Jogador da partida em formato comum ao LoL e ao Valorant. */
+export type MatchPlayer = { key: string; name: string; pick: string; kda: string; rank: string; ally: boolean; me: boolean };
+
+/** Jogadores da partida atual (LoL ou Valorant), aliados primeiro. Lista vazia sem partida. */
+export function matchPlayers(a: Pick<Activity, 'valorant' | 'lol'>): MatchPlayer[] {
+  if (a.lol?.players?.length)
+    return a.lol.players.map((p, i) => ({ key: `${i}-${p.name}`, name: p.name, pick: p.champion, kda: `${p.kills}/${p.deaths}/${p.assists}`, rank: p.rank, ally: p.ally, me: p.me }));
+  if (a.valorant?.players?.length)
+    return a.valorant.players.map((p, i) => ({ key: `${i}-${p.name}`, name: p.name, pick: p.agent, kda: '', rank: p.rank, ally: p.ally, me: p.me }));
+  return [];
+}
+
+/** "Ouro II · 54 PdL" -> "Ouro II" (a pílula mostra só o elo; os pontos ficam no título). */
+export const shortRank = (rank: string) => rank.split(' · ')[0];
+
+function PlayerColumn({ title, list }: { title: string; list: MatchPlayer[] }) {
+  return (
+    <span className="match-col">
+      <span className="match-col-title">
+        {title} <small>{list.length}</small>
+      </span>
+      {list.map((p) => (
+        <span key={p.key} className={cls('match-player', p.me && 'me')}>
+          <span className="match-player-top">
+            <b className="truncate">{p.pick || '—'}</b>
+            {p.rank && (
+              <span className="rank-pill" title={p.rank}>
+                {shortRank(p.rank)}
+              </span>
+            )}
+          </span>
+          <span className="match-player-sub">
+            <span className="truncate">{p.name || 'Jogador'}</span>
+            {p.kda && <span className="match-kda">{p.kda}</span>}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Jogadores da partida no cartão: aliados e inimigos lado a lado. O cartão aparece ao passar o
+ * mouse e não recebe cliques, então a seção abre inteira (só existe enquanto há partida).
+ */
+export function MatchPlayers({ players }: { players: MatchPlayer[] }) {
+  if (players.length === 0) return null;
+  const allies = players.filter((p) => p.ally);
+  const enemies = players.filter((p) => !p.ally);
+  return (
+    <span className="match-players" aria-label="Jogadores da partida">
+      <span className="match-players-title">Jogadores</span>
+      <span className="match-cols">
+        {allies.length > 0 && <PlayerColumn title="Aliados" list={allies} />}
+        {enemies.length > 0 && <PlayerColumn title="Inimigos" list={enemies} />}
+      </span>
+    </span>
+  );
 }

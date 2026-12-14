@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-14-jogadores-da-partida',
+    date: '2026-12-14',
+    title: 'Quem está na partida',
+    items: [
+      { emoji: '🎮', title: 'Jogadores da partida', text: 'Jogando League of Legends ou Valorant com o app para Windows, passe o mouse em quem está jogando para ver aliados e inimigos com o campeão ou agente e o elo. Na chamada, eles aparecem embaixo do placar. No Valorant, o elo aparece só para aliados, e quem está no modo stream fica oculto.' },
+    ],
+  },
+  {
     id: '2026-12-13-mensagens-voz',
     date: '2026-12-13',
     title: 'Mensagens de voz no chat',
