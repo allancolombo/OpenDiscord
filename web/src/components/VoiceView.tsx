@@ -60,7 +60,7 @@ import { canShareScreen, screenShareHint } from '../voice/androidMedia';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { useSoft } from '../softSensor';
 import { StreamViewers } from './StreamViewers';
-import { useActivity, useNow, valorantResult, type LolInfo, type ValorantInfo } from './GameActivity';
+import { matchPlayers, shortRank, useActivity, useNow, valorantResult, type LolInfo, type MatchPlayer, type ValorantInfo } from './GameActivity';
 import { contextMenuProps, openMenuAt, type MenuEntry } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
@@ -954,6 +954,7 @@ function ValorantHud({ v }: { v: ValorantInfo }) {
     <div className="vhud" aria-label={`Valorant: ${sub}`}>
       {body}
       {sub && <div className="vhud-sub" title={v.party.length ? `Com ${v.party.join(', ')}` : undefined}>{sub}</div>}
+      <HudPlayers players={matchPlayers({ valorant: v })} />
     </div>
   );
 }
@@ -983,6 +984,30 @@ function LolHud({ l }: { l: LolInfo }) {
         </span>
       </div>
       <div className="lhud-sub">{l.rank ? `${me} · ${l.rank}` : me}</div>
+      <HudPlayers players={matchPlayers({ lol: l })} />
+    </div>
+  );
+}
+
+/** Versão compacta dos jogadores no HUD: campeão/agente e elo, aliados à esquerda e inimigos à direita. */
+function HudPlayers({ players }: { players: MatchPlayer[] }) {
+  if (players.length === 0) return null;
+  const side = (list: MatchPlayer[], team: string) => (
+    <span className={`hud-players-side ${team}`}>
+      {list.map((p) => (
+        <span key={p.key} className={cls('hud-player', p.me && 'me')} title={[p.name, p.rank].filter(Boolean).join(' · ')}>
+          <b>{p.pick || '—'}</b>
+          {p.rank && <small>{shortRank(p.rank)}</small>}
+        </span>
+      ))}
+    </span>
+  );
+  const allies = players.filter((p) => p.ally);
+  const enemies = players.filter((p) => !p.ally);
+  return (
+    <div className="hud-players">
+      {side(allies, 'ally')}
+      {enemies.length > 0 && side(enemies, 'enemy')}
     </div>
   );
 }
