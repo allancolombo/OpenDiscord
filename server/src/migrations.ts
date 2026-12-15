@@ -1472,4 +1472,15 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 81,
+    name: 'mais de um bot padrão (Lorito e Groove)',
+    sql: `
+      -- Cada bot que vem com todo servidor tem a sua chave (builtinBots.ts). O Lorito já existia.
+      ALTER TABLE applications ADD COLUMN IF NOT EXISTS builtin_key TEXT;
+      UPDATE applications SET builtin_key = 'lorito' WHERE builtin AND builtin_key IS NULL;
+      DROP INDEX IF EXISTS applications_builtin_idx;
+      CREATE UNIQUE INDEX IF NOT EXISTS applications_builtin_key_idx ON applications (builtin_key) WHERE builtin_key IS NOT NULL;
+    `,
+  },
 ];

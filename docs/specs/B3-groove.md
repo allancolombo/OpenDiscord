@@ -2,9 +2,27 @@
 
 O Groove é um bot (B2) que entra na chamada de voz de quem pede e toca música: busca no YouTube,
 fila, votação para pular, repetição, volume e **autoplay**, que continua com músicas no mesmo estilo
-quando a fila acaba. Ele roda à parte (`bots/groove`, com Dockerfile próprio), com um bot criado em
-**Meus bots** e adicionado aos servidores pelo link, com Ver canais, Enviar mensagens, Conectar e
-Falar. O passo a passo de instalação e a lista completa de comandos estão em `bots/groove/README.md`.
+quando a fila acaba. O passo a passo de instalação e a lista completa de comandos estão em
+`bots/groove/README.md`.
+
+## Bot padrão
+
+O Groove vem em todo servidor, como o Lorito:
+
+- Ao ligar, o servidor cria o bot do Groove (aplicação sem dono, `builtin`, com foto própria) e liga
+  o programa `bots/groove` num processo à parte, com um token novo a cada vez. Todo servidor novo
+  nasce com o Groove (cargo com Ver canais, Enviar mensagens, Conectar e Falar), e na primeira vez
+  ele entra também nos servidores que já existiam. `GROOVE=off` desliga.
+- Os dois bots padrão usam a mesma peça do servidor (`server/src/builtinBots.ts`). A migração 81
+  troca a marca "o bot padrão" por uma chave (`applications.builtin_key`: `lorito`, `groove`).
+- `GET /api/applications/defaults` lista os bots padrão (`id`, `name`, `permissions`). O menu do
+  servidor mostra **Adicionar o …** para quem gerencia o servidor e não tem um deles como membro.
+  `GET /api/applications/default` continua respondendo só o Lorito, para apps antigos.
+- A imagem principal (`Dockerfile` da raiz) passa de Alpine para Debian (o binário do LiveKit para
+  Node só existe para glibc) e traz ffmpeg e yt-dlp num venv. O Groove atualiza o yt-dlp ao ligar
+  (`GROOVE_YTDLP_UPDATE=0` desliga).
+- O Groove também roda à parte (`bots/groove/Dockerfile`), com um bot criado em **Meus bots** e
+  adicionado pelo link, com as mesmas permissões.
 
 O áudio vem do YouTube pelo yt-dlp, o que os termos de uso do YouTube não permitem. Isso está avisado
 no README; cada instalação decide se usa.
@@ -28,6 +46,36 @@ Para o Groove existir, bots passaram a poder entrar em chamada de **servidor**:
 - A entrada de um bot não manda notificação de "entrou na chamada" para amigos.
 - Para saber quem está em cada chamada, o bot recebe `voice:states` e o `GET /api/servers/:id` traz
   `voice`, como para membros.
+
+## Painel na chamada
+
+Quem está na chamada com o Groove clica no quadro dele e abre um painel com a música, a barra, os
+controles, o volume, a fila e a busca. O servidor só repassa; o estado é do bot.
+
+- O bot manda `panel:state { channelId, state }` (até 64 KB) pelo socket dele. O servidor aceita só
+  de bot que está naquele canal de voz, guarda o último e repassa `bot:panel { botId, channelId,
+  state }` para quem está no canal. Quando o bot sai do canal, vai `state: null`.
+- Quem abre o painel pede o último com `bot:panel:get { botId }` (do canal onde a pessoa está).
+- Uma ação é `bot:panel:action { botId, action, args }` (ação até 40 caracteres, argumentos até
+  2 KB, 15 por 10 s por pessoa). O servidor confere que a pessoa está no mesmo canal que o bot e que
+  o bot tem painel ali, e manda `panel:action { id, userId, serverId, channelId, action, args }` ao
+  bot. A resposta do bot (`panel:reply { id, result }`, até 16 KB) volta só para quem clicou; sem
+  resposta em 20 s, `{ error: "O bot não respondeu." }`.
+- Bots não recebem essas ações de outros bots; pessoas não mandam `panel:state`.
+- O estado do Groove (`kind: "music"`, `v: 1`) traz a música atual (título, duração, link, id do vídeo
+  para a capa, quem pediu, se veio do autoplay), pausado, se o som já está saindo, o segundo atual,
+  volume, repetição, autoplay, a próxima do autoplay, a fila (as 50 primeiras, com o total e a duração),
+  se há anterior, se o servidor tem cargo DJ e os votos para pular. O app só desenha estados desse
+  tipo e só mostra capas de ids de vídeo válidos (`i.ytimg.com`). Entre um estado e outro, a barra
+  anda sozinha a partir do segundo recebido.
+- As ações viram os comandos de mesmo nome (`pause`, `resume`, `skip`, `back`, `seek`, `volume`,
+  `loop`, `shuffle`, `autoplay`, `remove`, `move`, `skipto`, `clear`, `stop`, `leave`, `play` com
+  `mode` fim, começo ou agora), rodados como se a pessoa tivesse mandado no chat: mesmas regras de DJ
+  e votação. A resposta do comando vai para o painel, sem a formatação do chat, em vez de para o
+  chat. `search` devolve 5 resultados para escolher.
+- O Groove manda o estado ao entrar (e ao voltar depois de cair), quando a música começa, quando o
+  som começa a sair, ao pausar, ir para um tempo, parar, mudar o volume, escolher a próxima do
+  autoplay e depois de cada comando, juntando mudanças seguidas (150 ms).
 
 ## Comandos
 
@@ -124,4 +172,12 @@ tempo e avançar abrem de novo a partir dela.
   depois de "Coldplay - Paradise"; `leave` tira o bot da chamada. Com o servidor reiniciado no meio
   de uma música, o bot voltou para a chamada uns 2 s depois de o servidor voltar.
 - O JavaScript compilado (`npm run build` e `node dist/index.js`, como no contêiner) conectou no
-  servidor de teste. A imagem do Dockerfile não foi construída nesta verificação.
+  servidor de teste. As imagens Docker (a da raiz e a de `bots/groove`) não foram construídas nesta
+  verificação.
+- Bot padrão: com o servidor de teste ligado, a migração 81 rodou, o Groove foi criado com a foto,
+  entrou no servidor que já existia e conectou. `tests/api-b2.mjs` (105 conferências) e
+  `tests/api-painel-admin.mjs` (44, que não contam bots) passaram com ele presente.
+- Painel (navegador de verdade, uma pessoa na chamada): o quadro do Groove mostra a música e abre o
+  painel; pausar deixa a chamada em silêncio e continuar volta o som; o volume pelo painel muda para
+  todos; "Adicionar" pôs uma música na fila; a busca trouxe 5 resultados e um deles foi para a fila;
+  pular trocou a música; "Desconectar" tirou o Groove da chamada e fechou o painel.

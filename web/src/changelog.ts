@@ -29,7 +29,8 @@ export const RELEASES: Release[] = [
     date: '2026-12-15',
     title: 'Groove, o bot de música',
     items: [
-      { emoji: '🎵', title: 'Música na chamada', text: 'O Groove é um bot que entra na sua chamada e toca música: !play com o nome ou o link (YouTube, SoundCloud ou música do Spotify), fila, votação para pular, repetir, volume e !ajuda com todos os comandos. Ele não vem em todo servidor: quem cuida do Concord liga o Groove e adiciona pelo link dele.' },
+      { emoji: '🎵', title: 'Música na chamada', text: 'O Groove é um bot que entra na sua chamada e toca música: !play com o nome ou o link (YouTube, SoundCloud ou música do Spotify), fila, votação para pular, repetir, volume e !ajuda com todos os comandos. Ele já vem em todo servidor, com foto própria; se alguém expulsar, "Adicionar o Groove" no menu do servidor traz de volta.' },
+      { emoji: '🎛️', title: 'Painel do Groove', text: 'Na chamada, clique no quadro do Groove: aparece a música com a capa, a barra para ir a qualquer ponto, pausar, pular, voltar, repetir, embaralhar, volume, autoplay, a fila (tocar agora, subir, descer, tirar) e uma caixa para pôr música ou buscar e escolher. Vale para todo mundo na chamada, com as mesmas regras do chat.' },
       { emoji: '📻', title: 'Autoplay no mesmo estilo', text: 'Quando a fila acaba, o Groove continua com músicas parecidas com a última que tocou, sem repetir, e mostra no !fila qual vem depois. !autoplay desliga.' },
       { emoji: '🤖', title: 'Bots na chamada', text: 'Bots agora podem entrar em canais de voz de servidor (com o servidor de voz ligado). Você ouve um bot como qualquer pessoa da chamada.' },
     ],

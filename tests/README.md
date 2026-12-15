@@ -145,8 +145,8 @@ Partes que não precisam de rede (fila, links, Spotify, tempos, textos e a escol
 node --test tests/groove.mjs
 ```
 
-O teste importa o TypeScript do bot direto: rode `npm install` em `bots/groove` antes (o Groove tem
-as próprias dependências).
+O teste importa o TypeScript do bot direto: rode `npm install` na raiz antes (o Groove é um dos
+workspaces).
 
 Para ouvir de verdade, é preciso o Concord com o LiveKit ligado. No Windows dá para usar o
 `livekit-server.exe` do GitHub do LiveKit em modo de desenvolvimento:
@@ -156,9 +156,10 @@ Para ouvir de verdade, é preciso o Concord com o LiveKit ligado. No Windows dá
 ```
 
 (`--node-ip` evita que ele anuncie o IP de uma VPN.) Suba o Concord com
-`LIVEKIT_URL=ws://localhost:7880`, `LIVEKIT_API_KEY=devkey` e `LIVEKIT_API_SECRET=secret`, crie
-um bot em Meus bots com Ver canais, Enviar mensagens, Conectar e Falar e ligue o Groove como no
-`bots/groove/README.md`. Entre na chamada pelo navegador e confira, num canal de texto:
+`LIVEKIT_URL=ws://localhost:7880`, `LIVEKIT_API_KEY=devkey` e `LIVEKIT_API_SECRET=secret` (e
+`YTDLP_PATH` se o yt-dlp não estiver no PATH). O Groove vem com o servidor: no log aparece
+`[groove] conectado como @…`, e ele já está em todo servidor. Entre na chamada pelo navegador e
+confira, num canal de texto:
 
 1. `!play` com o nome de uma música: o bot entra, avisa `Tocando` e o som chega em poucos segundos.
 2. `!pause` deixa a chamada em silêncio; `!resume` continua do mesmo ponto (`!np` mostra o tempo).
@@ -167,6 +168,17 @@ um bot em Meus bots com Ver canais, Enviar mensagens, Conectar e Falar e ligue o
 5. `!seek` para perto do fim da última música: quando acaba, o autoplay toca uma música parecida,
    com 📻, e o `!queue` mostra a próxima dele.
 6. `!leave` tira o bot da chamada.
+
+Painel: com o Groove tocando, clique no quadro dele na chamada.
+
+1. O painel abre ao lado, com a capa, o título e a barra andando; os quadros abrem espaço.
+2. Pausar deixa a chamada em silêncio e o botão vira Continuar; continuar volta o som.
+3. O volume no painel muda para todos (aparece "Volume em N%").
+4. "Adicionar" com o nome de uma música põe na fila; a lupa mostra 5 resultados para escolher.
+5. Pular troca a música; as setas da fila mudam a ordem; o X tira.
+6. "Desconectar" tira o Groove da chamada e fecha o painel.
+7. Expulse o Groove do servidor: o menu do servidor mostra **Adicionar o Groove** para quem
+   gerencia o servidor.
 
 Se o bot responder que o YouTube está pedindo login (bloqueio de robôs), veja **Quando o YouTube
 bloqueia** no README do bot.

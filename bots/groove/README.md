@@ -5,8 +5,16 @@ YouTube Music, do SoundCloud e links de música do Spotify, que ele procura no Y
 votação para pular, repetição, volume, busca com escolha e **autoplay**: quando a fila acaba, ele
 continua com músicas no mesmo estilo da última que tocou.
 
+**Ele vem em todo servidor**, como o Lorito: o servidor do Concord cria o bot (com a foto dele) e
+liga este programa junto, sem configurar nada além do LiveKit. A imagem principal (`Dockerfile` da
+raiz) já traz o ffmpeg e o yt-dlp. `GROOVE=off` no servidor desliga. Se alguém expulsar o Groove,
+**Adicionar o Groove** no menu do servidor traz de volta.
+
+Na chamada, clicar no quadro do Groove abre o **painel** (veja **Painel na chamada**).
+
 Ele usa só a API pública de bots (`docs/specs/B2-bots.md`) e a entrada de bots em chamada
-(`docs/specs/B3-groove.md`), então roda à parte, com um bot seu.
+(`docs/specs/B3-groove.md`), então também roda à parte, com um bot seu (as seções **Criar o bot**,
+**Rodando no seu PC** e **Deixando ligado no Easypanel** são para isso).
 
 > ⚠️ O Groove baixa o áudio do YouTube com o [yt-dlp](https://github.com/yt-dlp/yt-dlp). Os termos
 > de uso do YouTube não permitem isso: use por sua conta e risco, nos seus servidores. O YouTube
@@ -16,7 +24,7 @@ Ele usa só a API pública de bots (`docs/specs/B2-bots.md`) e a entrada de bots
 
 - O Concord com o **servidor de voz (LiveKit) ligado** (`LIVEKIT_URL` no servidor). Bots só entram
   em chamada pelo LiveKit; no modo P2P o `!play` responde que não dá.
-- Um bot criado em **Meus bots**.
+- Rodando à parte: um bot criado em **Meus bots**.
 - Para rodar no seu PC: Node 24, [ffmpeg](https://ffmpeg.org) e yt-dlp no PATH (ou indique os
   caminhos em `FFMPEG_PATH` e `YTDLP_PATH`). No contêiner já vem tudo.
 
@@ -31,12 +39,15 @@ Ele usa só a API pública de bots (`docs/specs/B2-bots.md`) e a entrada de bots
 ## Rodando no seu PC
 
 1. Copie `.env.example` para `.env` e preencha pelo menos o `GROOVE_TOKEN`.
-2. Nesta pasta (o Groove tem as próprias dependências, fora dos workspaces da raiz):
+2. Na raiz do repositório (o Groove é um dos workspaces):
 
    ```powershell
    npm install
-   npm run dev
+   npm run dev -w bots/groove
    ```
+
+   (O `npm run dev` da raiz já liga o Groove que vem em todo servidor; rode este só para um bot seu,
+   com `GROOVE=off` no servidor se os dois usarem o mesmo prefixo.)
 
    Ao conectar aparece `[groove] conectado como @… em N servidor(es)`. Entre numa chamada do
    servidor e mande `!play` com o nome de uma música num canal de texto.
@@ -70,6 +81,9 @@ de tocar). Se algo parar de tocar de repente, reiniciar o serviço costuma resol
 
 ## Variáveis
 
+No Groove que vem com o servidor, o servidor preenche o token e os endereços; `YTDLP_PATH`,
+`FFMPEG_PATH`, `GROOVE_YTDLP_*` e `GROOVE_DEBUG` definidos no serviço do servidor chegam a ele.
+
 | Variável | O que é |
 |---|---|
 | `GROOVE_TOKEN` | o token do bot (obrigatório) |
@@ -82,7 +96,7 @@ de tocar). Se algo parar de tocar de repente, reiniciar o serviço costuma resol
 | `GROOVE_YTDLP_COOKIES` | arquivo de cookies do YouTube (formato Netscape), veja abaixo |
 | `GROOVE_YTDLP_ARGS` | opções a mais para o yt-dlp, separadas por espaço |
 | `GROOVE_YTDLP_JS` | interpretador de JavaScript do yt-dlp (padrão `node`) |
-| `GROOVE_YTDLP_UPDATE` | `0` não atualiza o yt-dlp ao ligar o contêiner |
+| `GROOVE_YTDLP_UPDATE` | `0` não atualiza o yt-dlp ao ligar |
 | `GROOVE_DEBUG` | `1` mostra no log quanto áudio está saindo |
 
 ## Quando o YouTube bloqueia
@@ -90,11 +104,27 @@ de tocar). Se algo parar de tocar de repente, reiniciar o serviço costuma resol
 Servidores em nuvem às vezes recebem do YouTube um "confirme que você não é um robô". O Groove então
 responde no chat que o YouTube está pedindo login (bloqueio de robôs). O que fazer:
 
-1. Reinicie o serviço (atualiza o yt-dlp).
+1. Reinicie o serviço (atualiza o yt-dlp). No Groove que vem com o servidor, é o serviço do servidor.
 2. Se continuar, exporte os cookies do YouTube de uma conta **descartável** (nunca a sua principal:
    o YouTube pode suspender a conta) com uma extensão de "cookies.txt", coloque o arquivo no
    contêiner (no Easypanel, **Montagens › Arquivo**, por exemplo em `/app/cookies.txt`) e defina
-   `GROOVE_YTDLP_COOKIES=/app/cookies.txt`.
+   `GROOVE_YTDLP_COOKIES=/app/cookies.txt` (no serviço do servidor, para o Groove que vem com ele).
+
+## Painel na chamada
+
+Quem está na chamada com o Groove clica no quadro dele (ou na etiqueta com a música, em cima do
+quadro) e abre o painel ao lado:
+
+- a música com a capa, quem pediu e a barra (clique num ponto para ir até ele);
+- repetir (desligado › fila › música), voltar, pausar/continuar, pular e embaralhar;
+- o volume do Groove para todos (o volume só seu fica no nome do quadro, como de qualquer pessoa);
+- a caixa para pôr música (nome ou link) ou buscar e escolher entre 5 resultados (pôr na fila ou
+  tocar agora);
+- a fila: tocar agora, subir, descer e tirar, e qual vem pelo autoplay quando ela está vazia;
+- **Autoplay** e **Desconectar** no rodapé.
+
+Cada botão roda o comando do chat com o mesmo nome (`pause`, `skip`, `volume`, `move`...): valem as
+mesmas regras do cargo DJ e da votação, e a resposta aparece no painel em vez de no chat.
 
 ## Comandos
 
@@ -173,6 +203,7 @@ src/
   autoplay.ts   a escolha da próxima música no mesmo estilo
   links.ts      o que é cada link
   store.ts      configurações por servidor
+  panel.ts      o painel da chamada: o estado que vai para o app e as ações que voltam
   sdk/          o mesmo SDK pequeno do Lorito, com a lista de quem está em cada chamada
 ```
 

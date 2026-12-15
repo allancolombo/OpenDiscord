@@ -36,7 +36,7 @@ interface JoinReply {
 
 export class VoiceError extends Error {}
 
-export class VoiceConnection extends EventEmitter<{ closed: [reason: string | null] }> {
+export class VoiceConnection extends EventEmitter<{ closed: [reason: string | null]; joined: [channelId: string] }> {
   readonly source = new AudioSource(SAMPLE_RATE, CHANNELS, QUEUE_MS);
   readonly serverId: string;
   channelId: string;
@@ -140,6 +140,7 @@ export class VoiceConnection extends EventEmitter<{ closed: [reason: string | nu
       this.join().catch((err: Error) => void this.close(`Caí da chamada e não consegui voltar: ${err.message}`));
     });
     this.room = room;
+    this.emit('joined', this.channelId);
   }
 
   /** Sai da chamada e fecha tudo. `notify`: avisa quem usa (evento `closed`). */

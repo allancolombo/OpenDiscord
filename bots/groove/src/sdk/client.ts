@@ -9,7 +9,7 @@
 import { EventEmitter } from 'node:events';
 import { io, type Socket } from 'socket.io-client';
 import { ALL_PERMISSIONS, Perm } from './perms.js';
-import type { Channel, Member, Message, Role, Server, ServerDetails, User, VoiceChannels, VoiceParticipant } from './types.js';
+import type { Channel, Member, Message, Role, Server, ServerDetails, User, VoiceChannels, VoiceParticipant, PanelAction } from './types.js';
 
 export class ApiError extends Error {
   constructor(
@@ -56,6 +56,8 @@ export interface ClientEvents {
   voiceStates: [serverId: string];
   /** O token foi renovado ou o bot foi apagado: a conexão não volta sozinha. */
   revoked: [];
+  /** B3: alguém mexeu no painel do bot na chamada. Responda com `panelReply`. */
+  panelAction: [PanelAction];
   error: [Error];
 }
 
@@ -297,7 +299,18 @@ export class Client extends EventEmitter<ClientEvents> {
     this.socket?.disconnect();
   }
 
+  /** B3: o estado do painel na chamada `channelId` (o servidor repassa a quem está nela); null apaga. */
+  panelState(channelId: string, state: object | null) {
+    this.socket?.emit('panel:state', { channelId, state });
+  }
+
+  /** B3: a resposta a uma ação do painel (volta só para quem clicou). */
+  panelReply(id: string, result: object) {
+    this.socket?.emit('panel:reply', { id, result });
+  }
+
   private wire(socket: Socket) {
+    socket.on('panel:action', (action: PanelAction) => this.emit('panelAction', action));
     socket.on('message:new', (m: Message) => {
       if (m.author.id === this.me.id) return;
       this.emit('message', m);

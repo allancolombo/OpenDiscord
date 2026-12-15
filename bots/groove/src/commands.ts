@@ -9,6 +9,7 @@
  */
 import { classify } from './links.js';
 import { bold, code, formatDuration, parseTime, plural, progressBar, votesNeeded } from './format.js';
+import { Panel, type PanelReply } from './panel.js';
 import { describe, MAX_VOLUME, Player, type PlayerDeps } from './player.js';
 import { Perm } from './sdk/perms.js';
 import type { Client } from './sdk/client.js';
@@ -53,16 +54,21 @@ export interface CommandsDeps {
 
 export class Commands {
   readonly players = new Map<string, Player>();
+  /** o painel da chamada (clicar no Groove no app) */
+  readonly panel: Panel;
   private readonly deps: CommandsDeps;
   private readonly byName = new Map<string, Command>();
   /** "canal:pessoa" -> resultados do !search esperando o número */
   private readonly searches = new Map<string, PendingSearch>();
   /** servidor -> entrada na chamada em andamento (dois !play ao mesmo tempo: uma entrada só) */
   private readonly joining = new Map<string, Promise<Player | null>>();
+  /** mensagens de mentira do painel: as respostas vão para cá, e não para o chat */
+  private readonly sinks = new WeakMap<Message, string[]>();
 
   constructor(deps: CommandsDeps) {
     this.deps = deps;
     for (const cmd of this.commands()) for (const name of cmd.names) this.byName.set(name, cmd);
+    this.panel = new Panel(deps.client, this);
   }
 
   private get client() {
@@ -70,7 +76,7 @@ export class Commands {
   }
 
   private playerDeps(): PlayerDeps {
-    return { ...this.deps, onDestroy: (serverId) => this.players.delete(serverId) };
+    return { ...this.deps, onDestroy: (serverId) => this.players.delete(serverId), onChange: (serverId) => this.panel.notify(serverId) };
   }
 
   // --- Entrada ------------------------------------------------------------------------
@@ -93,14 +99,61 @@ export class Commands {
     const used = body.split(/\s+/)[0]?.toLowerCase() ?? '';
     const cmd = this.byName.get(used);
     if (!cmd) return;
-    const ctx: Ctx = { message, serverId, args: body.slice(used.length).trim(), prefix, used };
-    for (const need of cmd.needs) if (!(await this.check(ctx, need))) return;
+    await this.execute(cmd, { message, serverId, args: body.slice(used.length).trim(), prefix, used });
+  }
+
+  private async execute(cmd: Command, ctx: Ctx): Promise<void> {
     try {
+      for (const need of cmd.needs) if (!(await this.check(ctx, need))) return;
       await cmd.run(ctx);
     } catch (err) {
-      console.error(`[groove] ${used}:`, err);
-      await this.reply(message, `❌ ${err instanceof SourceError ? err.message : 'Algo deu errado com esse comando.'}`);
+      console.error(`[groove] ${ctx.used}:`, err);
+      await this.reply(ctx.message, `❌ ${err instanceof SourceError ? err.message : 'Algo deu errado com esse comando.'}`);
+    } finally {
+      // Fila, volume, pausa...: quem está com o painel aberto vê na hora.
+      this.panel.notify(ctx.serverId);
     }
+  }
+
+  /**
+   * Roda um comando por alguém que clicou no painel (`userId`, que o servidor já conferiu estar na
+   * chamada). Mesmas regras do chat; a resposta volta para o painel.
+   */
+  async runAs(serverId: string, userId: string, name: string, args: string): Promise<PanelReply> {
+    const cmd = this.byName.get(name);
+    const player = this.players.get(serverId);
+    if (!cmd || !player) return { ok: false, message: 'Não estou tocando nesta chamada.' };
+    const member = this.client.member(serverId, userId);
+    const message: Message = {
+      id: 0,
+      channelId: player.textChannelId,
+      serverId,
+      content: '',
+      createdAt: Date.now(),
+      editedAt: null,
+      webhookId: null,
+      author: {
+        id: userId,
+        username: member?.username ?? '',
+        displayName: member?.displayName ?? 'alguém',
+        avatarColor: member?.avatarColor ?? '',
+        avatarUrl: null,
+      },
+      mentions: { users: [], roles: [], everyone: false },
+      type: 'default',
+    };
+    const out: string[] = [];
+    this.sinks.set(message, out);
+    const prefix = this.deps.settings.get(serverId).prefix ?? DEFAULT_PREFIX;
+    await this.execute(cmd, { message, serverId, args, prefix, used: name });
+    // "Procurando..." é só para o chat; vale a última resposta.
+    const last = out.filter((line) => !line.startsWith('🔎')).at(-1) ?? '';
+    return { ok: !last.startsWith('❌'), message: plainText(last) };
+  }
+
+  /** Busca para o painel (o !search do chat espera o número numa mensagem). */
+  searchFor(query: string) {
+    return this.deps.sources.search(query, SEARCH_RESULTS);
   }
 
   /** Confere uma exigência; quando falha, já responde por quê. */
@@ -725,11 +778,21 @@ export class Commands {
   }
 
   private reply(message: Message, content: string) {
+    const sink = this.sinks.get(message);
+    if (sink) {
+      sink.push(content);
+      return Promise.resolve(null);
+    }
     return this.client.send(message.channelId, content).catch((err: Error) => {
       console.error(`[groove] não consegui responder: ${err.message}`);
       return null;
     });
   }
+}
+
+/** Tira a formatação do chat (negrito, código, menções de canal) para mostrar no painel. */
+function plainText(text: string): string {
+  return text.replace(/\*\*|__|`/g, '').replace(/<#[\w-]+>/g, 'o chat').trim();
 }
 
 function loopLabel(mode: 'off' | 'track' | 'queue'): string {

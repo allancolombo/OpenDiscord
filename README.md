@@ -383,10 +383,21 @@ criado em **Meus bots**: veja `bots/lorito/README.md`. Os detalhes estão em `do
 
 `bots/groove` entra na chamada de quem pede e toca música do YouTube (e SoundCloud e músicas do
 Spotify): `!play`, fila, votação para pular, repetição, volume, cargo DJ e **autoplay**, que continua
-com músicas no mesmo estilo quando a fila acaba. Ele não vem junto: roda à parte, num contêiner
-próprio (`bots/groove/Dockerfile`, com ffmpeg e yt-dlp), com um bot seu, e precisa do LiveKit
-ligado. Instalação, comandos e o aviso sobre os termos do YouTube estão em `bots/groove/README.md`;
-os detalhes, em `docs/specs/B3-groove.md`.
+com músicas no mesmo estilo quando a fila acaba.
+
+Como o Lorito, ele vem em todo servidor, com foto própria: o servidor do app cria o bot e liga o
+programa junto (o `Dockerfile` já traz o ffmpeg e o yt-dlp, e o Groove atualiza o yt-dlp ao ligar).
+Precisa do LiveKit ligado. Se for expulso, **Adicionar o Groove** no menu do servidor traz de volta;
+`GROOVE=off` desliga.
+
+Na chamada, clicar no quadro do Groove abre o **painel**: a música com a capa, a barra (clique para ir
+a um ponto), pausar, pular, voltar, repetir, embaralhar, volume, autoplay, a fila (tocar, subir,
+descer, tirar) e a caixa para pôr música ou buscar. Cada botão roda o comando do chat, com as mesmas
+regras.
+
+Também roda à parte, num contêiner próprio (`bots/groove/Dockerfile`), com um bot seu. Instalação,
+comandos e o aviso sobre os termos do YouTube estão em `bots/groove/README.md`; os detalhes, em
+`docs/specs/B3-groove.md`.
 
 ## Atividades (jogos na chamada)
 
@@ -435,7 +446,7 @@ server/src
   routes/           auth, perfil, servidores/canais, cargos/moderação, mensagens, mídia, aplicações
 server/activities   SDK das atividades e os jogos que vêm junto (games/)
 bots/lorito         bot de exemplo (SDK pequeno em src/sdk, comandos em src/commands)
-bots/groove         bot de música: chamada pelo LiveKit, yt-dlp + ffmpeg, fila e autoplay (pacote à parte)
+bots/groove         bot de música que vem em todo servidor: chamada pelo LiveKit, yt-dlp + ffmpeg, fila, autoplay e painel
 web/src
   voice/engine.ts   chamada: microfone (RNNoise, portão, modificador), câmera, tela, presets
   voice/lk.ts       transporte pelo LiveKit (publicar, assinar lives, simulcast)

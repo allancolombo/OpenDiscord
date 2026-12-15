@@ -5,7 +5,8 @@ import type { Socket } from 'socket.io-client';
 import { dropSelected } from './selection';
 import { api, ApiError, getToken, onUnauthorized, setToken, uploadFile } from './api';
 import { installPushToTalk } from './voice/ptt';
-import { consumeBotParam, loadDefaultBot, useBotAccess, type BotAccess } from './botLinks';
+import { attachBotPanelSocket } from './botPanel';
+import { consumeBotParam, loadDefaultBots, useBotAccess, type BotAccess } from './botLinks';
 import { connectSocket, disconnectSocket, getSocket } from './socket';
 import { chatVisible, DM_SERVER, initialAppState, OAUTH_NAMES, openModal, toast, updateDetails, useApp, useOAuth, type AppState, type PendingFile } from './state';
 import type {
@@ -172,6 +173,7 @@ async function startSession(full: SelfUser, token: string) {
   startOfficeHearing();
   watchIdle(socket);
   attachVoiceSocket(socket);
+  attachBotPanelSocket(socket);
   installPushToTalk();
   startNotifications();
   void api<{ admin: boolean }>('/admin/me')
@@ -188,7 +190,7 @@ async function startSession(full: SelfUser, token: string) {
   void resumeVoiceAfterReload();
 
   // B2: link "/?bot=ID&permissoes=N" abre a tela de adicionar o bot.
-  loadDefaultBot();
+  loadDefaultBots();
   const botRequest = consumeBotParam();
   if (botRequest) openModal({ type: 'addBot', ...botRequest });
   // Modo TV: QR da TV ("/?tv=CÓDIGO") abre a confirmação já com o código.

@@ -15,6 +15,7 @@ import { deleteMedia, storeImage } from '../media.js';
 import { broadcastUserUpdate } from '../membership.js';
 import { ALL_PERMISSIONS } from '../perm-flags.js';
 import { getAccess, has, Perm, requireGrantable, requirePerm } from '../permissions.js';
+import { GROOVE_NAME, GROOVE_PERMISSIONS, grooveBotId } from '../groove.js';
 import { LORITO_NAME, LORITO_PERMISSIONS, loritoBotId } from '../lorito.js';
 import * as rt from '../realtime.js';
 import {
@@ -49,7 +50,7 @@ const appDescription = z.string().trim().max(400, 'A descrição pode ter no má
 
 interface ApplicationRow {
   id: string;
-  /** null: o Lorito, que é do próprio Concord (`builtin`) */
+  /** null: um bot do próprio Concord (`builtin`: Lorito ou Groove) */
   owner_id: string | null;
   name: string;
   description: string;
@@ -224,10 +225,19 @@ applicationsRouter.delete('/applications/:id', async (req, res) => {
 
 // --- Adicionar o bot a um servidor --------------------------------------------------
 
-/** O bot que vem em todo servidor (o Lorito): o menu do servidor oferece trazê-lo de volta. */
+/** O Lorito (de quando ele era o único bot padrão; os apps novos usam /applications/defaults). */
 applicationsRouter.get('/applications/default', (_req, res) => {
   const id = loritoBotId();
   res.json(id ? { id, name: LORITO_NAME, permissions: LORITO_PERMISSIONS } : null);
+});
+
+/** Os bots que vêm em todo servidor (Lorito e Groove): o menu do servidor oferece trazê-los de volta. */
+applicationsRouter.get('/applications/defaults', (_req, res) => {
+  const bots = [
+    { id: loritoBotId(), name: LORITO_NAME, permissions: LORITO_PERMISSIONS },
+    { id: grooveBotId(), name: GROOVE_NAME, permissions: GROOVE_PERMISSIONS },
+  ];
+  res.json(bots.filter((b) => b.id));
 });
 
 /** Tela "Adicionar bot": dados da aplicação e os servidores em que posso adicioná-lo. */

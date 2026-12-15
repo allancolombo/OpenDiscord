@@ -5,14 +5,15 @@
 #
 # Debian (e não Alpine): o @livekit/rtc-node só traz o binário nativo para glibc.
 
-# ---------- build: compila o TypeScript para dist ----------
+# ---------- build: compila o TypeScript para bots/groove/dist ----------
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
-COPY bots/groove/package.json bots/groove/package-lock.json ./
-RUN npm ci
-COPY bots/groove/tsconfig.json ./
-COPY bots/groove/src src
-RUN npm run build
+# Só os manifests primeiro, para aproveitar o cache do npm ci entre builds.
+COPY package.json package-lock.json ./
+COPY bots/groove/package.json bots/groove/
+RUN npm ci --workspace=bots/groove
+COPY bots/groove bots/groove
+RUN npm run build -w bots/groove
 
 # ---------- runtime: node + ffmpeg + yt-dlp ----------
 FROM node:24-bookworm-slim
@@ -29,11 +30,13 @@ ENV NODE_ENV=production \
     YTDLP_PATH=/opt/yt-dlp/bin/yt-dlp \
     FFMPEG_PATH=ffmpeg
 WORKDIR /app
-COPY bots/groove/package.json bots/groove/package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-COPY --from=build /app/dist dist
-COPY bots/groove/start.sh ./
+COPY package.json package-lock.json ./
+COPY bots/groove/package.json bots/groove/
+RUN npm ci --omit=dev --workspace=bots/groove && npm cache clean --force
+COPY --from=build /app/bots/groove/dist bots/groove/dist
+COPY bots/groove/start.sh bots/groove/
 USER node
+WORKDIR /app/bots/groove
 
 # O Groove não abre porta nenhuma: conecta no servidor do Concord e no LiveKit.
 CMD ["sh", "start.sh"]

@@ -87,3 +87,13 @@ export interface Message {
   mentions: { users: string[]; roles: string[]; everyone: boolean };
   type: string;
 }
+/** B3: alguém clicou no painel do bot na chamada (o servidor já conferiu que está no mesmo canal). */
+export interface PanelAction {
+  /** devolva em `panelReply` */
+  id: string;
+  userId: string;
+  serverId: string;
+  channelId: string;
+  action: string;
+  args: unknown;
+}

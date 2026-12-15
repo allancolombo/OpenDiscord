@@ -106,8 +106,10 @@ insígnias.
 - `GET /api/applications/:id/authorize`: o bot, o dono e os servidores que posso gerenciar, com
   `botIsMember` e `myPermissions`. Privada de outra pessoa: 404.
 - `POST /api/applications/:id/authorize { serverId, permissions }`: 201 com o servidor.
-- `GET /api/applications/default`: o bot que vem em todo servidor, `{ id, name, permissions }`, ou
-  `null` (veja "Lorito, o bot padrão").
+- `GET /api/applications/defaults`: os bots que vêm em todo servidor (o Lorito e o Groove, B3), cada
+  um `{ id, name, permissions }`; só os que estão ligados.
+- `GET /api/applications/default`: só o Lorito, `{ id, name, permissions }`, ou `null` (veja "Lorito,
+  o bot padrão"). Fica para apps antigos; os novos usam `/defaults`.
 - Só bot: `GET /api/bots/@me/storage` → `{ data }` (`null` se nada foi guardado);
   `PUT /api/bots/@me/storage { data }` → 204. Acima de 5 MB: 413.
 
@@ -116,8 +118,9 @@ Aplicações de outra pessoa respondem 404 nas rotas de gestão. Token de bot in
 ## Lorito, o bot padrão
 
 O Lorito (`bots/lorito`) vem em todo servidor. O próprio Concord cria o bot na primeira vez que
-sobe: uma aplicação sem dono, marcada `builtin` (migração 57), pública, que não aparece em Meus bots
-de ninguém e que ninguém edita, renova ou apaga.
+sobe: uma aplicação sem dono, marcada `builtin` (migração 57; desde a 81, com `builtin_key = 'lorito'`,
+porque o Groove também é padrão), pública, que não aparece em Meus bots de ninguém e que ninguém
+edita, renova ou apaga. A parte comum aos dois fica em `server/src/builtinBots.ts`.
 
 - **Servidores:** todo servidor novo já nasce com o Lorito e o cargo dele, logo acima do
   `@everyone`, com Ver canais, Enviar mensagens, Reagir, Anexar, Gerenciar mensagens, Expulsar,
@@ -134,7 +137,8 @@ de ninguém e que ninguém edita, renova ou apaga.
   se perde a cada deploy.
 - **Foto:** um papagaio desenhado em SVG (`server/src/loritoAvatar.ts`). Ao subir, o servidor
   transforma em PNG (sharp) e coloca como foto do bot, uma vez por versão do desenho
-  (`app_settings.lorito_avatar`). Para trocar, mude o SVG e aumente `AVATAR_VERSION`.
+  (`app_settings.lorito_avatar`). Para trocar, mude o SVG e aumente a `version` da foto em
+  `server/src/lorito.ts`.
 - **Comandos de moderação e configuração:** só o dono do servidor e quem tem a permissão de cada
   comando; os outros recebem 🚫 e o `l!ajuda` marca esses comandos com 🔒.
 - `LORITO=off` desliga tudo isso, por exemplo numa segunda cópia do servidor no mesmo banco (duas

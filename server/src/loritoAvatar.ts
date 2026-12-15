@@ -1,17 +1,15 @@
 /**
- * A foto do Lorito: um papagaio desenhado aqui mesmo, em SVG. Ao subir, o servidor transforma o
- * desenho em PNG (sharp) e coloca como foto do bot. Para trocar o desenho, mude o SVG e aumente
- * AVATAR_VERSION: na próxima partida a foto nova entra no lugar da antiga.
+ * Fotos dos bots que vêm com todo servidor, desenhadas aqui mesmo em SVG. Ao subir, o servidor
+ * transforma o desenho em PNG (sharp) e coloca como foto do bot. Para trocar um desenho, mude o SVG
+ * e aumente a versão dele (lorito.ts, groove.ts): na próxima partida a foto nova entra no lugar.
+ *
+ * Este arquivo tem o papagaio do Lorito; o do Groove está em grooveAvatar.ts.
  */
 import sharp from 'sharp';
 import { q, tx } from './db.js';
 import { deleteMedia, storeImage } from './media.js';
 
-/** Qual desenho está em uso (guardado em app_settings). */
-const AVATAR_KEY = 'lorito_avatar';
-const AVATAR_VERSION = '1';
-
-const LORITO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+export const LORITO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
     <radialGradient id="bg" cx="50%" cy="32%" r="78%">
       <stop offset="0" stop-color="#d8f6ff"/>
@@ -90,15 +88,18 @@ const LORITO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512
   <circle cx="270" cy="284" r="4" fill="#c86a10" opacity="0.7"/>
 </svg>`;
 
-/** PNG 512×512 da foto do Lorito. */
-export const loritoAvatarPng = () => sharp(Buffer.from(LORITO_SVG)).resize(512, 512).png().toBuffer();
+/** PNG 512×512 de um desenho em SVG. */
+export const svgToPng = (svg: string) => sharp(Buffer.from(svg)).resize(512, 512).png().toBuffer();
 
-/** Coloca a foto do Lorito se ele ainda não tem a versão atual. Devolve se trocou. */
-export async function ensureLoritoAvatar(botId: string): Promise<boolean> {
-  const saved = await q.one<{ value: string }>('SELECT value FROM app_settings WHERE key = $1', AVATAR_KEY);
+/**
+ * Coloca a foto do bot se ele ainda não tem a versão `version` do desenho (a versão em uso fica em
+ * app_settings, na chave `settingKey`). Devolve se trocou.
+ */
+export async function ensureBotAvatar(botId: string, settingKey: string, version: string, svg: string): Promise<boolean> {
+  const saved = await q.one<{ value: string }>('SELECT value FROM app_settings WHERE key = $1', settingKey);
   const user = await q.one<{ avatar_id: string | null }>('SELECT avatar_id FROM users WHERE id = $1', botId);
-  if (saved?.value === AVATAR_VERSION && user?.avatar_id) return false;
-  const png = await loritoAvatarPng();
+  if (saved?.value === version && user?.avatar_id) return false;
+  const png = await svgToPng(svg);
   await tx(async (t) => {
     const old = await t.one<{ avatar_id: string | null }>('SELECT avatar_id FROM users WHERE id = $1 FOR UPDATE', botId);
     const mediaId = await storeImage(t, png, botId);
@@ -106,8 +107,8 @@ export async function ensureLoritoAvatar(botId: string): Promise<boolean> {
     await deleteMedia(t, old?.avatar_id ?? null);
     await t.run(
       'INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
-      AVATAR_KEY,
-      AVATAR_VERSION,
+      settingKey,
+      version,
     );
   });
   return true;

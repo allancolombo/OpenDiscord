@@ -27,19 +27,19 @@ export function consumeBotParam(): { applicationId: string; permissions: number 
   return { applicationId, permissions };
 }
 
-/** O bot que vem em todo servidor (o Lorito); null quando o servidor não tem. */
+/** Um bot que vem em todo servidor (o Lorito, o Groove). */
 export interface DefaultBot {
   id: string;
   name: string;
   permissions: number;
 }
 
-export const useDefaultBot = create<{ bot: DefaultBot | null }>(() => ({ bot: null }));
+export const useDefaultBots = create<{ bots: DefaultBot[] }>(() => ({ bots: [] }));
 
-/** Ao entrar: o menu do servidor oferece trazer o Lorito de volta se ele tiver sido expulso. */
-export function loadDefaultBot() {
-  api<DefaultBot | null>('/applications/default').then(
-    (bot) => useDefaultBot.setState({ bot }),
+/** Ao entrar: o menu do servidor oferece trazer de volta um bot padrão que tenha sido expulso. */
+export function loadDefaultBots() {
+  api<DefaultBot[]>('/applications/defaults').then(
+    (bots) => useDefaultBots.setState({ bots: Array.isArray(bots) ? bots : [] }),
     () => {},
   );
 }

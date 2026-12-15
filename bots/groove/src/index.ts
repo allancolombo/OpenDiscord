@@ -5,17 +5,23 @@
  *
  * Variáveis de ambiente: veja o README.md deste pacote.
  */
-import { resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { dispose } from '@livekit/rtc-node';
 import { Commands } from './commands.js';
 import { Client } from './sdk/client.js';
 import { Sources } from './sources.js';
 import { fileStorage, serverStorage, Settings } from './store.js';
 
-try {
-  process.loadEnvFile(resolve(import.meta.dirname, '../.env'));
-} catch {
-  // sem .env: usa só as variáveis do ambiente
+/** Ligado pelo próprio servidor do Concord (o Groove que vem em todo servidor, server/src/groove.ts). */
+const EMBEDDED = process.env.GROOVE_EMBUTIDO === '1';
+if (!EMBEDDED) {
+  try {
+    process.loadEnvFile(resolve(import.meta.dirname, '../.env'));
+  } catch {
+    // sem .env: usa só as variáveis do ambiente
+  }
 }
 
 const env = (name: string) => process.env[name]?.trim() || undefined;
@@ -42,11 +48,33 @@ const sources = new Sources({
 let commands: Commands | null = null;
 let settings: Settings | null = null;
 
+/**
+ * Ligado pelo servidor (a imagem principal não passa pelo start.sh): atualiza o yt-dlp do venv sem
+ * esperar, porque o YouTube muda sempre e uma versão velha para de tocar. GROOVE_YTDLP_UPDATE=0 desliga.
+ */
+function updateYtDlp(bin: string | undefined) {
+  if (!bin || env('GROOVE_YTDLP_UPDATE') === '0') return;
+  const pip = join(dirname(bin), process.platform === 'win32' ? 'pip.exe' : 'pip');
+  if (!existsSync(pip)) return;
+  const proc = spawn(pip, ['install', '-q', '--no-cache-dir', '--disable-pip-version-check', '-U', 'yt-dlp[default]'], { stdio: 'ignore' });
+  proc.on('error', () => {});
+  proc.on('exit', (code) => {
+    if (code !== 0) console.error(`[groove] não consegui atualizar o yt-dlp (pip saiu com ${code}); seguindo com a versão instalada`);
+  });
+}
+if (EMBEDDED) updateYtDlp(env('YTDLP_PATH'));
+
 client.on('ready', () => {
   console.log(`[groove] conectado como @${client.me.username} em ${client.servers.size} servidor(es)`);
 });
 client.on('message', (m) => void commands?.handle(m).catch((err: Error) => console.error('[groove] mensagem:', err)));
-client.on('voiceStates', (serverId) => commands?.players.get(serverId)?.checkAlone());
+client.on('voiceStates', (serverId) => {
+  const player = commands?.players.get(serverId);
+  player?.checkAlone();
+  // Quem está ouvindo mudou: os votos para pular do painel também.
+  if (player) commands?.panel.notify(serverId);
+});
+client.on('panelAction', (action) => void commands?.panel.handle(action));
 client.on('serverLeave', (serverId) => {
   void commands?.players.get(serverId)?.destroy();
   settings?.forget(serverId);
@@ -70,6 +98,12 @@ async function shutdown(code = 0) {
 }
 process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
+// Ligado pelo servidor: ele fecha o stdin ao parar (e o sistema fecha se o servidor cair).
+if (EMBEDDED) {
+  process.stdin.on('end', () => void shutdown(0));
+  process.stdin.on('error', () => void shutdown(0));
+  process.stdin.resume();
+}
 
 try {
   await client.login();

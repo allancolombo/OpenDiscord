@@ -46,6 +46,8 @@ export interface PlayerDeps {
   ffmpeg: string;
   /** o player acabou (saiu da chamada): quem guarda os players esquece este */
   onDestroy(serverId: string): void;
+  /** algo mudou (música, pausa, fila, autoplay...): o painel da chamada atualiza */
+  onChange?(serverId: string): void;
 }
 
 export class Player {
@@ -94,6 +96,11 @@ export class Player {
     return this.voice?.channelId ?? null;
   }
 
+  /** O som está saindo agora (tocando, não pausado, já com áudio). */
+  get flowing(): boolean {
+    return !!this.queue.current && !this.paused && this.frames > 0;
+  }
+
   /** Segundo da música atual. */
   position(): number {
     if (this.paused) return this.pausedAt;
@@ -109,6 +116,8 @@ export class Player {
       return;
     }
     const voice = new VoiceConnection(this.deps.client, this.serverId, channelId);
+    // A cada entrada (e volta depois de cair) o painel da chamada recebe o estado.
+    voice.on('joined', () => this.changed());
     await voice.connect();
     voice.on('closed', (reason) => void this.destroy(reason ? `📭 ${reason}` : null));
     this.voice = voice;
@@ -218,6 +227,7 @@ export class Player {
     this.paused = true;
     this.stopAudio();
     this.startIdle(PAUSED_MS);
+    this.changed();
     return true;
   }
 
@@ -232,8 +242,10 @@ export class Player {
     const cur = this.queue.current;
     if (!cur || cur.live) return false;
     const target = Math.max(0, cur.duration ? Math.min(seconds, cur.duration - 1) : seconds);
-    if (this.paused) this.pausedAt = target;
-    else void this.start(target, { quiet: true });
+    if (this.paused) {
+      this.pausedAt = target;
+      this.changed();
+    } else void this.start(target, { quiet: true });
     return true;
   }
 
@@ -244,10 +256,12 @@ export class Player {
     this.paused = false;
     this.stopAudio();
     this.startIdle();
+    this.changed();
   }
 
   setVolume(volume: number): void {
     this.deps.settings.set(this.serverId, { volume });
+    this.changed();
   }
 
   /** O autoplay mudou: escolhe a próxima agora (ou esquece a escolhida). */
@@ -257,6 +271,10 @@ export class Player {
   }
 
   // --- Tocar --------------------------------------------------------------------------
+
+  private changed() {
+    if (!this.destroyed) this.deps.onChange?.(this.serverId);
+  }
 
   private stopAudio() {
     this.token++;
@@ -289,6 +307,7 @@ export class Player {
       }
     }
     this.prefetch();
+    this.changed();
 
     // Três tentativas: o endereço pode ainda não valer (403 logo depois de gerado), ter vencido ou
     // a conexão cair no meio. A última pede um endereço novo.
@@ -383,6 +402,8 @@ export class Player {
             await source.captureFrame(frame);
             if (token !== this.token) break outer;
             this.frames++;
+            // O som começou a sair: o painel começa a andar a barra daqui.
+            if (this.frames === 1) this.changed();
             if (DEBUG && this.frames % 500 === 0) {
               let peak = 0;
               for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]!));
@@ -430,6 +451,7 @@ export class Player {
       this.say('📭 **A fila acabou.**');
     }
     this.startIdle();
+    this.changed();
   }
 
   /** Adianta o que vem depois: o áudio da próxima e, com a fila vazia, a escolha do autoplay. */
@@ -447,6 +469,7 @@ export class Player {
       // A fila pode ter mudado enquanto escolhia.
       if (!pick || this.destroyed || this.queue.current !== seed || this.queue.length || token !== this.token) return;
       this.autoNext = pick;
+      this.changed();
       void this.deps.sources.stream(pick).catch(() => {});
     });
   }
