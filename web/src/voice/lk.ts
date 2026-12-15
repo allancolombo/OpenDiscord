@@ -229,10 +229,11 @@ function publishOptions(slot: Slot, o: PublishOpts): TrackPublishOptions {
   }
   const p = o.preset!;
   const sharp = p.hint === 'detail';
-  // Camadas abaixo da principal: quem tem internet fraca recebe uma delas, sem pesar para os outros.
-  const layers: VideoPreset[] = [];
-  if (p.height > 720) layers.push(new VideoPreset(1280, 720, Math.min(2_500_000, Math.round(p.maxBitrate / 3)), Math.min(30, p.fps)));
-  layers.push(new VideoPreset(640, 360, 600_000, Math.min(15, p.fps)));
+  // Uma camada só de reserva (360p) abaixo da principal: quem tem internet fraca recebe ela, sem
+  // pesar para os outros. Antes eram duas (720p e 360p), e a tela era codificada três vezes: com o
+  // codificador por software (OpenH264) isso saturava a CPU de quem transmite e a live caía para
+  // 240p a 15 fps para todo mundo. A de 360p a 15 fps custa pouco.
+  const layers: VideoPreset[] = [new VideoPreset(640, 360, 600_000, Math.min(15, p.fps))];
   return {
     source,
     name: 'screen',
@@ -241,8 +242,9 @@ function publishOptions(slot: Slot, o: PublishOpts): TrackPublishOptions {
     screenShareSimulcastLayers: layers,
     // Fluido: H.264 (codificação por hardware na maioria das máquinas). Texto nítido: VP9 (letras finas).
     videoCodec: sharp ? 'vp9' : 'h264',
-    // Sob aperto: texto nítido segura a resolução; os outros seguram o FPS.
-    degradationPreference: sharp ? 'maintain-resolution' : 'maintain-framerate',
+    // Sob aperto: texto nítido segura a resolução; os outros cedem um pouco dos dois. Com
+    // maintain-framerate, a CPU apertada derrubava a resolução até 240p para manter o FPS.
+    degradationPreference: sharp ? 'maintain-resolution' : 'balanced',
   };
 }
 
@@ -314,6 +316,9 @@ export async function setMicBitrate(bps: number) {
 }
 
 export const isPublished = (slot: Slot) => published.has(slot);
+
+/** Envio da minha tela no LiveKit (todas as camadas do simulcast saem por ele). */
+export const screenSender = (): RTCRtpSender | undefined => published.get('screenVideo')?.pub.track?.sender;
 
 /** Começa ou para de receber a live de alguém. */
 export function setWatched(id: string, on: boolean) {

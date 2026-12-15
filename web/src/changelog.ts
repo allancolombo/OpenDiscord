@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-15-transmissao-tela',
+    date: '2026-12-15',
+    title: 'Transmissão de tela mais leve',
+    items: [
+      { emoji: '🩺', title: 'Diagnóstico da live', text: 'Transmitindo, clique na qualidade da sua live e ligue Diagnóstico da transmissão: aparece em cima da imagem se a qualidade está caindo por causa do PC ou da internet, e quanto cada etapa demora.' },
+      { emoji: '✨', title: 'Live mais nítida no app', text: 'No app para Windows, a imagem da sua transmissão é reduzida pela placa de vídeo e vai direto para o vídeo, sem uma compressão a mais no caminho: fica mais nítida e quase não pesa no processador. Precisa do app atualizado.' },
+      { emoji: '🐛', title: 'Live de jogo estável', text: 'A transmissão de tela pesa menos no PC de quem transmite: com um jogo aberto, quem assiste não recebe mais a imagem caindo para 240p. A qualidade Equilibrado agora usa até 6 Mbps, deixando mais folga na internet.' },
+    ],
+  },
+  {
     id: '2026-12-14-jogadores-da-partida',
     date: '2026-12-14',
     title: 'Quem está na partida',

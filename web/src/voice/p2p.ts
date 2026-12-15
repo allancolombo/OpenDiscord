@@ -296,6 +296,13 @@ export function renegotiateScreen() {
   }
 }
 
+/** Envios da minha tela, um por pessoa (diagnóstico de quem transmite). */
+export function screenSenders(): { id: string; sender: RTCRtpSender }[] {
+  const out: { id: string; sender: RTCRtpSender }[] = [];
+  for (const peer of peers.values()) if (peer.senders.screenVideo?.track) out.push({ id: peer.id, sender: peer.senders.screenVideo });
+  return out;
+}
+
 /** Receptores da live dessa pessoa, se estou assistindo (a voz não entra: a conversa segue sem atraso). */
 export function watchedScreenReceivers(id: string): RTCRtpReceiver[] {
   const peer = peers.get(id);

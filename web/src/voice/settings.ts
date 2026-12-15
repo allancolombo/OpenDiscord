@@ -31,11 +31,12 @@ export const STREAM_PRESETS: StreamPreset[] = [
   {
     id: 'balanced',
     label: 'Equilibrado',
-    detail: '1080p · 30 fps · até 8 Mbps — recomendado',
+    detail: '1080p · 30 fps · até 6 Mbps — recomendado',
     width: 1920,
     height: 1080,
     fps: 30,
-    maxBitrate: 8_000_000,
+    // 6 Mbps bastam para 1080p30 em H.264 e deixam folga no upload de quem transmite.
+    maxBitrate: 6_000_000,
     hint: 'motion',
   },
   {
@@ -141,6 +142,20 @@ export function loadNoiseMode(): NoiseMode {
 }
 
 export const saveQuality = (q: StreamQuality) => writeLocal(QUALITY_KEY, q);
+
+/**
+ * Teste A/B da transmissão no app desktop: captura pelo navegador (getDisplayMedia, que captura e
+ * codifica na placa de vídeo) em vez da captura nativa. Volta o aviso "está compartilhando sua tela".
+ * Só para comparar o desempenho dos dois caminhos; vale a partir da próxima transmissão.
+ */
+const BROWSER_CAPTURE_KEY = 'opendiscord.screen.browserCapture';
+export const loadBrowserCapture = () => readLocal(BROWSER_CAPTURE_KEY) === '1';
+export const saveBrowserCapture = (on: boolean) => writeLocal(BROWSER_CAPTURE_KEY, on ? '1' : '0');
+
+/** Mostrar, na própria live, o diagnóstico de quem transmite (codificador, limite, tempos). */
+const STREAM_DIAG_KEY = 'opendiscord.screen.diag';
+export const loadStreamDiag = () => readLocal(STREAM_DIAG_KEY) === '1';
+export const saveStreamDiag = (on: boolean) => writeLocal(STREAM_DIAG_KEY, on ? '1' : '0');
 
 /** V14: folga da live quando eu assisto. */
 const STREAM_BUFFER_KEY = 'opendiscord.streamBuffer';

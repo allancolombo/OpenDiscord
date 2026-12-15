@@ -25,6 +25,7 @@ import { useTurbo } from '../turbo';
 import {
   CAMERA_ENCODING,
   SCREEN_AUDIO_ENCODING,
+  loadBrowserCapture,
   presetById,
   saveDevice,
   saveNoiseMode,
@@ -48,6 +49,7 @@ import { tuneRemoteDescription } from './sdp';
 import * as lk from './lk';
 import * as p2p from './p2p';
 import { readNetStats, type Counters, type NetStat } from './netStats';
+import { readOutboundVideo, type NativeCaptureStats, type OutboundLayer, type OutboundSummary } from './outboundStats';
 import { nextBuffer, sendEncoding, type BufferReading, type BufferState, type StreamBufferMode } from './streamBuffer';
 import levelWorkletUrl from './levelWorklet.js?url';
 import { addLevelSource, saveVadAuto, saveVadThreshold, VoiceGate } from './vad';
@@ -823,9 +825,9 @@ function applyScreenEncoding() {
   }
 }
 
-/** Sob aperto: texto nítido segura a resolução; os outros seguram o FPS. */
+/** Sob aperto: texto nítido segura a resolução; os outros cedem um pouco de resolução e de FPS. */
 const screenDegradation = (p: StreamPreset): RTCDegradationPreference =>
-  p.hint === 'detail' ? 'maintain-resolution' : 'maintain-framerate';
+  p.hint === 'detail' ? 'maintain-resolution' : 'balanced';
 
 const screenConstraints = (p: StreamPreset): MediaTrackConstraints => ({
   width: { max: p.width },
@@ -858,8 +860,9 @@ export async function toggleScreen() {
     } catch (error) { if (!/cancelad|permission|permissão/i.test((error as Error).message)) toast((error as Error).message); }
     return;
   }
-  // App desktop: captura nativa (sem a barra "está compartilhando sua tela").
-  const sources = await nativeSources();
+  // App desktop: captura nativa (sem a barra "está compartilhando sua tela"). O teste A/B
+  // (diagnóstico da live) pode forçar a captura do navegador para comparar os dois caminhos.
+  const sources = loadBrowserCapture() ? null : await nativeSources();
   if (sources) {
     await startNative(sources);
     return;
@@ -1444,6 +1447,48 @@ export async function inboundVideoStats(
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Diagnóstico de quem transmite
+// ---------------------------------------------------------------------------
+
+export interface ScreenDiagnostics {
+  /** por onde a imagem é capturada */
+  capture: 'app' | 'browser' | 'android';
+  /** um envio no LiveKit (com as camadas do simulcast); na malha, um por pessoa assistindo */
+  senders: { id: string; summary: OutboundSummary }[];
+  /** só na captura do app desktop */
+  native: NativeCaptureStats | null;
+}
+
+/**
+ * O que o codificador da minha live está fazendo (camada por camada) e, no app desktop, os tempos
+ * da captura nativa. `prev`: leitura anterior, para tirar o bitrate enviado.
+ */
+export async function screenDiagnostics(prev: ScreenDiagnostics | null): Promise<ScreenDiagnostics | null> {
+  if (!tracks.screenVideo) return null;
+  const list: { id: string; sender: RTCRtpSender }[] = p2p.active()
+    ? p2p.screenSenders()
+    : (() => {
+        const sender = lk.screenSender();
+        return sender ? [{ id: 'sfu', sender }] : [];
+      })();
+  const senders = await Promise.all(
+    list.map(async ({ id, sender }) => {
+      const before: OutboundLayer[] = prev?.senders.find((s) => s.id === id)?.summary.layers ?? [];
+      try {
+        return { id, summary: readOutboundVideo(await sender.getStats(), before) };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return {
+    capture: native?.stats ? 'app' : hasAndroidMedia() ? 'android' : 'browser',
+    senders: senders.filter((s): s is { id: string; summary: OutboundSummary } => !!s),
+    native: native?.stats?.() ?? null,
+  };
 }
 
 // ---------------------------------------------------------------------------
