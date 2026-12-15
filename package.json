@@ -13,7 +13,8 @@
     "build": "npm run build -w web && npm run build -w server && npm run build -w bots/lorito",
     "start": "npm run start -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web && npm run typecheck -w bots/lorito",
-    "release:desktop": "node scripts/release-desktop.mjs"
+    "release:desktop": "node scripts/release-desktop.mjs",
+    "release:android": "node scripts/release-android.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.7"

@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Router } from 'express';
-import { DESKTOP_DOWNLOAD_URL, DOWNLOADS_DIR } from '../config.js';
+import { ANDROID_DOWNLOADS_DIR, DESKTOP_DOWNLOAD_URL, DOWNLOADS_DIR } from '../config.js';
 
 /** Download do app desktop (público: o convite aparece também na tela de login). */
 export const downloadRouter = Router();
@@ -96,6 +96,56 @@ downloadRouter.get('/desktop/file/:name', async (req, res) => {
   }
   res.set({ 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
   res.download(name, name, { root: DOWNLOADS_DIR, dotfiles: 'deny' }, (err) => {
+    if (err && !res.headersSent) res.status(404).end();
+  });
+});
+
+/**
+ * Atualização automática do app Android. releases/android/latest.json (gerado por
+ * `npm run release:android` ou pela action Android APK) diz a versão, o APK e o SHA-256 dele.
+ * O app compara o versionCode com o instalado, baixa, confere o hash e a assinatura e só então
+ * pede ao Android para instalar por cima. Sem APK publicado: 204.
+ */
+interface AndroidLatest { version: string; versionCode: number; file: string; sha256: string; size?: number; notes?: string; pubDate?: string }
+
+const APK_NAME = /^[\w.-]+\.apk$/i;
+
+downloadRouter.get('/android/latest', async (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  let latest: AndroidLatest;
+  try {
+    latest = JSON.parse(await readFile(path.join(ANDROID_DOWNLOADS_DIR, 'latest.json'), 'utf8')) as AndroidLatest;
+  } catch {
+    res.status(204).end();
+    return;
+  }
+  if (!APK_NAME.test(latest.file) || !Number.isInteger(latest.versionCode) || !/^[a-f0-9]{64}$/i.test(latest.sha256)) {
+    res.status(204).end();
+    return;
+  }
+  const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0]!.trim();
+  const host = req.headers['x-forwarded-host'] ?? req.headers.host;
+  res.json({
+    version: latest.version,
+    versionCode: latest.versionCode,
+    sha256: latest.sha256.toLowerCase(),
+    size: latest.size,
+    notes: latest.notes ?? '',
+    pub_date: latest.pubDate,
+    url: `${proto}://${host}/api/android/file/${encodeURIComponent(latest.file)}`,
+  });
+});
+
+/** O APK citado no latest.json (só arquivos *.apk da pasta). */
+downloadRouter.get('/android/file/:name', (req, res) => {
+  const name = path.basename(String(req.params.name));
+  if (!APK_NAME.test(name)) {
+    res.status(404).end();
+    return;
+  }
+  res.set({ 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+  res.type('application/vnd.android.package-archive');
+  res.download(name, name, { root: ANDROID_DOWNLOADS_DIR, dotfiles: 'deny' }, (err) => {
     if (err && !res.headersSent) res.status(404).end();
   });
 });
