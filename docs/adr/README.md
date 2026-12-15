@@ -10,6 +10,7 @@ para cá.
 | Nº | Título | Status | Data |
 |----|--------|--------|------|
 | [0001](0001-novidades-na-janela-de-atualizacao.md) | Toda funcionalidade nova e toda correção de bug entram na janela de novidades | Aceita | 2026-12-08 |
+| [0002](0002-publicar-a-tela-direto-do-rust.md) | Publicar a transmissão de tela direto do processo do app (SDK Rust do LiveKit) | Proposta | 2026-12-15 |
 
 ## Como criar uma ADR
 
