@@ -11,7 +11,8 @@ import { useApp } from './state';
 
 export type MobilePane = 'nav' | 'main' | 'members';
 
-const QUERY = '(max-width: 760px)';
+// Em pé (largura) ou deitado (pouca altura numa tela de toque). Mesmas condições do CSS.
+const QUERY = '(max-width: 760px), (max-height: 520px) and (pointer: coarse)';
 const mql = typeof window !== 'undefined' ? window.matchMedia(QUERY) : null;
 
 export const isMobile = () => !!mql?.matches;

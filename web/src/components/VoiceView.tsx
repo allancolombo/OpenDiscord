@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -294,6 +294,79 @@ function useCallDecoration(userId: string | undefined) {
   return on && userId && deco?.userId === userId ? deco.value : null;
 }
 
+/**
+ * Tela cheia de um quadro. Usa a tela cheia do navegador quando ela funciona. No app de Android
+ * (e em navegadores que não deixam pôr um elemento em tela cheia) o pedido falha ou não faz nada:
+ * aí o quadro cobre a janela inteira por CSS (`pseudo`), e o botão voltar do aparelho sai dela.
+ */
+function useTileFullscreen(ref: RefObject<HTMLDivElement | null>) {
+  const [real, setReal] = useState(false);
+  const [pseudo, setPseudo] = useState(false);
+  const pseudoRef = useRef(false);
+  pseudoRef.current = pseudo;
+
+  useEffect(() => {
+    const onChange = () => setReal(!!ref.current && document.fullscreenElement === ref.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, [ref]);
+
+  useEffect(() => {
+    if (!pseudo) return;
+    const onPop = () => {
+      if (!(history.state as { odFs?: boolean } | null)?.odFs) setPseudo(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closePseudo();
+    };
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [pseudo]);
+
+  // Se o quadro sai da tela (a pessoa parou de transmitir), não deixa a entrada no histórico para trás.
+  useEffect(
+    () => () => {
+      if (pseudoRef.current && (history.state as { odFs?: boolean } | null)?.odFs) history.back();
+    },
+    [],
+  );
+
+  function openPseudo() {
+    history.pushState({ ...((history.state as object | null) ?? {}), odFs: true }, '');
+    setPseudo(true);
+  }
+  function closePseudo() {
+    if ((history.state as { odFs?: boolean } | null)?.odFs) history.back();
+    else setPseudo(false);
+  }
+
+  function toggle() {
+    if (pseudo) return closePseudo();
+    if (document.fullscreenElement) return void document.exitFullscreen();
+    const el = ref.current;
+    if (!el) return;
+    if (!el.requestFullscreen || document.fullscreenEnabled === false) return openPseudo();
+    let settled = false;
+    el.requestFullscreen().then(
+      () => (settled = true),
+      () => {
+        settled = true;
+        openPseudo();
+      },
+    );
+    // Alguns WebViews aceitam o pedido e não fazem nada (nem resolvem): confere logo depois.
+    window.setTimeout(() => {
+      if (!settled && document.fullscreenElement !== el) openPseudo();
+    }, 600);
+  }
+
+  return { isFs: real || pseudo, pseudo, toggle };
+}
+
 function Tile({
   tile,
   participants,
@@ -333,10 +406,10 @@ function Tile({
   const [popAnchor, setPopAnchor] = useState<HTMLElement | null>(null);
   const closePop = useCallback(() => setPopAnchor(null), []);
 
+  const { isFs, toggle: toggleFs, pseudo } = useTileFullscreen(ref);
   function fullscreen(e: MouseEvent) {
     e.stopPropagation();
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void ref.current?.requestFullscreen?.();
+    toggleFs();
   }
 
   return (
@@ -344,8 +417,9 @@ function Tile({
       ref={ref}
       // Botão direito no quadro: o mesmo menu da lista do canal (o meu tem silenciar e desativar áudio).
       {...(member ? contextMenuProps(() => voiceMemberMenu(member, p), name, { hideTitle: true }) : {})}
-      className={cls('tile', kind, speaking && kind === 'user' && 'speaking', focused && 'focused')}
-      onClick={onClick}
+      className={cls('tile', kind, speaking && kind === 'user' && 'speaking', focused && 'focused', pseudo && 'pseudo-fs')}
+      // Em tela cheia, tocar na imagem não muda o destaque (isso tiraria o quadro da tela cheia).
+      onClick={isFs ? undefined : onClick}
       title={focused ? 'Clique para sair do destaque' : 'Clique para destacar'}
     >
       {showVideo ? (
@@ -477,8 +551,8 @@ function Tile({
       {/* A live tem volume próprio, separado da voz de quem transmite. Só aparece se ela tiver áudio. */}
       {!isSelf && kind === 'screen' && hasAudio && <TileVolumeButton userId={p.userId} kind="stream" />}
 
-      <button className="tile-fs" onClick={fullscreen} title="Tela cheia" aria-label="Tela cheia">
-        {document.fullscreenElement === ref.current && ref.current ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+      <button className="tile-fs" onClick={fullscreen} title={isFs ? 'Sair da tela cheia' : 'Tela cheia'} aria-label={isFs ? 'Sair da tela cheia' : 'Tela cheia'}>
+        {isFs ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
       </button>
 
       {popAnchor && (
