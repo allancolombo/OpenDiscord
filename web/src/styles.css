@@ -6860,6 +6860,42 @@ img.emoji-footer-big.custom {
   background: var(--accent-soft);
 }
 
+/* Diagnóstico de quem transmite, sobre a própria live */
+.stream-diag {
+  position: absolute;
+  left: 8px;
+  bottom: 40px;
+  z-index: 6;
+  max-width: calc(100% - 16px);
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.72);
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+}
+.stream-diag-head {
+  color: var(--text);
+  font-weight: 700;
+}
+.stream-diag-sender + .stream-diag-sender {
+  margin-top: 4px;
+}
+.stream-diag-row.bad {
+  color: var(--red, #f23f43);
+}
+.stream-diag-row.warn {
+  color: var(--yellow);
+}
+.stream-diag-row.off {
+  opacity: 0.55;
+}
+.stage-strip .stream-diag {
+  display: none;
+}
+
 /* U7: foto de perfil em GIF: parada nas listas, anima no hover e nas fotos grandes */
 .avatar.gif .av-anim {
   display: none;

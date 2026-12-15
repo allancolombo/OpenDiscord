@@ -194,6 +194,7 @@ fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h:
     let size = (w * h * 4) as usize;
     let handoff = Handoff::default();
     let closed = AtomicBool::new(false);
+    let metrics = Metrics::default();
 
     // Duas etapas em paralelo: esta thread captura e reduz; a outra comprime em JPEG e envia.
     // Antes era tudo em fila e a espera entre quadros só começava depois do JPEG, então 30 fps
@@ -201,9 +202,12 @@ fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h:
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let mut jpeg = Vec::new();
+            let mut report_at = Instant::now();
             while let Some(frame) = handoff.take(stop, &closed) {
                 jpeg.clear();
+                let started = Instant::now();
                 let encoded = jpeg_encoder::Encoder::new(&mut jpeg, 82).encode(&frame, w as u16, h as u16, jpeg_encoder::ColorType::Bgra);
+                metrics.encoded(started.elapsed());
                 handoff.recycle(frame);
                 if let Err(e) = encoded {
                     eprintln!("[captura] jpeg: {e}");
@@ -212,6 +216,15 @@ fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h:
                 if ws.send(tungstenite::Message::Binary(jpeg.clone().into())).is_err() {
                     break;
                 }
+                metrics.sent.fetch_add(1, Ordering::Relaxed);
+                // Uma vez por segundo, os números do caminho nativo para o diagnóstico da live.
+                if report_at.elapsed() >= Duration::from_secs(1) {
+                    let report = metrics.take(report_at.elapsed(), w, h);
+                    report_at = Instant::now();
+                    if ws.send(tungstenite::Message::Text(report.into())).is_err() {
+                        break;
+                    }
+                }
             }
             closed.store(true, Ordering::SeqCst);
             handoff.wake();
@@ -219,17 +232,56 @@ fn serve(listener: TcpListener, path: &str, mut screen: imp::Capture, w: u32, h:
             let _ = ws.flush();
         });
 
-        let result = capture_loop(&mut screen, w, h, fps, size, &handoff, stop, &closed);
+        let result = capture_loop(&mut screen, w, h, fps, size, &handoff, &metrics, stop, &closed);
         closed.store(true, Ordering::SeqCst);
         handoff.wake();
         result
     })
 }
 
+/// Tempos do caminho nativo, somados entre um relatório e outro (as duas threads escrevem).
+#[derive(Default)]
+struct Metrics {
+    capture_us: AtomicU64,
+    captured: AtomicU64,
+    encode_us: AtomicU64,
+    encoded: AtomicU64,
+    sent: AtomicU64,
+    dropped: AtomicU64,
+}
+
+impl Metrics {
+    fn captured(&self, took: Duration) {
+        self.capture_us.fetch_add(took.as_micros() as u64, Ordering::Relaxed);
+        self.captured.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn encoded(&self, took: Duration) {
+        self.encode_us.fetch_add(took.as_micros() as u64, Ordering::Relaxed);
+        self.encoded.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Relatório JSON do período e zera os contadores.
+    fn take(&self, period: Duration, w: u32, h: u32) -> String {
+        let avg = |us: &AtomicU64, n: &AtomicU64| {
+            let (us, n) = (us.swap(0, Ordering::Relaxed), n.swap(0, Ordering::Relaxed));
+            if n == 0 { 0.0 } else { us as f64 / n as f64 / 1000.0 }
+        };
+        let capture_ms = avg(&self.capture_us, &self.captured);
+        let encode_ms = avg(&self.encode_us, &self.encoded);
+        let sent = self.sent.swap(0, Ordering::Relaxed);
+        let dropped = self.dropped.swap(0, Ordering::Relaxed);
+        let fps = sent as f64 / period.as_secs_f64().max(0.001);
+        format!(
+            r#"{{"type":"stats","captureMs":{capture_ms:.1},"encodeMs":{encode_ms:.1},"sentFps":{fps:.1},"dropped":{dropped},"width":{w},"height":{h},"format":"jpeg"}}"#
+        )
+    }
+}
+
 /// Captura no ritmo pedido. O prazo de cada quadro conta a partir do anterior, e não do fim do
 /// trabalho dele, para o tempo de captura não somar à espera.
 #[allow(clippy::too_many_arguments)]
-fn capture_loop(screen: &mut imp::Capture, w: u32, h: u32, fps: u32, size: usize, handoff: &Handoff, stop: &AtomicBool, closed: &AtomicBool) -> Result<(), String> {
+fn capture_loop(screen: &mut imp::Capture, w: u32, h: u32, fps: u32, size: usize, handoff: &Handoff, metrics: &Metrics, stop: &AtomicBool, closed: &AtomicBool) -> Result<(), String> {
     let interval = Duration::from_secs_f64(1.0 / fps as f64);
     let mut out = vec![0u8; size];
     let mut next = Instant::now();
@@ -245,11 +297,17 @@ fn capture_loop(screen: &mut imp::Capture, w: u32, h: u32, fps: u32, size: usize
         if !changed && (!have_frame || last_sent.elapsed() < Duration::from_millis(1000)) {
             continue;
         }
+        // Só conta o trabalho dos quadros novos (copiar da placa e reduzir), sem a espera da tela mudar.
+        if changed {
+            metrics.captured(screen.work());
+        }
         have_frame = true;
         last_sent = Instant::now();
         // Atrasou (ex.: esperou a tela mudar)? Recomeça o relógio em vez de mandar uma rajada.
         next = (next + interval).max(last_sent);
-        handoff.put(&out);
+        if handoff.put(&out) {
+            metrics.dropped.fetch_add(1, Ordering::Relaxed);
+        }
     }
     Ok(())
 }
@@ -270,14 +328,17 @@ struct Slot {
 }
 
 impl Handoff {
-    fn put(&self, frame: &[u8]) {
+    /// Devolve se um quadro que ainda esperava o JPEG foi descartado.
+    fn put(&self, frame: &[u8]) -> bool {
         let mut g = self.slot.lock().unwrap();
+        let replaced = g.frame.is_some();
         let mut buf = g.frame.take().or_else(|| g.spare.pop()).unwrap_or_default();
         buf.clear();
         buf.extend_from_slice(frame);
         g.frame = Some(buf);
         drop(g);
         self.ready.notify_one();
+        replaced
     }
 
     fn take(&self, stop: &AtomicBool, closed: &AtomicBool) -> Option<Vec<u8>> {
@@ -517,6 +578,13 @@ mod imp {
                 Capture::Window(c) => c.next_frame(out, w, h, timeout_ms),
             }
         }
+        /// Tempo de trabalho do último quadro (cópia da placa de vídeo + redução), sem a espera.
+        pub fn work(&self) -> std::time::Duration {
+            match self {
+                Capture::Screen(s) => s.work,
+                Capture::Window(c) => c.work,
+            }
+        }
     }
 
     /// Captura de uma janela pelo Windows Graphics Capture: pega a janela mesmo atrás de outras.
@@ -529,6 +597,7 @@ mod imp {
         pool: Direct3D11CaptureFramePool,
         _session: GraphicsCaptureSession,
         pool_size: SizeInt32,
+        pub work: std::time::Duration,
         staging: Option<(ID3D11Texture2D, u32, u32)>,
         pub width: u32,
         pub height: u32,
@@ -574,6 +643,7 @@ mod imp {
                     pool,
                     _session: session,
                     pool_size: size,
+                    work: std::time::Duration::ZERO,
                     staging: None,
                     width: size.Width.max(2) as u32,
                     height: size.Height.max(2) as u32,
@@ -591,10 +661,12 @@ mod imp {
                     return Err("a janela foi fechada".into());
                 }
                 if let Ok(frame) = self.pool.TryGetNextFrame() {
+                    let started = std::time::Instant::now();
                     let got = unsafe { self.read(&frame) }.map_err(|e| e.to_string())?;
                     let _ = frame.Close();
                     if got {
                         super::imp::scale_fit(&self.frame, self.frame_w, self.frame_h, out, w, h);
+                        self.work = started.elapsed();
                         return Ok(true);
                     }
                 }
@@ -683,6 +755,10 @@ mod imp {
         /// Último quadro inteiro (BGRA), para redesenhar o cursor quando só ele se mexe.
         full: Vec<u8>,
         cursor: Option<(isize, Vec<u8>, i32, i32)>,
+        /// Tempo de trabalho do último quadro (cópia + redução + cursor), sem a espera do DXGI.
+        pub work: std::time::Duration,
+        /// Quando o DXGI entregou o quadro em andamento.
+        got_at: std::time::Instant,
     }
 
     // Os objetos COM ficam só na thread da captura.
@@ -725,6 +801,8 @@ mod imp {
                     top: r.top,
                     full: vec![0; (width * height * 4) as usize],
                     cursor: None,
+                    work: std::time::Duration::ZERO,
+                    got_at: std::time::Instant::now(),
                 })
             }
         }
@@ -751,12 +829,16 @@ mod imp {
             if !got && !cursor_moved {
                 return Ok(false);
             }
+            if !got {
+                self.got_at = std::time::Instant::now();
+            }
             scale(&self.full, self.width, self.height, out, w, h);
             if let Some((_, pixels, cx, cy)) = &self.cursor {
                 let sx = w as f64 / self.width as f64;
                 let sy = h as f64 / self.height as f64;
                 draw_cursor(out, w, h, pixels, *cx, *cy, sx, sy);
             }
+            self.work = self.got_at.elapsed();
             Ok(true)
         }
 
@@ -768,6 +850,7 @@ mod imp {
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(false),
                 Err(e) => return Err(e),
             }
+            self.got_at = std::time::Instant::now();
             let result = self.copy(resource, info.LastPresentTime != 0);
             let _ = self.dup.ReleaseFrame();
             result
@@ -972,6 +1055,9 @@ mod imp {
         pub fn next_frame(&mut self, _: &mut [u8], _: u32, _: u32, _: u32) -> Result<bool, String> {
             Ok(false)
         }
+        pub fn work(&self) -> std::time::Duration {
+            std::time::Duration::ZERO
+        }
     }
 }
 
@@ -984,6 +1070,20 @@ mod tests {
         assert_eq!(fit(1920, 1080, 1280, 720), (1280, 720));
         assert_eq!(fit(2560, 1080, 1920, 1080), (1920, 810));
         assert_eq!(fit(1280, 720, 1920, 1080), (1280, 720));
+    }
+
+    #[test]
+    fn relatorio_da_captura() {
+        let m = Metrics::default();
+        m.captured(Duration::from_millis(10));
+        m.captured(Duration::from_millis(20));
+        m.encoded(Duration::from_millis(8));
+        m.sent.fetch_add(15, Ordering::Relaxed);
+        m.dropped.fetch_add(2, Ordering::Relaxed);
+        let r = m.take(Duration::from_millis(500), 1920, 1080);
+        assert_eq!(r, r#"{"type":"stats","captureMs":15.0,"encodeMs":8.0,"sentFps":30.0,"dropped":2,"width":1920,"height":1080,"format":"jpeg"}"#);
+        // Zera para o próximo período.
+        assert!(m.take(Duration::from_secs(1), 1920, 1080).contains(r#""captureMs":0.0"#));
     }
 
     #[cfg(windows)]

@@ -58,6 +58,7 @@ import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { AndroidAudioRouteButton } from './AndroidAudioRoute';
 import { canShareScreen, screenShareHint } from '../voice/androidMedia';
 import { VoiceUserPopover } from './VoiceUserPopover';
+import { StreamDiagOptions, StreamDiagPanel, useStreamDiag } from './StreamDiag';
 import { useSoft } from '../softSensor';
 import { StreamViewers } from './StreamViewers';
 import { matchPlayers, shortRank, useActivity, useNow, valorantResult, type LolInfo, type MatchPlayer, type ValorantInfo } from './GameActivity';
@@ -388,6 +389,8 @@ function Tile({
 
       {kind === 'screen' && showVideo && <InkLayer streamer={p.socketId} isSelf={isSelf} />}
 
+      {kind === 'screen' && isSelf && <SelfStreamDiag />}
+
       <TileExtraBadges p={p} kind={kind} isSelf={isSelf} watching={watching && showVideo} />
 
       {kind === 'user' && <PerfBadge socketId={p.socketId} isSelf={isSelf} />}
@@ -570,6 +573,11 @@ function StreamStats({ socketId, track }: { socketId: string; track: MediaStream
   );
 }
 
+/** Diagnóstico sobre a própria live, quando ligado no menu de qualidade. */
+function SelfStreamDiag() {
+  return useStreamDiag() ? <StreamDiagPanel /> : null;
+}
+
 /** Qualidade da própria transmissão; clicar abre a troca rápida (vale na hora). */
 function SelfStreamInfo() {
   const quality = useVoice((s) => s.quality);
@@ -669,6 +677,7 @@ function SelfStreamInfo() {
               </button>
             ))}
             <LiveCamOptions />
+            <StreamDiagOptions />
           </div>,
           document.getElementById('root') ?? document.body,
         )}

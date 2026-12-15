@@ -142,6 +142,20 @@ export function loadNoiseMode(): NoiseMode {
 
 export const saveQuality = (q: StreamQuality) => writeLocal(QUALITY_KEY, q);
 
+/**
+ * Teste A/B da transmissão no app desktop: captura pelo navegador (getDisplayMedia, que captura e
+ * codifica na placa de vídeo) em vez da captura nativa. Volta o aviso "está compartilhando sua tela".
+ * Só para comparar o desempenho dos dois caminhos; vale a partir da próxima transmissão.
+ */
+const BROWSER_CAPTURE_KEY = 'opendiscord.screen.browserCapture';
+export const loadBrowserCapture = () => readLocal(BROWSER_CAPTURE_KEY) === '1';
+export const saveBrowserCapture = (on: boolean) => writeLocal(BROWSER_CAPTURE_KEY, on ? '1' : '0');
+
+/** Mostrar, na própria live, o diagnóstico de quem transmite (codificador, limite, tempos). */
+const STREAM_DIAG_KEY = 'opendiscord.screen.diag';
+export const loadStreamDiag = () => readLocal(STREAM_DIAG_KEY) === '1';
+export const saveStreamDiag = (on: boolean) => writeLocal(STREAM_DIAG_KEY, on ? '1' : '0');
+
 /** V14: folga da live quando eu assisto. */
 const STREAM_BUFFER_KEY = 'opendiscord.streamBuffer';
 export function loadStreamBuffer(): StreamBufferMode {

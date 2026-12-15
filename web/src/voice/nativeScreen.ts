@@ -6,6 +6,7 @@
 import { desktopInvoke, isDesktopApp } from '../components/DesktopApp';
 import { openScreenPicker, type CaptureSource } from '../components/ScreenPicker';
 import { startNativeAudio, type NativeAudio } from './nativeAudio';
+import type { NativeCaptureStats } from './outboundStats';
 
 type Source = CaptureSource;
 interface Started { url: string; width: number; height: number; audio_url?: string | null; audio_error?: string | null }
@@ -14,7 +15,12 @@ export interface NativeScreen {
   track: MediaStreamTrack;
   audioTrack: MediaStreamTrack | null;
   stop: () => void;
+  /** Números do caminho nativo para o diagnóstico (null até o app mandar o primeiro relatório). */
+  stats?: () => NativeCaptureStats | null;
 }
+
+/** Relatório que o app manda uma vez por segundo, em texto, pelo mesmo WebSocket dos quadros. */
+interface AppReport { type: 'stats'; captureMs: number; encodeMs: number; sentFps: number; dropped: number; width: number; height: number; format: string }
 
 const inDesktop = () => isDesktopApp() && typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ === 'object';
 
@@ -90,15 +96,59 @@ export async function startNativeScreen(
     track.stop();
   };
 
+  // Diagnóstico: o relatório do app e o tempo que a página leva para virar cada quadro em vídeo.
+  // A página soma os quadros entre dois relatórios do app (um por segundo) e fecha a média junto.
+  let report: AppReport | null = null;
+  let sumMs = 0;
+  let frames = 0;
+  let decodeMs = 0;
+  let pageFps = 0;
+  let windowStart = performance.now();
+  const countFrame = (ms: number) => {
+    sumMs += ms;
+    frames += 1;
+  };
+  const onReport = (text: string) => {
+    try {
+      const r = JSON.parse(text) as AppReport;
+      if (r?.type !== 'stats') return;
+      report = r;
+    } catch {
+      return;
+    }
+    const now = performance.now();
+    pageFps = Math.round((frames * 1000) / Math.max(1, now - windowStart));
+    decodeMs = frames ? Math.round((sumMs / frames) * 10) / 10 : 0;
+    sumMs = 0;
+    frames = 0;
+    windowStart = now;
+  };
+  const stats = (): NativeCaptureStats | null =>
+    report
+      ? {
+          captureMs: report.captureMs,
+          encodeMs: report.encodeMs,
+          sentFps: report.sentFps,
+          dropped: report.dropped,
+          width: report.width,
+          height: report.height,
+          format: report.format,
+          decodeMs,
+          pageFps,
+        }
+      : null;
+
   // Decodifica um quadro por vez; se chegar outro enquanto isso, fica só o mais novo.
   let busy = false;
   let pending: ArrayBuffer | null = null;
   const pump = async (data: ArrayBuffer) => {
     busy = true;
     try {
+      const t0 = performance.now();
       const bitmap = await createImageBitmap(new Blob([data], { type: 'image/jpeg' }));
       try {
         if (!ended) await draw(bitmap);
+        countFrame(performance.now() - t0);
       } finally {
         bitmap.close();
       }
@@ -113,6 +163,10 @@ export async function startNativeScreen(
     }
   };
   ws.onmessage = (e) => {
+    if (typeof e.data === 'string') {
+      onReport(e.data);
+      return;
+    }
     if (busy) pending = e.data as ArrayBuffer;
     else void pump(e.data as ArrayBuffer);
   };
@@ -152,5 +206,5 @@ export async function startNativeScreen(
   }
   if (ended) throw new Error('A captura foi encerrada durante a inicialização.');
   ready = true;
-  return { track, audioTrack: audio?.track ?? null, stop: finish };
+  return { track, audioTrack: audio?.track ?? null, stop: finish, stats };
 }

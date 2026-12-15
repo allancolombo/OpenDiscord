@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-15-transmissao-tela',
+    date: '2026-12-15',
+    title: 'Transmissão de tela mais leve',
+    items: [
+      { emoji: '🩺', title: 'Diagnóstico da live', text: 'Transmitindo, clique na qualidade da sua live e ligue Diagnóstico da transmissão: aparece em cima da imagem se a qualidade está caindo por causa do PC ou da internet, e quanto cada etapa demora.' },
+    ],
+  },
+  {
     id: '2026-12-14-jogadores-da-partida',
     date: '2026-12-14',
     title: 'Quem está na partida',

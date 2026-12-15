@@ -315,6 +315,9 @@ export async function setMicBitrate(bps: number) {
 
 export const isPublished = (slot: Slot) => published.has(slot);
 
+/** Envio da minha tela no LiveKit (todas as camadas do simulcast saem por ele). */
+export const screenSender = (): RTCRtpSender | undefined => published.get('screenVideo')?.pub.track?.sender;
+
 /** Começa ou para de receber a live de alguém. */
 export function setWatched(id: string, on: boolean) {
   if (on) watched.add(id);
