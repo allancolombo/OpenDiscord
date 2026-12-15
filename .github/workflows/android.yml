@@ -1,11 +1,32 @@
-# APK do Concord para Android, assinado com a chave de release (secrets do repositório).
-# Roda à mão (Actions > Android APK > Run workflow) ou ao criar uma tag android-v*.
+# Publica uma versão nova do APK do Concord para Android, assinado com a chave de release
+# (secrets do repositório).
+#
+# Faz o mesmo que `npm run release:android`: gera o APK, troca o de releases/android/ e escreve o
+# latest.json; depois commita isso no master. Depois do deploy do servidor, os apps Android
+# instalados baixam a versão nova e oferecem instalar por cima (ver AppUpdater.kt).
+#
+# Roda sozinho quando o master recebe mudanças no código nativo do app, ou à mão
+# (Actions > Android APK > Run workflow).
 name: Android APK
 
 on:
   workflow_dispatch:
   push:
-    tags: ["android-v*"]
+    branches: [master]
+    paths:
+      - "desktop/src-tauri/gen/android/**"
+      - "desktop/src-tauri/src/**"
+      - "desktop/src-tauri/Cargo.toml"
+      - "desktop/src-tauri/Cargo.lock"
+      - "desktop/src-tauri/tauri.android.conf.json"
+
+# Uma publicação por vez; a mais nova não cancela a que já está commitando.
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
 
 jobs:
   apk:
@@ -16,6 +37,10 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A versão é o número de commits (scripts/version.mjs): precisa do histórico inteiro.
+          fetch-depth: 0
+          ref: master
 
       - uses: actions/setup-java@v4
         with:
@@ -54,20 +79,34 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/concord-release.jks"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/concord-release.jks" >> "$GITHUB_ENV"
 
-      - name: Build
+      - name: Gerar APK assinado
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: npx tauri android build --apk --target aarch64 --target armv7 --target x86_64
-
-      - name: Renomear
-        run: |
-          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          mkdir -p out
-          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk "out/Concord-$VERSION.apk"
+        run: node ../scripts/release-android.mjs
 
       - uses: actions/upload-artifact@v4
         with:
           name: concord-android
-          path: desktop/out/*.apk
+          path: releases/android/*
+
+      - name: Commitar no master
+        working-directory: .
+        run: |
+          VERSION=$(node -p "require('./releases/android/latest.json').version")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A releases/android
+          if git diff --cached --quiet; then
+            echo "Nada novo para publicar."
+            exit 0
+          fi
+          git commit -m "App Android $VERSION: release automático"
+          # Se alguém subiu algo no master durante o build, encaixa o commit por cima.
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin master && git push origin HEAD:master && exit 0
+            sleep 5
+          done
+          echo "::error::Não consegui enviar o release para o master."
+          exit 1

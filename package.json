@@ -14,7 +14,8 @@
     "build": "npm run build -w web && npm run build -w server && npm run build -w bots/lorito && npm run build -w bots/groove",
     "start": "npm run start -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web && npm run typecheck -w bots/lorito && npm run typecheck -w bots/groove",
-    "release:desktop": "node scripts/release-desktop.mjs"
+    "release:desktop": "node scripts/release-desktop.mjs",
+    "release:android": "node scripts/release-android.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.7"

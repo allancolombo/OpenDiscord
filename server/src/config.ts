@@ -38,6 +38,11 @@ export const DESKTOP_DOWNLOAD_URL = (() => {
 })();
 /** Instalador e versão do app desktop: releases/windows do repositório (vai junto na imagem Docker). */
 export const DOWNLOADS_DIR = path.resolve(SERVER_ROOT, process.env.DOWNLOADS_DIR ?? '../releases/windows');
+/**
+ * APK do app Android e o latest.json dele: releases/android do repositório (vai junto na imagem
+ * Docker). O app Android consulta /api/android/latest para se atualizar sozinho.
+ */
+export const ANDROID_DOWNLOADS_DIR = path.resolve(SERVER_ROOT, process.env.ANDROID_DOWNLOADS_DIR ?? '../releases/android');
 
 /**
  * Conexão com o Postgres, nesta ordem:

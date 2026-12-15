@@ -36,6 +36,14 @@ export const RELEASES: Release[] = [
     ],
   },
   {
+    id: '2026-12-15-android-atualiza-sozinho',
+    date: '2026-12-15',
+    title: 'App Android se atualiza sozinho',
+    items: [
+      { emoji: '⬇️', title: 'Atualização do app Android', text: 'O app de Android baixa sozinho as versões novas e pergunta se você quer instalar por cima. Na primeira vez, o Android pede para permitir que o Concord instale apps. Durante uma chamada ele espera você sair.' },
+    ],
+  },
+  {
     id: '2026-12-15-chamada-celular',
     date: '2026-12-15',
     title: 'Chamada no celular',
