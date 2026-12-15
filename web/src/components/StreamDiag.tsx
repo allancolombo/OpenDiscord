@@ -122,8 +122,9 @@ export function StreamDiagPanel() {
       {n && (
         // Captura e compressão rodam em paralelo: a mais lenta decide o FPS que o app consegue entregar.
         <div className={cls('stream-diag-row', Math.max(n.captureMs, n.encodeMs) > 1000 / fps && 'bad')}>
-          app: {n.width}×{n.height} {n.format} · captura {n.captureMs.toFixed(1).replace('.', ',')} ms · compressão{' '}
-          {n.encodeMs.toFixed(1).replace('.', ',')} ms · {Math.round(n.sentFps)} fps enviados
+          app: {n.width}×{n.height} {n.format.toUpperCase()}
+          {n.gpu ? ' (placa de vídeo)' : ' (CPU)'} · captura {n.captureMs.toFixed(1).replace('.', ',')} ms ·{' '}
+          {n.format === 'jpeg' ? 'compressão' : 'cópia'} {n.encodeMs.toFixed(1).replace('.', ',')} ms · {Math.round(n.sentFps)} fps enviados
           {n.dropped ? ` · ${n.dropped} descartados` : ''} · página {n.decodeMs.toFixed(1).replace('.', ',')} ms, {n.pageFps} fps
         </div>
       )}

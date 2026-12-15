@@ -129,7 +129,7 @@ export const formatBitrate = (bps: number | null): string =>
 export interface NativeCaptureStats {
   /** ms por quadro para pegar a tela e reduzir (média do último segundo) */
   captureMs: number;
-  /** ms por quadro para comprimir em JPEG (ou converter, se não houver JPEG) */
+  /** ms por quadro para comprimir em JPEG (no NV12 cru, só a cópia para a mensagem) */
   encodeMs: number;
   /** quadros enviados pelo app à página no último segundo */
   sentFps: number;
@@ -140,6 +140,8 @@ export interface NativeCaptureStats {
   height: number;
   /** formato do quadro no WebSocket local ('jpeg', 'nv12'…) */
   format: string;
+  /** a redução e a conversão acontecem na placa de vídeo */
+  gpu: boolean;
   /** ms para a página transformar o quadro em VideoFrame (média) */
   decodeMs: number;
   /** quadros entregues à trilha de vídeo no último segundo */
