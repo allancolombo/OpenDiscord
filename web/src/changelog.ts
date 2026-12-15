@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-15-chamada-celular',
+    date: '2026-12-15',
+    title: 'Chamada no celular',
+    items: [
+      { emoji: '📱', title: 'Chamada com o celular deitado', text: 'No celular deitado, toque no canal de voz e a chamada ocupa a tela toda, sem a lista de canais do lado. Para voltar aos canais, use o botão de menu no topo ou o voltar do aparelho.' },
+      { emoji: '🐛', title: 'Live em tela cheia no celular', text: 'O botão de tela cheia agora aparece na transmissão no celular e funciona também no app de Android. Toque nele de novo ou use o voltar do aparelho para sair.' },
+      { emoji: '🐛', title: 'Um botão de microfone só', text: 'Com o celular deitado, o botão de silenciar não aparece mais repetido na chamada.' },
+    ],
+  },
+  {
     id: '2026-12-15-transmissao-tela',
     date: '2026-12-15',
     title: 'Transmissão de tela mais leve',
