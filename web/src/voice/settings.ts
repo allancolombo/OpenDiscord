@@ -31,11 +31,12 @@ export const STREAM_PRESETS: StreamPreset[] = [
   {
     id: 'balanced',
     label: 'Equilibrado',
-    detail: '1080p · 30 fps · até 8 Mbps — recomendado',
+    detail: '1080p · 30 fps · até 6 Mbps — recomendado',
     width: 1920,
     height: 1080,
     fps: 30,
-    maxBitrate: 8_000_000,
+    // 6 Mbps bastam para 1080p30 em H.264 e deixam folga no upload de quem transmite.
+    maxBitrate: 6_000_000,
     hint: 'motion',
   },
   {

@@ -30,6 +30,7 @@ export const RELEASES: Release[] = [
     title: 'Transmissão de tela mais leve',
     items: [
       { emoji: '🩺', title: 'Diagnóstico da live', text: 'Transmitindo, clique na qualidade da sua live e ligue Diagnóstico da transmissão: aparece em cima da imagem se a qualidade está caindo por causa do PC ou da internet, e quanto cada etapa demora.' },
+      { emoji: '🐛', title: 'Live de jogo estável', text: 'A transmissão de tela pesa menos no PC de quem transmite: com um jogo aberto, quem assiste não recebe mais a imagem caindo para 240p. A qualidade Equilibrado agora usa até 6 Mbps, deixando mais folga na internet.' },
     ],
   },
   {

@@ -825,9 +825,9 @@ function applyScreenEncoding() {
   }
 }
 
-/** Sob aperto: texto nítido segura a resolução; os outros seguram o FPS. */
+/** Sob aperto: texto nítido segura a resolução; os outros cedem um pouco de resolução e de FPS. */
 const screenDegradation = (p: StreamPreset): RTCDegradationPreference =>
-  p.hint === 'detail' ? 'maintain-resolution' : 'maintain-framerate';
+  p.hint === 'detail' ? 'maintain-resolution' : 'balanced';
 
 const screenConstraints = (p: StreamPreset): MediaTrackConstraints => ({
   width: { max: p.width },
