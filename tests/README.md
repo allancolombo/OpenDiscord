@@ -132,6 +132,45 @@ da aplicação e o limite de 10 por conta. Passa com o Lorito ligado (ele entra 
 criado e não atrapalha as contagens) e com `LORITO=off`. Não testa os comandos do Lorito: para
 eles, use os de `bots/lorito/README.md` num canal de um servidor de teste.
 
+O teste também cobre o bot em chamada de voz (B3). Com o LiveKit ligado no servidor (`LIVEKIT_URL`
+etc.), confere que o bot entra num canal de voz, recebe o token do LiveKit, aparece ensurdecido e
+que uma segunda conexão dele no mesmo servidor tira a primeira com aviso. Sem LiveKit, confere que a
+entrada é recusada.
+
+## B3 — Groove, o bot de música
+
+Partes que não precisam de rede (fila, links, Spotify, tempos, textos e a escolha do autoplay):
+
+```powershell
+node --test tests/groove.mjs
+```
+
+O teste importa o TypeScript do bot direto: rode `npm install` em `bots/groove` antes (o Groove tem
+as próprias dependências).
+
+Para ouvir de verdade, é preciso o Concord com o LiveKit ligado. No Windows dá para usar o
+`livekit-server.exe` do GitHub do LiveKit em modo de desenvolvimento:
+
+```powershell
+.\livekit-server.exe --dev --bind 127.0.0.1 --node-ip 127.0.0.1
+```
+
+(`--node-ip` evita que ele anuncie o IP de uma VPN.) Suba o Concord com
+`LIVEKIT_URL=ws://localhost:7880`, `LIVEKIT_API_KEY=devkey` e `LIVEKIT_API_SECRET=secret`, crie
+um bot em Meus bots com Ver canais, Enviar mensagens, Conectar e Falar e ligue o Groove como no
+`bots/groove/README.md`. Entre na chamada pelo navegador e confira, num canal de texto:
+
+1. `!play` com o nome de uma música: o bot entra, avisa `Tocando` e o som chega em poucos segundos.
+2. `!pause` deixa a chamada em silêncio; `!resume` continua do mesmo ponto (`!np` mostra o tempo).
+3. `!volume 25` abaixa bem; `!volume 100` volta.
+4. Um segundo `!play` entra na fila; `!skip` passa para ela.
+5. `!seek` para perto do fim da última música: quando acaba, o autoplay toca uma música parecida,
+   com 📻, e o `!queue` mostra a próxima dele.
+6. `!leave` tira o bot da chamada.
+
+Se o bot responder que o YouTube está pedindo login (bloqueio de robôs), veja **Quando o YouTube
+bloqueia** no README do bot.
+
 ## U8/U9 — insígnias e perfil personalizado
 
 Mesmo cuidado do B1: PostgreSQL isolado, banco terminado em `_test`. O servidor precisa subir com

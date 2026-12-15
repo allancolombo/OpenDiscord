@@ -1147,8 +1147,11 @@ function safe<A extends unknown[]>(fn: (...args: A) => Promise<void>) {
   };
 }
 
-/** B2: o que um bot pode mandar pelo socket. Voz, jogos e o resto exigem um app de verdade. */
-const BOT_SOCKET_EVENTS = new Set(['typing']);
+/**
+ * B2: o que um bot pode mandar pelo socket. B3: entrar e sair da voz (a mídia vai pelo LiveKit, com o
+ * token da resposta). Jogos, lives, rádio e o resto exigem um app de verdade.
+ */
+const BOT_SOCKET_EVENTS = new Set(['typing', 'voice:join', 'voice:leave']);
 
 const NUDGE_KINDS = new Set(['nudge', 'gordao', 'kiss', 'hearts', 'laugh']);
 const NUDGE_COOLDOWN_MS = 6000;
@@ -1361,6 +1364,14 @@ async function handleConnection(socket: Socket) {
         return;
       }
       const scope = isDm ? DM_VOICE : channel.server_id!;
+      // B3: bot só entra em canal de voz de servidor, e só pelo LiveKit (no P2P cada app teria de
+      // conectar direto com o bot, que não fala esse protocolo).
+      if (socket.data.isBot && (isDm || voiceMode() !== 'livekit')) {
+        reply({
+          error: isDm ? 'Bots não entram em chamadas privadas.' : 'Bots só entram na chamada com o servidor de voz (LiveKit) ligado.',
+        });
+        return;
+      }
       const access = await getChannelAccess(isDm ? null : scope, channel.id, userId);
       if (isDm && access) {
         const why = await canCallDm(channel.id, userId);
@@ -1392,10 +1403,14 @@ async function handleConnection(socket: Socket) {
       }
       if (!socket.connected) return;
 
-      // Uma chamada por usuário: derruba a sessão de outra aba/dispositivo.
+      // Uma chamada por usuário: derruba a sessão de outra aba/dispositivo. Bot: uma por servidor
+      // (como um bot de música, que toca em vários servidores ao mesmo tempo, uma conexão por chamada).
       for (const p of [...voice.values()]) {
-        if (p.userId === userId && p.socketId !== socket.id) {
-          leaveVoice(p.socketId, 'Você entrou em uma chamada em outra aba ou dispositivo.');
+        if (p.userId === userId && p.socketId !== socket.id && (!socket.data.isBot || p.serverId === scope)) {
+          leaveVoice(
+            p.socketId,
+            socket.data.isBot ? 'O bot entrou em outro canal de voz deste servidor.' : 'Você entrou em uma chamada em outra aba ou dispositivo.',
+          );
         }
       }
       leaveVoice(socket.id);
@@ -1479,8 +1494,10 @@ async function handleConnection(socket: Socket) {
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
       broadcastVoice(scope, channel.id);
-      // Canal de ausentes não conta como "entrou na call".
-      if (!isDm && !(afk && afk.afk_channel_id === channel.id)) for (const hook of voiceJoinHooks) hook(userId, scope, channel.id);
+      // Canal de ausentes não conta como "entrou na call"; bot também não (sem aviso de "entrou na call").
+      if (!isDm && !socket.data.isBot && !(afk && afk.afk_channel_id === channel.id)) {
+        for (const hook of voiceJoinHooks) hook(userId, scope, channel.id);
+      }
       if (isDm) {
         // Quem entrou para de tocar nos outros aparelhos dele; quem falta recebe o toque.
         emitToUser(userId, 'call:answered', { channelId: channel.id });

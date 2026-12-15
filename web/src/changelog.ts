@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-15-groove',
+    date: '2026-12-15',
+    title: 'Groove, o bot de música',
+    items: [
+      { emoji: '🎵', title: 'Música na chamada', text: 'O Groove é um bot que entra na sua chamada e toca música: !play com o nome ou o link (YouTube, SoundCloud ou música do Spotify), fila, votação para pular, repetir, volume e !ajuda com todos os comandos. Ele não vem em todo servidor: quem cuida do Concord liga o Groove e adiciona pelo link dele.' },
+      { emoji: '📻', title: 'Autoplay no mesmo estilo', text: 'Quando a fila acaba, o Groove continua com músicas parecidas com a última que tocou, sem repetir, e mostra no !fila qual vem depois. !autoplay desliga.' },
+      { emoji: '🤖', title: 'Bots na chamada', text: 'Bots agora podem entrar em canais de voz de servidor (com o servidor de voz ligado). Você ouve um bot como qualquer pessoa da chamada.' },
+    ],
+  },
+  {
     id: '2026-12-15-chamada-celular',
     date: '2026-12-15',
     title: 'Chamada no celular',

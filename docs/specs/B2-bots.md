@@ -72,13 +72,19 @@ Liberado: ler a própria conta e status; listar e ver os servidores onde está; 
 fixadas; enviar, responder, editar, apagar e apagar em lote mensagens; reações, anexos e fixar;
 criar convites, canais, cargos e webhooks; editar o servidor, os canais e os cargos; atribuir
 cargos, apelidos, castigo, expulsar, banir e desbanir; sair do servidor. O socket do bot recebe os
-mesmos eventos de um membro e só aceita o aviso de "digitando".
+mesmos eventos de um membro e só aceita o aviso de "digitando" e entrar e sair de chamada.
+
+**Chamada de voz (B3):** com o servidor de voz (LiveKit) ligado, o bot entra em canal de voz de
+servidor (`voice:join`, `voice:leave`) com as mesmas permissões de quem entra, e publica o som pelo
+LiveKit. Fica em uma chamada por servidor: outra conexão dele no mesmo servidor tira a anterior. Sem
+LiveKit, e em chamadas privadas, a entrada é recusada. O bot de música `bots/groove` usa isso
+(`docs/specs/B3-groove.md`).
 
 **Armazenamento do bot:** cada bot guarda no servidor um JSON de até 5 MB e lê de volta ao ligar,
 sem precisar de disco próprio. Só o próprio bot acessa; pessoas recebem 403.
 
 Bloqueado (403): criar ou entrar em servidores por convite, amizades, mensagens diretas e grupos,
-chamadas de voz, configurações da conta e a própria tela de aplicações. Ninguém manda pedido de
+chamadas privadas, configurações da conta e a própria tela de aplicações. Ninguém manda pedido de
 amizade (400) ou abre conversa direta (403) com um bot. Bots não entram com senha e não ganham
 insígnias.
 
@@ -139,7 +145,8 @@ de ninguém e que ninguém edita, renova ou apaga.
 Implementado na migração 53. `tests/api-b2.mjs` valida 100 respostas e garantias de contrato: hash do
 token, aplicação privada, quem pode adicionar e o que pode conceder, evento `member:join`, cargo do
 bot, auditoria, rotas bloqueadas, DMs e amizades recusadas, mensagens pelo socket e pela API,
-renovação derrubando a conexão, saída do servidor apagando o cargo, exclusão e o limite de 10.
+renovação derrubando a conexão, saída do servidor apagando o cargo, exclusão e o limite de 10, e
+(B3) o bot entrando em chamada de servidor, ou a recusa sem LiveKit.
 O teste exige um banco cujo nome termine em `_test`. As telas Meus bots e Adicionar bot e a etiqueta
 BOT também foram verificadas no navegador, com o bot de exemplo `bots/lorito` respondendo no canal.
 
