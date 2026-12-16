@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-16-avisos-de-som',
+    date: '2026-12-16',
+    title: 'Avisos de som de volta',
+    items: [
+      { emoji: '🐛', title: 'Sons de aviso', text: 'Os sons de mensagem nova, de microfone, de transmissão e da cutucada voltaram a tocar. A opção "Áudios padrão do Concord", em Configurações > Sons, agora liga e desliga só os efeitos padrão do painel de sons.' },
+    ],
+  },
+  {
     id: '2026-12-16-deadlock',
     date: '2026-12-16',
     title: 'Placar do Deadlock',

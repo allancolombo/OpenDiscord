@@ -1,11 +1,13 @@
 /**
- * Sons do app. Os avisos e áudios que vêm no app ficam desligados por padrão, menos os de entrar e
- * sair da chamada (e a entrada Turbo). Os sons personalizados dos usuários continuam disponíveis. Quando habilitados, os avisos usam
- * public/sounds ao entrar e sair, e Web Audio nos demais eventos, cada um com um
+ * Sons do app. Entrar e sair da chamada (você ou outra pessoa) tocam os áudios de public/sounds;
+ * os demais são sintetizados na hora com Web Audio, cada um com um
  * timbre próprio e curto: mutar, ensurdecer, transmissão e mensagem. Quem tem Turbo entra na
  * chamada com o espirro do turbo (public/sounds/turbo.mp3) ou com o som próprio dele, no lugar do
  * som de entrada, para a sala toda, 60% mais baixo que os outros sons. Quem não quer ouvir desliga
- * "Entrada Turbo" em Configurações > Sons. Entrar e sair tocam mesmo com os áudios padrão desligados.
+ * "Entrada Turbo" em Configurações > Sons e ouve o som de entrada normal.
+ *
+ * A chave "Áudios padrão do Concord" (defaultSounds) vale só para os efeitos padrão do painel de
+ * sons (voice/soundboard.ts); os avisos daqui seguem só o liga/desliga geral e as categorias.
  */
 import { create } from 'zustand';
 import { readLocal, writeLocal } from './util';
@@ -58,6 +60,7 @@ export const SOUND_CATEGORIES: { id: SoundCategory; label: string; detail: strin
 
 export interface SoundSettings {
   enabled: boolean;
+  /** Efeitos padrão do painel de sons (só o painel; os avisos do app não dependem disto) */
   defaultSounds: boolean;
   /** 0 a 1 */
   volume: number;
@@ -87,13 +90,6 @@ function load(): SoundSettings {
 }
 
 export const useSounds = create<SoundSettings>(() => load());
-
-/**
- * Entrar e sair da chamada (você ou outra pessoa) e a entrada Turbo padrão tocam mesmo com os
- * áudios padrão desligados: sem eles ninguém percebe quem chegou. Os demais avisos seguem a chave.
- */
-const ENTRY_EXIT = new Set<SoundId>(['join', 'leave', 'peerJoin', 'peerLeave']);
-const builtinAllowed = (id: SoundId) => ENTRY_EXIT.has(id) || useSounds.getState().defaultSounds;
 
 export function updateSoundSettings(patch: Partial<SoundSettings>) {
   useSounds.setState(patch);
@@ -234,7 +230,6 @@ export function preloadSounds() {
 
 function playSample(ac: AudioContext, id: SoundId, url: string, volume: number, custom = false) {
   void sample(ac, url).then((buffer) => {
-    if (!custom && !builtinAllowed(id)) return;
     if (!buffer) { if (!custom) playSynth(ac, id, volume); return; }
     const src = ac.createBufferSource();
     const gain = ac.createGain();
@@ -280,7 +275,6 @@ export function playSound(id: SoundId, opts: { force?: boolean } = {}) {
   const armed = id === 'join' || id === 'peerJoin' ? takeTurboJoin(id) : null;
   const turbo = settings.turboJoin ? armed : null;
   if (!opts.force && (!settings.enabled || !settings.categories[CATEGORY_OF[id]])) return;
-  if (!turbo?.custom && !builtinAllowed(id)) return;
   const ac = audio();
   if (!ac || settings.volume <= 0) return;
   if (turbo) return playSample(ac, id, turbo.url, settings.volume * TURBO_VOLUME, turbo.custom);

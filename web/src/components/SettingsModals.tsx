@@ -568,7 +568,7 @@ function SoundSettings() {
       <div className={cls('sound-settings', !sounds.enabled && 'disabled')}>
         <label className="switch-row">
           <input type="checkbox" checked={sounds.defaultSounds} disabled={!sounds.enabled} onChange={e => updateSoundSettings({ defaultSounds: e.target.checked })} />
-          <span><strong>Áudios padrão do Concord</strong><small>Desligado por padrão: silencia os avisos e áudios que vêm no app e oculta os efeitos padrão do painel. Os sons de entrar e sair da chamada tocam sempre (desligue em Entradas e saídas). Os sons personalizados enviados pelos usuários continuam disponíveis.</small></span>
+          <span><strong>Áudios padrão do Concord</strong><small>Desligado por padrão: oculta e silencia os efeitos padrão do painel de sons. Os sons personalizados enviados pelos usuários continuam disponíveis, e os avisos do app (mensagem, entrar e sair da chamada) seguem as opções abaixo.</small></span>
         </label>
         <label className="volume-row">
           <span>Volume</span>
@@ -603,7 +603,7 @@ function SoundSettings() {
               className="icon-btn xs"
               title="Ouvir"
               aria-label={`Ouvir o som de ${c.label}`}
-              disabled={!sounds.enabled || (!sounds.defaultSounds && c.id !== 'calls')}
+              disabled={!sounds.enabled}
               onClick={() => playSound(c.sample, { force: true })}
             >
               <Play size={14} />

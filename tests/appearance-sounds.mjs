@@ -13,15 +13,16 @@ async function harness(saved = {}, fetchImpl) {
   const root = { dataset, style: { setProperty: (k, v) => styles.set(k, v), removeProperty: k => styles.delete(k) },
     toggleAttribute: (k, v) => attrs.set(k, v), hasAttribute: k => attrs.get(k) === true };
   const calls = { fetches: [], samples: 0, synths: 0, sends: [] };
-  const node = () => ({ connect() { return this; }, disconnect() {}, gain: { value: 0 } });
-  const context = createContext({ document: { documentElement: root }, window: { matchMedia: () => media }, performance: { now: () => 100 }, console,
+  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const node = () => ({ connect() { return this; }, disconnect() {}, gain: param() });
+  const context = createContext({ document: { documentElement: root }, window: { matchMedia: () => media, setTimeout() {} }, performance: { now: () => 100 }, console,
     fetch: async url => { calls.fetches.push(url); return fetchImpl ? fetchImpl(url) : { ok: true, arrayBuffer: async () => new ArrayBuffer(1) }; },
     AudioContext: class {
       state = 'running'; currentTime = 0; destination = {};
       async decodeAudioData() { return {}; }
       createGain() { return node(); }
       createBufferSource() { return { ...node(), start() { calls.samples++; } }; }
-      createOscillator() { calls.synths++; throw new Error('Unexpected default synthesis'); }
+      createOscillator() { calls.synths++; return { ...node(), frequency: param(), start() {}, stop() {} }; }
     },
   });
   const mocks = {
@@ -82,7 +83,7 @@ test('appearance persists, follows system, clears custom tokens on reset and let
   assert.equal(h.dataset.theme, 'dark');
 });
 
-test('invalid saved colors fall back safely and legacy sound preferences keep only entry/exit built-in audio', async () => {
+test('invalid saved colors fall back safely and legacy sound preferences keep the app notifications', async () => {
   const h = await harness({ 'opendiscord.appearance': JSON.stringify({ palette: 'custom', background: 'url(evil)', accent: '#bad' }),
     'opendiscord.sounds': JSON.stringify({ enabled: true, volume: 0.37, turboJoin: false, categories: { messages: false } }) });
   const a = await h.module('appearance');
@@ -94,15 +95,17 @@ test('invalid saved colors fall back safely and legacy sound preferences keep on
   assert.equal(s.useSounds.getState().categories.messages, false);
   s.preloadSounds(); s.playSound('message', { force: true }); await flush();
   assert.deepEqual([...new Set(h.calls.fetches)].sort(), ['/sounds/entrada.mp3', '/sounds/saida.mp3'], 'only entry/exit are preloaded');
-  assert.equal(h.calls.synths, 0);
+  assert.ok(h.calls.synths > 0, 'forced preview plays the message notification');
 });
 
-test('entry/exit and Turbo entry play by default; other built-in notifications remain silent', async () => {
+test('app notifications, entry/exit and Turbo entry play with default panel sounds off', async () => {
   const h = await harness(); const s = await h.module('sounds');
+  assert.equal(s.useSounds.getState().defaultSounds, false);
   for (const id of ['mute', 'message', 'disconnect', 'ring']) s.playSound(id);
   await flush();
   assert.equal(h.calls.samples, 0);
-  assert.equal(h.calls.synths, 0);
+  const synths = h.calls.synths;
+  assert.ok(synths > 0, 'message, mute and other notifications still play');
   for (const id of ['join', 'leave', 'peerJoin', 'peerLeave']) s.playSound(id);
   await flush();
   assert.equal(h.calls.samples, 4);
@@ -114,7 +117,7 @@ test('entry/exit and Turbo entry play by default; other built-in notifications r
   await flush();
   assert.ok(h.calls.fetches.includes('/uploads/my-entry.mp3'));
   assert.equal(h.calls.samples, 7);
-  assert.equal(h.calls.synths, 0);
+  assert.equal(h.calls.synths, synths);
 });
 
 test('failed uploaded audio stays silent instead of falling back to default sounds', async () => {
@@ -123,7 +126,7 @@ test('failed uploaded audio stays silent instead of falling back to default soun
   assert.equal(h.calls.samples, 0); assert.equal(h.calls.synths, 0);
 });
 
-test('turning default sounds off while loading does not cut the entry sound', async () => {
+test('the default panel sounds switch does not cut the entry sound while loading', async () => {
   let resolveFetch;
   const h = await harness({}, () => new Promise(resolve => { resolveFetch = resolve; })); const s = await h.module('sounds');
   s.updateSoundSettings({ defaultSounds: true }); s.playSound('peerJoin');
