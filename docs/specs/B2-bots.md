@@ -135,10 +135,14 @@ edita, renova ou apaga. A parte comum aos dois fica em `server/src/builtinBots.t
   Quando o servidor para, ou cai, o Lorito grava os dados e sai.
 - **Dados:** sementes, níveis e configurações ficam no armazenamento do bot (banco), então nada
   se perde a cada deploy.
-- **Foto:** um papagaio desenhado em SVG (`server/src/loritoAvatar.ts`). Ao subir, o servidor
-  transforma em PNG (sharp) e coloca como foto do bot, uma vez por versão do desenho
-  (`app_settings.lorito_avatar`). Para trocar, mude o SVG e aumente a `version` da foto em
-  `server/src/lorito.ts`.
+- **Perfil:** desenhado em SVG (`server/src/botArt/loritoArt.ts`): a foto é um periquito animado
+  (GIF: fala, pisca e muda de rosa para azul), o banner é um pôr do sol retrô com o Lorito de óculos
+  escuros e o fundo do cartão é um padrão de papagaios. Ao subir, o servidor transforma em imagem
+  (sharp) e grava no perfil do bot a foto, o banner, a foto do tema, as cores, a moldura, o efeito,
+  o nome estilizado e o "sobre mim", uma vez por versão (`app_settings.lorito_profile`; mecanismo
+  em `server/src/botProfile.ts`). Para trocar, mude o desenho ou o estilo e aumente a `version` do
+  `profile` em `server/src/lorito.ts`. Os bots que vêm com o Concord usam os itens do Turbo no perfil
+  (foto do tema, efeitos), sem o selo nem a borda.
 - **Comandos de moderação e configuração:** só o dono do servidor e quem tem a permissão de cada
   comando; os outros recebem 🚫 e o `l!ajuda` marca esses comandos com 🔒.
 - `LORITO=off` desliga tudo isso, por exemplo numa segunda cópia do servidor no mesmo banco (duas

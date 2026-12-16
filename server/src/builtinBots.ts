@@ -11,12 +11,13 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { NO_PASSWORD } from './auth.js';
-import { ensureBotAvatar } from './loritoAvatar.js';
+import { ensureBotProfile, type BotProfileSpec } from './botProfile.js';
 import { forgetBotTokens, hashToken, makeBotToken, rememberBot } from './bots.js';
 import { SERVER_ROOT } from './config.js';
 import { newId, q, tx, type Queries } from './db.js';
 import * as rt from './realtime.js';
 import { isReservedUsername } from './superadmin.js';
+import { allowBuiltinBot } from './turbo.js';
 
 export interface BuiltinBotSpec {
   /** `builtin_key` no banco e o nome da pasta em bots/ */
@@ -29,8 +30,8 @@ export interface BuiltinBotSpec {
   /** o cargo do bot em cada servidor */
   permissions: number;
   enabled: boolean;
-  /** foto desenhada em SVG; aumente a versão para trocar */
-  avatar: { version: string; svg: string };
+  /** foto, banner, fundo e estilo do perfil, desenhados em botArt/; aumente a versão para trocar */
+  profile: BotProfileSpec;
   /** variáveis do programa, além das do servidor que não são segredo */
   env(token: string): Record<string, string>;
   /** variáveis do servidor que o programa não deve herdar (além dos segredos) */
@@ -127,10 +128,11 @@ export class BuiltinBot {
     const id = row?.id ?? (await this.create());
     this.id = id;
     rememberBot(id);
-    // Sem a foto o bot funciona igual: um erro aqui não impede o servidor de subir.
-    await ensureBotAvatar(id, `${this.spec.key}_avatar`, this.spec.avatar.version, this.spec.avatar.svg)
-      .then((changed) => changed && console.log(`${this.tag} foto do ${this.spec.name} atualizada`))
-      .catch((err: Error) => console.error(`${this.tag} não consegui colocar a foto: ${err.message}`));
+    allowBuiltinBot(id);
+    // Sem o perfil o bot funciona igual: um erro aqui não impede o servidor de subir.
+    await ensureBotProfile(id, this.spec.key, this.spec.profile, this.spec.color)
+      .then((changed) => changed && console.log(`${this.tag} perfil do ${this.spec.name} atualizado (foto, banner e fundo)`))
+      .catch((err: Error) => console.error(`${this.tag} não consegui colocar o perfil: ${err.message}`));
 
     const backfillKey = `${this.spec.key}_backfill`;
     if (await q.one('SELECT 1 FROM app_settings WHERE key = $1', backfillKey)) return;
