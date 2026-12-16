@@ -1,9 +1,9 @@
 {
-  "version": "0.1.253",
-  "versionCode": 1253,
-  "file": "Concord_0.1.253.apk",
-  "sha256": "5c5fcbab3f48b2c05232948e03ddb3e50cfe4f2cd96f7af155e5b44e567bd9ab",
+  "version": "0.1.262",
+  "versionCode": 1262,
+  "file": "Concord_0.1.262.apk",
+  "sha256": "94cb467dce07a0256f802968c7ea021b540f0885474067aeef5996121eb06c31",
   "size": 17332895,
-  "notes": "Commit 5da5001",
-  "pubDate": "2026-12-15T23:10:38.279Z"
+  "notes": "Commit d426e13",
+  "pubDate": "2026-12-16T13:38:01.904Z"
 }
