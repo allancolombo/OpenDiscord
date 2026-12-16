@@ -18,6 +18,13 @@ export function streamViewers(participants: VoiceParticipant[], streamerSocketId
   return participants.filter((p) => p.socketId !== streamerSocketId && p.watching?.includes(streamerSocketId));
 }
 
+/** De quem esta pessoa está assistindo a live agora (só quem ainda está ao vivo na mesma chamada). */
+export function watchedStreamers(participants: VoiceParticipant[], viewer: VoiceParticipant): VoiceParticipant[] {
+  const ids = viewer.watching ?? [];
+  if (!ids.length) return [];
+  return participants.filter((p) => p.screen && p.socketId !== viewer.socketId && ids.includes(p.socketId));
+}
+
 export function StreamViewers({
   streamer,
   participants,

@@ -8681,6 +8681,9 @@ img.emoji-footer-big.custom {
 .channel-timer + .channel-count { margin-left: 6px; }
 .voice-user-time { margin-left: auto; font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-3); }
 .voice-user-time + .voice-user-icons { margin-left: 6px; }
+/* Olhinho ao lado do nick de quem está assistindo uma live: o nome encolhe só o necessário e o olho fica colado nele. */
+.voice-user-name:has(+ .voice-user-eye) { flex: 0 1 auto; }
+.voice-user-eye { flex: none; display: inline-flex; margin-left: -4px; margin-right: auto; color: var(--live); }
 
 /* Jogando: avatar cortado na diagonal, degradê e cartão do jogo */
 .game-hover { display: flex; align-items: center; gap: inherit; min-width: 0; flex: 1; }
