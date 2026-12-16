@@ -15592,3 +15592,215 @@ div.office-editor-note {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Deadlock com cara de punk (DeadlockPunk.tsx): recortes colados, fita, carimbo e tinta.
+   Papel cor de osso, tinta preta, vermelho-sangue e o ciano das almas. */
+.dhud, .game-card.dl {
+  --dl-ink: #0f0d0c;
+  --dl-bone: #ede3c9;
+  --dl-blood: #d8241c;
+  --dl-soul: #5ff0cf;
+  --dl-hot: #ff4b3e;
+}
+@keyframes dl-blink { to { visibility: hidden; } }
+
+/* Letras de bilhete de resgate: cada uma recortada de um lugar. */
+.dl-ransom { display: inline-flex; align-items: center; gap: 1px; line-height: 1; text-transform: uppercase; }
+.dl-ransom > span { display: inline-block; padding: 2px 3px 1px; font-size: 17px; box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6); }
+.dl-ransom > .dl-gap { width: 5px; padding: 0; background: none; box-shadow: none; }
+.dl-ransom > span:nth-child(6n + 1) { background: var(--dl-bone); color: var(--dl-ink); font-family: Georgia, 'Times New Roman', serif; font-weight: 900; transform: rotate(-7deg); }
+.dl-ransom > span:nth-child(6n + 2) { background: var(--dl-blood); color: #fff; font-family: Impact, Haettenschweiler, sans-serif; transform: rotate(5deg) translateY(1px); }
+.dl-ransom > span:nth-child(6n + 3) { background: var(--dl-ink); color: var(--dl-bone); outline: 1.5px solid var(--dl-bone); outline-offset: -1.5px; font-family: 'Courier New', monospace; font-weight: 700; transform: rotate(-3deg); }
+.dl-ransom > span:nth-child(6n + 4) { background: #fff; color: var(--dl-blood); font-family: 'Times New Roman', serif; font-style: italic; font-weight: 700; transform: rotate(8deg) translateY(-1px); }
+.dl-ransom > span:nth-child(6n + 5) { background: var(--dl-soul); color: var(--dl-ink); font-family: 'Arial Black', 'Segoe UI Black', sans-serif; transform: rotate(-5deg) scale(0.92); }
+.dl-ransom > span:nth-child(6n) { background: var(--dl-bone); color: var(--dl-ink); font-family: Impact, Haettenschweiler, sans-serif; transform: rotate(3deg) scale(1.12); }
+.dl-ransom.small > span { padding: 1px 2px; font-size: 11px; }
+
+/* Placar no topo do quadro da chamada. */
+.dhud {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  /* Sem isto a largura para na metade do quadro (left: 50%) e as peças se espremem. */
+  width: max-content;
+  max-width: calc(100% - 20px);
+  white-space: nowrap;
+  pointer-events: none;
+  color: var(--dl-bone);
+  font-family: Impact, Haettenschweiler, 'Arial Narrow Bold', 'Oswald', sans-serif;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+}
+.dhud-row { display: flex; align-items: stretch; gap: 6px; height: 30px; }
+.dhud-rank { display: flex; align-items: center; gap: 5px; padding: 0 10px 0 4px; background: var(--dl-ink); border: 2px solid var(--dl-bone); box-shadow: 3px 3px 0 var(--dl-blood); transform: rotate(-2deg); }
+.dhud-rank img { width: 22px; height: 22px; object-fit: contain; }
+.dhud-rank b { font-size: 14px; font-weight: 400; color: color-mix(in srgb, var(--rank, #7c7c7c) 45%, var(--dl-bone)); white-space: nowrap; }
+.dhud-today { display: flex; align-items: center; gap: 5px; padding: 0 10px; background: var(--dl-bone); color: var(--dl-ink); clip-path: polygon(0 6%, 100% 0, 97% 100%, 3% 94%); transform: rotate(1.5deg); }
+.dhud-today small { font-family: 'Courier New', monospace; font-size: 10px; font-weight: 700; }
+.dhud-today b { font-size: 15px; font-weight: 400; }
+.dhud-today .win { color: #0b7a5b; }
+.dhud-today .loss { color: var(--dl-blood); }
+.dhud-sub { max-width: 100%; padding: 1px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--dl-bone); color: var(--dl-ink); font-family: 'Courier New', monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; transform: rotate(-1deg); }
+.dhud-last.win b { color: #0b7a5b; }
+.dhud-last.loss b { color: var(--dl-blood); }
+.dhud-souls { display: flex; align-items: center; gap: 5px; padding: 0 10px; }
+.dhud-souls b { font-size: 18px; font-weight: 400; line-height: 1; }
+.dhud-souls small { font-family: 'Courier New', monospace; font-size: 9px; font-weight: 700; }
+.dhud-souls.ally { padding-left: 14px; background: var(--dl-soul); color: var(--dl-ink); clip-path: polygon(0 0, 100% 0, 100% 100%, 9px 100%); }
+.dhud-souls.enemy { padding-right: 14px; background: var(--dl-blood); color: #fff; clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
+.dhud-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 10px; background: var(--dl-ink); border-top: 2px solid var(--dl-bone); border-bottom: 2px solid var(--dl-bone); line-height: 1; }
+.dhud-live { display: inline-flex; align-items: center; gap: 4px; font-size: 8px; color: var(--dl-hot); letter-spacing: 0.1em; }
+.dhud-live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: dl-blink 1.2s steps(2, start) infinite; }
+.dhud-clock { margin-top: 2px; font-size: 13px; }
+.dhud-heroes { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-width: 200px; }
+.dhud-heroes-side { display: flex; flex-wrap: wrap; gap: 2px; }
+.dhud-hero { display: grid; place-items: center; width: 18px; height: 18px; overflow: hidden; background: var(--dl-ink); border-bottom: 2px solid var(--dl-soul); }
+.dhud-heroes-side.enemy .dhud-hero { border-bottom-color: var(--dl-blood); }
+.dhud-hero img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(0.3) contrast(1.15); }
+.dhud-hero b { font-size: 8px; font-weight: 400; }
+.dhud-hero.me { outline: 2px solid var(--dl-bone); outline-offset: -1px; }
+@media (max-width: 720px) {
+  .dhud { top: 6px; }
+  .dhud-row { height: 22px; }
+  .dhud-rank img { width: 17px; height: 17px; }
+  .dhud-rank b, .dhud-today b { font-size: 12px; }
+  .dhud-souls small, .dhud-sub, .dhud-heroes { display: none; }
+  .dhud-souls b { font-size: 14px; }
+}
+@container (max-width: 380px) {
+  .dhud-rank b, .dhud-today b { font-size: 12px; }
+  .dhud-souls small, .dhud-sub, .dhud-heroes { display: none; }
+}
+
+/* Cartão do jogo (ao passar o mouse): tela de status colada com fita. */
+.game-card.dl {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  padding: 12px 14px;
+  background: var(--dl-ink);
+  color: var(--dl-bone);
+  border: 2px solid var(--dl-bone);
+  border-radius: 0;
+  box-shadow: 7px 7px 0 var(--dl-blood), 0 14px 32px rgba(0, 0, 0, 0.6);
+  font-family: Impact, Haettenschweiler, 'Arial Narrow Bold', 'Oswald', sans-serif;
+  letter-spacing: 0.02em;
+}
+.game-card.dl.with-players { width: 440px; }
+.dl-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(circle, rgba(15, 13, 12, 0.55) 1.1px, transparent 1.6px) 0 0 / 6px 6px,
+    linear-gradient(112deg, transparent 0 47%, var(--dl-blood) 47% 75%, transparent 75%),
+    linear-gradient(112deg, transparent 0 44%, var(--dl-bone) 44% 45.2%, transparent 45.2%),
+    var(--dl-ink);
+}
+.dl-bg-word {
+  position: absolute;
+  top: 34px;
+  right: -14px;
+  font-size: 96px;
+  line-height: 0.82;
+  white-space: nowrap;
+  text-transform: uppercase;
+  color: transparent;
+  -webkit-text-stroke: 2px rgba(237, 227, 201, 0.14);
+  transform: rotate(-7deg);
+}
+.dl-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dl-clock { padding: 1px 6px; background: var(--dl-bone); color: var(--dl-ink); font-family: 'Courier New', monospace; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; transform: rotate(2deg); }
+.dl-clock.paused { opacity: 0.8; }
+.dl-clock small { margin-left: 5px; font-size: 10px; color: var(--dl-blood); text-transform: uppercase; }
+.dl-main { display: flex; align-items: flex-start; gap: 16px; }
+.dl-portrait { position: relative; flex: none; width: 96px; height: 128px; margin: 6px 0 0 2px; padding: 4px 4px 12px; background: var(--dl-bone); box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.75); transform: rotate(-4deg); }
+.dl-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; filter: grayscale(1) contrast(1.4) brightness(1.08); }
+/* Vermelho por cima do retrato em preto e branco: duas cores, como serigrafia. */
+.dl-portrait::before { content: ''; position: absolute; inset: 4px 4px 12px; background: var(--dl-blood); mix-blend-mode: multiply; pointer-events: none; }
+/* Fita adesiva. */
+.dl-portrait::after { content: ''; position: absolute; top: -8px; left: 50%; width: 46px; height: 15px; background: rgba(237, 227, 201, 0.8); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); transform: translateX(-50%) rotate(7deg); }
+.dl-portrait-empty { display: grid; place-items: center; width: 100%; height: 100%; background: var(--dl-ink); color: var(--dl-bone); font-size: 40px; }
+.dl-info { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding-top: 4px; }
+.dl-name { max-width: 100%; padding: 2px 14px 1px 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--dl-bone); color: var(--dl-ink); font-size: 24px; line-height: 1.05; text-transform: uppercase; clip-path: polygon(0 10%, 100% 0, 96% 100%, 2% 90%); transform: rotate(-2deg) skewX(-10deg); }
+.dl-rank { display: inline-flex; align-items: center; gap: 7px; }
+/* Estrela de gibi atrás do brasão, na cor do elo. */
+.dl-rank-badge { flex: none; display: grid; place-items: center; width: 42px; height: 42px; background: var(--rank, #7c7c7c); clip-path: polygon(50% 0, 61% 18%, 82% 10%, 80% 32%, 100% 40%, 85% 56%, 96% 76%, 74% 78%, 68% 100%, 50% 86%, 32% 100%, 26% 78%, 4% 76%, 15% 56%, 0 40%, 20% 32%, 18% 10%, 39% 18%); }
+.dl-rank-badge img { width: 28px; height: 28px; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6)); }
+.dl-rank b { font-size: 17px; font-weight: 400; text-transform: uppercase; text-shadow: 2px 2px 0 var(--dl-ink); }
+.dl-rank.none b { font-size: 14px; color: color-mix(in srgb, var(--dl-bone) 70%, transparent); }
+.dl-stamp { display: inline-block; margin: 2px 0 0 6px; padding: 1px 9px 0; border: 3px double currentColor; font-family: 'Courier New', monospace; font-size: 17px; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; background: rgba(15, 13, 12, 0.55); transform: rotate(-9deg); }
+.dl-stamp.win { color: var(--dl-soul); }
+.dl-stamp.loss { color: var(--dl-hot); }
+.dl-stamp.draw { color: var(--dl-bone); }
+.dl-livetag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; background: var(--dl-ink); border: 1.5px solid var(--dl-hot); color: var(--dl-hot); font-family: 'Courier New', monospace; font-size: 11px; font-weight: 700; text-transform: uppercase; font-variant-numeric: tabular-nums; transform: rotate(-2deg); }
+.dl-livetag i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: dl-blink 1.2s steps(2, start) infinite; }
+.dl-lastline { align-self: flex-start; max-width: 100%; padding: 1px 7px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--dl-bone); color: var(--dl-ink); font-family: 'Courier New', monospace; font-size: 11px; font-weight: 700; text-transform: uppercase; transform: rotate(-1deg); }
+.dl-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dl-stats { display: grid; grid-template-columns: auto auto; align-items: baseline; column-gap: 8px; row-gap: 1px; padding: 6px 14px 6px 12px; background: var(--dl-ink); border: 2px solid var(--dl-bone); box-shadow: 4px 4px 0 var(--dl-blood); transform: rotate(-2deg); }
+.dl-stats i { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; font-size: 12px; font-style: normal; font-weight: 700; text-align: right; }
+.dl-stats i::after { content: ' •'; opacity: 0.7; }
+.dl-stats b { font-family: 'Times New Roman', Georgia, serif; font-size: 17px; font-style: italic; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+.dl-souls { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; padding-right: 4px; }
+.dl-souls b {
+  font-family: 'Bodoni MT', Didot, 'Times New Roman', serif;
+  font-size: 40px;
+  font-weight: 900;
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  color: var(--dl-soul);
+  -webkit-text-stroke: 1px var(--dl-ink);
+  text-shadow: 3px 3px 0 var(--dl-ink);
+  font-variant-numeric: lining-nums tabular-nums;
+  transform: skewX(-8deg) scaleY(1.18);
+  transform-origin: right bottom;
+}
+.dl-duel { display: flex; align-items: stretch; justify-content: center; transform: rotate(-1.5deg); }
+.dl-duel-side { display: flex; align-items: center; gap: 6px; padding: 3px 16px; }
+.dl-duel-side b { font-family: 'Times New Roman', Georgia, serif; font-size: 27px; font-weight: 900; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
+.dl-duel-side small { font-family: 'Courier New', monospace; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.dl-duel-side.ally { background: var(--dl-soul); color: var(--dl-ink); clip-path: polygon(0 0, 100% 0, 92% 100%, 0 100%); }
+.dl-duel-side.enemy { background: var(--dl-blood); color: #fff; clip-path: polygon(8% 0, 100% 0, 100% 100%, 0 100%); }
+.dl-vs { z-index: 1; align-self: center; margin: 0 -6px; padding: 2px 5px; background: var(--dl-bone); color: var(--dl-ink); font-size: 14px; text-transform: uppercase; transform: rotate(-8deg); }
+.dl-foot-row { display: flex; align-items: center; gap: 14px; }
+/* "Hoje" numa explosão de gibi. */
+.dl-burst { display: grid; place-content: center; justify-items: center; width: 86px; height: 58px; background: var(--dl-bone); color: var(--dl-ink); line-height: 1; text-align: center; text-transform: uppercase; clip-path: polygon(50% 0, 60% 16%, 80% 4%, 78% 26%, 100% 26%, 88% 46%, 100% 64%, 78% 70%, 82% 94%, 62% 82%, 50% 100%, 38% 82%, 18% 94%, 22% 70%, 0 64%, 12% 46%, 0 26%, 22% 26%, 20% 4%, 40% 16%); transform: rotate(-6deg); }
+.dl-burst small { font-family: 'Courier New', monospace; font-size: 9px; font-weight: 700; }
+.dl-burst b { font-size: 15px; font-weight: 400; white-space: nowrap; }
+.dl-delta { padding: 1px 6px; background: var(--dl-ink); border: 1.5px dashed currentColor; font-family: 'Courier New', monospace; font-size: 12px; font-weight: 700; transform: rotate(2deg); }
+.dl-delta.up { color: var(--dl-soul); }
+.dl-delta.down { color: var(--dl-hot); }
+.dl-players { display: flex; gap: 10px; padding-top: 7px; border-top: 2px dashed color-mix(in srgb, var(--dl-bone) 45%, transparent); }
+.dl-col { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dl-col-title { align-self: flex-start; padding: 0 6px; background: var(--dl-soul); color: var(--dl-ink); font-size: 12px; text-transform: uppercase; transform: rotate(-2deg); }
+.dl-col.enemy .dl-col-title { background: var(--dl-blood); color: #fff; }
+.dl-player { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 4px; background: rgba(15, 13, 12, 0.75); border-left: 3px solid var(--dl-soul); }
+.dl-col.enemy .dl-player { border-left-color: var(--dl-blood); }
+.dl-player.me { background: color-mix(in srgb, var(--dl-bone) 22%, rgba(15, 13, 12, 0.85)); }
+.dl-player img, .dl-player-noimg { flex: none; width: 22px; height: 22px; object-fit: cover; background: #222; }
+.dl-player-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.1; }
+.dl-player-text b { font-size: 12px; font-weight: 400; text-transform: uppercase; }
+.dl-player-text small { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; font-size: 10px; opacity: 0.8; }
+.dl-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; font-size: 11.5px; color: color-mix(in srgb, var(--dl-bone) 80%, transparent); }
+.dl-foot > span { padding: 1px 6px; background: var(--dl-ink); }
+.dl-foot b { color: var(--dl-bone); }
+.dl-ranking.top1 b { color: #f5c542; }
+.dl-ranking.top2 b { color: #c9d1d9; }
+.dl-ranking.top3 b { color: #d08a4f; }

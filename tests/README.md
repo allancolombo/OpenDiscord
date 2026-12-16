@@ -1,5 +1,15 @@
 # Testes
 
+## Placar do Deadlock
+
+```powershell
+node --import tsx --test tests/deadlock.mjs
+```
+
+Sem rede: monta o placar com respostas de exemplo da API da comunidade (deadlock-api.com): vitórias e
+derrotas do dia, última partida, partida ao vivo com os dois times, elo e modos. Também confere a
+limpeza no servidor: imagens só do deadlock-api.com, textos e números limitados e no máximo 12 jogadores.
+
 ## Promoções de jogos
 
 O cofre tem testes adicionais: `node --import tsx --test tests/secret-crypto.mjs` e,
