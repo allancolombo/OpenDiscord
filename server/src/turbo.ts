@@ -43,11 +43,18 @@ export async function loadTurbo() {
 /** Endereço do som de entrada próprio da pessoa (null: toca o espirro padrão do app). */
 export const turboSound = (userId: string) => mediaUrl(sounds.get(userId) ?? null);
 
+/**
+ * Bots que vêm com o Concord (Lorito, Groove): o perfil deles usa os itens do Turbo (foto do tema,
+ * efeitos), sem ganhar o selo nem a borda. Marcados ao subir (builtinBots.ts).
+ */
+const builtinBots = new Set<string>();
+export const allowBuiltinBot = (userId: string) => void builtinBots.add(userId);
+
 /** A pessoa pode usar um item deste nível? */
 export function canUseTier(tier: Tier, userId: string): boolean {
   if (tier === 'normal') return true;
   if (isSuperadmin(userId)) return true;
-  return tier === 'turbo' && hasTurbo(userId);
+  return tier === 'turbo' && (hasTurbo(userId) || builtinBots.has(userId));
 }
 
 export interface TurboStatus {

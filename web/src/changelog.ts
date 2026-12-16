@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-16-perfil-dos-bots',
+    date: '2026-12-16',
+    title: 'Visual novo do Groove e do Lorito',
+    items: [
+      { emoji: '🎧', title: 'Groove de cara nova', text: 'O Groove virou um disco de vinil de fone e óculos, em verde de gibi e videogame antigo. O cartão de perfil dele ganhou banner PRESS PLAY com equalizador, fundo com os comandos em adesivos, faíscas e o nome em letra de gibi.' },
+      { emoji: '🦜', title: 'Lorito animado', text: 'A foto do Lorito agora é um periquito que fala, pisca e muda de rosa para azul. O cartão dele tem um pôr do sol retrô no banner, com o Lorito de óculos escuros, e um fundo cheio de papagaios de todas as cores.' },
+    ],
+  },
+  {
     id: '2026-12-16-quem-assiste-a-live',
     date: '2026-12-16',
     title: 'Quem está assistindo a live',

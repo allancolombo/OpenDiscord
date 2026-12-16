@@ -6,9 +6,10 @@
  * O programa precisa do ffmpeg e do yt-dlp (o Dockerfile da raiz instala os dois). Sem o LiveKit
  * ligado ele responde, mas não entra em chamada.
  */
+import { grooveAvatar, grooveBackground, grooveBanner } from './botArt/grooveArt.js';
+import { svgToPng, svgToWebp } from './botProfile.js';
 import { BuiltinBot } from './builtinBots.js';
 import { GROOVE_ENABLED, PORT, PUBLIC_URL } from './config.js';
-import { GROOVE_SVG } from './grooveAvatar.js';
 import { Perm } from './perm-flags.js';
 
 export const GROOVE_NAME = 'Groove';
@@ -21,10 +22,24 @@ export const groove = new BuiltinBot({
   name: GROOVE_NAME,
   username: 'groove',
   description: 'O bot de música do Concord 🎵: toca na sua chamada, com fila e autoplay no mesmo estilo. Digite !ajuda, ou clique nele na chamada.',
-  color: '#8b5cf6',
+  color: '#22c55e',
   permissions: GROOVE_PERMISSIONS,
   enabled: GROOVE_ENABLED,
-  avatar: { version: '1', svg: GROOVE_SVG },
+  // Gibi e videogame antigo em fundo verde (desenhos em botArt/grooveArt.ts).
+  profile: {
+    version: '3',
+    avatar: () => svgToPng(grooveAvatar(), 512),
+    banner: () => svgToWebp(grooveBanner()),
+    background: () => svgToWebp(grooveBackground()),
+    bio: '🎧 Toco música na sua chamada, cada um no próprio app: fila, autoplay no mesmo estilo e transição entre as músicas. Digite !ajuda ou clique em mim na chamada.',
+    style: {
+      theme: { primary: '#178a46', accent: '#06281f' },
+      decoration: 'neon',
+      effect: 'faiscas',
+      nameFont: 'gibi',
+      nameColor: { from: '#ffd23f', to: '#ff6a1f' },
+    },
+  },
   // As de conexão vêm daqui; as do yt-dlp e do ffmpeg (GROOVE_YTDLP_*, YTDLP_PATH...) passam.
   hideEnv: /^GROOVE_(TOKEN|URL|PUBLIC_URL|STORAGE|DATA|EMBUTIDO)$/,
   env: (token) => ({
