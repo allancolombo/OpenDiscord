@@ -3,9 +3,9 @@
  * cor do jogo, cartão ao passar o mouse e o histórico de jogos do perfil. Também os relógios
  * (tempo no canal de voz e tempo de jogo).
  */
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Clock, Gamepad2, Trophy } from 'lucide-react';
-import { api } from '../api';
+import { loadGames, peekGames, type GameHistoryItem } from '../profilePrefetch';
 import { useApp } from '../state';
 import type { User } from '../types';
 import { cls } from '../util';
@@ -149,15 +149,8 @@ export function GameAvatar({
   );
 }
 
-/** Total jogado (histórico) por pessoa, guardado por 1 min para o hover não ir ao servidor toda vez. */
-const historyCache = new Map<string, { at: number; list: Promise<HistoryItem[]> }>();
-function historyOf(userId: string): Promise<HistoryItem[]> {
-  const hit = historyCache.get(userId);
-  if (hit && Date.now() - hit.at < 60_000) return hit.list;
-  const list = api<HistoryItem[]>(`/users/${userId}/games`).catch(() => []);
-  historyCache.set(userId, { at: Date.now(), list });
-  return list;
-}
+/** Total jogado (histórico) por pessoa: o mesmo guardado do cartão de perfil (1 min). */
+const historyOf = (userId: string): Promise<HistoryItem[]> => loadGames(userId);
 
 /** "10h", "1h", "1000h"; menos de 1h em minutos. */
 function formatHours(ms: number): string {
@@ -265,18 +258,7 @@ export function WithGameCard({ activity, userId, side, children }: { activity: A
 // Histórico de jogos (perfil)
 // ---------------------------------------------------------------------------
 
-interface HistoryItem {
-  exe: string;
-  name: string;
-  icon: string | null;
-  color: string | null;
-  totalMs: number;
-  sessions: number;
-  lastPlayed: number;
-  playingNow: boolean;
-  rank: number;
-  players: number;
-}
+type HistoryItem = GameHistoryItem;
 
 /** "3º lugar" */
 function rankLabel(rank: number): string {
@@ -284,19 +266,23 @@ function rankLabel(rank: number): string {
 }
 
 export function GameHistory({ user, separateStatus = false, collection = false }: { user: Pick<User, 'id'>; separateStatus?: boolean; collection?: boolean }) {
-  const [items, setItems] = useState<HistoryItem[] | null>(null);
+  // Guardados (e pré-carregados junto do perfil): o cartão já nasce com eles, sem crescer depois.
+  const [items, setItems] = useState<HistoryItem[] | null>(() => peekGames(user.id));
   const now = useNow(60_000);
   const live = useActivity(user.id);
+  const liveName = live?.name;
+  const seen = useRef<{ id: string; live: string | undefined } | null>(null);
   useEffect(() => {
     let alive = true;
-    api<HistoryItem[]>(`/users/${user.id}/games`)
-      .then((list) => alive && setItems(list))
-      .catch(() => alive && setItems([]));
+    // Recarrega de verdade quando a pessoa começa/para de jogar com o cartão aberto.
+    const changed = seen.current?.id === user.id && seen.current.live !== liveName;
+    seen.current = { id: user.id, live: liveName };
+    if (!changed) setItems(peekGames(user.id));
+    loadGames(user.id, changed).then((list) => alive && setItems(list));
     return () => {
       alive = false;
     };
-    // Recarrega quando a pessoa começa/para de jogar.
-  }, [user.id, live?.name]);
+  }, [user.id, liveName]);
   if (!items || items.length === 0) return null;
   const history = (
     <div className="field game-history">

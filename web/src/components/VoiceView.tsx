@@ -58,6 +58,7 @@ import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { AndroidAudioRouteButton } from './AndroidAudioRoute';
 import { canShareScreen, screenShareHint } from '../voice/androidMedia';
 import { VoiceUserPopover } from './VoiceUserPopover';
+import { profilePrefetchProps } from '../profilePrefetch';
 import { ensureBotPanel, openBotPanel, useBotPanel } from '../botPanel';
 import { TileHeadset } from './BotMusic';
 import { BotPanel } from './BotPanel';
@@ -570,6 +571,7 @@ function Tile({
               setPopAnchor((cur) => (cur ? null : el));
             }}
             title={`Perfil e volume de ${name}`}
+            {...profilePrefetchProps(p.userId)}
             aria-haspopup="dialog"
             aria-expanded={!!popAnchor}
           >

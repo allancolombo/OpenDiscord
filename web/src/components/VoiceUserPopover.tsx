@@ -36,6 +36,7 @@ function ProfilePopout({
   className,
   style,
   children,
+  pending = false,
 }: {
   anchor: HTMLElement;
   onClose: () => void;
@@ -44,6 +45,7 @@ function ProfilePopout({
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
+  pending?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -82,7 +84,8 @@ function ProfilePopout({
   // O foco entra no cartão assim que ele aparece (invisível, antes de posicionado, não recebe foco):
   // quem abriu pelo teclado continua dali. Esc devolve ao nome.
   const focused = useRef(false);
-  const visible = sheet || !!pos;
+  // Só aparece com o perfil e as imagens prontos (ou passado o limite): não cresce depois de aberto.
+  const visible = !pending && (sheet || !!pos);
   useEffect(() => {
     if (!visible || focused.current) return;
     focused.current = true;
@@ -125,10 +128,10 @@ function ProfilePopout({
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return createPortal(
     <>
-      {sheet && <div className="profile-popout-backdrop" aria-hidden />}
+      {sheet && !pending && <div className="profile-popout-backdrop" aria-hidden />}
       <div
         ref={ref}
-        className={cls('profile-popout', className, sheet && 'sheet')}
+        className={cls('profile-popout', className, sheet && 'sheet', pending && 'pf-pending')}
         role="dialog"
         aria-label={title}
         tabIndex={-1}

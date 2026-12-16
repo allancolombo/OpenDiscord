@@ -2341,14 +2341,31 @@ export async function acceptMessageRequest(channelId: string) {
 // ---------------------------------------------------------------------------
 
 const profileCache = new Map<string, { at: number; p: UserProfile }>();
+const profileLoading = new Map<string, Promise<UserProfile>>();
 
 export async function loadProfile(userId: string, fresh = false): Promise<UserProfile> {
   const hit = profileCache.get(userId);
   if (hit && !fresh && Date.now() - hit.at < 60_000) return hit.p;
-  const p = await api<UserProfile>(`/users/${userId}/profile`);
-  profileCache.set(userId, { at: Date.now(), p });
-  return p;
+  // Pré-carregamento e cartão pedindo ao mesmo tempo: um pedido só.
+  const busy = !fresh && profileLoading.get(userId);
+  if (busy) return busy;
+  const job = api<UserProfile>(`/users/${userId}/profile`)
+    .then((p) => {
+      profileCache.set(userId, { at: Date.now(), p });
+      return p;
+    })
+    .finally(() => {
+      if (profileLoading.get(userId) === job) profileLoading.delete(userId);
+    });
+  profileLoading.set(userId, job);
+  return job;
 }
+
+/**
+ * O cartão guardado, na hora (sem esperar): o cartão já nasce com ele em vez de piscar vazio.
+ * Pode estar vencido; quem usa atualiza por trás com `loadProfile`.
+ */
+export const peekProfile = (userId: string): UserProfile | null => profileCache.get(userId)?.p ?? null;
 
 /** Esquece o cartão guardado (ex.: depois de dar uma insígnia a alguém). */
 export const forgetProfile = (userId: string) => void profileCache.delete(userId);

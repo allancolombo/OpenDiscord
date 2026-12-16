@@ -3,6 +3,7 @@ import { StatusLine } from './CustomStatus';
 import { GameAvatar, gameRowStyle, useActivity, WithGameCard } from './GameActivity';
 import { isTimedOut, roleColor } from '../permissions';
 import { openModal } from '../state';
+import { openProfileWhenReady, profilePrefetchProps } from '../profilePrefetch';
 import type { Member, ServerDetails } from '../types';
 import { cls, formatUntil } from '../util';
 import { contextMenuProps } from './ContextMenu';
@@ -62,7 +63,8 @@ function MemberRow({ m, details }: { m: Member; details: ServerDetails }) {
         <button
           className={cls('member', !m.online && 'offline', activity && 'in-game')}
           style={gameRowStyle(activity)}
-          onClick={() => openModal({ type: 'member', serverId: details.server.id, userId: m.id })}
+          onClick={() => openProfileWhenReady(m.id, () => openModal({ type: 'member', serverId: details.server.id, userId: m.id }))}
+          {...profilePrefetchProps(m.id)}
           {...contextMenuProps(() => memberMenu(m, details.server.id), m.displayName, { hideTitle: true })}
         >
           <GameAvatar user={m} activity={activity} size={32} status={presenceOf(m)} />

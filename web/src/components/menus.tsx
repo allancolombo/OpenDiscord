@@ -36,6 +36,7 @@ import { UserVolumeControls } from './UserVolume';
 import { isMutedPref, prefOf, saveNotifPref, useNotifPrefs } from '../notifPrefs';
 import { accessOf, can, canManageRole, isTimedOut, myAccess, outranks, Perm } from '../permissions';
 import { DM_SERVER, openModal, toast, useApp } from '../state';
+import { openProfileWhenReady } from '../profilePrefetch';
 import type { Channel, ServerDetails, ServerSummary, VoiceParticipant } from '../types';
 import { errorMessage } from '../util';
 import type { MenuEntry } from './ContextMenu';
@@ -163,7 +164,7 @@ export function memberMenu(user: MenuUser, serverId: string | null, p?: VoicePar
   const serverVoice = inServer && !!voice;
 
   return [
-    details?.members.some((m) => m.id === user.id) && { label: 'Perfil', onClick: () => openModal({ type: 'member', serverId: serverId!, userId: user.id }) },
+    details?.members.some((m) => m.id === user.id) && { label: 'Perfil', onClick: () => openProfileWhenReady(user.id, () => openModal({ type: 'member', serverId: serverId!, userId: user.id })) },
     inServer && { label: 'Mencionar', onClick: () => insertInComposer(`@${user.username} `) },
     !isMe && !blocked && { label: 'Mensagem', onClick: () => void startDm(user.id).catch(fail) },
     !isMe && !blocked && !user.bot && { label: 'Ligar', onClick: () => void startDm(user.id).then((dm) => startDmCall(dm.id)).catch(fail) },
