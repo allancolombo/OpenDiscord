@@ -3,10 +3,11 @@
  * moderação (bots/lorito). O mecanismo de bot padrão (criar, pôr em todo servidor, rodar o programa
  * com token novo a cada partida) está em builtinBots.ts. `LORITO=off` desliga tudo isso.
  */
+import { LORITO_FRAME_MS, loritoAvatarFrames, loritoBackground, loritoBanner } from './botArt/loritoArt.js';
+import { svgFramesToGif, svgToWebp } from './botProfile.js';
 import { BuiltinBot } from './builtinBots.js';
 import { LORITO_ENABLED, PORT, PUBLIC_URL } from './config.js';
 import type { Queries } from './db.js';
-import { LORITO_SVG } from './loritoAvatar.js';
 import { Perm } from './perm-flags.js';
 
 export const LORITO_NAME = 'Lorito';
@@ -27,10 +28,24 @@ export const lorito = new BuiltinBot({
   name: LORITO_NAME,
   username: 'lorito',
   description: 'O papagaio do Concord 🦜: brincadeiras, sementes, níveis, boas-vindas e moderação. Digite l!ajuda.',
-  color: '#3ecf8e',
+  color: '#e86fb0',
   permissions: LORITO_PERMISSIONS,
   enabled: LORITO_ENABLED,
-  avatar: { version: '1', svg: LORITO_SVG },
+  // Periquito animado, pôr do sol retrô e papagaios de todas as cores (desenhos em botArt/loritoArt.ts).
+  profile: {
+    version: '3',
+    avatar: () => svgFramesToGif(loritoAvatarFrames(), 320, LORITO_FRAME_MS),
+    banner: () => svgToWebp(loritoBanner()),
+    background: () => svgToWebp(loritoBackground()),
+    bio: '🦜 O papagaio do Concord: brincadeiras, sementes, níveis, boas-vindas e moderação. Digite l!ajuda para ver tudo o que eu sei fazer.',
+    style: {
+      theme: { primary: '#b8407c', accent: '#1b1446' },
+      decoration: 'aurora',
+      effect: 'petalas',
+      nameFont: 'arredondada',
+      nameColor: { from: '#ff9ad5', to: '#7ee8fa' },
+    },
+  },
   hideEnv: /^LORITO_/,
   env: (token) => ({
     LORITO_EMBUTIDO: '1',

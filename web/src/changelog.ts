@@ -25,6 +25,23 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-16-cartao-de-perfil-sem-pulos',
+    date: '2026-12-16',
+    title: 'Cartão de perfil abre pronto',
+    items: [
+      { emoji: '🪪', title: 'Sem crescer nem pular', text: 'O cartão de perfil agora abre já com banner, GIFs, insígnias e jogos no lugar, em vez de aparecer vazio e crescer depois. Ele começa a carregar quando você passa o mouse ou toca no nome de alguém.' },
+    ],
+  },
+  {
+    id: '2026-12-16-perfil-dos-bots',
+    date: '2026-12-16',
+    title: 'Visual novo do Groove e do Lorito',
+    items: [
+      { emoji: '🎧', title: 'Groove de cara nova', text: 'O Groove virou um disco de vinil de fone e óculos, em verde de gibi e videogame antigo. O cartão de perfil dele ganhou banner PRESS PLAY com equalizador, fundo com os comandos em adesivos, faíscas e o nome em letra de gibi.' },
+      { emoji: '🦜', title: 'Lorito animado', text: 'A foto do Lorito agora é um periquito que fala, pisca e muda de rosa para azul. O cartão dele tem um pôr do sol retrô no banner, com o Lorito de óculos escuros, e um fundo cheio de papagaios de todas as cores.' },
+    ],
+  },
+  {
     id: '2026-12-16-som-dos-outros-apps',
     date: '2026-12-16',
     title: 'Música e outros sons sem abafar na chamada',

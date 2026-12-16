@@ -10,6 +10,11 @@ sincronizado pelo bot); com `GROOVE_AUDIO=servidor`, o bot baixa o áudio e mand
 
 O Groove vem em todo servidor, como o Lorito:
 
+- Perfil desenhado em SVG (`server/src/botArt/grooveArt.ts`), em verde de gibi e videogame antigo:
+  a foto é um disco de vinil de fone e óculos; o banner diz PRESS PLAY com um equalizador; o fundo
+  do cartão tem os comandos em adesivos. O servidor grava foto, banner, fundo, cores, moldura,
+  efeito, nome estilizado e "sobre mim" uma vez por versão (`profile` em `server/src/groove.ts`,
+  mecanismo em `server/src/botProfile.ts`, o mesmo do Lorito).
 - Ao ligar, o servidor cria o bot do Groove (aplicação sem dono, `builtin`, com foto própria) e liga
   o programa `bots/groove` num processo à parte, com um token novo a cada vez. Todo servidor novo
   nasce com o Groove (cargo com Ver canais, Enviar mensagens, Conectar e Falar), e na primeira vez
