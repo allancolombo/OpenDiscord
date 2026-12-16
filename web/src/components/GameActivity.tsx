@@ -10,6 +10,8 @@ import { useApp } from '../state';
 import type { User } from '../types';
 import { cls } from '../util';
 import { Avatar } from './Avatar';
+import { DeadlockCard } from './DeadlockPunk';
+import type { DeadlockInfo } from '../deadlock';
 
 /** pausedAt: ausente (sem teclado/mouse) desde então; o contador fica parado. */
 /** Valorant (app desktop): partida, grupo, elo e última partida. */
@@ -51,7 +53,7 @@ export type LolInfo = {
   /** Os 10 jogadores, aliados primeiro. */
   players?: LolPlayer[];
 };
-export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: ValorantInfo | null; lol?: LolInfo | null };
+export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: ValorantInfo | null; lol?: LolInfo | null; deadlock?: DeadlockInfo | null };
 
 /** Tempo de jogo agora (parado enquanto ausente). */
 export const playedMs = (a: Activity, now: number) => Math.max(0, (a.pausedAt ?? now) - a.since);
@@ -181,6 +183,23 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
   const current = playedMs(activity, now);
   const paused = !!activity.pausedAt;
   const total = hist ? hist.totalMs + (hist.open && !paused ? now - hist.at : 0) : null;
+  // Deadlock: cartão próprio, com cara de punk (DeadlockPunk.tsx).
+  if (activity.deadlock)
+    return (
+      <DeadlockCard
+        d={activity.deadlock}
+        clockText={formatClock(current)}
+        paused={paused}
+        hours={userId ? (total === null ? '…' : formatHours(total)) : null}
+        ranking={
+          rank ? (
+            <span className={cls('dl-ranking', rank.rank <= 3 && `top${rank.rank}`)}>
+              Ranking: <b>{rankLabel(rank.rank)}</b> de {rank.players}
+            </span>
+          ) : null
+        }
+      />
+    );
   return (
     <span className={cls('game-card', matchPlayers(activity).length > 0 && 'with-players')} role="tooltip" style={{ '--game-color': color } as CSSProperties}>
       <span className="game-card-cover">
@@ -374,8 +393,10 @@ function ValorantCardLines({ v }: { v: ValorantInfo }) {
 /** Jogador da partida em formato comum ao LoL e ao Valorant. */
 export type MatchPlayer = { key: string; name: string; pick: string; kda: string; rank: string; ally: boolean; me: boolean };
 
-/** Jogadores da partida atual (LoL ou Valorant), aliados primeiro. Lista vazia sem partida. */
-export function matchPlayers(a: Pick<Activity, 'valorant' | 'lol'>): MatchPlayer[] {
+/** Jogadores da partida atual (LoL, Valorant ou Deadlock ao vivo), aliados primeiro. Lista vazia sem partida. */
+export function matchPlayers(a: Pick<Activity, 'valorant' | 'lol' | 'deadlock'>): MatchPlayer[] {
+  if (a.deadlock?.live?.players.length)
+    return a.deadlock.live.players.map((p, i) => ({ key: `${i}-${p.name}`, name: p.name, pick: p.hero, kda: '', rank: p.rank, ally: p.ally, me: p.me }));
   if (a.lol?.players?.length)
     return a.lol.players.map((p, i) => ({ key: `${i}-${p.name}`, name: p.name, pick: p.champion, kda: `${p.kills}/${p.deaths}/${p.assists}`, rank: p.rank, ally: p.ally, me: p.me }));
   if (a.valorant?.players?.length)

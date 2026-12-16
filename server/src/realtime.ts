@@ -14,6 +14,7 @@ import { audit, memberTarget } from './audit.js';
 import { getChannel, getMessage, getServer, getUser, insertSystemMessage, listChannels, mediaUrl, serverIdsForUser, toPublicUser, type PublicUser } from './repo.js';
 import { approvedGame, cleanColor, cleanExe, closeSession, iconFromApp, openSession, seenGame } from './games.js';
 import { getGame } from './activities.js';
+import { cleanDeadlock, type DeadlockInfo } from './deadlockDetail.js';
 import { hasTurbo, turboSound } from './turbo.js';
 import { inOffice, officeOfVoiceChannel, onOfficeLeave, registerOfficeHandlers } from './office.js';
 
@@ -337,6 +338,8 @@ type LolInfo = {
   mode: string; rank: string; players: LolPlayer[];
 };
 const lolBySocket = new Map<string, LolInfo>();
+/** Deadlock (app desktop): elo, hoje, última partida e partida ao vivo (deadlockDetail.ts). */
+const deadlockBySocket = new Map<string, DeadlockInfo>();
 const vStr = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const vInt = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : min);
 const vBool = (v: unknown) => v === true;
@@ -411,7 +414,7 @@ function endSession(socketId: string, at = Date.now()) {
 }
 /** Último "jogando" avisado de cada pessoa (para só avisar quando muda). */
 /** since: início descontando o tempo ausente; pausedAt: ausente desde (contador parado). */
-type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null; lol: LolInfo | null };
+type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null; lol: LolInfo | null; deadlock: DeadlockInfo | null };
 const lastActivity = new Map<string, Activity>();
 
 /** Jogo que os outros veem (só aprovado, e nunca para quem está invisível). */
@@ -420,7 +423,7 @@ export function activityOf(userId: string): Activity | null {
   for (const id of socketsByUser.get(userId) ?? []) {
     const exe = gameBySocket.get(id);
     const game = exe ? approvedGame(exe) : null;
-    if (game) return { ...game, since: gameSinceBySocket.get(id) ?? Date.now(), pausedAt: idleSinceBySocket.get(id) ?? null, detail: detailBySocket.get(id) ?? null, valorant: valorantBySocket.get(id) ?? null, lol: lolBySocket.get(id) ?? null };
+    if (game) return { ...game, since: gameSinceBySocket.get(id) ?? Date.now(), pausedAt: idleSinceBySocket.get(id) ?? null, detail: detailBySocket.get(id) ?? null, valorant: valorantBySocket.get(id) ?? null, lol: lolBySocket.get(id) ?? null, deadlock: deadlockBySocket.get(id) ?? null };
   }
   return null;
 }
@@ -428,11 +431,11 @@ export function activityOf(userId: string): Activity | null {
 async function refreshActivity(userId: string) {
   const game = activityOf(userId);
   const before = lastActivity.get(userId) ?? null;
-  if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt && before?.detail === game?.detail && JSON.stringify(before?.valorant ?? null) === JSON.stringify(game?.valorant ?? null) && JSON.stringify(before?.lol ?? null) === JSON.stringify(game?.lol ?? null)) return;
+  if (before?.name === game?.name && before?.icon === game?.icon && before?.color === game?.color && before?.since === game?.since && before?.pausedAt === game?.pausedAt && before?.detail === game?.detail && JSON.stringify(before?.valorant ?? null) === JSON.stringify(game?.valorant ?? null) && JSON.stringify(before?.lol ?? null) === JSON.stringify(game?.lol ?? null) && JSON.stringify(before?.deadlock ?? null) === JSON.stringify(game?.deadlock ?? null)) return;
   if (before && before.name !== game?.name) gameEnded.set(userId, { name: before.name, at: Date.now() });
   if (game) lastActivity.set(userId, game);
   else lastActivity.delete(userId);
-  const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null, detail: game?.detail ?? null, valorant: game?.valorant ?? null, lol: game?.lol ?? null };
+  const payload = { userId, game: game?.name ?? null, icon: game?.icon ?? null, color: game?.color ?? null, since: game?.since ?? null, pausedAt: game?.pausedAt ?? null, detail: game?.detail ?? null, valorant: game?.valorant ?? null, lol: game?.lol ?? null, deadlock: game?.deadlock ?? null };
   for (const id of await serverIdsForUser(userId)) emitToServer(id, 'activity', payload);
   const friends = await q.all<{ target_id: string }>(
     `SELECT target_id FROM relationships WHERE user_id = $1 AND kind = 'friend'`,
@@ -520,7 +523,7 @@ export function playersByGame(): Record<string, string[]> {
 }
 
 /** "Jogando" de quem divide servidor ou é amigo (enviado ao conectar). */
-type ActivityView = { userId: string; game: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null; lol: LolInfo | null };
+type ActivityView = { userId: string; game: string; icon: string | null; color: string | null; since: number; pausedAt: number | null; detail: string | null; valorant: ValorantInfo | null; lol: LolInfo | null; deadlock: DeadlockInfo | null };
 async function activitiesFor(userId: string): Promise<ActivityView[]> {
   const mine = new Set(await serverIdsForUser(userId));
   const friends = new Set(
@@ -530,7 +533,7 @@ async function activitiesFor(userId: string): Promise<ActivityView[]> {
   );
   const out: ActivityView[] = [];
   for (const [other, game] of lastActivity) {
-    if (other === userId || friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt, detail: game.detail, valorant: game.valorant, lol: game.lol });
+    if (other === userId || friends.has(other) || (await serverIdsForUser(other)).some((id) => mine.has(id))) out.push({ userId: other, game: game.name, icon: game.icon, color: game.color, since: game.since, pausedAt: game.pausedAt, detail: game.detail, valorant: game.valorant, lol: game.lol, deadlock: game.deadlock });
   }
   return out;
 }
@@ -1272,6 +1275,7 @@ async function handleConnection(socket: Socket) {
       detailBySocket.delete(socket.id);
       valorantBySocket.delete(socket.id);
       lolBySocket.delete(socket.id);
+      deadlockBySocket.delete(socket.id);
       endSession(socket.id, idleSinceBySocket.get(socket.id));
       idleSinceBySocket.delete(socket.id);
     }
@@ -1303,14 +1307,18 @@ async function handleConnection(socket: Socket) {
     const detail = typeof raw === 'string' ? raw.trim().slice(0, 80) : '';
     const val = cleanValorant(field(payload, 'valorant'));
     const lol = cleanLol(field(payload, 'lol'));
+    const deadlock = cleanDeadlock(field(payload, 'deadlock'));
     if (
       (detailBySocket.get(socket.id) ?? '') === detail &&
       JSON.stringify(valorantBySocket.get(socket.id) ?? null) === JSON.stringify(val) &&
-      JSON.stringify(lolBySocket.get(socket.id) ?? null) === JSON.stringify(lol)
+      JSON.stringify(lolBySocket.get(socket.id) ?? null) === JSON.stringify(lol) &&
+      JSON.stringify(deadlockBySocket.get(socket.id) ?? null) === JSON.stringify(deadlock)
     )
       return;
     if (lol) lolBySocket.set(socket.id, lol);
     else lolBySocket.delete(socket.id);
+    if (deadlock) deadlockBySocket.set(socket.id, deadlock);
+    else deadlockBySocket.delete(socket.id);
     if (detail) detailBySocket.set(socket.id, detail);
     else detailBySocket.delete(socket.id);
     if (val) valorantBySocket.set(socket.id, val);
@@ -1981,6 +1989,7 @@ async function handleConnection(socket: Socket) {
       detailBySocket.delete(socket.id);
       valorantBySocket.delete(socket.id);
       lolBySocket.delete(socket.id);
+      deadlockBySocket.delete(socket.id);
       gameSinceBySocket.delete(socket.id);
       // Ausente quando caiu: a sessão já foi fechada lá atrás (endSession não faz nada).
       endSession(socket.id);

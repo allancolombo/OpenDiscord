@@ -66,6 +66,7 @@ import { StreamDiagOptions, StreamDiagPanel, useStreamDiag } from './StreamDiag'
 import { useSoft } from '../softSensor';
 import { StreamViewers } from './StreamViewers';
 import { matchPlayers, shortRank, useActivity, useNow, valorantResult, type LolInfo, type MatchPlayer, type ValorantInfo } from './GameActivity';
+import { DeadlockHud } from './DeadlockPunk';
 import { contextMenuProps, openMenuAt, type MenuEntry } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
@@ -583,7 +584,15 @@ function Tile({
         {!isSelf && <UserVolumeBadge userId={p.userId} kind={kind === 'screen' ? 'stream' : 'voice'} />}
       </div>
 
-      {game?.valorant ? <ValorantHud v={game.valorant} /> : game?.lol ? <LolHud l={game.lol} /> : game?.detail && <TileScore detail={game.detail} color={game.color} />}
+      {game?.valorant ? (
+        <ValorantHud v={game.valorant} />
+      ) : game?.lol ? (
+        <LolHud l={game.lol} />
+      ) : game?.deadlock ? (
+        <DeadlockHud d={game.deadlock} />
+      ) : (
+        game?.detail && <TileScore detail={game.detail} color={game.color} />
+      )}
 
       {game && (
         <span

@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-16-deadlock',
+    date: '2026-12-16',
+    title: 'Placar do Deadlock',
+    items: [
+      { emoji: '💀', title: 'Deadlock na chamada', text: 'Quem joga Deadlock pelo app para Windows mostra no quadro da chamada o elo, as vitórias e derrotas do dia e o resultado da última partida. Em partida ao vivo, aparecem as almas dos dois times e os heróis de cada lado.' },
+      { emoji: '🧷', title: 'Cartão punk', text: 'Ao passar o mouse em quem está jogando, o cartão do Deadlock vira um cartaz recortado: retrato do herói, elo, carimbo de vitória ou derrota, abates, mortes, almas e, ao vivo, os 12 jogadores com seus heróis.' },
+      { emoji: 'ℹ️', title: 'De onde vêm os dados', text: 'O Deadlock não tem uma API no PC, então os dados vêm da API da comunidade (deadlock-api.com) pela conta da Steam aberta no computador. A partida ao vivo só aparece quando ela está entre as partidas que a API acompanha, e o resto pode levar alguns minutos para atualizar. Precisa do app atualizado.' },
+    ],
+  },
+  {
     id: '2026-12-16-cartao-de-perfil-sem-pulos',
     date: '2026-12-16',
     title: 'Cartão de perfil abre pronto',
