@@ -12284,6 +12284,8 @@ button.fg-body {
 .steam-collection .steam-near-row > .steam-cover { width: 72px; }
 .steam-collection .steam-near-row:hover { background: var(--bg-input); }
 .steam-collection .steam-near-top strong { font-size: 13px; }
+.steam-private-note { margin: 0; line-height: 1.4; }
+.steam-private-note svg { vertical-align: -1px; margin-right: 2px; }
 .steam-foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .steam-foot .steam-all { font-size: 12px; }
 .steam-head {
