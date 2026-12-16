@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-16-som-dos-outros-apps',
+    date: '2026-12-16',
+    title: 'Música e outros sons sem abafar na chamada',
+    items: [
+      { emoji: '🎧', title: 'Outros apps sem abafar', text: 'No app para Windows, entrar numa chamada não pede mais ao Windows o modo de ligação, que abaixava ou abafava o som de outros programas, como o YouTube Music. Precisa do app atualizado.' },
+    ],
+  },
+  {
     id: '2026-12-16-quem-assiste-a-live',
     date: '2026-12-16',
     title: 'Quem está assistindo a live',
