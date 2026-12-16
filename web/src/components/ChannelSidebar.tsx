@@ -77,6 +77,7 @@ import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../pres
 import { installApp, useCanInstall } from '../mobile';
 import { DESKTOP_DOWNLOAD, isWindowsBrowser, useDesktopDownload } from './DesktopApp';
 import { useDefaultBots } from '../botLinks';
+import { ListeningIcon } from './BotMusic';
 import { liveStatus, markServerRead, moderateVoice } from '../actions';
 import { OFFICE_VIEW, useOffice } from '../office/store';
 
@@ -732,6 +733,7 @@ function VoiceChannelItem({
                   </span>
                 )}
                 <span className="voice-user-icons">
+                  {connectedHere && <ListeningIcon userId={p.userId} />}
                   {p.screen &&
                     (isMe ? (
                       <span className="badge-live sm">LIVE</span>

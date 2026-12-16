@@ -15307,10 +15307,15 @@ div.office-editor-note {
 }
 .bp-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 8px 10px;
   border-top: 1px solid var(--border);
+}
+/* Sem espaço para todos os botões numa linha, Desconectar desce e fica à direita. */
+.bp-foot .bp-chip.danger {
+  margin-left: auto;
 }
 .bp-chip {
   display: inline-flex;
@@ -15323,6 +15328,7 @@ div.office-editor-note {
   color: var(--text-2);
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .bp-chip:hover:not(:disabled) {
   background: var(--bg-hover);
@@ -15390,4 +15396,142 @@ div.office-editor-note {
     border-radius: 16px 16px 0 0;
     z-index: 60;
   }
+}
+
+/* B3: a música do Groove no modo "app" (cada um toca no próprio player) */
+/* A rádio e o player do Groove empilhados no canto de baixo. */
+.media-docks {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.media-docks:empty {
+  display: none;
+}
+.media-docks > * {
+  pointer-events: auto;
+}
+.media-docks > .radio-dock {
+  position: relative;
+  right: auto;
+  bottom: auto;
+}
+.groove-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 320px;
+  max-width: 100%;
+  padding: 10px;
+  background: var(--bg-rail);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  animation: groove-in 0.25s ease-out;
+}
+@keyframes groove-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+.groove-cover {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  background: var(--bg-active) center / cover;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.groove-invite-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+}
+.groove-invite-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+.groove-invite-actions {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+.groove-invite-actions .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+/* O fone por cima da foto de quem está ouvindo (no lugar da foto, como a coroa). */
+.tile-avatar > .tile-headset {
+  grid-area: 1 / 1;
+  --av: clamp(44px, 50cqmin, 136px);
+  width: calc(var(--av) * 1.4);
+  height: calc(var(--av) * 1.4);
+  z-index: 2;
+  pointer-events: none;
+  overflow: visible;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+  animation: tile-headset-in 0.4s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.tile-headset .hs-band-shadow {
+  fill: none;
+  stroke: #14151a;
+  stroke-width: 11;
+  stroke-linecap: round;
+}
+.tile-headset .hs-band {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.tile-headset .hs-cup {
+  fill: var(--accent);
+  stroke: #14151a;
+  stroke-width: 3;
+}
+.tile-headset .hs-shine {
+  fill: rgba(255, 255, 255, 0.45);
+}
+@keyframes tile-headset-in {
+  from {
+    transform: translateY(calc(var(--av) * -0.3)) scale(0.6);
+    opacity: 0;
+  }
+}
+.voice-user-listening {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+/* Transição do Groove: a música que acaba fica por cima da nova e some aos poucos. */
+.groove-video {
+  position: relative;
+}
+.groove-video iframe.leaving {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.2s linear;
 }

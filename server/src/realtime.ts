@@ -1161,8 +1161,12 @@ const BOT_SOCKET_EVENTS = new Set(['typing', 'voice:join', 'voice:leave', 'panel
 // que a pessoa e o bot estão no mesmo canal, guarda o último estado para quem abre o painel depois e
 // devolve a resposta do bot a quem pediu. O que cada ação faz e quem pode é com o bot.
 
-/** Último estado de cada bot em cada canal de voz: `bot:canal` -> estado. */
-const panelStates = new Map<string, unknown>();
+/**
+ * Último estado de cada bot em cada canal de voz: `bot:canal` -> estado e quando chegou. Quem pega
+ * depois recebe a idade (`age`, em ms): o estado pode ser um relógio (o segundo da música do Groove,
+ * que cada app toca no próprio player) e quem entra no meio precisa saber quanto ele já andou.
+ */
+const panelStates = new Map<string, { state: unknown; at: number }>();
 /** Ações esperando a resposta do bot: id -> quem responder. */
 const panelPending = new Map<string, { botId: string; reply: (result: unknown) => void; timer: NodeJS.Timeout }>();
 /** `pessoa` -> ações na janela atual (limite para não inundar o bot) */
@@ -1558,8 +1562,8 @@ async function handleConnection(socket: Socket) {
     if (!channelId) return;
     if (state === null || state === undefined) return clearPanel(userId, channelId);
     if (!inVoiceChannel(userId, channelId) || typeof state !== 'object' || jsonSize(state) > PANEL_STATE_MAX) return;
-    panelStates.set(panelKey(userId, channelId), state);
-    io.to(voiceRoom(channelId)).emit('bot:panel', { botId: userId, channelId, state });
+    panelStates.set(panelKey(userId, channelId), { state, at: Date.now() });
+    io.to(voiceRoom(channelId)).emit('bot:panel', { botId: userId, channelId, state, age: 0 });
   });
 
   // O bot respondeu a uma ação: a resposta volta para quem pediu.
@@ -1579,7 +1583,8 @@ async function handleConnection(socket: Socket) {
     const reply = typeof ack === 'function' ? (ack as (r: unknown) => void) : () => {};
     const botId = str(field(payload, 'botId'));
     const me = voice.get(socket.id);
-    reply({ state: botId && me ? (panelStates.get(panelKey(botId, me.channelId)) ?? null) : null });
+    const saved = botId && me ? panelStates.get(panelKey(botId, me.channelId)) : undefined;
+    reply({ state: saved?.state ?? null, age: saved ? Date.now() - saved.at : 0 });
   });
 
   socket.on('bot:panel:action', (payload: unknown, ack?: unknown) => {

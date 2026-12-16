@@ -14,6 +14,8 @@ export interface ServerSettings {
   autoplay?: boolean;
   /** manda "Tocando agora" a cada música */
   announce?: boolean;
+  /** modo app: segundos de transição (fade) entre uma música e a próxima; 0 = troca direta */
+  crossfade?: number;
 }
 
 interface Data {

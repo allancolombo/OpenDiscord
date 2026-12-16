@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { dispose } from '@livekit/rtc-node';
 import { Commands } from './commands.js';
+import type { AudioMode } from './player.js';
 import { Client } from './sdk/client.js';
 import { Sources } from './sources.js';
 import { fileStorage, serverStorage, Settings } from './store.js';
@@ -45,6 +46,13 @@ const sources = new Sources({
   jsRuntime: env('GROOVE_YTDLP_JS') ?? 'node',
 });
 
+/**
+ * Como a música chega a quem ouve. "app" (padrão): cada pessoa toca no próprio app, pelo player do
+ * YouTube; o Groove só manda o que tocar e o relógio. "servidor": o Groove baixa o áudio (yt-dlp +
+ * ffmpeg) e manda pela chamada; precisa de um IP que o YouTube não bloqueie.
+ */
+const audio: AudioMode = env('GROOVE_AUDIO') === 'servidor' ? 'servidor' : 'app';
+
 let commands: Commands | null = null;
 let settings: Settings | null = null;
 
@@ -65,7 +73,7 @@ function updateYtDlp(bin: string | undefined) {
 if (EMBEDDED) updateYtDlp(env('YTDLP_PATH'));
 
 client.on('ready', () => {
-  console.log(`[groove] conectado como @${client.me.username} em ${client.servers.size} servidor(es)`);
+  console.log(`[groove] conectado como @${client.me.username} em ${client.servers.size} servidor(es) · música ${audio === 'app' ? 'no app de cada um' : 'pelo servidor'}`);
 });
 client.on('message', (m) => void commands?.handle(m).catch((err: Error) => console.error('[groove] mensagem:', err)));
 client.on('voiceStates', (serverId) => {
@@ -109,7 +117,7 @@ try {
   await client.login();
   const storage = env('GROOVE_STORAGE') === 'arquivo' ? fileStorage(env('GROOVE_DATA') ?? 'data/groove.json') : serverStorage(client);
   settings = await Settings.open(storage);
-  commands = new Commands({ client, sources, settings, ffmpeg: env('FFMPEG_PATH') ?? 'ffmpeg' });
+  commands = new Commands({ client, audio, sources, settings, ffmpeg: env('FFMPEG_PATH') ?? 'ffmpeg' });
   console.log(`[groove] configurações em: ${storage.where}`);
 } catch (err) {
   console.error(`[groove] não consegui começar: ${(err as Error).message}`);

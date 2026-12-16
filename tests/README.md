@@ -145,10 +145,23 @@ Partes que não precisam de rede (fila, links, Spotify, tempos, textos e a escol
 node --test tests/groove.mjs
 ```
 
+O player do modo `app` (cada um ouve no próprio app) roda de verdade, compilado, com relógio falso e
+chamada, chat e YouTube de mentira: a música acabando pelo relógio, pausa, duração contada pelo player,
+vídeo que não toca fora do YouTube, quem está ouvindo, o autoplay e a transição entre músicas:
+
+```powershell
+npm run build -w bots/groove
+```
+
+```powershell
+node --test tests/groove-app.mjs
+```
+
 O teste importa o TypeScript do bot direto: rode `npm install` na raiz antes (o Groove é um dos
 workspaces).
 
-Para ouvir de verdade, é preciso o Concord com o LiveKit ligado. No Windows dá para usar o
+Para ouvir de verdade, é preciso o Concord com o LiveKit ligado (o bot entra na chamada nos dois
+modos). No Windows dá para usar o
 `livekit-server.exe` do GitHub do LiveKit em modo de desenvolvimento:
 
 ```powershell
@@ -160,6 +173,21 @@ Para ouvir de verdade, é preciso o Concord com o LiveKit ligado. No Windows dá
 `YTDLP_PATH` se o yt-dlp não estiver no PATH). O Groove vem com o servidor: no log aparece
 `[groove] conectado como @…`, e ele já está em todo servidor. Entre na chamada pelo navegador e
 confira, num canal de texto:
+
+No modo padrão (`app`):
+
+1. `!play` com o nome de uma música: o bot entra, avisa `Tocando`, e no canto da tela de quem pediu
+   aparece o player do Groove tocando; a foto ganha o fone.
+2. Em outro navegador, com outra conta na chamada, aparece o convite: **Ouvir junto** toca no mesmo
+   ponto; **Agora não** fecha o convite.
+3. Pausar e pular pelo player valem para todos; o volume do player é só seu.
+4. `!seek` para perto do fim: 6 s antes de acabar, o autoplay toca uma música parecida, com 📻, por
+   cima da que acaba (uma abaixa e a outra sobe, e o vídeo da anterior some aos poucos).
+5. Com duas músicas na fila, a segunda também entra por cima no fim da primeira. `!crossfade off`
+   (ou o botão **Transição** do painel) faz a próxima começar só depois do fim; `!skip` troca na hora.
+6. **Parar de ouvir** tira o player e o fone; `!leave` tira o bot da chamada.
+
+No modo `servidor` (`GROOVE_AUDIO=servidor` no Concord):
 
 1. `!play` com o nome de uma música: o bot entra, avisa `Tocando` e o som chega em poucos segundos.
 2. `!pause` deixa a chamada em silêncio; `!resume` continua do mesmo ponto (`!np` mostra o tempo).

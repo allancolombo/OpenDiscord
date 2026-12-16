@@ -10,7 +10,7 @@
 import { classify } from './links.js';
 import { bold, code, formatDuration, parseTime, plural, progressBar, votesNeeded } from './format.js';
 import { Panel, type PanelReply } from './panel.js';
-import { describe, MAX_VOLUME, Player, type PlayerDeps } from './player.js';
+import { DEFAULT_CROSSFADE, describe, MAX_CROSSFADE, MAX_VOLUME, Player, type AudioMode, type PlayerDeps } from './player.js';
 import { Perm } from './sdk/perms.js';
 import type { Client } from './sdk/client.js';
 import type { Message } from './sdk/types.js';
@@ -47,6 +47,8 @@ interface PendingSearch {
 
 export interface CommandsDeps {
   client: Client;
+  /** "app": cada pessoa toca no próprio app; "servidor": o áudio sai do Groove pela chamada */
+  audio: AudioMode;
   sources: Sources;
   settings: Settings;
   ffmpeg: string;
@@ -233,6 +235,7 @@ export class Commands {
       { names: ['replay', 'restart', 'recomecar', 'recomeçar', 'denovo'], needs: ['same', 'playing', 'dj'], run: (c) => this.replay(c) },
       { names: ['volume', 'vol', 'v'], needs: [], run: (c) => this.volume(c) },
       { names: ['autoplay', 'ap', 'auto', 'radio', 'rádio'], needs: ['dj'], run: (c) => this.autoplay(c) },
+      { names: ['crossfade', 'cf', 'fade', 'transicao', 'transição'], needs: [], run: (c) => this.crossfade(c) },
       { names: ['removedupes', 'rmd', 'rd', 'drm', 'tirarrepetidas'], needs: ['same', 'dj'], run: (c) => this.removeDupes(c) },
       { names: ['leavecleanup', 'lc', 'limparausentes'], needs: ['same', 'dj'], run: (c) => this.leaveCleanup(c) },
       { names: ['announce', 'avisos', 'anunciar'], needs: ['manage'], run: (c) => this.announce(c) },
@@ -255,8 +258,14 @@ export class Commands {
       await this.reply(message, `❌ ${req.reason}`);
       return;
     }
+    if (req.kind === 'soundcloud' && this.deps.audio === 'app') {
+      await this.reply(message, '❌ **Toco só do YouTube** (cada um ouve no próprio app, pelo player do YouTube). Mande o nome da música ou um link do YouTube.');
+      return;
+    }
     const player = await this.ensurePlayer(ctx);
     if (!player) return;
+    // Quem pede já ouve (no modo app; no outro, todos ouvem pela chamada).
+    player.listen(message.author.id, true);
     await this.reply(message, `🔎 **Procurando** ${code(args)}`);
     const idle = !player.queue.current;
 
@@ -266,12 +275,13 @@ export class Commands {
       case 'search':
       case 'spotify': {
         const query = req.kind === 'spotify' ? await this.deps.sources.spotify(req.url) : req.query;
-        // Nada tocando: busca e já pega o áudio (mais rápido até o som). Senão, só a busca.
-        infos = idle ? [await this.deps.sources.open({ query })] : await this.deps.sources.search(query, 1);
+        // Nada tocando: busca e já pega o áudio (mais rápido até o som). Senão (ou no modo app, em
+        // que ninguém baixa o áudio), só a busca.
+        infos = idle && !player.app ? [await this.deps.sources.open({ query })] : await this.deps.sources.search(query, 1);
         break;
       }
       case 'video':
-        infos = [await this.deps.sources.open({ url: req.url })];
+        infos = [player.app ? await this.deps.sources.lookup(req.videoId) : await this.deps.sources.open({ url: req.url })];
         break;
       case 'soundcloud':
         if (/\/sets\//.test(req.url)) {
@@ -415,7 +425,12 @@ export class Commands {
       }
       player.textChannelId = message.channelId;
       player.checkAlone();
-      await this.reply(message, `👍 **Entrei em** ${code(this.channelName(target))} e vou avisar as músicas em <#${message.channelId}>`);
+      await this.reply(
+        message,
+        `👍 **Entrei em** ${code(this.channelName(target))} e vou avisar as músicas em <#${message.channelId}>${
+          player.app ? '. Cada um ouve no próprio app: quem pede já ouve, e os outros clicam em **Ouvir junto**.' : ''
+        }`,
+      );
       return player;
     })();
     this.joining.set(serverId, job);
@@ -430,10 +445,11 @@ export class Commands {
     const player = this.players.get(ctx.serverId);
     const target = this.client.voiceChannelOf(ctx.serverId, ctx.message.author.id);
     if (player?.channelId && player.channelId === target) {
+      player.listen(ctx.message.author.id, true);
       await this.reply(ctx.message, `👍 **Já estou em** ${code(this.channelName(target))}.`);
       return;
     }
-    await this.ensurePlayer(ctx);
+    (await this.ensurePlayer(ctx))?.listen(ctx.message.author.id, true);
   }
 
   private async leave(ctx: Ctx) {
@@ -453,9 +469,10 @@ export class Commands {
       `${progressBar(pos, track.live ? null : track.duration)} \`${formatDuration(pos)} / ${formatDuration(track.live ? null : track.duration)}\``,
       [
         track.auto ? '📻 Autoplay' : `Pedida por ${bold(track.requester.name, 32)}`,
-        `🔊 ${player.volume}%`,
+        player.app ? `🎧 ${plural(player.audienceHere().length, 'pessoa ouvindo', 'pessoas ouvindo')}` : `🔊 ${player.volume}%`,
         loopLabel(player.queue.loop),
         `📻 autoplay ${player.autoplay ? 'ligado' : 'desligado'}`,
+        ...(player.app ? [crossfadeLabel(player.crossfade)] : []),
       ].join(' · '),
       // Link com prévia: a capa da música aparece embaixo, como no cartão dos bots de música.
       track.videoId ? `https://youtu.be/${track.videoId}` : track.url,
@@ -668,6 +685,10 @@ export class Commands {
   }
 
   private async volume(ctx: Ctx) {
+    if (this.deps.audio === 'app') {
+      await this.reply(ctx.message, '🔊 **Cada um ajusta o próprio volume** no player do Groove, que aparece no app de quem está ouvindo.');
+      return;
+    }
     const player = this.players.get(ctx.serverId);
     const current = this.deps.settings.get(ctx.serverId).volume ?? 100;
     if (!ctx.args) {
@@ -697,6 +718,48 @@ export class Commands {
       on
         ? '📻 **Autoplay ligado:** quando a fila acabar, eu continuo com músicas no mesmo estilo.'
         : '📻 **Autoplay desligado:** paro quando a fila acabar.',
+    );
+  }
+
+  /** Transição no fim de cada música: a próxima entra por cima, uma abaixando e a outra subindo. */
+  private async crossfade(ctx: Ctx) {
+    const { message, prefix, used } = ctx;
+    if (this.deps.audio !== 'app') {
+      await this.reply(message, '🎚️ **A transição entre músicas só existe quando cada um ouve no próprio app.**');
+      return;
+    }
+    const current = this.deps.settings.get(ctx.serverId).crossfade ?? DEFAULT_CROSSFADE;
+    const arg = ctx.args.trim().toLowerCase();
+    const how = `Mude com ${code(`${prefix}${used} 8`)} (de 1 a ${MAX_CROSSFADE} segundos) ou desligue com ${code(`${prefix}${used} off`)}.`;
+    if (!arg) {
+      await this.reply(
+        message,
+        current
+          ? `🎚️ **Transição de** \`${current} s\`: no fim de cada música, a próxima entra por cima. ${how}`
+          : `🎚️ **Transição desligada:** uma música termina e a outra começa. Ligue com ${code(`${prefix}${used} on`)}.`,
+      );
+      return;
+    }
+    if (!this.isDj(ctx.serverId, message.author.id)) {
+      await this.reply(message, '❌ **Só quem tem o cargo DJ pode mudar a transição.**');
+      return;
+    }
+    const seconds = /^(off|desligar|desliga|desligada|nao|não|0)$/.test(arg)
+      ? 0
+      : /^(on|ligar|liga|ligada|sim)$/.test(arg)
+        ? DEFAULT_CROSSFADE
+        : Number.parseInt(arg.replace(/\s*(s|seg|segundos?)$/, ''), 10);
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_CROSSFADE) {
+      await this.reply(message, `❌ **A transição vai de 1 a ${MAX_CROSSFADE} segundos** (ou ${code(`${prefix}${used} off`)} para desligar).`);
+      return;
+    }
+    this.deps.settings.set(ctx.serverId, { crossfade: seconds });
+    this.players.get(ctx.serverId)?.crossfadeChanged();
+    await this.reply(
+      message,
+      seconds
+        ? `🎚️ **Transição de** \`${seconds} s\`: no fim de cada música, a próxima entra por cima, uma abaixando e a outra subindo.`
+        : '🎚️ **Transição desligada:** uma música termina e a outra começa.',
     );
   }
 
@@ -752,13 +815,20 @@ export class Commands {
       [
         `🎵 **Groove — comandos** (prefixo ${code(p)})`,
         '**Tocar**',
-        `${c('play <música ou link>')} toca ou põe na fila (YouTube, YouTube Music, SoundCloud, Spotify) · ${c('playtop')} · ${c('playskip')} · ${c('search <busca>')} · ${c('join')}`,
+        `${c('play <música ou link>')} toca ou põe na fila (YouTube, YouTube Music, ${this.deps.audio === 'app' ? '' : 'SoundCloud, '}Spotify) ·${c('playtop')} · ${c('playskip')} · ${c('search <busca>')} · ${c('join')}`,
         '**Controle**',
         `${c('pause')} · ${c('resume')} · ${c('skip')} (votação) · ${c('forceskip')} · ${c('back')} · ${c('seek 1:30')} · ${c('forward 15')} · ${c('rewind 15')} · ${c('replay')} · ${c('volume 80')} · ${c('stop')} · ${c('leave')}`,
         '**Fila**',
         `${c('queue')} · ${c('np')} · ${c('skipto 3')} · ${c('move 4 1')} · ${c('remove 2')} · ${c('shuffle')} · ${c('loop')} · ${c('loopqueue')} · ${c('removedupes')} · ${c('leavecleanup')} · ${c('clear')}`,
         '**Autoplay**',
         `${c('autoplay')} liga/desliga: quando a fila acaba, eu continuo com músicas no mesmo estilo da última.`,
+        ...(this.deps.audio === 'app'
+          ? [
+              `${c('crossfade 6')} transição: no fim de cada música, a próxima entra por cima, com fade (${c('crossfade off')} desliga).`,
+              '**Ouvir**',
+              'Cada um ouve no próprio app, com o próprio volume: quem pede música já ouve; quem está na chamada clica em **Ouvir junto**.',
+            ]
+          : []),
         '**Servidor**',
         `${c('prefix <novo>')} · ${c('announce')} (avisar cada música) · ${c('ping')}`,
         `Em português também: ${c('tocar')}, ${c('pular')}, ${c('pausar')}, ${c('continuar')}, ${c('fila')}, ${c('repetir')}, ${c('embaralhar')}, ${c('sair')}…`,
@@ -793,6 +863,10 @@ export class Commands {
 /** Tira a formatação do chat (negrito, código, menções de canal) para mostrar no painel. */
 function plainText(text: string): string {
   return text.replace(/\*\*|__|`/g, '').replace(/<#[\w-]+>/g, 'o chat').trim();
+}
+
+function crossfadeLabel(seconds: number): string {
+  return seconds ? `🎚️ transição de ${seconds} s` : '🎚️ sem transição';
 }
 
 function loopLabel(mode: 'off' | 'track' | 'queue'): string {

@@ -2,7 +2,8 @@
 
 O Groove é um bot (B2) que entra na chamada de voz de quem pede e toca música: busca no YouTube,
 fila, votação para pular, repetição, volume e **autoplay**, que continua com músicas no mesmo estilo
-quando a fila acaba. O passo a passo de instalação e a lista completa de comandos estão em
+quando a fila acaba. Por padrão a música toca **no app de cada um** (o player do YouTube de cada pessoa,
+sincronizado pelo bot); com `GROOVE_AUDIO=servidor`, o bot baixa o áudio e manda pela chamada. O passo a passo de instalação e a lista completa de comandos estão em
 `bots/groove/README.md`.
 
 ## Bot padrão
@@ -24,8 +25,10 @@ O Groove vem em todo servidor, como o Lorito:
 - O Groove também roda à parte (`bots/groove/Dockerfile`), com um bot criado em **Meus bots** e
   adicionado pelo link, com as mesmas permissões.
 
-O áudio vem do YouTube pelo yt-dlp, o que os termos de uso do YouTube não permitem. Isso está avisado
-no README; cada instalação decide se usa.
+No modo `servidor`, o áudio vem do YouTube pelo yt-dlp, o que os termos de uso do YouTube não
+permitem. Isso está avisado no README; cada instalação decide se usa. No modo `app` (o padrão), cada
+pessoa toca a música no player oficial do YouTube embutido no app, e o yt-dlp só faz buscas, playlists
+e a mistura do autoplay, sem baixar áudio.
 
 ## Bots na chamada de voz
 
@@ -77,6 +80,64 @@ controles, o volume, a fila e a busca. O servidor só repassa; o estado é do bo
   som começa a sair, ao pausar, ir para um tempo, parar, mudar o volume, escolher a próxima do
   autoplay e depois de cada comando, juntando mudanças seguidas (150 ms).
 
+## Música no app de cada um (modo `app`)
+
+Em produção, o YouTube bloqueia o download do áudio pelo IP do servidor ("confirme que não é um
+robô"). Por isso o padrão (`GROOVE_AUDIO=app`) é igual ao **Assistir juntos** e à **Rádio da chamada**:
+o bot não manda som, só diz qual música toca e em que segundo ela está, e cada pessoa ouve no próprio
+app, pela própria internet. `GROOVE_AUDIO=servidor` volta para o áudio pela chamada (seção Áudio).
+
+- **O relógio é do bot.** Ele guarda o segundo em que a música começou (ou de onde continuou) e
+  calcula a posição; pausar, continuar e ir para um tempo mexem nesse relógio. A música acaba pelo
+  relógio (duração + 1,5 s de folga), sem depender de ninguém ouvindo, e o autoplay segue igual.
+- **Quem ouve.** O estado do painel ganha `mode: "app"` e `listeners` (ids de quem está ouvindo e
+  continua na chamada). Quem pede música (`play`, pelo chat ou pelo painel) passa a ouvir; os outros
+  veem o convite **Ouvir junto** / **Agora não** no canto da tela, e o painel ganha o botão **Ouvir
+  junto** / **Ouvindo**. A ação `listen { on }` liga e desliga. Quem sai da chamada para de ouvir.
+  A votação para pular conta só quem está ouvindo.
+- **O player de cada um.** No canto de baixo da tela (junto da Rádio da chamada), com a música, a
+  barra, pausar e pular (valem para todos), o volume (só para quem mexe, guardado no aparelho;
+  ensurdecer zera), a fila (abre o painel) e **Parar de ouvir**. Ele abre a música no segundo do bot e
+  corrige quando escapa mais de 2,5 s. Com o painel do bot aberto, fica só a barrinha de cima.
+- **Transição (crossfade).** Com a transição ligada (padrão 6 s; `crossfade 1–12`, `crossfade off`
+  ou o botão **Transição** do painel, guardado por servidor), a próxima música começa `crossfade`
+  segundos antes do fim da atual, quando já se sabe qual vem depois (a próxima da fila, ou a do
+  autoplay já escolhida). O estado do painel traz `crossfade` (segundos) e `fade { from, seconds }`
+  (a atual entrou por cima da música de chave `from`). O app de quem ouve deixa o player da anterior
+  tocar até o fim, por cima e sumindo, com o volume descendo, enquanto o da nova sobe (curva de
+  potência igual: seno e cosseno). As duas seguem o relógio do bot, então todo mundo ouve a mesma
+  transição. Sem transição: pular, voltar, ir para um tempo, pausar (corta a anterior), repetir a
+  mesma música, música de menos de 30 s, música sem duração conhecida (até um player contar) e a
+  última da fila sem autoplay (toca até o fim). Não existe no modo `servidor`.
+- **O player avisa o bot** (só de quem está ouvindo e só da música atual): `meta { key, duration }`
+  (o bot passa a saber a duração de links colados, que chegam sem ela), `ended { key }` (só vale
+  para música sem duração conhecida ou a menos de 5 s do fim) e `broken { key, code }` (o vídeo não
+  toca no player).
+- **Vídeo que não toca fora do YouTube.** Antes de tocar, o bot confere no oEmbed do YouTube
+  (401/403 = privado ou o dono não deixa tocar em outros sites). Se não toca (pelo oEmbed ou pelo
+  aviso `broken` de um player), procura outra versão pelo título (até 6 resultados, a primeira que
+  toca e não é ao vivo) e avisa "⚠️ X não toca fora do YouTube. Tocando outra versão: Y", mantendo
+  quem pediu. Sem outra versão, pula com aviso. O autoplay também pula sugestões que não tocam.
+  O `broken` de um player não vale se o player de outra pessoa já mandou `meta` desta música (o
+  problema é só daquele player). Trocas e pulos seguidos sem nenhum `meta` contam juntos: no
+  terceiro, o bot para a fila e avisa, em vez de trocar de música para sempre. Isso acontece, por
+  exemplo, com o app aberto por número de IP: o YouTube recusa o player (erro 150) em toda música
+  (visto com `http://127.0.0.1`; por `http://localhost` toca).
+- Links de vídeo são lidos pelo oEmbed (título e canal), sem o yt-dlp, que é o que o YouTube
+  bloqueia. Buscas, playlists e a mistura do autoplay continuam pelo yt-dlp (lista simples, sem
+  áudio). SoundCloud é recusado neste modo ("Toco só do YouTube"); o `volume` do bot também (cada um
+  ajusta o seu).
+- O bot continua entrando na chamada (a faixa fica em silêncio), para aparecer no quadro e seguir as
+  mesmas regras de quem está na chamada.
+- **Fone na chamada.** Quem está ouvindo ganha um fone por cima da foto no quadro da chamada e um
+  fone pequeno ao lado do nome na lista do canal de voz.
+- **Overlay do app de Windows.** A chamada mandada ao overlay ganha `listening` por pessoa (o fone
+  ao lado do nome) e `music { title, artist, cover, playing }` quando eu estou ouvindo: um cartão com a
+  capa quadrada (com um equalizador enquanto toca), o nome da música e o artista, como o do Spotify.
+  Chega com a próxima versão do app de Windows.
+- `bot:panel` e a resposta de `bot:panel:get` trazem `age` (ms desde que o bot mandou o estado), para
+  o player de quem abre o app no meio da música não começar atrasado.
+
 ## Comandos
 
 Prefixo `!` por padrão, trocado por servidor com `!prefix` (até 5 caracteres, só quem tem Gerenciar
@@ -91,8 +152,9 @@ mensagens diretas são ignoradas.
 - **Fila:** `queue` (10 por página, com o tempo total), `np` (barra de progresso e link), `skipto`,
   `move`, `remove`, `shuffle`, `loop` (música, fila ou nada), `loopqueue`, `removedupes`,
   `leavecleanup` (tira as músicas de quem saiu da chamada), `clear`.
-- **Servidor:** `autoplay`, `announce` (avisar ou não cada música que começa), `prefix`, `ping`,
-  `help`.
+- **Servidor:** `autoplay`, `crossfade` (transição no fim de cada música, só no modo `app`; ver
+  quem pode mudar como no `volume`: o cargo DJ), `announce` (avisar ou não cada música que começa),
+  `prefix`, `ping`, `help`.
 
 Quase tudo exige estar na mesma chamada que o bot. Quem não está em chamada nenhuma recebe "Você
 precisa estar num canal de voz". Se o bot já toca para alguém em outra chamada do servidor, ele não
@@ -149,7 +211,7 @@ mistura não render nada, o Groove avisa que a fila acabou e fica esperando.
 - Erros do YouTube (vídeo privado, com restrição de idade, bloqueado no país, "confirme que não é um
   robô") viram mensagens em português.
 
-## Áudio
+## Áudio (modo `servidor`)
 
 O ffmpeg converte o áudio para PCM 48 kHz estéreo, que vai em blocos de 10 ms para a faixa do
 LiveKit com 400 ms de folga. O volume é aplicado nos blocos (com um ganho base de 60%, para a música
@@ -181,3 +243,18 @@ tempo e avançar abrem de novo a partir dela.
   painel; pausar deixa a chamada em silêncio e continuar volta o som; o volume pelo painel muda para
   todos; "Adicionar" pôs uma música na fila; a busca trouxe 5 resultados e um deles foi para a fila;
   pular trocou a música; "Desconectar" tirou o Groove da chamada e fechou o painel.
+- `tests/groove-app.mjs` (`node --test`, depois de `npm run build -w bots/groove`): o player do modo
+  `app` de verdade, com relógio falso e chamada, chat e YouTube de mentira. A música anda pelo relógio
+  e acaba sozinha sem baixar áudio; pausar segura o relógio e o fim; sem duração, o aviso do player
+  vale (e um aviso de fim cedo demais não pula); vídeo que não toca vira outra versão de quem pediu, e
+  sem outra versão é pulado; só quem aceitou conta como ouvinte e sai quem saiu da chamada; o
+  autoplay pula sugestões que não tocam.
+- Modo `app` (navegador de verdade, Concord + LiveKit locais, uma pessoa na chamada): quem pediu já
+  ouviu, com o player do YouTube a 0,1 a 0,9 s do relógio do bot e o fone no quadro e na lista;
+  pausar e continuar pelo player pausaram e voltaram o YouTube; depois de ir para os últimos 10 s,
+  a música acabou pelo relógio e o autoplay emendou a próxima, que começou a tocar sozinha; vídeos
+  oficiais que não tocam fora do YouTube viraram outra versão; **Parar de ouvir** tirou o player e o
+  fone e mostrou o convite; **Agora não** fechou o convite; **Ouvir junto** no painel voltou a tocar
+  (com o painel aberto, o player ficou só com a barrinha e continuou tocando); pular pelo player
+  trocou a música; `leave` tirou o player da tela. O cartão do overlay foi conferido desenhando a
+  página do overlay com uma chamada de exemplo (com e sem música, pausada e sem capa).
