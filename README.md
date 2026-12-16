@@ -284,7 +284,7 @@ Enquanto o banco não responde, o app fica tentando de novo e mostra no log onde
 - Canais de voz: escolha de microfone, saída de áudio e câmera, teste de microfone, **supressão de ruído por IA** (RNNoise), volume por pessoa e silenciar para mim, ensurdecer, moderação (silenciar, ensurdecer e mover pessoas), indicador de fala, câmera e **transmissão de tela** com presets de qualidade e **folga pelo ping** (quem assiste segura a live o necessário para não travar numa internet instável; quem transmite manda uma cópia menor, no mesmo FPS, para quem está com a conexão ruim)
 - **Sons** de entrar/sair, mutar, ensurdecer, transmissão e mensagem nova (com volume e liga/desliga por tipo)
 - **Modo TV**: a TV se conecta pelo QR code ou por um código e assiste às lives dos amigos sem entrar na chamada
-- **Bots**: crie os seus em Meus bots, adicione a servidores por link e programe com a mesma API do app; inclui o bot de exemplo **Lorito** (`docs/specs/B2-bots.md`)
+- **Bots**: crie os seus em Meus bots, adicione a servidores por link e programe com a mesma API do app; inclui o bot de exemplo **Lorito** (`docs/specs/B2-bots.md`) e o bot de música **Groove** (`docs/specs/B3-groove.md`)
 
 ### Permissões
 
@@ -362,8 +362,8 @@ socket.on('message:new', async (m) => {
 ```
 
 O bot é um membro como outro qualquer: permissões, hierarquia, castigos e limites valem para ele.
-Não tem senha, amigos, mensagens diretas nem voz. A lista do que é liberado e os detalhes estão em
-`docs/specs/B2-bots.md`.
+Não tem senha, amigos nem mensagens diretas, e só entra em chamada de servidor com o LiveKit ligado.
+A lista do que é liberado e os detalhes estão em `docs/specs/B2-bots.md`.
 
 ### Lorito, o bot que vem em todo servidor
 
@@ -378,6 +378,26 @@ configurações ficam no banco. Quem gerencia o servidor pode expulsá-lo; para 
 
 O mesmo código também serve de modelo para escrever o seu bot e roda à parte, com um bot seu
 criado em **Meus bots**: veja `bots/lorito/README.md`. Os detalhes estão em `docs/specs/B2-bots.md`.
+
+### Groove, o bot de música
+
+`bots/groove` entra na chamada de quem pede e toca música do YouTube (e SoundCloud e músicas do
+Spotify): `!play`, fila, votação para pular, repetição, volume, cargo DJ e **autoplay**, que continua
+com músicas no mesmo estilo quando a fila acaba.
+
+Como o Lorito, ele vem em todo servidor, com foto própria: o servidor do app cria o bot e liga o
+programa junto (o `Dockerfile` já traz o ffmpeg e o yt-dlp, e o Groove atualiza o yt-dlp ao ligar).
+Precisa do LiveKit ligado. Se for expulso, **Adicionar o Groove** no menu do servidor traz de volta;
+`GROOVE=off` desliga.
+
+Na chamada, clicar no quadro do Groove abre o **painel**: a música com a capa, a barra (clique para ir
+a um ponto), pausar, pular, voltar, repetir, embaralhar, volume, autoplay, a fila (tocar, subir,
+descer, tirar) e a caixa para pôr música ou buscar. Cada botão roda o comando do chat, com as mesmas
+regras.
+
+Também roda à parte, num contêiner próprio (`bots/groove/Dockerfile`), com um bot seu. Instalação,
+comandos e o aviso sobre os termos do YouTube estão em `bots/groove/README.md`; os detalhes, em
+`docs/specs/B3-groove.md`.
 
 ## Atividades (jogos na chamada)
 
@@ -426,6 +446,7 @@ server/src
   routes/           auth, perfil, servidores/canais, cargos/moderação, mensagens, mídia, aplicações
 server/activities   SDK das atividades e os jogos que vêm junto (games/)
 bots/lorito         bot de exemplo (SDK pequeno em src/sdk, comandos em src/commands)
+bots/groove         bot de música que vem em todo servidor: chamada pelo LiveKit, yt-dlp + ffmpeg, fila, autoplay e painel
 web/src
   voice/engine.ts   chamada: microfone (RNNoise, portão, modificador), câmera, tela, presets
   voice/lk.ts       transporte pelo LiveKit (publicar, assinar lives, simulcast)

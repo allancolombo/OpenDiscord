@@ -137,6 +137,25 @@ try {
   const history = await request(`/channels/${channel.id}/messages`, { bot: token });
   ok(history.messages.some((m) => m.id === answer.id), 'resposta no histórico');
 
+  // B3: o bot entra em canal de voz de servidor (só com o LiveKit ligado), uma chamada por servidor.
+  const voiceChannels = withBot.channels.filter((c) => c.type === 'voice');
+  const joinVoice = (socket, channelId) => socket.timeout(5000).emitWithAck('voice:join', { channelId, muted: false, deafened: true });
+  const firstJoin = await joinVoice(botSocket, voiceChannels[0].id);
+  if (firstJoin.ok) {
+    ok(typeof firstJoin.livekit?.token === 'string', 'o bot recebe o token do LiveKit');
+    const inCall = (await request(`/servers/${serverId}`, { token: owner.token })).voice[voiceChannels[0].id] ?? [];
+    equal(inCall.map((p) => [p.userId, p.deafened]), [[botId, true]]);
+    // Outra conexão do bot no mesmo servidor: a primeira sai da chamada, com aviso.
+    const second = await connect(`Bot ${token}`);
+    const kicked = once(botSocket, 'voice:kicked');
+    ok((await joinVoice(second, (voiceChannels[1] ?? voiceChannels[0]).id)).ok, 'segunda conexão entra');
+    ok(/outro canal de voz deste servidor/.test((await kicked).reason), 'aviso de quem saiu');
+    second.emit('voice:leave');
+    second.disconnect();
+  } else {
+    ok(/LiveKit/.test(firstJoin.error), `sem LiveKit o bot não entra: ${firstJoin.error}`);
+  }
+
   // Renovar o token derruba a conexão e invalida o antigo.
   const revoked = once(botSocket, 'session:revoked');
   const rotated = await request(`/applications/${botId}/token`, { method: 'POST', token: owner.token });

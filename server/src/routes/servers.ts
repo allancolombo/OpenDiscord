@@ -1,5 +1,6 @@
 import { ensureMemberships, isSuperadmin } from '../superadmin.js';
 import { defaultOfficeMap, getOfficeMap, insertOfficeMap, OFFICE_TEMPLATES, officeMapSchema, officePeople, saveOfficeMap } from '../office.js';
+import { groove } from '../groove.js';
 import { addLoritoTx, loritoJoined } from '../lorito.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Router } from 'express';
@@ -124,7 +125,7 @@ serversRouter.post('/servers', async (req, res) => {
   const now = Date.now();
 
   const inviteCode = newInviteCode();
-  const withLorito = await tx(async (t) => {
+  const { withLorito, withGroove } = await tx(async (t) => {
     await t.run(
       'INSERT INTO servers (id, name, owner_id, invite_code, created_at, kind) VALUES ($1, $2, $3, $4, $5, $6)',
       id,
@@ -180,8 +181,8 @@ serversRouter.post('/servers', async (req, res) => {
     }
     // Avisos do sistema (M12) vão para #geral.
     await t.run('UPDATE servers SET system_channel_id = $2 WHERE id = $1', id, systemChannel);
-    // Todo servidor vem com o Lorito (lorito.ts).
-    return addLoritoTx(t, id, now);
+    // Todo servidor vem com o Lorito e o Groove (builtinBots.ts).
+    return { withLorito: await addLoritoTx(t, id, now), withGroove: await groove.addTx(t, id, now) };
   });
 
   rt.addUserToServerRoom(me, id);
@@ -189,6 +190,7 @@ serversRouter.post('/servers', async (req, res) => {
   rt.emitToUser(me, 'server:added', server);
   // Ele se apresenta no #geral.
   if (withLorito) loritoJoined(server);
+  if (withGroove) groove.joined(server);
   await ensureMemberships(id);
   res.status(201).json(server);
 });

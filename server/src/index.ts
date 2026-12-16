@@ -53,6 +53,7 @@ import { flushTimes, startBadges } from './badges.js';
 import { closeStaleSessions, loadGames } from './games.js';
 import { lookupPending, onGameLookupChange } from './gameLookup.js';
 import { refreshSuperadmins, startSuperadmins } from './superadmin.js';
+import { groove } from './groove.js';
 import { ensureLorito, startLorito, stopLorito } from './lorito.js';
 import { botAccessRouter } from './routes/botAccess.js';
 import { botStorageBody, botStorageRouter, STORAGE_PATH } from './routes/botStorage.js';
@@ -75,8 +76,9 @@ await loadInviteSetting();
 await rt.loadNudgeSetting();
 await initJwtSecret();
 await loadBots();
-// Lorito, o bot que vem em todo servidor (o programa dele liga depois que o servidor estiver ouvindo).
+// Os bots que vêm em todo servidor: Lorito e Groove (os programas ligam depois que o servidor estiver ouvindo).
 await ensureLorito();
+await groove.ensure();
 await loadGames();
 await loadProfileItems();
 await loadCustomBadges();
@@ -158,6 +160,7 @@ initRealtime(httpServer);
 httpServer.listen(PORT, () => {
   console.log(`[opendiscord] servidor ouvindo em http://localhost:${PORT}`);
   startLorito();
+  groove.start();
   startGameDeals();
 });
 
@@ -165,8 +168,8 @@ httpServer.listen(PORT, () => {
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     console.log(`[opendiscord] ${signal} recebido, encerrando…`);
-    // Primeiro o Lorito, que ainda grava os dados dele por este servidor.
-    void stopLorito().finally(() => {
+    // Primeiro os bots, que ainda gravam os dados deles por este servidor.
+    void Promise.all([stopLorito(), groove.stop()]).finally(() => {
       httpServer.close();
       // U8: grava o tempo online/em chamada que ainda está em memória.
       void flushTimes()

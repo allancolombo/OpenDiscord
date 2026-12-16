@@ -76,7 +76,7 @@ import { HomeSidebar } from './Friends';
 import { myPresence, PRESENCE_LABEL, setMyStatus, STATUS_OPTIONS } from '../presence';
 import { installApp, useCanInstall } from '../mobile';
 import { DESKTOP_DOWNLOAD, isWindowsBrowser, useDesktopDownload } from './DesktopApp';
-import { useDefaultBot } from '../botLinks';
+import { useDefaultBots } from '../botLinks';
 import { liveStatus, markServerRead, moderateVoice } from '../actions';
 import { OFFICE_VIEW, useOffice } from '../office/store';
 
@@ -108,9 +108,9 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
     can(access, Perm.KICK_MEMBERS) ||
     can(access, Perm.BAN_MEMBERS);
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
-  // O Lorito vem em todo servidor; se foi expulso, quem gerencia o servidor pode trazê-lo de volta.
-  const lorito = useDefaultBot((s) => s.bot);
-  const addLorito = lorito && can(access, Perm.MANAGE_SERVER) && !members.has(lorito.id) ? lorito : null;
+  // O Lorito e o Groove vêm em todo servidor; se um foi expulso, quem gerencia o servidor pode trazê-lo de volta.
+  const defaultBots = useDefaultBots((s) => s.bots);
+  const missingBots = can(access, Perm.MANAGE_SERVER) ? defaultBots.filter((b) => !members.has(b.id)) : [];
   const [collapsed, toggleCollapsed] = useCollapsedCategories();
   // No escritório a conversa por voz é no mapa: o canal de voz dele (e qualquer outro) não aparece na lista.
   const listed = details.server.kind === 'office' ? details.channels.filter((c) => c.type !== 'voice') : details.channels;
@@ -177,16 +177,15 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
                 Configurações do servidor <Settings size={16} />
               </button>
             )}
-            {addLorito && (
+            {missingBots.map((bot) => (
               <button
+                key={bot.id}
                 className="menu-item"
-                onClick={menu(() =>
-                  openModal({ type: 'addBot', applicationId: addLorito.id, permissions: addLorito.permissions, serverId: server.id }),
-                )}
+                onClick={menu(() => openModal({ type: 'addBot', applicationId: bot.id, permissions: bot.permissions, serverId: server.id }))}
               >
-                Adicionar o {addLorito.name} <Bot size={16} />
+                Adicionar o {bot.name} <Bot size={16} />
               </button>
-            )}
+            ))}
             <button
               className="menu-item"
               onClick={menu(() => void markServerRead(server.id).catch((err) => toast(errorMessage(err))))}

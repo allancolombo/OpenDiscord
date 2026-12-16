@@ -58,6 +58,8 @@ import { TileVolumeButton, UserVolumeBadge } from './UserVolume';
 import { AndroidAudioRouteButton } from './AndroidAudioRoute';
 import { canShareScreen, screenShareHint } from '../voice/androidMedia';
 import { VoiceUserPopover } from './VoiceUserPopover';
+import { ensureBotPanel, openBotPanel, useBotPanel } from '../botPanel';
+import { BotPanel } from './BotPanel';
 import { StreamDiagOptions, StreamDiagPanel, useStreamDiag } from './StreamDiag';
 import { useSoft } from '../softSensor';
 import { StreamViewers } from './StreamViewers';
@@ -269,11 +271,31 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
             {tiles.map((t) => renderTile(t))}
           </div>
         )}
+        <BotPanels participants={participants} members={members} />
       </div>
       <CallPrompts participants={participants} members={members} />
       <CallControls />
     </section>
   );
+}
+
+/**
+ * B3: bots na chamada com painel (o Groove). Pega o estado de cada um ao entrarem e mostra o painel
+ * do bot que a pessoa abriu clicando no quadro dele.
+ */
+function BotPanels({ participants, members }: { participants: VoiceParticipant[]; members: Map<string, Member> }) {
+  const botIds = participants.filter((p) => members.get(p.userId)?.bot).map((p) => p.userId);
+  const key = botIds.join(',');
+  useEffect(() => {
+    for (const id of key ? key.split(',') : []) ensureBotPanel(id);
+  }, [key]);
+  const open = useBotPanel((s) => s.open);
+  // O bot saiu da chamada: fecha.
+  useEffect(() => {
+    if (open && !botIds.includes(open)) openBotPanel(null);
+  });
+  if (!open || !botIds.includes(open)) return null;
+  return <BotPanel botId={open} member={members.get(open)} />;
 }
 
 /** Decoração do perfil de quem está no quadro, só com a opção "Mostrar molduras nos quadros" ligada. */
@@ -405,6 +427,13 @@ function Tile({
   /** Cartão de perfil (com o volume) aberto pelo nome do quadro. */
   const [popAnchor, setPopAnchor] = useState<HTMLElement | null>(null);
   const closePop = useCallback(() => setPopAnchor(null), []);
+  /** B3: bot com painel (o Groove): clicar no quadro abre os controles em vez de destacar. */
+  const botNow = useBotPanel((s) => {
+    const e = kind === 'user' && member?.bot ? s.panels[p.userId] : undefined;
+    return e ? (e.state.current?.title ?? '') : null;
+  });
+  const botPaused = useBotPanel((s) => !!(kind === 'user' && member?.bot && s.panels[p.userId]?.state.paused));
+  const hasBotPanel = botNow !== null;
 
   const { isFs, toggle: toggleFs, pseudo } = useTileFullscreen(ref);
   function fullscreen(e: MouseEvent) {
@@ -419,8 +448,8 @@ function Tile({
       {...(member ? contextMenuProps(() => voiceMemberMenu(member, p), name, { hideTitle: true }) : {})}
       className={cls('tile', kind, speaking && kind === 'user' && 'speaking', focused && 'focused', pseudo && 'pseudo-fs')}
       // Em tela cheia, tocar na imagem não muda o destaque (isso tiraria o quadro da tela cheia).
-      onClick={isFs ? undefined : onClick}
-      title={focused ? 'Clique para sair do destaque' : 'Clique para destacar'}
+      onClick={isFs ? undefined : hasBotPanel ? () => openBotPanel(p.userId) : onClick}
+      title={hasBotPanel ? `Clique para abrir os controles do ${name}` : focused ? 'Clique para sair do destaque' : 'Clique para destacar'}
     >
       {showVideo ? (
         <VideoView stream={stream!} mirror={isSelf && kind === 'user'} fit={kind === 'screen' ? 'contain' : 'cover'} />
@@ -468,6 +497,21 @@ function Tile({
       <TileExtraBadges p={p} kind={kind} isSelf={isSelf} watching={watching && showVideo} />
 
       {kind === 'user' && <PerfBadge socketId={p.socketId} isSelf={isSelf} />}
+
+      {hasBotPanel && (
+        <button
+          type="button"
+          className="tile-bot-now"
+          onClick={(e) => {
+            e.stopPropagation();
+            openBotPanel(p.userId);
+          }}
+          title={`Abrir os controles do ${name}`}
+        >
+          <Music size={13} />
+          <span className="truncate">{botNow ? `${botPaused ? 'Pausado · ' : ''}${botNow}` : 'Abrir controles'}</span>
+        </button>
+      )}
 
       {effect && (
         <span key={effect.key} className="tile-effect" aria-hidden>

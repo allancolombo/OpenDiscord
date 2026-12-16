@@ -10,3 +10,4 @@ docker-compose.yml
 .dockerignore
 desktop
 bots/lorito/data
+bots/groove/data

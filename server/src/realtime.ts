@@ -880,6 +880,7 @@ function leaveVoice(socketId: string, reason?: string) {
   if (youtube.get(p.channelId)?.ownerSocketId === socketId) endYoutube(p.channelId);
   leaveActivity(socketId, p.channelId);
   leaveVoiceExtras(p);
+  if (!inVoiceChannel(p.userId, p.channelId)) clearPanel(p.userId, p.channelId);
   const socket = io.sockets.sockets.get(socketId);
   void socket?.leave(voiceRoom(p.channelId));
   io.to(voiceRoom(p.channelId)).emit('voice:peer-left', { socketId });
@@ -1147,8 +1148,45 @@ function safe<A extends unknown[]>(fn: (...args: A) => Promise<void>) {
   };
 }
 
-/** B2: o que um bot pode mandar pelo socket. Voz, jogos e o resto exigem um app de verdade. */
-const BOT_SOCKET_EVENTS = new Set(['typing']);
+/**
+ * B2: o que um bot pode mandar pelo socket. B3: entrar e sair da voz (a mídia vai pelo LiveKit, com o
+ * token da resposta) e o painel do bot (estado e respostas). Jogos, lives, rádio e o resto exigem um
+ * app de verdade.
+ */
+const BOT_SOCKET_EVENTS = new Set(['typing', 'voice:join', 'voice:leave', 'panel:state', 'panel:reply']);
+
+// --- Painel de bot (B3) -------------------------------------------------------------------
+// Um bot na chamada publica o estado dele (`panel:state`, ex.: a música e a fila do Groove) e quem
+// está na MESMA chamada vê e mexe pelo app (`bot:panel:action`). O servidor só repassa: confere
+// que a pessoa e o bot estão no mesmo canal, guarda o último estado para quem abre o painel depois e
+// devolve a resposta do bot a quem pediu. O que cada ação faz e quem pode é com o bot.
+
+/** Último estado de cada bot em cada canal de voz: `bot:canal` -> estado. */
+const panelStates = new Map<string, unknown>();
+/** Ações esperando a resposta do bot: id -> quem responder. */
+const panelPending = new Map<string, { botId: string; reply: (result: unknown) => void; timer: NodeJS.Timeout }>();
+/** `pessoa` -> ações na janela atual (limite para não inundar o bot) */
+const panelRate = new Map<string, { windowAt: number; n: number }>();
+const PANEL_STATE_MAX = 64 * 1024;
+const PANEL_ARGS_MAX = 2 * 1024;
+const PANEL_REPLY_MAX = 16 * 1024;
+const PANEL_TIMEOUT_MS = 20_000;
+const PANEL_RATE = { windowMs: 10_000, max: 15 };
+
+const panelKey = (botId: string, channelId: string) => `${botId}:${channelId}`;
+const jsonSize = (value: unknown) => JSON.stringify(value ?? null)?.length ?? 0;
+
+/** Alguma conexão de `userId` está na chamada do canal? */
+function inVoiceChannel(userId: string, channelId: string): VoiceParticipant | null {
+  for (const p of voice.values()) if (p.userId === userId && p.channelId === channelId) return p;
+  return null;
+}
+
+/** O bot saiu da chamada: o painel some para quem está nela. */
+function clearPanel(botId: string, channelId: string) {
+  if (!panelStates.delete(panelKey(botId, channelId))) return;
+  io?.to(voiceRoom(channelId)).emit('bot:panel', { botId, channelId, state: null });
+}
 
 const NUDGE_KINDS = new Set(['nudge', 'gordao', 'kiss', 'hearts', 'laugh']);
 const NUDGE_COOLDOWN_MS = 6000;
@@ -1361,6 +1399,14 @@ async function handleConnection(socket: Socket) {
         return;
       }
       const scope = isDm ? DM_VOICE : channel.server_id!;
+      // B3: bot só entra em canal de voz de servidor, e só pelo LiveKit (no P2P cada app teria de
+      // conectar direto com o bot, que não fala esse protocolo).
+      if (socket.data.isBot && (isDm || voiceMode() !== 'livekit')) {
+        reply({
+          error: isDm ? 'Bots não entram em chamadas privadas.' : 'Bots só entram na chamada com o servidor de voz (LiveKit) ligado.',
+        });
+        return;
+      }
       const access = await getChannelAccess(isDm ? null : scope, channel.id, userId);
       if (isDm && access) {
         const why = await canCallDm(channel.id, userId);
@@ -1392,10 +1438,14 @@ async function handleConnection(socket: Socket) {
       }
       if (!socket.connected) return;
 
-      // Uma chamada por usuário: derruba a sessão de outra aba/dispositivo.
+      // Uma chamada por usuário: derruba a sessão de outra aba/dispositivo. Bot: uma por servidor
+      // (como um bot de música, que toca em vários servidores ao mesmo tempo, uma conexão por chamada).
       for (const p of [...voice.values()]) {
-        if (p.userId === userId && p.socketId !== socket.id) {
-          leaveVoice(p.socketId, 'Você entrou em uma chamada em outra aba ou dispositivo.');
+        if (p.userId === userId && p.socketId !== socket.id && (!socket.data.isBot || p.serverId === scope)) {
+          leaveVoice(
+            p.socketId,
+            socket.data.isBot ? 'O bot entrou em outro canal de voz deste servidor.' : 'Você entrou em uma chamada em outra aba ou dispositivo.',
+          );
         }
       }
       leaveVoice(socket.id);
@@ -1479,8 +1529,10 @@ async function handleConnection(socket: Socket) {
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
       broadcastVoice(scope, channel.id);
-      // Canal de ausentes não conta como "entrou na call".
-      if (!isDm && !(afk && afk.afk_channel_id === channel.id)) for (const hook of voiceJoinHooks) hook(userId, scope, channel.id);
+      // Canal de ausentes não conta como "entrou na call"; bot também não (sem aviso de "entrou na call").
+      if (!isDm && !socket.data.isBot && !(afk && afk.afk_channel_id === channel.id)) {
+        for (const hook of voiceJoinHooks) hook(userId, scope, channel.id);
+      }
       if (isDm) {
         // Quem entrou para de tocar nos outros aparelhos dele; quem falta recebe o toque.
         emitToUser(userId, 'call:answered', { channelId: channel.id });
@@ -1496,6 +1548,63 @@ async function handleConnection(socket: Socket) {
   );
 
   socket.on('voice:leave', () => leaveVoice(socket.id));
+
+  // --- Painel de bot (B3) ---
+  // O bot publica o estado da chamada onde está; null apaga.
+  socket.on('panel:state', (payload: unknown) => {
+    if (!socket.data.isBot || !io) return;
+    const channelId = str(field(payload, 'channelId'));
+    const state = field(payload, 'state');
+    if (!channelId) return;
+    if (state === null || state === undefined) return clearPanel(userId, channelId);
+    if (!inVoiceChannel(userId, channelId) || typeof state !== 'object' || jsonSize(state) > PANEL_STATE_MAX) return;
+    panelStates.set(panelKey(userId, channelId), state);
+    io.to(voiceRoom(channelId)).emit('bot:panel', { botId: userId, channelId, state });
+  });
+
+  // O bot respondeu a uma ação: a resposta volta para quem pediu.
+  socket.on('panel:reply', (payload: unknown) => {
+    if (!socket.data.isBot) return;
+    const id = str(field(payload, 'id'));
+    const pending = id ? panelPending.get(id) : undefined;
+    if (!id || !pending || pending.botId !== userId) return;
+    clearTimeout(pending.timer);
+    panelPending.delete(id);
+    const result = field(payload, 'result');
+    pending.reply(result && typeof result === 'object' && jsonSize(result) <= PANEL_REPLY_MAX ? result : { ok: true });
+  });
+
+  // Quem abre o painel pega o último estado do bot na chamada em que está.
+  socket.on('bot:panel:get', (payload: unknown, ack?: unknown) => {
+    const reply = typeof ack === 'function' ? (ack as (r: unknown) => void) : () => {};
+    const botId = str(field(payload, 'botId'));
+    const me = voice.get(socket.id);
+    reply({ state: botId && me ? (panelStates.get(panelKey(botId, me.channelId)) ?? null) : null });
+  });
+
+  socket.on('bot:panel:action', (payload: unknown, ack?: unknown) => {
+    const reply = typeof ack === 'function' ? (ack as (r: unknown) => void) : () => {};
+    const botId = str(field(payload, 'botId'));
+    const action = str(field(payload, 'action'), 40);
+    const args = field(payload, 'args') ?? null;
+    if (socket.data.isBot || !botId || !action || jsonSize(args) > PANEL_ARGS_MAX) return reply({ error: 'Pedido inválido.' });
+    const me = voice.get(socket.id);
+    if (!me) return reply({ error: 'Entre na chamada para usar o painel.' });
+    if (!inVoiceChannel(botId, me.channelId) || !panelStates.has(panelKey(botId, me.channelId))) {
+      return reply({ error: 'O bot não está nesta chamada.' });
+    }
+    const now = Date.now();
+    const rate = panelRate.get(userId);
+    if (!rate || now - rate.windowAt > PANEL_RATE.windowMs) panelRate.set(userId, { windowAt: now, n: 1 });
+    else if (++rate.n > PANEL_RATE.max) return reply({ error: 'Calma: muitas ações seguidas. Espere uns segundos.' });
+    const id = randomBytes(12).toString('hex');
+    const timer = setTimeout(() => {
+      panelPending.delete(id);
+      reply({ error: 'O bot não respondeu.' });
+    }, PANEL_TIMEOUT_MS);
+    panelPending.set(id, { botId, reply, timer });
+    emitToUser(botId, 'panel:action', { id, userId, serverId: me.serverId, channelId: me.channelId, action, args });
+  });
   // Sensor de pinto mole (brincadeira, só o superadmin liga/desliga): coroa no quadro + alarme para todos.
   socket.on('voice:soft', (payload: unknown) => {
     if (!isSuperadmin(userId)) return;

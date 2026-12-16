@@ -154,6 +154,12 @@ export const OAUTH_CREDENTIALS: Partial<Record<OAuthProviderId, { clientId: stri
 export const LORITO_ENABLED = process.env.LORITO !== 'off';
 
 /**
+ * Groove, o bot de música que vem em todo servidor (bots/groove, B3): o servidor cria o bot e roda o
+ * programa dele, que precisa do ffmpeg e do yt-dlp. "off" desliga.
+ */
+export const GROOVE_ENABLED = process.env.GROOVE !== 'off';
+
+/**
  * Conquistas da Steam no perfil. Chave em https://steamcommunity.com/dev/apikey. Sem ela, o botão
  * "Entrar com a Steam" não aparece (o login da Steam só devolve o SteamID; os jogos e as conquistas
  * vêm da Steam Web API).
