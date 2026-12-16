@@ -162,6 +162,12 @@ pub struct CallMember {
     pub muted: bool,
     #[serde(default)]
     pub deafened: bool,
+    /// Transmitindo a tela agora: selo LIVE ao lado do nome.
+    #[serde(default)]
+    pub live: bool,
+    /// Assistindo a live de alguém da chamada: olhinho ao lado do nome.
+    #[serde(default)]
+    pub watching: bool,
     /// Ouvindo a música do Groove (o fone ao lado do nome).
     #[serde(default)]
     pub listening: bool,
@@ -389,6 +395,8 @@ body.right .mu{flex-direction:row-reverse;padding:6px 6px 6px 10px;text-align:ri
 .mt b,.mt span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.8)}
 .mt b{font-size:12.5px}
 .mt span{font-size:11px;font-weight:400;color:#b5bac1}
+.eye{flex:none;width:14px;height:14px;color:#ff3b6b}
+.live{flex:none;padding:1px 5px;border-radius:4px;background:#ff3b6b;color:#fff;font-size:10px;font-weight:800;letter-spacing:.04em}
 </style></head>
 <body oncontextmenu="return false"><div id="icon"><img src="__LOGO__" alt="" draggable="false"></div><div id="list"></div>
 <script>
@@ -396,6 +404,7 @@ const MAX=__MAX__;
 const MIC='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 11.6 5.3M12 18v3M3 3l18 18"/></svg>';
 const HEAD='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 14.5-7.1M21 12v6M3 18a2 2 0 0 0 2 2h1v-6H3zM21 18a2 2 0 0 1-2 2h-1v-6h3zM3 3l18 18"/></svg>';
 const LISTEN='<svg class="ls" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>';
+const EYE='<svg class="eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?'}
 function row(p){
   const d=document.createElement('div');d.className='m'+(p.speaking?' on':'');
@@ -404,6 +413,8 @@ function row(p){
   if(p.color)av.style.backgroundColor=p.color;
   const n=document.createElement('span');n.className='n';n.textContent=p.name;
   d.append(av,n);
+  if(p.watching)d.insertAdjacentHTML('beforeend',EYE);
+  if(p.live){const l=document.createElement('span');l.className='live';l.textContent='LIVE';d.append(l)}
   if(p.deafened)d.insertAdjacentHTML('beforeend',HEAD);else if(p.muted)d.insertAdjacentHTML('beforeend',MIC);else if(p.listening)d.insertAdjacentHTML('beforeend',LISTEN);
   return d;
 }
@@ -489,6 +500,9 @@ pub struct Toast {
     pub game_icon: Option<String>,
     #[serde(default)]
     pub game_color: Option<String>,
+    /// Aviso de live: ícone de tela no lugar do controle.
+    #[serde(default)]
+    pub live: bool,
 }
 
 static TOASTS: Mutex<Vec<Toast>> = Mutex::new(Vec::new());
@@ -518,6 +532,7 @@ fn clean(t: Toast) -> Toast {
         color: color(t.color),
         game_icon: image(t.game_icon),
         game_color: color(t.game_color),
+        live: t.live,
     }
 }
 
@@ -640,6 +655,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-selec
 <body oncontextmenu="return false"><div id="list"></div>
 <script>
 const PAD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.3 5H6.7a4 4 0 0 0-4 3.6l-.7 6.6A2.6 2.6 0 0 0 6.5 17l1.8-2h7.4l1.8 2a2.6 2.6 0 0 0 4.5-1.8l-.7-6.6A4 4 0 0 0 17.3 5z"/></svg>';
+const SCREEN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>';
 const COLOR=/^#[0-9a-fA-F]{6}$/;
 function img(u){return u&&/^data:image\//.test(u)?'url("'+u.split('"').join('')+'")':''}
 function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?'}
@@ -651,7 +667,7 @@ function card(t){
   if(COLOR.test(t.color||''))av.style.backgroundColor=t.color;
   const g=el('span','g');
   if(COLOR.test(t.gameColor||''))g.style.backgroundColor=t.gameColor;
-  if(img(t.gameIcon))g.style.backgroundImage=img(t.gameIcon);else g.innerHTML=PAD;
+  if(img(t.gameIcon))g.style.backgroundImage=img(t.gameIcon);else g.innerHTML=t.live?SCREEN:PAD;
   a.append(av,g);
   const tx=el('span','tx'),l=el('span','l');l.append(el('b',null,t.name),' iniciou');
   tx.append(l,el('span','gn',t.game));
@@ -1385,6 +1401,7 @@ mod tests {
             color: Some("#E76624".into()),
             game_icon: Some("data:image/png;base64,AAAA".into()),
             game_color: Some("vermelho".into()),
+            live: true,
         });
         assert_eq!(t.key, 0, "a chave é gerada aqui");
         assert_eq!(t.name.chars().count(), 64);
@@ -1393,9 +1410,22 @@ mod tests {
         assert_eq!(t.color.as_deref(), Some("#E76624"));
         assert_eq!(t.game_icon.as_deref(), Some("data:image/png;base64,AAAA"));
         assert_eq!(t.game_color, None, "cor inválida some");
+        assert!(t.live, "aviso de live continua de live");
         let json = r##"{"who":"u2","name":"Bia","game":"Valorant","place":"No servidor X","gameIcon":null,"gameColor":"#10b4af"}"##;
         let t: Toast = serde_json::from_str(json).expect("lê o que a página manda");
         assert_eq!((t.game_color.as_deref(), t.place.as_deref()), (Some("#10b4af"), Some("No servidor X")));
+    }
+
+    #[test]
+    fn chamada_com_live_e_quem_assiste() {
+        // Página nova: quem transmite e quem assiste.
+        let json = r##"{"channel":"Geral","members":[{"name":"Ana","live":true},{"name":"Bia","watching":true},{"name":"Caio"}]}"##;
+        let call: Call = serde_json::from_str(json).expect("lê a chamada");
+        let flags: Vec<(bool, bool)> = call.members.iter().map(|m| (m.live, m.watching)).collect();
+        assert_eq!(flags, vec![(true, false), (false, true), (false, false)]);
+        // Página antiga (sem os campos): ninguém ao vivo nem assistindo.
+        let old: Call = serde_json::from_str(r##"{"channel":"Geral","members":[{"name":"Ana","speaking":true}]}"##).expect("lê a chamada antiga");
+        assert!(!old.members[0].live && !old.members[0].watching);
     }
 
     #[test]

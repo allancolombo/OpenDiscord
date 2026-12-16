@@ -185,7 +185,19 @@ export const desktopAutostart = {
 
 type OverlayCall = {
   channel: string;
-  members: { name: string; avatar: string | null; color: string | null; speaking: boolean; muted: boolean; deafened: boolean; listening: boolean }[];
+  members: {
+    name: string;
+    avatar: string | null;
+    color: string | null;
+    speaking: boolean;
+    muted: boolean;
+    deafened: boolean;
+    listening: boolean;
+    /** transmitindo a tela agora */
+    live: boolean;
+    /** assistindo a live de alguém da chamada (olhinho ao lado do nome) */
+    watching: boolean;
+  }[];
   /** a música que eu estou ouvindo (o Groove no meu player): o cartão com a capa, como o do Spotify */
   music: { title: string; artist: string | null; cover: string | null; playing: boolean } | null;
 };
@@ -273,6 +285,7 @@ function currentCall(): OverlayCall | null {
   if (!list.length) return null;
   const members = new Map(d!.members.map((m) => [m.id, m]));
   const { listeners, music } = callMusic();
+  const streaming = new Set(list.filter((p) => p.screen).map((p) => p.socketId));
   return {
     channel: d!.channels.find((c) => c.id === v.channelId)?.name ?? '',
     music,
@@ -286,10 +299,50 @@ function currentCall(): OverlayCall | null {
         muted: p.muted || p.serverMuted,
         deafened: p.deafened || p.serverDeafened,
         listening: listeners.has(p.userId),
+        live: !!p.screen,
+        watching: (p.watching ?? []).some((id) => id !== p.socketId && streaming.has(id)),
       };
     }),
   };
 }
+
+/**
+ * Quem da minha chamada acabou de abrir uma live: aviso "Fulano iniciou uma live" por cima do jogo.
+ * Na primeira leitura de um canal (entrei com a live já aberta) não avisa; a lista já mostra o LIVE.
+ */
+let liveSeen: { channel: string; ids: Set<string> } | null = null;
+function announceNewLives() {
+  const v = useVoice.getState();
+  if (v.status !== 'connected' || !v.serverId || !v.channelId) {
+    liveSeen = null;
+    return;
+  }
+  const d = useApp.getState().details[v.serverId];
+  const list = d?.voice[v.channelId] ?? [];
+  const now = new Set(list.filter((p) => p.screen).map((p) => p.socketId));
+  const before = liveSeen?.channel === v.channelId ? liveSeen.ids : null;
+  liveSeen = { channel: v.channelId, ids: now };
+  // Não perturbe: sem aviso por cima do jogo (como os de "iniciou um jogo").
+  if (!before || useApp.getState().myStatus === 'dnd') return;
+  for (const p of list) {
+    if (!p.screen || before.has(p.socketId) || p.socketId === v.selfId) continue;
+    const m = d!.members.find((x) => x.id === p.userId);
+    void showOverlayToast({
+      who: `live:${p.userId}`,
+      name: m?.displayName ?? 'Alguém',
+      game: 'uma live',
+      place: d!.channels.find((c) => c.id === v.channelId)?.name ?? null,
+      avatarUrl: m?.avatarUrl ?? null,
+      color: m?.avatarColor ?? null,
+      gameIcon: null,
+      gameColor: LIVE_COLOR,
+      live: true,
+    });
+  }
+}
+
+/** Mesma cor do selo LIVE do app (--live). */
+const LIVE_COLOR = '#ff3b6b';
 
 /** Só no app desktop: manda a chamada atual para o ícone flutuante a cada mudança. Devolve o "parar". */
 export function syncOverlayCall(): () => void {
@@ -298,6 +351,7 @@ export function syncOverlayCall(): () => void {
   let pending = false;
   const send = () => {
     pending = false;
+    announceNewLives();
     const call = currentCall();
     const json = JSON.stringify(call);
     if (json === last) return;
@@ -339,6 +393,8 @@ export type OverlayToast = {
   color: string | null;
   gameIcon: string | null;
   gameColor: string | null;
+  /** aviso de live (ícone de tela no lugar do controle) */
+  live?: boolean;
 };
 
 /**
@@ -351,7 +407,7 @@ export async function showOverlayToast(t: OverlayToast): Promise<boolean> {
   const quick = (url: string | null) =>
     url ? Promise.race([loadThumb(url), new Promise<null>((r) => setTimeout(() => r(null), 1500))]) : Promise.resolve(null);
   const [avatar, gameIcon] = await Promise.all([quick(t.avatarUrl), quick(t.gameIcon)]);
-  const toast = { who: t.who, name: t.name, game: t.game, place: t.place, avatar, color: t.color, gameIcon, gameColor: t.gameColor };
+  const toast = { who: t.who, name: t.name, game: t.game, place: t.place, avatar, color: t.color, gameIcon, gameColor: t.gameColor, live: !!t.live };
   return desktopInvoke<boolean>('overlay_toast', { toast }).catch(() => false);
 }
 

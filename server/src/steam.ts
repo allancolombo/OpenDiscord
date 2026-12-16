@@ -28,6 +28,8 @@ export class SteamError extends Error {
   }
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function steamGet<T>(path: string, params: Record<string, string | number>, key = true): Promise<T> {
   const url = new URL(`${API}/${path}`);
   if (key) {
@@ -35,14 +37,25 @@ async function steamGet<T>(path: string, params: Record<string, string | number>
     url.searchParams.set('key', STEAM_API_KEY);
   }
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-  let res: Response;
-  try {
-    res = await fetch(url, { signal: AbortSignal.timeout(12_000) });
-  } catch {
-    throw new SteamError(`${path}: sem resposta`);
+  // A Steam às vezes devolve 429 (muitas chamadas) ou 5xx passageiro: tenta de novo com espera.
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(12_000) });
+    } catch {
+      if (attempt < 2) {
+        await sleep(800 * (attempt + 1));
+        continue;
+      }
+      throw new SteamError(`${path}: sem resposta`);
+    }
+    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
+      await sleep((res.status === 429 ? 3000 : 800) * (attempt + 1));
+      continue;
+    }
+    if (!res.ok) throw new SteamError(`${path}: HTTP ${res.status}`, res.status);
+    return (await res.json()) as T;
   }
-  if (!res.ok) throw new SteamError(`${path}: HTTP ${res.status}`, res.status);
-  return (await res.json()) as T;
 }
 
 // --- Login (OpenID 2.0) -------------------------------------------------------------
@@ -203,8 +216,10 @@ async function gameSchema(appid: number): Promise<SchemaAchievement[]> {
 
 // --- Sincronização -----------------------------------------------------------------------
 
-/** Jogos com conquistas buscadas por sincronização (o resto fica para a próxima). */
-const MAX_GAMES_PER_SYNC = 120;
+/** Jogos com conquistas buscadas por rodada; se sobrar, outra rodada começa logo em seguida. */
+const MAX_GAMES_PER_SYNC = 150;
+/** Jogo sem mudança é conferido de novo depois disso (conquistas novas de DLC, desbloqueio offline). */
+const RECHECK_AFTER = 7 * 24 * 3_600_000;
 /** Sincroniza sozinho ao abrir um perfil se a última foi há mais que isso. */
 const STALE_AFTER = 6 * 3_600_000;
 /** "Sincronizar agora": no máximo uma vez a cada 2 minutos. */
@@ -217,6 +232,10 @@ export function syncSteam(userId: string): Promise<void> {
   const busy = running.get(userId);
   if (busy) return busy;
   const job = doSync(userId)
+    .then((left) => {
+      // Biblioteca grande: continua a contagem numa nova rodada.
+      if (left > 0) setTimeout(() => void syncSteam(userId), 30_000).unref();
+    })
     .catch((err) => {
       console.warn(`[steam] sincronização de ${userId} falhou:`, err instanceof Error ? err.message : err);
     })
@@ -247,9 +266,10 @@ async function setStatus(userId: string, status: AccountRow['sync_status']) {
   await q.run('UPDATE steam_accounts SET sync_status = $2, synced_at = $3 WHERE user_id = $1', userId, status, Date.now());
 }
 
-async function doSync(userId: string) {
+/** Devolve quantos jogos ainda faltam conferir (0 = terminou). */
+async function doSync(userId: string): Promise<number> {
   const acc = await steamAccount(userId);
-  if (!acc || !STEAM_API_KEY) return;
+  if (!acc || !STEAM_API_KEY) return 0;
   const steamId = acc.steam_id;
   try {
     const p = await playerSummary(steamId);
@@ -269,19 +289,22 @@ async function doSync(userId: string) {
       steamid: steamId,
       include_appinfo: 1,
       include_played_free_games: 1,
+      skip_unvetted_apps: 0,
     });
     // Com "Detalhes de jogo" fechados a Steam responde {} (sem lista de jogos).
     if (!owned.response?.games) {
       await setStatus(userId, 'private');
-      return;
+      return 0;
     }
     const known = new Map(
-      (await q.all<{ appid: number; fetched_at: number | null; total: number; rarest_name: string | null }>(
-        'SELECT appid, fetched_at, total, rarest_name FROM steam_games WHERE user_id = $1',
+      (await q.all<{ appid: number; fetched_at: number | null; total: number; rarest_name: string | null; playtime_min: number }>(
+        'SELECT appid, fetched_at, total, rarest_name, playtime_min FROM steam_games WHERE user_id = $1',
         userId,
       )).map((r) => [r.appid, r]),
     );
     const games = owned.response.games;
+    // Saiu da biblioteca (reembolso, conta trocada): não conta mais.
+    await q.run('DELETE FROM steam_games WHERE user_id = $1 AND NOT (appid = ANY($2::INT[]))', userId, games.map((g) => String(g.appid)));
     for (const g of games) {
       await q.run(
         `INSERT INTO steam_games (user_id, appid, name, playtime_min, last_played) VALUES ($1, $2, $3, $4, $5)
@@ -293,15 +316,21 @@ async function doSync(userId: string) {
         g.rtime_last_played ? g.rtime_last_played * 1000 : null,
       );
     }
-    // Só os jogados, e só os que mudaram desde a última busca; os mais recentes primeiro.
-    const todo = games
-      .filter((g) => (g.playtime_forever ?? 0) > 0)
+    // Confere: o que nunca foi buscado (mesmo sem horas: a Steam nem sempre conta o tempo), o que foi
+    // jogado ou ganhou horas desde a última busca, e o que não é conferido há uma semana.
+    // Antes só entravam jogos com horas e que tinham "último jogo" mais novo, e platinas ficavam de fora.
+    const now = Date.now();
+    const pending = games
       .filter((g) => {
         const k = known.get(g.appid);
-        return !k?.fetched_at || (g.rtime_last_played ?? 0) * 1000 > k.fetched_at;
+        if (!k?.fetched_at) return true;
+        if ((g.rtime_last_played ?? 0) * 1000 > k.fetched_at) return true;
+        if ((g.playtime_forever ?? 0) !== k.playtime_min) return true;
+        return now - k.fetched_at > RECHECK_AFTER;
       })
-      .sort((a, b) => (b.rtime_last_played ?? 0) - (a.rtime_last_played ?? 0))
-      .slice(0, MAX_GAMES_PER_SYNC);
+      // jogados primeiro, os mais recentes antes
+      .sort((a, b) => Number((b.playtime_forever ?? 0) > 0) - Number((a.playtime_forever ?? 0) > 0) || (b.rtime_last_played ?? 0) - (a.rtime_last_played ?? 0));
+    const todo = pending.slice(0, MAX_GAMES_PER_SYNC);
 
     let i = 0;
     // Alguns jogos respondem 403 mesmo com o perfil aberto: ver o status no fim.
@@ -314,7 +343,18 @@ async function doSync(userId: string) {
         try {
           list = await playerAchievements(steamId, g.appid);
         } catch (err) {
-          if (err instanceof SteamError && err.status === 403) privateHit = true;
+          if (err instanceof SteamError && err.status === 403) {
+            privateHit = true;
+            // Jogo marcado como privado na Steam: não mostra nem conta (confere de novo na semana).
+            await q.run(
+              `UPDATE steam_games SET private_game = TRUE, achieved = 0, total = 0, completed_at = NULL, fetched_at = $3
+                WHERE user_id = $1 AND appid = $2`,
+              userId,
+              g.appid,
+              Date.now(),
+            );
+          }
+          // Outros erros (a Steam falhou): fica sem fetched_at e tenta na próxima.
           continue;
         }
         okCount++;
@@ -331,7 +371,7 @@ async function doSync(userId: string) {
           }
         }
         await q.run(
-          `UPDATE steam_games SET achieved = $3, total = $4, completed_at = $5, fetched_at = $6,
+          `UPDATE steam_games SET achieved = $3, total = $4, completed_at = $5, fetched_at = $6, private_game = FALSE,
                   rarest_name = COALESCE($7, CASE WHEN $5::BIGINT IS NULL THEN NULL ELSE rarest_name END),
                   rarest_percent = COALESCE($8, CASE WHEN $5::BIGINT IS NULL THEN NULL ELSE rarest_percent END)
             WHERE user_id = $1 AND appid = $2`,
@@ -349,7 +389,10 @@ async function doSync(userId: string) {
     await Promise.all([worker(), worker(), worker(), worker()]);
     // Privado só se nenhum jogo respondeu, nem agora nem antes (os que já vieram mostram que está aberto).
     const fetchedBefore = [...known.values()].some((k) => k.fetched_at);
-    await setStatus(userId, privateHit && okCount === 0 && !fetchedBefore ? 'private' : 'ok');
+    // Um jogo marcado como privado também dá 403: só é perfil privado se nenhum jogo respondeu.
+    const allPrivate = privateHit && okCount === 0 && !fetchedBefore && todo.length > 0;
+    await setStatus(userId, allPrivate ? 'private' : 'ok');
+    return allPrivate ? 0 : pending.length - todo.length;
   } catch (err) {
     await setStatus(userId, 'error');
     throw err;
@@ -455,9 +498,10 @@ export async function steamSummary(userId: string, self: boolean) {
   if (!acc || (!self && !acc.show_profile)) return null;
   refreshIfStale(acc);
   const [counts, recent, near, playing] = await Promise.all([
-    q.one<{ games: number; achievements: number; platinums: number }>(
+    q.one<{ games: number; achievements: number; platinums: number; private_games: number }>(
       `SELECT count(*)::INT AS games, COALESCE(sum(achieved), 0)::INT AS achievements,
-              count(*) FILTER (WHERE completed_at IS NOT NULL)::INT AS platinums
+              count(*) FILTER (WHERE completed_at IS NOT NULL AND total > 0 AND achieved >= total)::INT AS platinums,
+              count(*) FILTER (WHERE private_game)::INT AS private_games
          FROM steam_games WHERE user_id = $1`,
       userId,
     ),
@@ -476,6 +520,8 @@ export async function steamSummary(userId: string, self: boolean) {
     games: counts?.games ?? 0,
     achievements: counts?.achievements ?? 0,
     platinums: counts?.platinums ?? 0,
+    // Só a própria pessoa vê quantos jogos ela deixou privados na Steam (ficam fora da conta).
+    privateGames: self ? (counts?.private_games ?? 0) : 0,
     recentPlatinums: recent.map(toGame),
     nearPlatinum: near.map(toGame),
     playingNow: playing,
@@ -487,7 +533,7 @@ export async function steamDetails(userId: string, self: boolean) {
   const acc = await steamAccount(userId);
   if (!acc || (!self && !acc.show_profile)) return null;
   const games = await q.all<GameRow>(
-    `SELECT * FROM steam_games WHERE user_id = $1 AND (total > 0 OR playtime_min > 0)
+    `SELECT * FROM steam_games WHERE user_id = $1 AND NOT private_game AND (total > 0 OR playtime_min > 0)
       ORDER BY completed_at DESC NULLS LAST, last_played DESC NULLS LAST LIMIT 1000`,
     userId,
   );
