@@ -73,11 +73,14 @@ interface YtEntry {
 
 const STREAM_TTL_MS = 30 * 60_000;
 const STREAM_CACHE_MAX = 200;
+const EMBED_CACHE_MAX = 2000;
 const RUN_TIMEOUT_MS = 45_000;
 
 export class Sources {
   private readonly opts: SourcesOptions;
   private readonly streams = new Map<string, Stream>();
+  /** id do vídeo -> pode tocar no player incorporado (oEmbed) */
+  private readonly embeds = new Map<string, boolean>();
   /** mesma música sendo resolvida por dois caminhos (tocar + adiantar a próxima): uma vez só */
   private readonly pending = new Map<string, Promise<Stream>>();
 
@@ -133,6 +136,69 @@ export class Sources {
       .finally(() => this.pending.delete(track.key));
     this.pending.set(track.key, job);
     return job;
+  }
+
+  /**
+   * Um vídeo do YouTube pelo id, sem abrir o vídeo (modo "app": quem toca é o player de cada
+   * pessoa). Usa o oEmbed, a mesma consulta que os sites fazem para incorporar um vídeo: não passa
+   * pelo bloqueio de robôs e já diz se o vídeo pode tocar fora do YouTube. Não traz a duração (o
+   * primeiro app que abre a música conta).
+   */
+  async lookup(videoId: string): Promise<TrackInfo> {
+    const res = await this.oembed(videoId);
+    if (res.status === 401 || res.status === 403) {
+      throw new SourceError('Esse vídeo é privado ou o dono não deixa tocar fora do YouTube.');
+    }
+    if (res.status !== 200 || !res.data) throw new SourceError('Esse vídeo não está disponível.');
+    return {
+      key: `yt:${videoId}`,
+      videoId,
+      url: watchUrl(videoId),
+      title: res.data.title || videoId,
+      duration: null,
+      uploader: res.data.author_name || null,
+      live: false,
+    };
+  }
+
+  /** O vídeo pode tocar no player incorporado? null = não deu para saber (segue como se pudesse). */
+  async embeddable(videoId: string): Promise<boolean | null> {
+    const known = this.embeds.get(videoId);
+    if (known !== undefined) return known;
+    const res = await this.oembed(videoId);
+    if (res.status === 0) return null;
+    const ok = res.status === 200;
+    this.embeds.set(videoId, ok);
+    while (this.embeds.size > EMBED_CACHE_MAX) this.embeds.delete(this.embeds.keys().next().value!);
+    return ok;
+  }
+
+  /**
+   * Outra versão da mesma música que toque fora do YouTube (o vídeo oficial às vezes não deixa):
+   * busca pelo título e fica com a primeira que não está em `exclude` e passa no oEmbed.
+   */
+  async alternative(title: string, exclude: Set<string>): Promise<TrackInfo | null> {
+    const results = await this.search(title, 6);
+    for (const r of results) {
+      if (!r.videoId || exclude.has(r.videoId) || r.live) continue;
+      if ((await this.embeddable(r.videoId)) === false) {
+        exclude.add(r.videoId);
+        continue;
+      }
+      return r;
+    }
+    return null;
+  }
+
+  private async oembed(videoId: string): Promise<{ status: number; data: { title?: string; author_name?: string } | null }> {
+    const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watchUrl(videoId))}`;
+    try {
+      const res = await fetch(url, { headers: { 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8' }, signal: AbortSignal.timeout(10_000) });
+      if (res.status !== 200) return { status: res.status, data: null };
+      return { status: 200, data: (await res.json()) as { title?: string; author_name?: string } };
+    } catch {
+      return { status: 0, data: null };
+    }
   }
 
   /** Link do Spotify -> texto para buscar no YouTube ("Artista - Música"). */

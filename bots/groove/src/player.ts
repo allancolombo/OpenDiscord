@@ -1,7 +1,14 @@
 /**
- * Um player por servidor: a fila, o áudio tocando na chamada e o autoplay.
+ * Um player por servidor: a fila, o que está tocando e o autoplay.
  *
- * O áudio: o ffmpeg lê o endereço que o yt-dlp achou e devolve PCM (48 kHz, estéreo); daqui sai em
+ * Dois jeitos de tocar (GROOVE_AUDIO):
+ * - "app" (padrão): o Groove não manda áudio. Ele só diz qual vídeo do YouTube toca e em que
+ *   segundo; o app de cada pessoa que aceitou ouvir toca no próprio player do YouTube, pela internet
+ *   dela, e se acerta por esse relógio. A música acaba pelo relógio (ou quando um player avisa, se a
+ *   duração não era conhecida). Não depende do IP do servidor, que o YouTube bloqueia.
+ * - "servidor": o áudio sai do próprio Groove pela chamada (abaixo).
+ *
+ * O áudio no modo servidor: o ffmpeg lê o endereço que o yt-dlp achou e devolve PCM (48 kHz, estéreo); daqui sai em
  * quadros de 10 ms para o LiveKit, com o volume aplicado no caminho. O LiveKit segura pouco áudio
  * na fila, então pausar, pular e mudar o volume valem quase na hora. Pausar fecha o ffmpeg e
  * guarda o segundo; continuar abre de novo a partir dele (o mesmo caminho do "pular para").
@@ -15,7 +22,7 @@ import { bold, code, formatDuration } from './format.js';
 import { Queue } from './queue.js';
 import type { Client } from './sdk/client.js';
 import type { Settings } from './store.js';
-import type { Sources, Stream, Track } from './sources.js';
+import type { Sources, Stream, Track, TrackInfo } from './sources.js';
 import { CHANNELS, FRAME_SAMPLES, SAMPLE_RATE, VoiceConnection } from './voice.js';
 
 export const DEFAULT_VOLUME = 100;
@@ -34,13 +41,23 @@ const ATTEMPTS = 3;
 const RETRY_MS = 1_500;
 /** Músicas seguidas que não tocaram: para a fila. */
 const MAX_FAILURES = 3;
+/** Modo app: folga depois do fim da música pelo relógio (o player de cada um termina antes de trocar). */
+const END_GRACE_MS = 1_500;
+/** Modo app: um player avisou que acabou, mas o relógio ainda está longe do fim: ignora. */
+const END_EARLY_S = 5;
+/** Autoplay: quantas sugestões tenta até achar uma que toque fora do YouTube. */
+const AUTOPLAY_TRIES = 4;
 /** GROOVE_DEBUG=1: mostra no log quanto áudio está saindo. */
 const DEBUG = !!process.env.GROOVE_DEBUG;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** "app": cada pessoa toca no próprio app; "servidor": o áudio sai do Groove pela chamada. */
+export type AudioMode = 'app' | 'servidor';
+
 export interface PlayerDeps {
   client: Client;
+  audio: AudioMode;
   sources: Sources;
   settings: Settings;
   ffmpeg: string;
@@ -61,6 +78,8 @@ export class Player {
   paused = false;
   /** próxima do autoplay, já escolhida (aparece na fila) */
   autoNext: Track | null = null;
+  /** modo app: quem aceitou ouvir (quem pede música entra sozinho) */
+  readonly audience = new Set<string>();
 
   private readonly deps: PlayerDeps;
   private token = 0;
@@ -70,6 +89,13 @@ export class Player {
   /** quadros (10 ms) entregues desde então */
   private frames = 0;
   private pausedAt = 0;
+  /** modo app: quando (Date.now) a música estava no segundo `offset` */
+  private clockAt = 0;
+  private endTimer?: ReturnType<typeof setTimeout>;
+  /** modo app: vídeos que não tocam fora do YouTube */
+  private readonly brokenIds = new Set<string>();
+  /** modo app: música sendo trocada por outra versão (vários players avisam ao mesmo tempo) */
+  private fixing: string | null = null;
   /** músicas seguidas que não tocaram */
   private failures = 0;
   private readonly playedIds = new Set<string>();
@@ -96,14 +122,26 @@ export class Player {
     return this.voice?.channelId ?? null;
   }
 
-  /** O som está saindo agora (tocando, não pausado, já com áudio). */
+  /** Cada pessoa toca no próprio app (o Groove só manda o relógio). */
+  get app(): boolean {
+    return this.deps.audio === 'app';
+  }
+
+  /** O som está saindo agora (tocando, não pausado, já com áudio; no modo app, já começou). */
   get flowing(): boolean {
-    return !!this.queue.current && !this.paused && this.frames > 0;
+    if (!this.queue.current || this.paused) return false;
+    return this.app ? this.clockAt > 0 : this.frames > 0;
   }
 
   /** Segundo da música atual. */
   position(): number {
     if (this.paused) return this.pausedAt;
+    if (this.app) {
+      if (!this.clockAt) return this.offset;
+      const t = this.offset + (Date.now() - this.clockAt) / 1000;
+      const d = this.queue.current?.duration;
+      return Math.max(0, d ? Math.min(t, d) : t);
+    }
     const queued = this.voice?.source.queuedDuration ?? 0;
     return Math.max(0, this.offset + this.frames / 100 - queued / 1000);
   }
@@ -130,6 +168,7 @@ export class Player {
     this.destroyed = true;
     this.token++;
     this.killProc();
+    clearTimeout(this.endTimer);
     clearTimeout(this.idleTimer);
     clearTimeout(this.aloneTimer);
     this.queue.reset();
@@ -145,8 +184,11 @@ export class Player {
   checkAlone(): void {
     const channelId = this.channelId;
     if (!channelId) return;
-    const people = this.deps.client
-      .voiceMembers(this.serverId, channelId)
+    const members = this.deps.client.voiceMembers(this.serverId, channelId);
+    // Quem saiu da chamada para de ouvir (voltando, aceita de novo).
+    const here = new Set(members.map((p) => p.userId));
+    for (const id of this.audience) if (!here.has(id)) this.audience.delete(id);
+    const people = members
       .filter((p) => p.userId !== this.deps.client.me.id && !this.deps.client.member(this.serverId, p.userId)?.bot);
     if (people.length > 0) {
       clearTimeout(this.aloneTimer);
@@ -160,15 +202,64 @@ export class Player {
     }, ALONE_MS);
   }
 
-  /** Quem está ouvindo (sem bots e sem quem está ensurdecido): para a votação de pular. */
+  /**
+   * Quem está ouvindo (sem bots e sem quem está ensurdecido): para a votação de pular. No modo app,
+   * só quem aceitou ouvir.
+   */
   listeners(): string[] {
     const channelId = this.channelId;
     if (!channelId) return [];
     const ids = this.deps.client
       .voiceMembers(this.serverId, channelId)
       .filter((p) => !p.deafened && p.userId !== this.deps.client.me.id && !this.deps.client.member(this.serverId, p.userId)?.bot)
-      .map((p) => p.userId);
+      .map((p) => p.userId)
+      .filter((id) => !this.app || this.audience.has(id));
     return [...new Set(ids)];
+  }
+
+  /** Modo app: quem aceitou ouvir e está na chamada (para o fone no quadro de cada um). */
+  audienceHere(): string[] {
+    const channelId = this.channelId;
+    if (!this.app || !channelId) return [];
+    const here = new Set(this.deps.client.voiceMembers(this.serverId, channelId).map((p) => p.userId));
+    return [...this.audience].filter((id) => here.has(id));
+  }
+
+  /** Modo app: alguém aceitou ouvir (ou parou). false: neste modo todos ouvem pela chamada. */
+  listen(userId: string, on: boolean): boolean {
+    if (!this.app) return false;
+    const before = this.audience.has(userId);
+    if (on) this.audience.add(userId);
+    else this.audience.delete(userId);
+    if (before !== on) this.changed();
+    return true;
+  }
+
+  /** Modo app: um player contou quanto a música dura (o oEmbed não diz): agora dá para saber o fim. */
+  learnDuration(key: string, seconds: number): void {
+    const cur = this.queue.current;
+    if (!this.app || !cur || cur.key !== key || cur.live) return;
+    // Abriu num player: a música toca. Zera a conta de músicas seguidas que não tocaram.
+    this.failures = 0;
+    if (cur.duration != null || !(seconds > 0)) return;
+    cur.duration = Math.round(seconds);
+    this.scheduleEnd();
+    this.changed();
+  }
+
+  /** Modo app: um player chegou ao fim. Vale se o relógio também está no fim (ou não sabe a duração). */
+  trackEnded(key: string): void {
+    const cur = this.queue.current;
+    if (!this.app || !cur || cur.key !== key || this.paused || cur.live) return;
+    if (cur.duration && this.position() < cur.duration - END_EARLY_S) return;
+    void this.afterTrack(this.token);
+  }
+
+  /** Modo app: um player não conseguiu tocar (o dono não deixa tocar fora do YouTube, removido...). */
+  trackBroken(key: string): void {
+    const cur = this.queue.current;
+    if (!this.app || !cur || cur.key !== key || this.fixing === key) return;
+    void this.replaceBroken(this.token, cur);
   }
 
   // --- Fila ---------------------------------------------------------------------------
@@ -279,6 +370,7 @@ export class Player {
   private stopAudio() {
     this.token++;
     this.killProc();
+    clearTimeout(this.endTimer);
     this.voice?.source.clearQueue();
   }
 
@@ -291,12 +383,14 @@ export class Player {
   private async start(seek: number, opts: { quiet?: boolean } = {}): Promise<void> {
     const token = ++this.token;
     this.killProc();
+    clearTimeout(this.endTimer);
     this.voice?.source.clearQueue();
     const track = this.queue.current;
     if (!track || !this.voice || this.destroyed) return;
     this.paused = false;
     this.offset = seek;
     this.frames = 0;
+    this.clockAt = this.app ? Date.now() : 0;
     clearTimeout(this.idleTimer);
     this.idleTimer = undefined;
     if (seek === 0 && !opts.quiet) {
@@ -308,6 +402,13 @@ export class Player {
     }
     this.prefetch();
     this.changed();
+
+    if (this.app) {
+      // Ninguém baixa nada: os players de cada um tocam e o relógio diz quando acaba.
+      this.scheduleEnd();
+      void this.verify(token, track);
+      return;
+    }
 
     // Três tentativas: o endereço pode ainda não valer (403 logo depois de gerado), ter vencido ou
     // a conexão cair no meio. A última pede um endereço novo.
@@ -425,6 +526,54 @@ export class Player {
     })();
   }
 
+  /** Modo app: a música acaba pelo relógio (cada player só acompanha). */
+  private scheduleEnd() {
+    clearTimeout(this.endTimer);
+    const cur = this.queue.current;
+    if (!this.app || !cur || this.paused || cur.live || !cur.duration) return;
+    const token = this.token;
+    const ms = Math.max(0, (cur.duration - this.position()) * 1000) + END_GRACE_MS;
+    this.endTimer = setTimeout(() => void this.afterTrack(token), ms);
+  }
+
+  /** Modo app: confere (oEmbed) se a música toca fora do YouTube antes de alguém tentar. */
+  private async verify(token: number, track: Track): Promise<void> {
+    if (!track.videoId) return;
+    const ok = await this.deps.sources.embeddable(track.videoId);
+    if (ok !== false || token !== this.token || this.queue.current !== track || this.fixing === track.key) return;
+    await this.replaceBroken(token, track);
+  }
+
+  /** Modo app: a música não toca fora do YouTube. Procura outra versão; sem nenhuma, pula. */
+  private async replaceBroken(token: number, track: Track): Promise<void> {
+    this.fixing = track.key;
+    if (track.videoId) this.brokenIds.add(track.videoId);
+    let alt: TrackInfo | null = null;
+    try {
+      alt = await this.deps.sources.alternative(track.title, new Set(this.brokenIds));
+    } catch (err) {
+      console.error(`[groove] outra versão: ${(err as Error).message}`);
+    }
+    if (this.fixing === track.key) this.fixing = null;
+    if (token !== this.token || this.queue.current !== track || this.destroyed) return;
+    if (alt) {
+      const next: Track = { ...alt, requester: track.requester, auto: track.auto, seed: track.seed };
+      this.queue.current = next;
+      this.remember(next);
+      this.say(`⚠️ ${code(track.title)} não toca fora do YouTube. Tocando outra versão: ${code(next.title)}`);
+      void this.start(0, { quiet: true });
+      return;
+    }
+    if (++this.failures >= MAX_FAILURES) {
+      this.say(`❌ ${code(track.title)} e as ${MAX_FAILURES - 1} anteriores não tocaram. Parei a fila: tente outras músicas.`);
+      this.failures = 0;
+      this.stop();
+      return;
+    }
+    this.say(`❌ Pulei ${code(track.title)}: o dono não deixa tocar fora do YouTube e não achei outra versão.`);
+    void this.afterTrack(token);
+  }
+
   /** A música acabou (ou não deu para tocar): próxima, autoplay ou fim. */
   private async afterTrack(token: number): Promise<void> {
     if (token !== this.token || this.destroyed) return;
@@ -454,11 +603,15 @@ export class Player {
     this.changed();
   }
 
-  /** Adianta o que vem depois: o áudio da próxima e, com a fila vazia, a escolha do autoplay. */
+  /**
+   * Adianta o que vem depois: o áudio da próxima (no modo app, se ela toca fora do YouTube) e, com a
+   * fila vazia, a escolha do autoplay.
+   */
   private prefetch(): void {
     const next = this.queue.upcoming[0];
     if (next) {
-      void this.deps.sources.stream(next).catch(() => {});
+      if (!this.app) void this.deps.sources.stream(next).catch(() => {});
+      else if (next.videoId) void this.deps.sources.embeddable(next.videoId);
       return;
     }
     if (!this.autoplay || this.queue.loop !== 'off' || !this.queue.current) return;
@@ -470,7 +623,7 @@ export class Player {
       if (!pick || this.destroyed || this.queue.current !== seed || this.queue.length || token !== this.token) return;
       this.autoNext = pick;
       this.changed();
-      void this.deps.sources.stream(pick).catch(() => {});
+      if (!this.app) void this.deps.sources.stream(pick).catch(() => {});
     });
   }
 
@@ -480,19 +633,25 @@ export class Player {
     if (!recent?.videoId) return null;
     try {
       const mix = await this.deps.sources.mix(recent.videoId);
-      const choice = pickAutoplay(
-        mix.filter((t) => t.videoId).map((t) => ({ videoId: t.videoId!, title: t.title, duration: t.duration })),
-        this.playedIds,
-        this.playedSongs,
-      );
-      const info = choice && mix.find((t) => t.videoId === choice.videoId);
-      if (!info) return null;
-      return {
-        ...info,
-        requester: { id: this.deps.client.me.id, name: 'Autoplay' },
-        auto: true,
-        seed: (this.queue.current ?? recent).key,
-      };
+      const candidates = mix.filter((t) => t.videoId).map((t) => ({ videoId: t.videoId!, title: t.title, duration: t.duration }));
+      // Modo app: a sugestão precisa tocar fora do YouTube; tenta as próximas até achar uma.
+      const skip = new Set([...this.playedIds, ...this.brokenIds]);
+      for (let i = 0; i < AUTOPLAY_TRIES; i++) {
+        const choice = pickAutoplay(candidates, skip, this.playedSongs);
+        const info = choice && mix.find((t) => t.videoId === choice.videoId);
+        if (!info) return null;
+        if (this.app && (await this.deps.sources.embeddable(info.videoId!)) === false) {
+          skip.add(info.videoId!);
+          continue;
+        }
+        return {
+          ...info,
+          requester: { id: this.deps.client.me.id, name: 'Autoplay' },
+          auto: true,
+          seed: (this.queue.current ?? recent).key,
+        };
+      }
+      return null;
     } catch (err) {
       console.error(`[groove] autoplay: ${(err as Error).message}`);
       return null;

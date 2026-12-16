@@ -3,6 +3,9 @@
  * fila, volume...) e quem está no mesmo canal clica no quadro do bot para ver e mexer. O servidor só
  * repassa: `bot:panel` traz o estado, `bot:panel:get` pega o último ao abrir e `bot:panel:action`
  * manda uma ação (a resposta vem do bot, só para quem clicou).
+ *
+ * No modo "app" do Groove, o estado também é um relógio: cada pessoa que aceitou ouvir toca a música
+ * no próprio player do YouTube e se acerta por ele (components/BotMusic.tsx).
  */
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
@@ -17,6 +20,8 @@ export interface PanelTrack {
   live: boolean;
   videoId: string | null;
   url: string;
+  /** canal ou artista (versões antigas do bot não mandam) */
+  uploader?: string | null;
   requester: { id: string; name: string };
   auto: boolean;
 }
@@ -25,6 +30,10 @@ export interface PanelTrack {
 export interface MusicPanelState {
   v: 1;
   kind: 'music';
+  /** "app": cada um toca no próprio player; "servidor" (ou sem o campo): o áudio vem pela chamada */
+  mode?: 'app' | 'servidor';
+  /** modo app: quem está ouvindo */
+  listeners?: string[];
   channelName: string;
   current: PanelTrack | null;
   paused: boolean;
@@ -85,19 +94,21 @@ function isMusicState(s: unknown): s is MusicPanelState {
   return o.kind === 'music' && o.v === 1 && Array.isArray(o.queue) && typeof o.elapsed === 'number';
 }
 
-function setPanel(botId: string, channelId: string, state: unknown) {
+/** `age`: há quanto tempo (ms) o bot mandou esse estado (o guardado pelo servidor pode ser velho). */
+function setPanel(botId: string, channelId: string, state: unknown, age = 0) {
   if (useVoice.getState().channelId !== channelId) return;
+  const lag = typeof age === 'number' && Number.isFinite(age) ? Math.min(Math.max(0, age), 6 * 3600_000) : 0;
   useBotPanel.setState((s) => {
     const panels = { ...s.panels };
-    if (isMusicState(state)) panels[botId] = { channelId, state, receivedAt: performance.now() };
+    if (isMusicState(state)) panels[botId] = { channelId, state, receivedAt: performance.now() - lag };
     else delete panels[botId];
     return { panels, open: s.open === botId && !panels[botId] ? null : s.open };
   });
 }
 
 export function attachBotPanelSocket(socket: Socket) {
-  socket.on('bot:panel', ({ botId, channelId, state }: { botId: string; channelId: string; state: unknown }) => {
-    setPanel(botId, channelId, state);
+  socket.on('bot:panel', ({ botId, channelId, state, age }: { botId: string; channelId: string; state: unknown; age?: number }) => {
+    setPanel(botId, channelId, state, age);
   });
 }
 
@@ -121,8 +132,8 @@ export function ensureBotPanel(botId: string) {
   socket
     .timeout(8000)
     .emitWithAck('bot:panel:get', { botId })
-    .then((r: { state?: unknown }) => {
-      if (r?.state) setPanel(botId, channelId, r.state);
+    .then((r: { state?: unknown; age?: number }) => {
+      if (r?.state) setPanel(botId, channelId, r.state, r.age);
     })
     .catch(() => asked.delete(botId));
 }
@@ -149,6 +160,20 @@ export function elapsedNow(entry: PanelEntry, now = performance.now()): number {
   if (state.flowing && !state.paused) t += (now - entry.receivedAt) / 1000;
   const d = state.current?.duration;
   return d ? Math.min(t, d) : t;
+}
+
+/** Modo app com música: cada pessoa toca no próprio player. */
+export const isAppMusic = (entry: PanelEntry | undefined): entry is PanelEntry =>
+  !!entry && entry.state.mode === 'app' && !!entry.state.current;
+
+/** Bot de música no modo app tocando na minha chamada (o primeiro, se houver mais de um). */
+export function useAppMusicBot(): string | null {
+  return useBotPanel((s) => Object.keys(s.panels).find((id) => isAppMusic(s.panels[id])) ?? null);
+}
+
+/** A pessoa está ouvindo a música de algum bot na minha chamada (o fone no quadro dela). */
+export function useListening(userId: string | undefined): boolean {
+  return useBotPanel((s) => !!userId && Object.values(s.panels).some((e) => isAppMusic(e) && !!e.state.listeners?.includes(userId)));
 }
 
 /** "3:05", "1:02:05"; null = ao vivo. */

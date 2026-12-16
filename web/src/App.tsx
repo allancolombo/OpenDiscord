@@ -8,6 +8,7 @@ import { ChannelSidebar } from './components/ChannelSidebar';
 import { ChatView } from './components/ChatView';
 import { VoiceAudioLayer } from './components/Media';
 import { RadioDock } from './components/Radio';
+import { BotMusicDock } from './components/BotMusic';
 import { CompanionScreen } from './components/Companion';
 import { MemberList } from './components/MemberList';
 import { SearchPanel } from './components/Search';
@@ -160,8 +161,12 @@ function Shell() {
       )}
       {pane === 'members' && <div className="mobile-backdrop" onClick={() => showPane('main')} aria-hidden />}
       <VoiceAudioLayer />
-      {/* Rádio da chamada: continua tocando em qualquer tela enquanto estou na chamada. */}
-      <RadioDock />
+      {/* Rádio da chamada e a música do Groove (cada um no próprio player): continuam tocando em
+          qualquer tela enquanto estou na chamada. Empilhadas no canto de baixo. */}
+      <div className="media-docks">
+        <BotMusicDock />
+        <RadioDock />
+      </div>
       {/* Celular como câmera: a tela da câmera enquanto este aparelho manda a imagem. */}
       <CompanionScreen />
       {/* O jogo da atividade: fica aqui para não recarregar ao trocar de tela. */}

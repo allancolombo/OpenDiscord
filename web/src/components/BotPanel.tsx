@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 're
 import {
   ChevronDown,
   ChevronUp,
+  Headphones,
   ListMusic,
   LoaderCircle,
   LogOut,
@@ -41,6 +42,7 @@ import {
 import type { Member } from '../types';
 import { cls } from '../util';
 import { Avatar } from './Avatar';
+import { setGrooveListening, setGrooveVolume, useGrooveDock, useMeListening } from './BotMusic';
 
 const LOOP_NEXT = { off: 'queue', queue: 'track', track: 'off' } as const;
 const LOOP_LABEL = { off: 'Repetir: desligado', queue: 'Repetindo a fila', track: 'Repetindo a música' } as const;
@@ -51,6 +53,12 @@ export function BotPanel({ botId, member }: { botId: string; member: Member | un
   const [busy, setBusy] = useState<string | null>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const name = member?.displayName ?? 'Groove';
+  const listening = useMeListening(botId);
+  // Com o painel aberto, o player do canto encolhe (os controles estão aqui e ele cobriria o painel).
+  useEffect(() => {
+    useGrooveDock.setState((s) => ({ panels: s.panels + 1 }));
+    return () => useGrooveDock.setState((s) => ({ panels: s.panels - 1 }));
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && openBotPanel(null);
@@ -118,6 +126,17 @@ export function BotPanel({ botId, member }: { botId: string; member: Member | un
         >
           <Radio size={15} /> Autoplay
         </button>
+        {s.mode === 'app' && (
+          <button
+            type="button"
+            className={cls('bp-chip', listening && 'on')}
+            onClick={() => void setGrooveListening(botId, !listening)}
+            title={listening ? 'Você está ouvindo no seu app. Clique para parar.' : 'Tocar a música no seu app, junto com a chamada'}
+            aria-pressed={listening}
+          >
+            <Headphones size={15} /> {listening ? 'Ouvindo' : 'Ouvir junto'}
+          </button>
+        )}
         <span className="spacer" />
         <button type="button" className="bp-chip danger" onClick={() => void act('leave')} disabled={!!busy} title="Tirar o bot da chamada e limpar a fila">
           <LogOut size={15} /> Desconectar
@@ -150,9 +169,12 @@ function NowPlaying({ entry, busy, act }: { entry: PanelEntry; busy: string | nu
   const thumb = trackThumb(cur.videoId, 'hq');
   const pct = cur.duration ? Math.min(100, (now / cur.duration) * 100) : 0;
   const loading = !s.flowing && !s.paused;
-  const [vol, setVol] = useState(s.volume);
+  // Modo app: cada um toca no próprio player, então o volume é só meu (o do bot não existe).
+  const own = s.mode === 'app';
+  const myVolume = useGrooveDock((d) => d.volume);
+  const [vol, setVol] = useState(own ? myVolume : s.volume);
   const volTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => setVol(s.volume), [s.volume]);
+  useEffect(() => setVol(own ? myVolume : s.volume), [own, myVolume, s.volume]);
   useEffect(() => () => clearTimeout(volTimer.current), []);
 
   function seek(e: MouseEvent<HTMLDivElement>) {
@@ -163,6 +185,7 @@ function NowPlaying({ entry, busy, act }: { entry: PanelEntry; busy: string | nu
   }
 
   function changeVolume(v: number) {
+    if (own) return setGrooveVolume(v);
     setVol(v);
     clearTimeout(volTimer.current);
     // Arrastando: manda só quando para.
@@ -182,7 +205,10 @@ function NowPlaying({ entry, busy, act }: { entry: PanelEntry; busy: string | nu
       <a className="bp-title" href={cur.url} target="_blank" rel="noreferrer noopener" title={cur.title}>
         {cur.title}
       </a>
-      <span className="dim small truncate">{cur.auto ? 'Escolhida pelo autoplay' : `Pedida por ${cur.requester.name}`}</span>
+      <span className="dim small truncate">
+        {cur.auto ? 'Escolhida pelo autoplay' : `Pedida por ${cur.requester.name}`}
+        {s.mode === 'app' && ` · 🎧 ${s.listeners?.length ?? 0} ouvindo`}
+      </span>
 
       <div
         className={cls('bp-progress', !cur.duration && 'live')}
@@ -238,16 +264,19 @@ function NowPlaying({ entry, busy, act }: { entry: PanelEntry; busy: string | nu
         </p>
       )}
 
-      <label className="bp-volume" title="Volume do bot para todos da chamada (o seu volume só para você fica no nome do quadro)">
+      <label
+        className="bp-volume"
+        title={own ? 'Seu volume: a música toca no seu app, só você ouve a diferença' : 'Volume do bot para todos da chamada (o seu volume só para você fica no nome do quadro)'}
+      >
         {vol === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
         <input
           type="range"
           min={0}
-          max={s.maxVolume}
-          step={5}
+          max={own ? 100 : s.maxVolume}
+          step={own ? 1 : 5}
           value={vol}
           onChange={(e) => changeVolume(Number(e.target.value))}
-          aria-label="Volume do bot"
+          aria-label={own ? 'Seu volume da música' : 'Volume do bot'}
         />
         <span className="small">{vol}%</span>
       </label>

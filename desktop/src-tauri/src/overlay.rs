@@ -58,6 +58,8 @@ const LIST_WIDTH: u32 = 210;
 const ROW: u32 = 32;
 /// Mais que isso vira uma linha "+N".
 const MAX_ROWS: usize = 8;
+/// O cartão da música (capa + nome) ocupa o lugar de tantas linhas da lista.
+const MUSIC_ROWS: u32 = 2;
 
 /// Distância da borda do monitor, em pixels.
 const EDGE: i32 = 12;
@@ -160,6 +162,23 @@ pub struct CallMember {
     pub muted: bool,
     #[serde(default)]
     pub deafened: bool,
+    /// Ouvindo a música do Groove (o fone ao lado do nome).
+    #[serde(default)]
+    pub listening: bool,
+}
+
+/// A música que o usuário está ouvindo na chamada (o Groove, no player do app), como o cartão do
+/// Spotify: capa quadrada, nome e artista.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Music {
+    pub title: String,
+    #[serde(default)]
+    pub artist: Option<String>,
+    /// URL https da capa (miniatura do YouTube).
+    #[serde(default)]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub playing: bool,
 }
 
 /// A chamada em que o usuário está agora (nenhuma = só o ícone).
@@ -168,6 +187,8 @@ pub struct Call {
     #[serde(default)]
     pub channel: String,
     pub members: Vec<CallMember>,
+    #[serde(default)]
+    pub music: Option<Music>,
 }
 
 static CALL: Mutex<Option<Call>> = Mutex::new(None);
@@ -296,7 +317,8 @@ static ROWS: AtomicU32 = AtomicU32::new(0);
 
 fn rows_for(call: Option<&Call>) -> u32 {
     let n = call.map_or(0, |c| c.members.len());
-    (if n > MAX_ROWS { MAX_ROWS + 1 } else { n }) as u32
+    let music = if call.is_some_and(|c| c.music.is_some()) { MUSIC_ROWS } else { 0 };
+    (if n > MAX_ROWS { MAX_ROWS + 1 } else { n }) as u32 + music
 }
 
 /// Item "Ícone flutuante nos jogos" da bandeja, para acompanhar mudanças feitas nas configurações.
@@ -327,6 +349,7 @@ const SHELL_CLASSES: &[&str] = &[
 ];
 
 /// Fora de chamada, só o ícone. Durante uma chamada o ícone some e fica só a lista de quem está nela: foto, nome e o anel verde enquanto a pessoa fala.
+/// Ouvindo o Groove: em cima da lista, o cartão da música (capa, nome e artista); fone ao lado de quem ouve.
 /// O app manda o estado com `render(call, right, size)` (ver `push`).
 /// Ícone igual ao logo do app (web/src/components/Logo.tsx e .rail-logo).
 const PAGE: &str = r##"<!doctype html>
@@ -352,12 +375,27 @@ body.right .m{flex-direction:row-reverse;padding:0 2px 0 9px}
 .n{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.8)}
 .x{flex:none;width:14px;height:14px;color:#f23f43}
 .more{padding:0 10px;color:#b5bac1}
+.ls{flex:none;width:14px;height:14px;color:#c4b5fd}
+.mu{display:flex;align-items:center;gap:9px;box-sizing:border-box;width:200px;height:56px;margin-bottom:4px;padding:6px 10px 6px 6px;
+  border-radius:10px;background:rgba(17,18,22,.84);color:#fff;opacity:.95}
+body.right .mu{flex-direction:row-reverse;padding:6px 6px 6px 10px;text-align:right}
+.cv{position:relative;flex:none;width:44px;height:44px;border-radius:6px;background:#2b2d31 center/cover;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.cv i{position:absolute;right:3px;bottom:3px;display:flex;align-items:flex-end;gap:1px;height:10px;padding:2px;border-radius:3px;background:rgba(0,0,0,.6)}
+.cv i b{width:2px;height:3px;background:#c4b5fd;border-radius:1px}
+.mu.on .cv i b{animation:eq .9s ease-in-out infinite}
+.mu.on .cv i b:nth-child(2){animation-delay:-.3s}.mu.on .cv i b:nth-child(3){animation-delay:-.6s}
+@keyframes eq{0%,100%{height:3px}50%{height:9px}}
+.mt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.mt b,.mt span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+.mt b{font-size:12.5px}
+.mt span{font-size:11px;font-weight:400;color:#b5bac1}
 </style></head>
 <body oncontextmenu="return false"><div id="icon"><img src="__LOGO__" alt="" draggable="false"></div><div id="list"></div>
 <script>
 const MAX=__MAX__;
 const MIC='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 11.6 5.3M12 18v3M3 3l18 18"/></svg>';
 const HEAD='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 14.5-7.1M21 12v6M3 18a2 2 0 0 0 2 2h1v-6H3zM21 18a2 2 0 0 1-2 2h-1v-6h3zM3 3l18 18"/></svg>';
+const LISTEN='<svg class="ls" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>';
 function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?'}
 function row(p){
   const d=document.createElement('div');d.className='m'+(p.speaking?' on':'');
@@ -366,7 +404,18 @@ function row(p){
   if(p.color)av.style.backgroundColor=p.color;
   const n=document.createElement('span');n.className='n';n.textContent=p.name;
   d.append(av,n);
-  if(p.deafened)d.insertAdjacentHTML('beforeend',HEAD);else if(p.muted)d.insertAdjacentHTML('beforeend',MIC);
+  if(p.deafened)d.insertAdjacentHTML('beforeend',HEAD);else if(p.muted)d.insertAdjacentHTML('beforeend',MIC);else if(p.listening)d.insertAdjacentHTML('beforeend',LISTEN);
+  return d;
+}
+function music(m){
+  const d=document.createElement('div');d.className='mu'+(m.playing?' on':'');
+  const cv=document.createElement('span');cv.className='cv';
+  if(m.cover&&/^(data:image\/|https:)/.test(m.cover))cv.style.backgroundImage='url("'+m.cover.split('"').join('')+'")';
+  cv.innerHTML='<i><b></b><b></b><b></b></i>';
+  const t=document.createElement('span');t.className='mt';
+  const b=document.createElement('b');b.textContent=m.title;t.append(b);
+  if(m.artist){const a=document.createElement('span');a.textContent=m.artist;t.append(a)}
+  d.append(cv,t);
   return d;
 }
 window.render=function(call,right,size){
@@ -375,6 +424,7 @@ window.render=function(call,right,size){
   const list=document.getElementById('list');list.replaceChildren();
   document.body.classList.toggle('call',!!(call&&call.members.length));
   if(!call)return;
+  if(call.music)list.append(music(call.music));
   const ms=call.members.length>MAX+1?call.members.slice(0,MAX):call.members;
   for(const p of ms)list.append(row(p));
   if(ms.length<call.members.length){const d=document.createElement('div');d.className='m more';d.textContent='+'+(call.members.length-ms.length);list.append(d)}

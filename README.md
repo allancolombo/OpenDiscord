@@ -381,9 +381,15 @@ criado em **Meus bots**: veja `bots/lorito/README.md`. Os detalhes estão em `do
 
 ### Groove, o bot de música
 
-`bots/groove` entra na chamada de quem pede e toca música do YouTube (e SoundCloud e músicas do
-Spotify): `!play`, fila, votação para pular, repetição, volume, cargo DJ e **autoplay**, que continua
-com músicas no mesmo estilo quando a fila acaba.
+`bots/groove` entra na chamada de quem pede e toca música do YouTube (e músicas do Spotify, que ele
+procura no YouTube): `!play`, fila, votação para pular, repetição, cargo DJ e **autoplay**, que
+continua com músicas no mesmo estilo quando a fila acaba.
+
+A música toca **no app de cada um**, no player do YouTube, sincronizada pelo Groove (como o
+**Assistir juntos**): quem pede já ouve, e os outros recebem o convite **Ouvir junto**. Quem ouve tem
+o player no canto da tela com o próprio volume, ganha um fone na foto da chamada e, no app de Windows,
+a música com a capa no overlay do jogo. `GROOVE_AUDIO=servidor` volta para o áudio mandado pela
+chamada (que o YouTube costuma bloquear em servidores na nuvem).
 
 Como o Lorito, ele vem em todo servidor, com foto própria: o servidor do app cria o bot e liga o
 programa junto (o `Dockerfile` já traz o ffmpeg e o yt-dlp, e o Groove atualiza o yt-dlp ao ligar).
@@ -391,7 +397,7 @@ Precisa do LiveKit ligado. Se for expulso, **Adicionar o Groove** no menu do ser
 `GROOVE=off` desliga.
 
 Na chamada, clicar no quadro do Groove abre o **painel**: a música com a capa, a barra (clique para ir
-a um ponto), pausar, pular, voltar, repetir, embaralhar, volume, autoplay, a fila (tocar, subir,
+a um ponto), pausar, pular, voltar, repetir, embaralhar, volume, autoplay, ouvir junto, a fila (tocar, subir,
 descer, tirar) e a caixa para pôr música ou buscar. Cada botão roda o comando do chat, com as mesmas
 regras.
 

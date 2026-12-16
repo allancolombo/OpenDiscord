@@ -59,6 +59,7 @@ import { AndroidAudioRouteButton } from './AndroidAudioRoute';
 import { canShareScreen, screenShareHint } from '../voice/androidMedia';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { ensureBotPanel, openBotPanel, useBotPanel } from '../botPanel';
+import { TileHeadset } from './BotMusic';
 import { BotPanel } from './BotPanel';
 import { StreamDiagOptions, StreamDiagPanel, useStreamDiag } from './StreamDiag';
 import { useSoft } from '../softSensor';
@@ -483,6 +484,8 @@ function Tile({
             </span>
           )}
           <DecoratedAvatar user={member} size={focused ? 112 : 76} speaking={speaking} decoration={decoration} />
+          {/* Ouvindo a música do Groove (cada um no próprio player): o fone por cima da foto. */}
+          {kind === 'user' && <TileHeadset userId={p.userId} />}
         </div>
       )}
 

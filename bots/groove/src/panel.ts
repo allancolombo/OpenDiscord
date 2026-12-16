@@ -5,6 +5,10 @@
  *
  * Cada ação roda o comando de mesmo nome (`pause`, `skip`, `volume`...), com as mesmas regras de DJ
  * e votação; a resposta volta só para quem clicou, em vez de ir para o chat.
+ *
+ * No modo app (cada um toca no próprio player), o estado também é o relógio que os players seguem, e
+ * há ações só deles: `listen` (ouvir junto / parar) e os avisos do player de quem ouve (`meta`:
+ * a duração; `ended`: acabou; `broken`: não toca fora do YouTube).
  */
 import type { Commands } from './commands.js';
 import { votesNeeded } from './format.js';
@@ -26,6 +30,8 @@ export interface PanelTrack {
   /** para a miniatura (só vídeos do YouTube) */
   videoId: string | null;
   url: string;
+  /** canal ou artista (o "Artista - Topic" do YouTube vira só "Artista") */
+  uploader: string | null;
   requester: { id: string; name: string };
   auto: boolean;
 }
@@ -34,6 +40,10 @@ export interface PanelTrack {
 export interface PanelState {
   v: 1;
   kind: 'music';
+  /** "app": cada um toca no próprio player, seguindo `current` e `elapsed`; "servidor": o áudio vem pela chamada */
+  mode: 'app' | 'servidor';
+  /** modo app: quem está ouvindo (aceitou ou pediu música) */
+  listeners: string[];
   channelName: string;
   current: PanelTrack | null;
   paused: boolean;
@@ -60,6 +70,9 @@ export interface PanelState {
 
 /** Ação do painel -> comando e argumentos. null: argumentos inválidos. */
 type Mapper = (args: Record<string, unknown>) => { command: string; args: string } | null;
+
+/** Ações do player de quem ouve (modo app): não viram comando. */
+const LISTENER_ACTIONS = new Set(['listen', 'meta', 'ended', 'broken']);
 
 const int = (v: unknown, min: number, max: number) =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null;
@@ -150,6 +163,8 @@ export class Panel {
     return {
       v: 1,
       kind: 'music',
+      mode: player.app ? 'app' : 'servidor',
+      listeners: player.audienceHere(),
       channelName: (player.channelId && this.client.channel(player.channelId)?.name) || 'chamada',
       current: q.current ? view(q.current) : null,
       paused: player.paused,
@@ -193,6 +208,7 @@ export class Panel {
         this.publish(action.serverId);
         return reply({ ok: true });
       }
+      if (LISTENER_ACTIONS.has(action.action)) return reply(listenerAction(player, action.userId, action.action, args));
       const mapped = ACTIONS[action.action]?.(args);
       if (!mapped) return reply({ ok: false, message: 'Ação inválida.' });
       reply(await this.commands.runAs(action.serverId, action.userId, mapped.command, mapped.args));
@@ -205,6 +221,24 @@ export class Panel {
   }
 }
 
+/** Ouvir junto, e os avisos do player de quem ouve. Só quem está ouvindo avisa algo da música. */
+function listenerAction(player: Player, userId: string, action: string, args: Record<string, unknown>): PanelReply {
+  if (!player.app) return { ok: false, message: 'Aqui todos ouvem pela chamada.' };
+  if (action === 'listen') {
+    const on = args.on !== false;
+    player.listen(userId, on);
+    return { ok: true, message: on ? '🎧 Você está ouvindo o Groove.' : 'Você parou de ouvir o Groove.' };
+  }
+  const key = text(args.key, 300);
+  if (!key || !player.audience.has(userId)) return { ok: false };
+  if (action === 'meta') {
+    const d = typeof args.duration === 'number' && Number.isFinite(args.duration) ? args.duration : 0;
+    if (d > 0 && d < 24 * 3600) player.learnDuration(key, d);
+  } else if (action === 'ended') player.trackEnded(key);
+  else if (action === 'broken') player.trackBroken(key);
+  return { ok: true };
+}
+
 function view(t: Track): PanelTrack {
   return {
     key: t.key,
@@ -213,6 +247,7 @@ function view(t: Track): PanelTrack {
     live: t.live,
     videoId: t.videoId,
     url: t.url,
+    uploader: t.uploader ? t.uploader.replace(/ - Topic$/, '') : null,
     requester: { id: t.requester.id, name: t.requester.name },
     auto: !!t.auto,
   };

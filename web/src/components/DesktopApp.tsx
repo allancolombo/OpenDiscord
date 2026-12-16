@@ -9,6 +9,8 @@ import { Logo } from './Logo';
 (window as unknown as { __concordToast?: (text: string) => void }).__concordToast = (text) => toast(text);
 import { useVoice } from '../voice/store';
 import { getSocket } from '../socket';
+import { isAppMusic, trackThumb, useBotPanel } from '../botPanel';
+import { useGrooveDock } from './BotMusic';
 
 /**
  * Convite para baixar o app desktop: só no navegador do Windows (nunca dentro do próprio app),
@@ -183,8 +185,34 @@ export const desktopAutostart = {
 
 type OverlayCall = {
   channel: string;
-  members: { name: string; avatar: string | null; color: string | null; speaking: boolean; muted: boolean; deafened: boolean }[];
+  members: { name: string; avatar: string | null; color: string | null; speaking: boolean; muted: boolean; deafened: boolean; listening: boolean }[];
+  /** a música que eu estou ouvindo (o Groove no meu player): o cartão com a capa, como o do Spotify */
+  music: { title: string; artist: string | null; cover: string | null; playing: boolean } | null;
 };
+
+/** Quem ouve a música de um bot na chamada, e a música, se eu estiver ouvindo. */
+function callMusic(): { listeners: Set<string>; music: OverlayCall['music'] } {
+  const me = useApp.getState().me?.id;
+  const listeners = new Set<string>();
+  let music: OverlayCall['music'] = null;
+  const { wanted } = useGrooveDock.getState();
+  for (const [botId, entry] of Object.entries(useBotPanel.getState().panels)) {
+    if (!isAppMusic(entry)) continue;
+    const ids = entry.state.listeners ?? [];
+    for (const id of ids) listeners.add(id);
+    const mine = wanted[botId] ?? (!!me && ids.includes(me));
+    const cur = entry.state.current!;
+    if (mine && !music) {
+      music = {
+        title: cur.title,
+        artist: cur.uploader ?? (cur.auto ? 'Autoplay' : `Pedida por ${cur.requester.name}`),
+        cover: trackThumb(cur.videoId),
+        playing: !entry.state.paused,
+      };
+    }
+  }
+  return { listeners, music };
+}
 
 /**
  * O overlay é outra origem e o servidor serve as fotos só para a própria página
@@ -244,8 +272,10 @@ function currentCall(): OverlayCall | null {
   const list = d?.voice[v.channelId] ?? [];
   if (!list.length) return null;
   const members = new Map(d!.members.map((m) => [m.id, m]));
+  const { listeners, music } = callMusic();
   return {
     channel: d!.channels.find((c) => c.id === v.channelId)?.name ?? '',
+    music,
     members: list.map((p) => {
       const m = members.get(p.userId);
       return {
@@ -255,6 +285,7 @@ function currentCall(): OverlayCall | null {
         speaking: !!v.speaking[p.socketId],
         muted: p.muted || p.serverMuted,
         deafened: p.deafened || p.serverDeafened,
+        listening: listeners.has(p.userId),
       };
     }),
   };
@@ -282,10 +313,14 @@ export function syncOverlayCall(): () => void {
   onThumb = schedule;
   const offVoice = useVoice.subscribe(schedule);
   const offApp = useApp.subscribe(schedule);
+  const offBots = useBotPanel.subscribe(schedule);
+  const offDock = useGrooveDock.subscribe(schedule);
   schedule();
   return () => {
     offVoice();
     offApp();
+    offBots();
+    offDock();
     desktopInvoke('set_overlay_call', { call: null }).catch(() => {});
   };
 }

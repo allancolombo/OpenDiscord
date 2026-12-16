@@ -25,6 +25,18 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-16-groove-no-app',
+    date: '2026-12-16',
+    title: 'Groove toca no app de cada um',
+    items: [
+      { emoji: '🎧', title: 'Ouvir junto', text: 'O Groove não manda mais o som pela chamada: a música toca no seu app, no player do YouTube, no mesmo ponto para todos. Assim o YouTube não bloqueia mais o bot. Quem pede música já ouve; quem está na chamada vê o convite com a capa e escolhe Ouvir junto ou Agora não.' },
+      { emoji: '🔊', title: 'Player no canto da tela', text: 'Quem ouve tem o player do Groove no canto da tela, em qualquer parte do app: pausar e pular valem para todos, o volume é só seu, e Parar de ouvir sai quando quiser. O autoplay continua com músicas no mesmo estilo.' },
+      { emoji: '🎧', title: 'Fone na foto', text: 'Na chamada, quem está ouvindo o Groove ganha um fone por cima da foto, e um fone pequeno ao lado do nome na lista do canal de voz.' },
+      { emoji: '🎮', title: 'Música no overlay', text: 'No app de Windows, o overlay do jogo mostra a música que você está ouvindo, com a capa, o nome e o artista, como o do Spotify. Chega com a próxima atualização do app de Windows.' },
+      { emoji: '🐛', title: 'Vídeo que não toca fora do YouTube', text: 'Quando o dono do vídeo não deixa tocar em outros sites, o Groove procura outra versão da mesma música e avisa no chat. Por enquanto o Groove toca só do YouTube (links do Spotify viram busca no YouTube).' },
+    ],
+  },
+  {
     id: '2026-12-15-groove',
     date: '2026-12-15',
     title: 'Groove, o bot de música',
