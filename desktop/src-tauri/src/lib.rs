@@ -52,8 +52,13 @@ pub(crate) const MAIN: &str = "main";
 /// Chromium no WebView2: mantém o padrão do wry e libera som sem clique
 /// (sons de entrar/sair, mensagem nova) e evita que o app seja "congelado"
 /// quando a janela está minimizada ou na bandeja durante uma chamada.
+///
+/// Som dos outros programas na chamada: `EnforceSystemEchoCancellation` faria o microfone abrir em
+/// "modo de comunicação" do Windows (cancelador de eco do sistema), e o Windows então abaixa ou
+/// processa o som dos outros apps (YouTube Music etc.). `AudioDuckingWin` é o Chromium abaixando os
+/// outros apps por conta própria. Os dois ficam desligados: o eco já é tratado pelo WebRTC.
 #[cfg(desktop)]
-pub(crate) const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+pub(crate) const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,EnforceSystemEchoCancellation,AudioDuckingWin \
     --autoplay-policy=no-user-gesture-required \
     --disable-background-timer-throttling \
     --disable-backgrounding-occluded-windows \
