@@ -80,6 +80,7 @@ import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentions, tokenOf, type MentionItem, type Picks } from '../mentions';
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
+import { openProfileWhenReady, profilePrefetchProps } from '../profilePrefetch';
 import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
 import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
@@ -607,8 +608,9 @@ function MessageRow({
   grouped = grouped && !message.replyTo;
   const author = member ?? message.author;
   const openProfile = member
-    ? () => openModal({ type: 'member', serverId: message.serverId, userId: member.id })
+    ? () => openProfileWhenReady(member.id, () => openModal({ type: 'member', serverId: message.serverId, userId: member.id }))
     : undefined;
+  const prefetch = profilePrefetchProps(member?.id);
   const rowRef = useRef<HTMLDivElement>(null);
   const authorMenu = contextMenuProps(() => message.webhookId ? [] : memberMenu(author, message.serverId), author.displayName, { hideTitle: true });
   const copy = (text: string, done: string) =>
@@ -682,7 +684,7 @@ function MessageRow({
         {grouped ? (
           <span className="msg-hover-time">{formatTime(message.createdAt)}</span>
         ) : (
-          <button className="msg-avatar" onClick={openProfile} disabled={!openProfile} aria-label={`Perfil de ${author.displayName}`} {...authorMenu}>
+          <button className="msg-avatar" onClick={openProfile} disabled={!openProfile} aria-label={`Perfil de ${author.displayName}`} {...prefetch} {...authorMenu}>
             <Avatar user={author} size={40} />
           </button>
         )}
@@ -690,7 +692,7 @@ function MessageRow({
       <div className="msg-body">
         {!grouped && (
           <div className="msg-head">
-            <button className="msg-author" style={{ color: nameColor }} onClick={openProfile} disabled={!openProfile} {...authorMenu}>
+            <button className="msg-author" style={{ color: nameColor }} onClick={openProfile} disabled={!openProfile} {...prefetch} {...authorMenu}>
               {author.displayName}
             </button>
             {message.webhookId && <span className="webhook-badge">WEBHOOK</span>}

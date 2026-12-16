@@ -2,7 +2,7 @@
  * U9: personalização do perfil. Opções (espelho de server/src/profileStyle.ts: mude as duas juntas)
  * e as peças do cartão que usam elas: foto com decoração, nome estilizado, efeito e tema.
  */
-import type { CSSProperties, ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Zap } from 'lucide-react';
 import type { ProfileStyle } from '../types';
 import { cls } from '../util';
@@ -172,6 +172,33 @@ export function nameCss(style: ProfileStyle | null | undefined): CSSProperties {
     out.color = c.from;
   }
   return out;
+}
+
+/**
+ * Imagem que aparece suave quando chega. Se já estava pronta (pré-carregada), entra direto, sem
+ * esmaecer a cada abertura do cartão.
+ */
+export function FadeImg({ src, className }: { src: string; className?: string }) {
+  const [shown, setShown] = useState<string | null>(null);
+  const [instant, setInstant] = useState(false);
+  return (
+    <img
+      key={src}
+      className={cls('fade-img', className, shown === src && 'in', instant && 'instant')}
+      src={src}
+      alt=""
+      aria-hidden
+      draggable={false}
+      ref={(el) => {
+        // Já decodificada no cache: mostra no mesmo quadro.
+        if (el?.complete && el.naturalWidth > 0 && shown !== src) {
+          setInstant(true);
+          setShown(src);
+        }
+      }}
+      onLoad={() => setShown(src)}
+    />
+  );
 }
 
 /** Selo ao lado do nome de quem tem Turbo. */

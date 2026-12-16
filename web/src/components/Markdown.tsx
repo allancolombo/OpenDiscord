@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { goToMessage, openVoiceChannel, parseMessageLink, selectChannel } from '../actions';
 import { openModal, useApp } from '../state';
+import { openProfileWhenReady, profilePrefetchProps } from '../profilePrefetch';
 import type { ServerDetails } from '../types';
 import { cls } from '../util';
 import { customEmojiUrl, formatTimestamp, isEmojiOnly, parseBlocks, type Block, type Inline, type TimeStyle } from '../markdown';
@@ -136,7 +137,8 @@ function renderInlineNode(n: Inline, ctx: Ctx, key: string): ReactNode {
         <button
           key={key}
           className={cls('mention', n.id === meId && 'me')}
-          onClick={() => details && member && openModal({ type: 'member', serverId: details.server.id, userId: n.id })}
+          onClick={() => details && member && openProfileWhenReady(n.id, () => openModal({ type: 'member', serverId: details.server.id, userId: n.id }))}
+          {...profilePrefetchProps(member?.id)}
         >
           @{member?.displayName ?? 'usuário desconhecido'}
         </button>

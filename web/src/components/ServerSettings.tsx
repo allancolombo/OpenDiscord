@@ -1,4 +1,5 @@
 import { GameHistory } from './GameActivity';
+import { useProfileReady } from '../profilePrefetch';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Ban as BanIcon, Check, Clock, Crown, Eye, EyeOff, HeadphoneOff, ImagePlus, LoaderCircle, Lock, MessageCircle, MicOff, PhoneOff, Plus, Search, Trash, User as UserIcon, UserMinus, MoreHorizontal, Send, Smile, X } from 'lucide-react';
 import {
@@ -14,6 +15,7 @@ import {
   updateSystemSettings,
   transferServer,
   loadProfile,
+  peekProfile,
   startDm,
   openDm,
   sendMessage,
@@ -70,7 +72,7 @@ import { closeContextMenu, openMenuAt } from './ContextMenu';
 import { profileMoreMenu } from './menus';
 import { EmojiPicker } from '../emoji/EmojiPicker';
 import { BadgeRow } from './Badges';
-import { bannerBackground, bannerSeeThrough, DecoratedAvatar, ProfileEffect, StyledName, themeProps, TurboChip } from './ProfileCard';
+import { bannerBackground, bannerSeeThrough, DecoratedAvatar, FadeImg, ProfileEffect, StyledName, themeProps, TurboChip } from './ProfileCard';
 import { BotTag } from './Bots';
 import { PlatinumPill, SteamProfileSection } from './Steam';
 
@@ -1133,7 +1135,15 @@ function BansTab({ serverId }: { serverId: string }) {
 // ---------------------------------------------------------------------------
 
 /** Moldura do cartão de perfil: o modal (lista de membros, chat) ou o balão da chamada. */
-export type ProfileFrame = (p: { title: string; hideTitle: boolean; className?: string; style?: CSSProperties; children: ReactNode }) => ReactNode;
+export type ProfileFrame = (p: {
+  title: string;
+  hideTitle: boolean;
+  className?: string;
+  style?: CSSProperties;
+  children: ReactNode;
+  /** ainda esperando o perfil e as imagens: o balão fica invisível (o modal já abre pronto) */
+  pending?: boolean;
+}) => ReactNode;
 
 const modalFrame: ProfileFrame = ({ title, hideTitle, className, style, children }) => (
   <Modal title={title} hideTitle={hideTitle} className={className} style={style}>
@@ -1172,6 +1182,7 @@ export function MemberProfile({
   const inVoice = !!voiceState;
   const watching = useVoice((s) => !!voiceState && !!s.watching[voiceState.socketId]);
   const profile = useProfile(userId);
+  const { ready, late } = useProfileReady(userId);
 
   if (!details) return null;
   if (!member) {
@@ -1212,8 +1223,11 @@ export function MemberProfile({
       <div className="member-profile-scroll">
         <div
           className={cls('profile-banner', !profile && 'loading', bannerSeeThrough(profile) && 'see-through')}
-          style={{ background: bannerBackground(profile, style) }}
-        />
+          // A imagem do banner entra por cima da cor (FadeImg): sem pular se chegar depois.
+          style={{ background: bannerBackground(profile && { ...profile, bannerUrl: null }, style) }}
+        >
+          {profile?.bannerUrl && <FadeImg className="profile-banner-img" src={profile.bannerUrl} />}
+        </div>
         <div className="member-profile-body">
           <div className="member-card">
             <DecoratedAvatar user={member} size={88} status={presenceOf(member)} decoration={style?.decoration} />
@@ -1301,16 +1315,20 @@ export function MemberProfile({
   return frame({
     title: member.displayName,
     hideTitle: true,
-    className: cls('member-profile', theme.className, profile?.turbo && 'turbo'),
+    className: cls('member-profile', theme.className, profile?.turbo && 'turbo', late && 'pf-late'),
     style: theme.style,
     children: body,
+    pending: !ready,
   });
 }
 
 // --- Perfil (U3) ---------------------------------------------------------------
 
+/** O perfil guardado já no primeiro quadro (sem piscar vazio); vencido, atualiza por trás. */
 function useProfile(userId: string) {
-  const [p, setP] = useState<UserProfile | null>(null);
+  const [state, setState] = useState(() => ({ id: userId, p: peekProfile(userId) }));
+  const p = state.id === userId ? state.p : peekProfile(userId);
+  const setP = (x: UserProfile) => setState({ id: userId, p: x });
   useEffect(() => {
     let alive = true;
     loadProfile(userId).then(
