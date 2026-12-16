@@ -82,7 +82,7 @@ test('appearance persists, follows system, clears custom tokens on reset and let
   assert.equal(h.dataset.theme, 'dark');
 });
 
-test('invalid saved colors fall back safely and legacy sound preferences disable built-in audio', async () => {
+test('invalid saved colors fall back safely and legacy sound preferences keep only entry/exit built-in audio', async () => {
   const h = await harness({ 'opendiscord.appearance': JSON.stringify({ palette: 'custom', background: 'url(evil)', accent: '#bad' }),
     'opendiscord.sounds': JSON.stringify({ enabled: true, volume: 0.37, turboJoin: false, categories: { messages: false } }) });
   const a = await h.module('appearance');
@@ -92,24 +92,29 @@ test('invalid saved colors fall back safely and legacy sound preferences disable
   assert.equal(s.useSounds.getState().volume, 0.37);
   assert.equal(s.useSounds.getState().turboJoin, false);
   assert.equal(s.useSounds.getState().categories.messages, false);
-  s.preloadSounds(); s.playSound('message', { force: true });
-  assert.equal(h.calls.fetches.length, 0);
+  s.preloadSounds(); s.playSound('message', { force: true }); await flush();
+  assert.deepEqual([...new Set(h.calls.fetches)].sort(), ['/sounds/entrada.mp3', '/sounds/saida.mp3'], 'only entry/exit are preloaded');
   assert.equal(h.calls.synths, 0);
 });
 
-test('only uploaded entry audio plays by default; built-in Turbo and notifications remain silent', async () => {
+test('entry/exit and Turbo entry play by default; other built-in notifications remain silent', async () => {
   const h = await harness(); const s = await h.module('sounds');
-  for (const id of ['join', 'leave', 'peerLeave', 'mute', 'message', 'disconnect', 'ring']) s.playSound(id);
+  for (const id of ['mute', 'message', 'disconnect', 'ring']) s.playSound(id);
+  await flush();
+  assert.equal(h.calls.samples, 0);
+  assert.equal(h.calls.synths, 0);
+  for (const id of ['join', 'leave', 'peerJoin', 'peerLeave']) s.playSound(id);
+  await flush();
+  assert.equal(h.calls.samples, 4);
   s.armTurboJoin(false, null); s.playSound('peerJoin'); s.previewTurboSound(null);
   await flush();
-  assert.equal(h.calls.fetches.length, 0);
+  assert.equal(h.calls.samples, 6);
+  assert.ok(h.calls.fetches.includes('/sounds/turbo.mp3'));
   s.armTurboJoin(false, '/uploads/my-entry.mp3'); s.playSound('peerJoin');
   await flush();
-  assert.deepEqual(h.calls.fetches, ['/uploads/my-entry.mp3']);
-  assert.equal(h.calls.samples, 1);
+  assert.ok(h.calls.fetches.includes('/uploads/my-entry.mp3'));
+  assert.equal(h.calls.samples, 7);
   assert.equal(h.calls.synths, 0);
-  s.playSound('peerJoin'); await flush();
-  assert.equal(h.calls.samples, 1, 'custom entry is consumed once');
 });
 
 test('failed uploaded audio stays silent instead of falling back to default sounds', async () => {
@@ -118,14 +123,12 @@ test('failed uploaded audio stays silent instead of falling back to default soun
   assert.equal(h.calls.samples, 0); assert.equal(h.calls.synths, 0);
 });
 
-test('default sounds can be re-enabled and disabling while loading prevents late playback', async () => {
+test('turning default sounds off while loading does not cut the entry sound', async () => {
   let resolveFetch;
   const h = await harness({}, () => new Promise(resolve => { resolveFetch = resolve; })); const s = await h.module('sounds');
   s.updateSoundSettings({ defaultSounds: true }); s.playSound('peerJoin');
   s.updateSoundSettings({ defaultSounds: false });
   resolveFetch({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }); await flush();
-  assert.equal(h.calls.samples, 0);
-  s.updateSoundSettings({ defaultSounds: true }); s.playSound('peerJoin'); await flush();
   assert.equal(h.calls.samples, 1);
 });
 
