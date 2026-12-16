@@ -1483,4 +1483,15 @@ CREATE TABLE notification_prefs (
       CREATE UNIQUE INDEX IF NOT EXISTS applications_builtin_key_idx ON applications (builtin_key) WHERE builtin_key IS NOT NULL;
     `,
   },
+  {
+    // A 74 fica no fim da lista: as 75 a 80 já tinham reservado o número para ela.
+    version: 74,
+    name: 'jogos privados na Steam',
+    sql: `
+      -- Jogo marcado como privado na Steam: as conquistas dele não aparecem nem contam platina.
+      ALTER TABLE steam_games ADD COLUMN IF NOT EXISTS private_game BOOLEAN NOT NULL DEFAULT FALSE;
+      -- Força uma nova busca de tudo: a sincronização antiga pulava jogos (ver steam.ts).
+      UPDATE steam_games SET fetched_at = NULL;
+    `,
+  },
 ];

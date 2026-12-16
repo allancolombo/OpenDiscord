@@ -175,6 +175,15 @@ export function SteamProfileSection({ steam, userId, isMe, back }: { steam: Stea
               </p>
             )}
             {steam.games === 0 && <p className="dim small">Nenhum jogo na biblioteca da Steam.</p>}
+            {isMe && !!steam.privateGames && (
+              <p className="dim tiny steam-private-note">
+                <Lock size={12} />{' '}
+                {steam.privateGames === 1
+                  ? '1 jogo está marcado como privado na Steam e fica fora da conta.'
+                  : `${steam.privateGames} jogos estão marcados como privados na Steam e ficam fora da conta.`}{' '}
+                Só você vê este aviso.
+              </p>
+            )}
           </>
         )}
         <div className="steam-foot">

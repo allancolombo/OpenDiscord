@@ -40,6 +40,7 @@ import {
   Bot,
   Gamepad2,
   Ticket,
+  Eye,
 } from 'lucide-react';
 import {
   confirmDeleteChannel,
@@ -69,7 +70,7 @@ import { contextMenuProps } from './ContextMenu';
 import { channelMenu, voiceMemberMenu } from './menus';
 import { VoiceUserPopover } from './VoiceUserPopover';
 import { LivePreviewHover } from './LivePreview';
-import { StreamViewers } from './StreamViewers';
+import { StreamViewers, watchedStreamers } from './StreamViewers';
 import { openNoiseMenu, openSoundboard } from './voiceMenus';
 import { openYoutubeMenu } from './Youtube';
 import { HomeSidebar } from './Friends';
@@ -684,6 +685,13 @@ function VoiceChannelItem({
             const isMe = p.socketId === selfId || p.userId === meId;
             const name = m?.displayName ?? 'Usuário';
             const activity = activities[p.userId];
+            // Olhinho ao lado do nick: de quem esta pessoa está assistindo a live.
+            const watched = watchedStreamers(participants, p);
+            const watchLabel = watched.length
+              ? `${isMe ? 'Você está assistindo' : `${name} está assistindo`} à live de ${watched
+                  .map((s) => (s.socketId === selfId ? 'você' : members.get(s.userId)?.displayName ?? 'Usuário'))
+                  .join(', ')}`
+              : '';
             const movable = channel.serverId !== DM_SERVER && canMoveVoiceUser(channel.serverId, details, p.userId, isMe);
             return (
               <li
@@ -725,6 +733,11 @@ function VoiceChannelItem({
                 <WithGameCard activity={activity} userId={p.userId} side="right">
                   <GameAvatar user={m} activity={activity} size={22} speaking={connectedHere && !!speaking[p.socketId]} />
                   <span className="voice-user-name truncate">{name}</span>
+                  {watched.length > 0 && (
+                    <span className="voice-user-eye" title={watchLabel} aria-label={watchLabel} role="img">
+                      <Eye size={14} aria-hidden />
+                    </span>
+                  )}
                 </WithGameCard>
                 <VoiceClock since={p.joinedAt} className="voice-user-time" label={`${name} está no canal há`} />
                 {connectedHere && effects[p.socketId] && (

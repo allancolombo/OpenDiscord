@@ -34,6 +34,15 @@ export const RELEASES: Release[] = [
     ],
   },
   {
+    id: '2026-12-16-quem-assiste-a-live',
+    date: '2026-12-16',
+    title: 'Quem está assistindo a live',
+    items: [
+      { emoji: '👁️', title: 'Olho de quem assiste', text: 'Na lista da chamada, um olhinho aparece ao lado do nome de quem está assistindo uma live. Passe o mouse nele para ver de quem é a live.' },
+      { emoji: '🎮', title: 'Live por cima do jogo', text: 'No app para Windows, a lista da chamada por cima do jogo mostra LIVE em quem transmite e o olhinho em quem assiste, e avisa quando alguém da chamada inicia uma live. Precisa do app atualizado.' },
+    ],
+  },
+  {
     id: '2026-12-16-groove-no-app',
     date: '2026-12-16',
     title: 'Groove toca no app de cada um',
