@@ -5,7 +5,9 @@
  * - "app" (padrão): o Groove não manda áudio. Ele só diz qual vídeo do YouTube toca e em que
  *   segundo; o app de cada pessoa que aceitou ouvir toca no próprio player do YouTube, pela internet
  *   dela, e se acerta por esse relógio. A música acaba pelo relógio (ou quando um player avisa, se a
- *   duração não era conhecida). Não depende do IP do servidor, que o YouTube bloqueia.
+ *   duração não era conhecida). Não depende do IP do servidor, que o YouTube bloqueia. Com
+ *   transição (`crossfade`), a próxima começa alguns segundos antes do fim da atual e o app de quem
+ *   ouve emenda as duas, uma abaixando e a outra subindo.
  * - "servidor": o áudio sai do próprio Groove pela chamada (abaixo).
  *
  * O áudio no modo servidor: o ffmpeg lê o endereço que o yt-dlp achou e devolve PCM (48 kHz, estéreo); daqui sai em
@@ -47,6 +49,11 @@ const END_GRACE_MS = 1_500;
 const END_EARLY_S = 5;
 /** Autoplay: quantas sugestões tenta até achar uma que toque fora do YouTube. */
 const AUTOPLAY_TRIES = 4;
+/** Modo app: transição padrão entre uma música e a próxima (segundos); 0 = troca direta. */
+export const DEFAULT_CROSSFADE = 6;
+export const MAX_CROSSFADE = 12;
+/** Música mais curta que isso não ganha transição (cortaria muito dela). */
+const CROSSFADE_MIN_TRACK_S = 30;
 /** GROOVE_DEBUG=1: mostra no log quanto áudio está saindo. */
 const DEBUG = !!process.env.GROOVE_DEBUG;
 
@@ -80,6 +87,11 @@ export class Player {
   autoNext: Track | null = null;
   /** modo app: quem aceitou ouvir (quem pede música entra sozinho) */
   readonly audience = new Set<string>();
+  /**
+   * Modo app: a atual entrou por cima do fim da anterior (`from`), numa transição de `seconds`.
+   * O app de quem ouve deixa a anterior terminar, abaixando, enquanto esta sobe.
+   */
+  fade: { from: string; seconds: number } | null = null;
 
   private readonly deps: PlayerDeps;
   private token = 0;
@@ -96,6 +108,8 @@ export class Player {
   private readonly brokenIds = new Set<string>();
   /** modo app: música sendo trocada por outra versão (vários players avisam ao mesmo tempo) */
   private fixing: string | null = null;
+  /** modo app: música que o player de alguém já confirmou que toca (chave) */
+  private confirmed: string | null = null;
   /** músicas seguidas que não tocaram */
   private failures = 0;
   private readonly playedIds = new Set<string>();
@@ -116,6 +130,13 @@ export class Player {
 
   get autoplay(): boolean {
     return this.deps.settings.get(this.serverId).autoplay ?? true;
+  }
+
+  /** Segundos de transição no fim de cada música (só no modo app); 0 = troca direta. */
+  get crossfade(): number {
+    if (!this.app) return 0;
+    const s = this.deps.settings.get(this.serverId).crossfade;
+    return s ?? DEFAULT_CROSSFADE;
   }
 
   get channelId(): string | null {
@@ -241,6 +262,7 @@ export class Player {
     if (!this.app || !cur || cur.key !== key || cur.live) return;
     // Abriu num player: a música toca. Zera a conta de músicas seguidas que não tocaram.
     this.failures = 0;
+    this.confirmed = key;
     if (cur.duration != null || !(seconds > 0)) return;
     cur.duration = Math.round(seconds);
     this.scheduleEnd();
@@ -255,10 +277,13 @@ export class Player {
     void this.afterTrack(this.token);
   }
 
-  /** Modo app: um player não conseguiu tocar (o dono não deixa tocar fora do YouTube, removido...). */
+  /**
+   * Modo app: um player não conseguiu tocar (o dono não deixa tocar fora do YouTube, removido...).
+   * Se o player de outra pessoa já tocou esta música, o problema é só daquele player: não troca.
+   */
   trackBroken(key: string): void {
     const cur = this.queue.current;
-    if (!this.app || !cur || cur.key !== key || this.fixing === key) return;
+    if (!this.app || !cur || cur.key !== key || this.fixing === key || this.confirmed === key) return;
     void this.replaceBroken(this.token, cur);
   }
 
@@ -316,6 +341,8 @@ export class Player {
     if (!this.queue.current || this.paused || this.queue.current.live) return false;
     this.pausedAt = this.position();
     this.paused = true;
+    // Pausou no meio da transição: a anterior para de vez.
+    this.fade = null;
     this.stopAudio();
     this.startIdle(PAUSED_MS);
     this.changed();
@@ -345,6 +372,7 @@ export class Player {
     this.queue.reset();
     this.autoNext = null;
     this.paused = false;
+    this.fade = null;
     this.stopAudio();
     this.startIdle();
     this.changed();
@@ -359,6 +387,12 @@ export class Player {
   autoplayChanged(): void {
     if (!this.autoplay) this.autoNext = null;
     else this.prefetch();
+  }
+
+  /** A transição mudou: a música atual já acaba do jeito novo. */
+  crossfadeChanged(): void {
+    this.scheduleEnd();
+    this.changed();
   }
 
   // --- Tocar --------------------------------------------------------------------------
@@ -380,12 +414,14 @@ export class Player {
     if (proc && proc.exitCode === null) proc.kill('SIGKILL');
   }
 
-  private async start(seek: number, opts: { quiet?: boolean } = {}): Promise<void> {
+  /** `fade`: a música entra por cima do fim da anterior (transição); sem ele, a anterior para na hora. */
+  private async start(seek: number, opts: { quiet?: boolean; fade?: { from: string; seconds: number } } = {}): Promise<void> {
     const token = ++this.token;
     this.killProc();
     clearTimeout(this.endTimer);
     this.voice?.source.clearQueue();
     const track = this.queue.current;
+    this.fade = track && opts.fade && opts.fade.from !== track.key ? opts.fade : null;
     if (!track || !this.voice || this.destroyed) return;
     this.paused = false;
     this.offset = seek;
@@ -526,14 +562,44 @@ export class Player {
     })();
   }
 
-  /** Modo app: a música acaba pelo relógio (cada player só acompanha). */
+  /**
+   * Modo app: a música acaba pelo relógio (cada player só acompanha). Com transição, a próxima
+   * começa `crossfade` segundos antes do fim, por cima dela.
+   */
   private scheduleEnd() {
     clearTimeout(this.endTimer);
     const cur = this.queue.current;
     if (!this.app || !cur || this.paused || cur.live || !cur.duration) return;
     const token = this.token;
-    const ms = Math.max(0, (cur.duration - this.position()) * 1000) + END_GRACE_MS;
-    this.endTimer = setTimeout(() => void this.afterTrack(token), ms);
+    const left = cur.duration - this.position();
+    const fade = cur.duration >= CROSSFADE_MIN_TRACK_S ? Math.min(this.crossfade, MAX_CROSSFADE) : 0;
+    if (fade > 0 && left > fade) {
+      this.endTimer = setTimeout(() => this.crossfadeNow(token), (left - fade) * 1000);
+      return;
+    }
+    this.endTimer = setTimeout(() => void this.afterTrack(token), Math.max(0, left * 1000) + END_GRACE_MS);
+  }
+
+  /**
+   * Modo app: faltam poucos segundos. Se já se sabe qual vem depois, ela começa agora e o app de quem
+   * ouve emenda as duas (a que acaba abaixa, a nova sobe). Sem próxima, a atual só termina.
+   */
+  private crossfadeNow(token: number) {
+    const cur = this.queue.current;
+    if (token !== this.token || this.destroyed || !cur?.duration) return;
+    const left = Math.max(0, cur.duration - this.position());
+    if (!this.hasNext()) {
+      this.endTimer = setTimeout(() => void this.afterTrack(token), left * 1000 + END_GRACE_MS);
+      return;
+    }
+    void this.afterTrack(token, { from: cur.key, seconds: Math.max(1, Math.round(left * 10) / 10) });
+  }
+
+  /** Já se sabe qual música vem depois desta (e é outra: repetindo a mesma, ela só recomeça). */
+  private hasNext(): boolean {
+    if (this.queue.loop === 'track') return false;
+    if (this.queue.length) return true;
+    return this.queue.loop === 'off' && this.autoplay && !!this.autoNext;
   }
 
   /** Modo app: confere (oEmbed) se a música toca fora do YouTube antes de alguém tentar. */
@@ -556,36 +622,44 @@ export class Player {
     }
     if (this.fixing === track.key) this.fixing = null;
     if (token !== this.token || this.queue.current !== track || this.destroyed) return;
+    // Várias seguidas sem nenhum player tocar (por exemplo, o YouTube recusando o player de quem abriu
+    // o app por um número de IP): para, em vez de trocar de música para sempre.
+    if (++this.failures >= MAX_FAILURES) {
+      this.say(
+        `❌ **Nenhum player tocou** ${code(track.title)} nem as ${MAX_FAILURES - 1} anteriores. Parei a fila. ` +
+          'Se nenhuma música toca para você, abra o Concord pelo endereço com nome: o YouTube costuma recusar o player em página aberta por número de IP.',
+      );
+      this.failures = 0;
+      this.stop();
+      return;
+    }
     if (alt) {
       const next: Track = { ...alt, requester: track.requester, auto: track.auto, seed: track.seed };
       this.queue.current = next;
       this.remember(next);
       this.say(`⚠️ ${code(track.title)} não toca fora do YouTube. Tocando outra versão: ${code(next.title)}`);
-      void this.start(0, { quiet: true });
-      return;
-    }
-    if (++this.failures >= MAX_FAILURES) {
-      this.say(`❌ ${code(track.title)} e as ${MAX_FAILURES - 1} anteriores não tocaram. Parei a fila: tente outras músicas.`);
-      this.failures = 0;
-      this.stop();
+      // Trocou no meio da transição: a anterior continua saindo, no tempo que ainda falta para ela acabar.
+      const left = this.fade ? this.fade.seconds - this.position() : 0;
+      const fade = this.fade && left >= 1 ? { from: this.fade.from, seconds: Math.round(left * 10) / 10 } : undefined;
+      void this.start(0, { quiet: true, fade });
       return;
     }
     this.say(`❌ Pulei ${code(track.title)}: o dono não deixa tocar fora do YouTube e não achei outra versão.`);
     void this.afterTrack(token);
   }
 
-  /** A música acabou (ou não deu para tocar): próxima, autoplay ou fim. */
-  private async afterTrack(token: number): Promise<void> {
+  /** A música acabou (ou não deu para tocar): próxima, autoplay ou fim. `fade`: emenda com transição. */
+  private async afterTrack(token: number, fade?: { from: string; seconds: number }): Promise<void> {
     if (token !== this.token || this.destroyed) return;
     const done = this.queue.current;
     const next = this.queue.advance(false);
     // Repetindo a mesma música: sem anunciar de novo a cada volta.
-    if (next) return this.start(0, { quiet: next === done });
-    return this.afterLast(token);
+    if (next) return this.start(0, { quiet: next === done, fade });
+    return this.afterLast(token, fade);
   }
 
   /** A fila acabou: autoplay continua no mesmo estilo; sem ele, espera e depois sai. */
-  private async afterLast(token: number): Promise<void> {
+  private async afterLast(token: number, fade?: { from: string; seconds: number }): Promise<void> {
     if (this.autoplay) {
       const pick = this.autoNext ?? (await this.pickAutoplay());
       if (token !== this.token || this.destroyed) return;
@@ -593,7 +667,7 @@ export class Player {
         this.autoNext = null;
         this.queue.add([pick]);
         this.queue.advance();
-        return this.start(0);
+        return this.start(0, { fade });
       }
       if (!this.queue.current && !this.queue.length) this.say('📻 O autoplay não achou mais nada no mesmo estilo. Use `play` para continuar.');
     } else {

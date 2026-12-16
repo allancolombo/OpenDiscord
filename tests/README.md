@@ -147,7 +147,7 @@ node --test tests/groove.mjs
 
 O player do modo `app` (cada um ouve no próprio app) roda de verdade, compilado, com relógio falso e
 chamada, chat e YouTube de mentira: a música acabando pelo relógio, pausa, duração contada pelo player,
-vídeo que não toca fora do YouTube, quem está ouvindo e o autoplay:
+vídeo que não toca fora do YouTube, quem está ouvindo, o autoplay e a transição entre músicas:
 
 ```powershell
 npm run build -w bots/groove
@@ -181,8 +181,11 @@ No modo padrão (`app`):
 2. Em outro navegador, com outra conta na chamada, aparece o convite: **Ouvir junto** toca no mesmo
    ponto; **Agora não** fecha o convite.
 3. Pausar e pular pelo player valem para todos; o volume do player é só seu.
-4. `!seek` para perto do fim: quando acaba, o autoplay toca uma música parecida, com 📻.
-5. **Parar de ouvir** tira o player e o fone; `!leave` tira o bot da chamada.
+4. `!seek` para perto do fim: 6 s antes de acabar, o autoplay toca uma música parecida, com 📻, por
+   cima da que acaba (uma abaixa e a outra sobe, e o vídeo da anterior some aos poucos).
+5. Com duas músicas na fila, a segunda também entra por cima no fim da primeira. `!crossfade off`
+   (ou o botão **Transição** do painel) faz a próxima começar só depois do fim; `!skip` troca na hora.
+6. **Parar de ouvir** tira o player e o fone; `!leave` tira o bot da chamada.
 
 No modo `servidor` (`GROOVE_AUDIO=servidor` no Concord):
 

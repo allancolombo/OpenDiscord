@@ -22,8 +22,11 @@ const track = (id, duration, extra = {}) => ({
   ...extra,
 });
 
-/** Um player no modo app, já "na chamada", com o que precisa de mentira. */
-function setup({ members = ['u1', 'u2'], blocked = [], mix = [], alternative = null } = {}) {
+/**
+ * Um player no modo app, já "na chamada", com o que precisa de mentira. `crossfade`: transição no
+ * fim de cada música (os primeiros testes são sem ela, para contar o fim exato de cada música).
+ */
+function setup({ members = ['u1', 'u2'], blocked = [], mix = [], alternative = null, crossfade = 0 } = {}) {
   const said = [];
   const state = { members: [...members] };
   const calls = { stream: 0, alternative: 0 };
@@ -39,8 +42,9 @@ function setup({ members = ['u1', 'u2'], blocked = [], mix = [], alternative = n
   };
   const sources = {
     embeddable: async (id) => !blocked.includes(id),
-    alternative: async (_title, exclude) => {
+    alternative: async (title, exclude) => {
       calls.alternative++;
+      if (typeof alternative === 'function') return alternative(title, exclude);
       return alternative && !exclude.has(alternative.videoId) ? alternative : null;
     },
     mix: async () => mix,
@@ -49,7 +53,8 @@ function setup({ members = ['u1', 'u2'], blocked = [], mix = [], alternative = n
       throw new Error('o modo app não baixa áudio');
     },
   };
-  const settings = { get: () => ({ autoplay: true }), set: () => {} };
+  const conf = { autoplay: true, crossfade };
+  const settings = { get: () => conf, set: (_s, patch) => Object.assign(conf, patch) };
   let changes = 0;
   const player = new Player(
     { client, sources, settings, ffmpeg: 'ffmpeg', audio: 'app', onDestroy: () => {}, onChange: () => changes++ },
@@ -58,7 +63,7 @@ function setup({ members = ['u1', 'u2'], blocked = [], mix = [], alternative = n
   );
   // Sem LiveKit: a "chamada" é só o canal e uma fila de áudio que não faz nada.
   player.voice = { channelId: CHANNEL, source: { clearQueue() {} }, close: async () => {} };
-  return { player, said, state, calls, changes: () => changes };
+  return { player, said, state, calls, conf, changes: () => changes };
 }
 
 /** Deixa as promessas pendentes andarem (oEmbed, autoplay...). */
@@ -186,5 +191,164 @@ test('modo app: o autoplay continua no mesmo estilo, pulando o que não toca for
   assert.equal(player.queue.current.auto, true);
   assert.equal(calls.stream, 0);
   mock.restoreAll();
+  await player.destroy();
+});
+
+// --- Transição (crossfade) --------------------------------------------------------------------
+
+test('transição: a próxima começa antes do fim, e o estado diz de qual música ela veio', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 7_000_000 });
+  const { player, said } = setup({ crossfade: 6 });
+  player.enqueue([track('aaaaaaaaaaa', 100), track('bbbbbbbbbbb', 50)]);
+  await flush();
+  assert.equal(player.fade, null, 'a primeira música não entra por cima de nada');
+  t.mock.timers.tick(93_900);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:aaaaaaaaaaa');
+  t.mock.timers.tick(100);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:bbbbbbbbbbb', 'faltando 6 s, a próxima já começou');
+  assert.deepEqual(player.fade, { from: 'yt:aaaaaaaaaaa', seconds: 6 });
+  assert.ok(Math.abs(player.position()) < 0.01, 'a nova começa do zero');
+  assert.ok(said.some((m) => m.includes('Música bbbbbbbbbbb')), 'anunciou a próxima');
+  // A última da fila (sem autoplay achar nada): sem próxima para emendar, ela toca até o fim.
+  t.mock.timers.tick(44_000);
+  await flush();
+  assert.equal(player.queue.current?.key, 'yt:bbbbbbbbbbb', 'sem próxima, não corta o fim');
+  t.mock.timers.tick(6_000 + 1_500);
+  await flush();
+  assert.equal(player.queue.current, null);
+  await player.destroy();
+});
+
+test('transição: pular, pausar e ir para um ponto cortam na hora, sem transição', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 8_000_000 });
+  const { player } = setup({ crossfade: 6 });
+  player.enqueue([track('aaaaaaaaaaa', 100), track('bbbbbbbbbbb', 100), track('ccccccccccc', 100), track('ddddddddddd', 100)]);
+  t.mock.timers.tick(10_000);
+  player.skip();
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:bbbbbbbbbbb');
+  assert.equal(player.fade, null, 'pulou: a anterior para na hora');
+  t.mock.timers.tick(94_000);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:ccccccccccc');
+  assert.equal(player.fade?.from, 'yt:bbbbbbbbbbb', 'no fim, transição');
+  t.mock.timers.tick(2_000);
+  assert.equal(player.pause(), true);
+  assert.equal(player.fade, null, 'pausou no meio da transição: a anterior para de vez');
+  player.resume();
+  assert.equal(player.fade, null);
+  assert.equal(player.seek(50), true);
+  assert.equal(player.fade, null);
+  // Depois de ir para 0:50, a transição ainda acontece 6 s antes do fim.
+  t.mock.timers.tick(44_000);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:ddddddddddd');
+  assert.equal(player.fade?.from, 'yt:ccccccccccc');
+  await player.destroy();
+});
+
+test('transição: repetindo a música, com música curta ou desligada, troca direto', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 9_000_000 });
+  const { player, conf } = setup({ crossfade: 6 });
+  player.queue.loop = 'track';
+  player.enqueue([track('aaaaaaaaaaa', 100), track('bbbbbbbbbbb', 20), track('ccccccccccc', 100), track('ddddddddddd', 100)]);
+  t.mock.timers.tick(95_000);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:aaaaaaaaaaa', 'repetindo: a mesma só recomeça no fim');
+  t.mock.timers.tick(6_500);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:aaaaaaaaaaa');
+  assert.ok(player.position() < 1, 'recomeçou');
+  assert.equal(player.fade, null);
+  player.queue.loop = 'off';
+  player.skip();
+  // A de 20 s é curta demais para perder 6 s: acaba inteira.
+  t.mock.timers.tick(15_000);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:bbbbbbbbbbb');
+  t.mock.timers.tick(6_500);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:ccccccccccc');
+  assert.equal(player.fade, null, 'veio da curta sem transição');
+  // Mudou a transição no meio da música: já vale para o fim desta.
+  conf.crossfade = 0;
+  player.crossfadeChanged();
+  t.mock.timers.tick(97_000);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:ccccccccccc', 'desligada: toca até o fim');
+  t.mock.timers.tick(4_500);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:ddddddddddd');
+  assert.equal(player.fade, null);
+  conf.crossfade = 10;
+  player.crossfadeChanged();
+  assert.equal(player.crossfade, 10);
+  await player.destroy();
+});
+
+test('transição: a próxima do autoplay também entra por cima', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000_000 });
+  const mix = [{ ...track('fffffffffff', 210), title: 'Banda Y - Outra' }];
+  const { player } = setup({ crossfade: 8, mix });
+  mock.method(Math, 'random', () => 0);
+  player.enqueue([track('aaaaaaaaaaa', 120)]);
+  await flush();
+  assert.equal(player.autoNext?.key, 'yt:fffffffffff', 'o autoplay já escolheu a próxima');
+  t.mock.timers.tick(112_000);
+  await flush();
+  assert.equal(player.queue.current?.key, 'yt:fffffffffff');
+  assert.equal(player.queue.current.auto, true);
+  assert.deepEqual(player.fade, { from: 'yt:aaaaaaaaaaa', seconds: 8 });
+  mock.restoreAll();
+  await player.destroy();
+});
+
+test('transição: a próxima não toca fora do YouTube, e a outra versão entra sem cortar a anterior', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 11_000_000 });
+  const alternative = { ...track('ddddddddddd', 200), requester: undefined };
+  const { player, said } = setup({ crossfade: 6, blocked: ['bbbbbbbbbbb'], alternative });
+  player.enqueue([track('aaaaaaaaaaa', 100), track('bbbbbbbbbbb', 180)]);
+  t.mock.timers.tick(94_000);
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:ddddddddddd', 'trocou pela outra versão');
+  assert.ok(said.some((m) => m.includes('outra versão')));
+  assert.deepEqual(player.fade, { from: 'yt:aaaaaaaaaaa', seconds: 6 }, 'a anterior continua saindo');
+  await player.destroy();
+});
+
+test('modo app: o player de uma pessoa que não toca nada não troca a música de quem já está ouvindo', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 12_000_000 });
+  const alternative = { ...track('ddddddddddd', 200), requester: undefined };
+  const { player, calls } = setup({ alternative });
+  player.enqueue([track('aaaaaaaaaaa', 180)]);
+  await flush();
+  player.learnDuration('yt:aaaaaaaaaaa', 180);
+  player.trackBroken('yt:aaaaaaaaaaa');
+  await flush();
+  assert.equal(player.queue.current.key, 'yt:aaaaaaaaaaa', 'outro player já tocou: continua a mesma');
+  assert.equal(calls.alternative, 0);
+  await player.destroy();
+});
+
+test('modo app: trocas seguidas sem nenhum player tocar param a fila, em vez de trocar para sempre', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 13_000_000 });
+  let n = 0;
+  const alternative = () => ({ ...track(`alt${String(++n).padStart(8, '0')}`, 200), requester: undefined });
+  const { player, said, calls } = setup({ alternative });
+  player.enqueue([track('aaaaaaaaaaa', 180), track('bbbbbbbbbbb', 180)]);
+  await flush();
+  for (let i = 0; i < 5; i++) {
+    const cur = player.queue.current;
+    if (!cur) break;
+    player.trackBroken(cur.key);
+    await flush();
+  }
+  assert.equal(calls.alternative, 3, 'tentou 3 vezes');
+  assert.equal(player.queue.current, null, 'parou a fila');
+  assert.equal(player.queue.length, 0);
+  assert.ok(said.some((m) => m.includes('Nenhum player tocou')));
+  assert.equal(said.filter((m) => m.startsWith('⚠️')).length, 2, 'avisou as 2 trocas antes de parar');
   await player.destroy();
 });

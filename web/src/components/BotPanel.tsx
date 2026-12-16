@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import {
+  Blend,
   ChevronDown,
   ChevronUp,
   Headphones,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react';
 import {
   botPanelAction,
+  DEFAULT_CROSSFADE,
   elapsedNow,
   formatTime,
   openBotPanel,
@@ -126,6 +128,22 @@ export function BotPanel({ botId, member }: { botId: string; member: Member | un
         >
           <Radio size={15} /> Autoplay
         </button>
+        {s.mode === 'app' && s.crossfade != null && (
+          <button
+            type="button"
+            className={cls('bp-chip', s.crossfade > 0 && 'on')}
+            onClick={() => void act('crossfade', { seconds: s.crossfade ? 0 : DEFAULT_CROSSFADE })}
+            disabled={!!busy}
+            title={
+              s.crossfade
+                ? `Transição de ${s.crossfade} s: no fim de cada música, a próxima entra por cima. Clique para desligar.`
+                : 'Sem transição: uma música termina e a outra começa. Clique para ligar.'
+            }
+            aria-pressed={s.crossfade > 0}
+          >
+            <Blend size={15} /> Transição
+          </button>
+        )}
         {s.mode === 'app' && (
           <button
             type="button"

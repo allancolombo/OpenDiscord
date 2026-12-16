@@ -26,6 +26,9 @@ export interface PanelTrack {
   auto: boolean;
 }
 
+/** Transição que o botão do painel liga (segundos), a mesma que o Groove usa de padrão. */
+export const DEFAULT_CROSSFADE = 6;
+
 /** O estado do painel de música (kind "music", versão 1). */
 export interface MusicPanelState {
   v: 1;
@@ -45,6 +48,10 @@ export interface MusicPanelState {
   maxVolume: number;
   loop: 'off' | 'track' | 'queue';
   autoplay: boolean;
+  /** modo app: segundos de transição no fim de cada música (0 = troca direta) */
+  crossfade?: number;
+  /** modo app: a atual entrou por cima do fim da anterior (`from`), numa transição de `seconds` */
+  fade?: { from: string; seconds: number } | null;
   autoNext: PanelTrack | null;
   queue: PanelTrack[];
   queueLength: number;
@@ -160,6 +167,16 @@ export function elapsedNow(entry: PanelEntry, now = performance.now()): number {
   if (state.flowing && !state.paused) t += (now - entry.receivedAt) / 1000;
   const d = state.current?.duration;
   return d ? Math.min(t, d) : t;
+}
+
+/**
+ * Quanto da transição já passou (0 a 1), pelo relógio do bot: igual para todo mundo. 1 = a música
+ * não entrou numa transição, ou ela já acabou.
+ */
+export function fadeProgress(entry: PanelEntry, now = performance.now()): number {
+  const f = entry.state.fade;
+  if (!f || !(f.seconds > 0) || entry.state.paused) return 1;
+  return Math.min(1, Math.max(0, elapsedNow(entry, now) / f.seconds));
 }
 
 /** Modo app com música: cada pessoa toca no próprio player. */

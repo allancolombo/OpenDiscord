@@ -31,9 +31,10 @@ export const RELEASES: Release[] = [
     items: [
       { emoji: '🎧', title: 'Ouvir junto', text: 'O Groove não manda mais o som pela chamada: a música toca no seu app, no player do YouTube, no mesmo ponto para todos. Assim o YouTube não bloqueia mais o bot. Quem pede música já ouve; quem está na chamada vê o convite com a capa e escolhe Ouvir junto ou Agora não.' },
       { emoji: '🔊', title: 'Player no canto da tela', text: 'Quem ouve tem o player do Groove no canto da tela, em qualquer parte do app: pausar e pular valem para todos, o volume é só seu, e Parar de ouvir sai quando quiser. O autoplay continua com músicas no mesmo estilo.' },
+      { emoji: '🎚️', title: 'Transição entre músicas', text: 'No fim de cada música, a próxima já entra por cima: uma abaixa enquanto a outra sobe, sem silêncio no meio, venha ela da fila ou do autoplay. Pular ainda troca na hora. O botão Transição no painel do Groove liga e desliga, e !crossfade muda a duração (de 1 a 12 segundos; o padrão é 6).' },
       { emoji: '🎧', title: 'Fone na foto', text: 'Na chamada, quem está ouvindo o Groove ganha um fone por cima da foto, e um fone pequeno ao lado do nome na lista do canal de voz.' },
       { emoji: '🎮', title: 'Música no overlay', text: 'No app de Windows, o overlay do jogo mostra a música que você está ouvindo, com a capa, o nome e o artista, como o do Spotify. Chega com a próxima atualização do app de Windows.' },
-      { emoji: '🐛', title: 'Vídeo que não toca fora do YouTube', text: 'Quando o dono do vídeo não deixa tocar em outros sites, o Groove procura outra versão da mesma música e avisa no chat. Por enquanto o Groove toca só do YouTube (links do Spotify viram busca no YouTube).' },
+      { emoji: '🐛', title: 'Vídeo que não toca fora do YouTube', text: 'Quando o dono do vídeo não deixa tocar em outros sites, o Groove procura outra versão da mesma música e avisa no chat. Se só o seu player não toca, a música dos outros continua; se nenhum player toca 3 seguidas, ele para a fila e avisa, em vez de trocar de música sem parar. Por enquanto o Groove toca só do YouTube (links do Spotify viram busca no YouTube).' },
     ],
   },
   {

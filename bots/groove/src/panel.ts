@@ -12,7 +12,7 @@
  */
 import type { Commands } from './commands.js';
 import { votesNeeded } from './format.js';
-import type { Player } from './player.js';
+import { MAX_CROSSFADE, type Player } from './player.js';
 import type { Client } from './sdk/client.js';
 import type { PanelAction } from './sdk/types.js';
 import type { Track, TrackInfo } from './sources.js';
@@ -55,6 +55,10 @@ export interface PanelState {
   maxVolume: number;
   loop: 'off' | 'track' | 'queue';
   autoplay: boolean;
+  /** modo app: segundos de transição no fim de cada música (0 = troca direta) */
+  crossfade: number;
+  /** modo app: a atual entrou por cima do fim da anterior (`from`, a chave dela), em `seconds` */
+  fade: { from: string; seconds: number } | null;
   /** a próxima do autoplay, já escolhida (fila vazia) */
   autoNext: PanelTrack | null;
   queue: PanelTrack[];
@@ -97,6 +101,10 @@ const ACTIONS: Record<string, Mapper> = {
   volume: (a) => {
     const v = int(a.value, 0, 200);
     return v === null ? null : { command: 'volume', args: String(v) };
+  },
+  crossfade: (a) => {
+    const s = int(a.seconds, 0, MAX_CROSSFADE);
+    return s === null ? null : { command: 'crossfade', args: String(s) };
   },
   loop: (a) => (a.mode === 'off' || a.mode === 'track' || a.mode === 'queue' ? { command: 'loop', args: a.mode } : null),
   remove: (a) => {
@@ -174,6 +182,8 @@ export class Panel {
       maxVolume: 200,
       loop: q.loop,
       autoplay: player.autoplay,
+      crossfade: player.crossfade,
+      fade: player.fade,
       autoNext: player.autoNext ? view(player.autoNext) : null,
       queue: upcoming.slice(0, QUEUE_IN_STATE).map(view),
       queueLength: upcoming.length,

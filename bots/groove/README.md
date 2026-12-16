@@ -130,11 +130,21 @@ fazer:
 - Quem ouve ganha, no canto da tela, o player com o vídeo, a barra, pausar e pular (valem para
   todos), o **seu** volume, a fila e **Parar de ouvir**. Ele continua tocando em qualquer tela do app
   enquanto você está na chamada e se acerta sozinho com o Groove se escapar mais de 2,5 s.
+- **Transição:** no fim de cada música, a próxima já entra por cima (a que acaba abaixa enquanto a
+  nova sobe), venha ela da fila ou do autoplay, igual para todo mundo. Vem ligada com 6 s;
+  `!crossfade 10` muda, `!crossfade off` desliga, e o botão **Transição** do painel liga e desliga.
+  Pular, voltar ou ir para um tempo trocam na hora, e a última música da fila (sem autoplay) toca
+  até o fim.
 - Na chamada, quem está ouvindo ganha um fone por cima da foto (e um fone pequeno ao lado do nome
   na lista do canal). No app de Windows, o overlay do jogo mostra a música que você ouve com a capa,
   como o do Spotify.
 - Quando o dono do vídeo não deixa tocar fora do YouTube, o Groove procura outra versão da mesma
-  música e avisa; sem outra versão, pula. O autoplay também evita esses vídeos.
+  música e avisa; sem outra versão, pula. O autoplay também evita esses vídeos. Se só o player de
+  uma pessoa não toca, a música dos outros continua; se nenhum player toca 3 seguidas, ele para a
+  fila e avisa.
+- **Nenhuma música toca?** Abra o Concord pelo endereço com nome (`http://localhost:3000`, o seu
+  domínio), não pelo número de IP (`http://127.0.0.1:3000`, `http://192.168…`): aberto por IP, o
+  YouTube costuma recusar o player em toda música (erro 150; visto com `127.0.0.1`).
 - `!volume` responde que cada um ajusta o próprio volume, e SoundCloud não toca neste modo.
 - A votação para pular conta só quem está ouvindo.
 
@@ -150,7 +160,7 @@ quadro) e abre o painel ao lado:
 - a caixa para pôr música (nome ou link) ou buscar e escolher entre 5 resultados (pôr na fila ou
   tocar agora);
 - a fila: tocar agora, subir, descer e tirar, e qual vem pelo autoplay quando ela está vazia;
-- **Autoplay**, **Ouvir junto** (no modo `app`) e **Desconectar** no rodapé.
+- **Autoplay**, **Transição** e **Ouvir junto** (esses dois no modo `app`) e **Desconectar** no rodapé.
 
 Cada botão roda o comando do chat com o mesmo nome (`pause`, `skip`, `volume`, `move`...): valem as
 mesmas regras do cargo DJ e da votação, e a resposta aparece no painel em vez de no chat.
@@ -189,6 +199,7 @@ prefixo. Todo comando tem nome em inglês e em português.
 | `!removedupes` | `tirarrepetidas` | tira músicas repetidas da fila 🎧 |
 | `!leavecleanup` | `limparausentes` | tira da fila as músicas de quem saiu da chamada 🎧 |
 | `!autoplay` | `ap`, `radio` | liga ou desliga o autoplay (vem ligado) 🎧 |
+| `!crossfade [1–12\|off]` | `cf`, `fade`, `transicao` | mostra ou muda a transição no fim de cada música (vem com 6 s; só no modo `app`; mudar é 🎧) |
 | `!announce` | `avisos` | liga ou desliga o aviso de cada música que começa (Gerenciar servidor) |
 | `!prefix [novo]` | `prefixo` | mostra ou troca o prefixo, até 5 caracteres (trocar: Gerenciar servidor) |
 | `!ping` | | tempo de resposta |

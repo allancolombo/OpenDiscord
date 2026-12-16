@@ -99,6 +99,16 @@ app, pela própria internet. `GROOVE_AUDIO=servidor` volta para o áudio pela ch
   barra, pausar e pular (valem para todos), o volume (só para quem mexe, guardado no aparelho;
   ensurdecer zera), a fila (abre o painel) e **Parar de ouvir**. Ele abre a música no segundo do bot e
   corrige quando escapa mais de 2,5 s. Com o painel do bot aberto, fica só a barrinha de cima.
+- **Transição (crossfade).** Com a transição ligada (padrão 6 s; `crossfade 1–12`, `crossfade off`
+  ou o botão **Transição** do painel, guardado por servidor), a próxima música começa `crossfade`
+  segundos antes do fim da atual, quando já se sabe qual vem depois (a próxima da fila, ou a do
+  autoplay já escolhida). O estado do painel traz `crossfade` (segundos) e `fade { from, seconds }`
+  (a atual entrou por cima da música de chave `from`). O app de quem ouve deixa o player da anterior
+  tocar até o fim, por cima e sumindo, com o volume descendo, enquanto o da nova sobe (curva de
+  potência igual: seno e cosseno). As duas seguem o relógio do bot, então todo mundo ouve a mesma
+  transição. Sem transição: pular, voltar, ir para um tempo, pausar (corta a anterior), repetir a
+  mesma música, música de menos de 30 s, música sem duração conhecida (até um player contar) e a
+  última da fila sem autoplay (toca até o fim). Não existe no modo `servidor`.
 - **O player avisa o bot** (só de quem está ouvindo e só da música atual): `meta { key, duration }`
   (o bot passa a saber a duração de links colados, que chegam sem ela), `ended { key }` (só vale
   para música sem duração conhecida ou a menos de 5 s do fim) e `broken { key, code }` (o vídeo não
@@ -107,8 +117,12 @@ app, pela própria internet. `GROOVE_AUDIO=servidor` volta para o áudio pela ch
   (401/403 = privado ou o dono não deixa tocar em outros sites). Se não toca (pelo oEmbed ou pelo
   aviso `broken` de um player), procura outra versão pelo título (até 6 resultados, a primeira que
   toca e não é ao vivo) e avisa "⚠️ X não toca fora do YouTube. Tocando outra versão: Y", mantendo
-  quem pediu. Sem outra versão, pula com aviso (3 seguidas param a fila, como antes). O autoplay
-  também pula sugestões que não tocam.
+  quem pediu. Sem outra versão, pula com aviso. O autoplay também pula sugestões que não tocam.
+  O `broken` de um player não vale se o player de outra pessoa já mandou `meta` desta música (o
+  problema é só daquele player). Trocas e pulos seguidos sem nenhum `meta` contam juntos: no
+  terceiro, o bot para a fila e avisa, em vez de trocar de música para sempre. Isso acontece, por
+  exemplo, com o app aberto por número de IP: o YouTube recusa o player (erro 150) em toda música
+  (visto com `http://127.0.0.1`; por `http://localhost` toca).
 - Links de vídeo são lidos pelo oEmbed (título e canal), sem o yt-dlp, que é o que o YouTube
   bloqueia. Buscas, playlists e a mistura do autoplay continuam pelo yt-dlp (lista simples, sem
   áudio). SoundCloud é recusado neste modo ("Toco só do YouTube"); o `volume` do bot também (cada um
@@ -138,8 +152,9 @@ mensagens diretas são ignoradas.
 - **Fila:** `queue` (10 por página, com o tempo total), `np` (barra de progresso e link), `skipto`,
   `move`, `remove`, `shuffle`, `loop` (música, fila ou nada), `loopqueue`, `removedupes`,
   `leavecleanup` (tira as músicas de quem saiu da chamada), `clear`.
-- **Servidor:** `autoplay`, `announce` (avisar ou não cada música que começa), `prefix`, `ping`,
-  `help`.
+- **Servidor:** `autoplay`, `crossfade` (transição no fim de cada música, só no modo `app`; ver
+  quem pode mudar como no `volume`: o cargo DJ), `announce` (avisar ou não cada música que começa),
+  `prefix`, `ping`, `help`.
 
 Quase tudo exige estar na mesma chamada que o bot. Quem não está em chamada nenhuma recebe "Você
 precisa estar num canal de voz". Se o bot já toca para alguém em outra chamada do servidor, ele não

@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import {
   botPanelAction,
   elapsedNow,
+  fadeProgress,
   formatTime,
   isAppMusic,
   openBotPanel,
@@ -22,6 +23,7 @@ import {
   useListening,
   type PanelEntry,
   type PanelReply,
+  type PanelTrack,
 } from '../botPanel';
 import { toast, useApp } from '../state';
 import { cls, readLocal, writeLocal } from '../util';
@@ -157,16 +159,7 @@ function Dock({ botId }: { botId: string }) {
           </button>
         )}
       </div>
-      {cur.videoId ? (
-        <GroovePlayer key={cur.key} botId={botId} entry={entry} hidden={collapsed} />
-      ) : (
-        !collapsed && (
-          <div className="radio-off">
-            <Music size={18} />
-            <span>Esta música não toca no app</span>
-          </div>
-        )
-      )}
+      <Players botId={botId} entry={entry} hidden={collapsed} />
       {!collapsed && <Bar botId={botId} entry={entry} />}
     </div>
   );
@@ -262,25 +255,97 @@ function Bar({ botId, entry }: { botId: string; entry: PanelEntry }) {
   );
 }
 
+/** Volume de cada lado da transição (potência igual: a soma das duas não afunda no meio). */
+const fadeInGain = (p: number) => Math.sin((p * Math.PI) / 2);
+const fadeOutGain = (p: number) => Math.cos((p * Math.PI) / 2);
+
 /**
- * O player sincronizado: abre a música no segundo em que o bot diz que ela está, corrige quando
- * escapa mais de 2,5 s (anúncio, internet lenta) e segue pausa e pulo do bot.
+ * O player da música atual e, durante a transição, o da anterior: ela continua tocando até o fim,
+ * abaixando (e sumindo da tela) enquanto a nova sobe. Os dois seguem o relógio do bot, então a
+ * transição acontece igual para todo mundo.
  */
-function GroovePlayer({ botId, entry, hidden }: { botId: string; entry: PanelEntry; hidden: boolean }) {
+function Players({ botId, entry, hidden }: { botId: string; entry: PanelEntry; hidden: boolean }) {
   const cur = entry.state.current!;
-  const key = cur.key;
+  const [shown, setShown] = useState<PanelTrack>(cur);
+  const [leaving, setLeaving] = useState<PanelTrack | null>(null);
+  // Trocou a música: se o bot diz que a nova entrou por cima desta, esta fica tocando para sair aos poucos.
+  if (shown.key !== cur.key) {
+    setShown(cur);
+    setLeaving(entry.state.fade?.from === shown.key && shown.videoId ? shown : null);
+  }
+  const fade = entry.state.fade;
+  const fading = !!leaving && !!fade && fade.from === leaving.key && !entry.state.paused;
+
+  // A transição acabou (pelo relógio do bot), pausaram ou pularam: o player da anterior sai.
+  useEffect(() => {
+    if (!leaving) return;
+    if (!fading || !fade) {
+      setLeaving(null);
+      return;
+    }
+    const ms = Math.max(0, (fade.seconds - elapsedNow(entry)) * 1000) + 300;
+    const t = window.setTimeout(() => setLeaving(null), ms);
+    return () => window.clearTimeout(t);
+  }, [fading, entry]);
+
+  if (!cur.videoId && !fading) {
+    return hidden ? null : (
+      <div className="radio-off">
+        <Music size={18} />
+        <span>Esta música não toca no app</span>
+      </div>
+    );
+  }
+  // A ordem importa: a anterior vem antes e a nova entra depois dela, sem mover o player que já
+  // está tocando (mover um iframe na página faz ele recarregar).
+  return (
+    <div className={cls('radio-video', 'groove-video', hidden && 'hidden')}>
+      {fading && leaving && <GroovePlayer key={leaving.key} botId={botId} track={leaving} entry={entry} leaving />}
+      {cur.videoId ? <GroovePlayer key={cur.key} botId={botId} track={cur} entry={entry} /> : null}
+    </div>
+  );
+}
+
+/**
+ * Um player sincronizado: abre a música no segundo em que o bot diz que ela está, corrige quando
+ * escapa mais de 2,5 s (anúncio, internet lenta) e segue pausa e pulo do bot. Na transição, o da
+ * música nova sobe de volume pelo relógio do bot; o da anterior (`leaving`) para de seguir o bot,
+ * toca até o fim e abaixa até sumir.
+ */
+function GroovePlayer({ botId, track, entry, leaving = false }: { botId: string; track: PanelTrack; entry: PanelEntry; leaving?: boolean }) {
+  const key = track.key;
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const ctl = useRef<PlayerControl | null>(null);
   const info = useRef<PlayerInfo | null>(null);
   const entryRef = useRef(entry);
   entryRef.current = entry;
+  const leavingRef = useRef(leaving);
+  leavingRef.current = leaving;
   const volume = useGrooveDock((s) => s.volume);
   const deafened = useVoice((s) => s.deafened || s.serverDeafened);
-  const volumeRef = useRef(volume);
-  volumeRef.current = deafened ? 0 : volume;
+  const baseRef = useRef(volume);
+  baseRef.current = deafened ? 0 : volume;
+  /** último volume mandado ao player (não manda o mesmo de novo) */
+  const sentVolume = useRef(-1);
 
   // Abre já no segundo certo (quem entra no meio da música não começa do zero).
-  const src = useMemo(() => embedUrl(cur.videoId!, { start: elapsedNow(entry), controls: false }), [key]);
+  const src = useMemo(() => embedUrl(track.videoId!, { start: elapsedNow(entry), controls: false }), [key]);
+
+  /** Meu volume vezes a transição: a nova sobe, a anterior abaixa (e some da tela). */
+  function applyVolume() {
+    const c = ctl.current;
+    if (!c || !info.current?.ready) return;
+    const p = fadeProgress(entryRef.current);
+    const gain = leavingRef.current ? fadeOutGain(p) : fadeInGain(p);
+    const base = baseRef.current;
+    // Na transição, nunca 0 com o meu volume ligado: 0 deixa o player do YouTube mudo (e ele lembra
+    // disso no próximo vídeo); 1% já não se ouve.
+    const v = base > 0 ? Math.max(1, Math.round(base * gain)) : 0;
+    if (leavingRef.current && iframeRef.current) iframeRef.current.style.opacity = gain.toFixed(2);
+    if (v === sentVolume.current) return;
+    sentVolume.current = v;
+    c.volume(v);
+  }
 
   useEffect(() => {
     const f = iframeRef.current;
@@ -291,9 +356,12 @@ function GroovePlayer({ botId, entry, hidden }: { botId: string; entry: PanelEnt
       info.current = next;
       if (next.ready && !readyOnce) {
         readyOnce = true;
-        c.volume(volumeRef.current);
+        sentVolume.current = -1;
+        applyVolume();
         sync();
       }
+      // A anterior, saindo na transição, não conta mais nada ao bot.
+      if (leavingRef.current) return;
       // Abriu: o bot fica sabendo quanto dura (o link colado não diz) e que a música toca.
       if (!sent.meta && next.duration > 0) {
         sent.meta = true;
@@ -320,7 +388,8 @@ function GroovePlayer({ botId, entry, hidden }: { botId: string; entry: PanelEnt
   function sync() {
     const c = ctl.current;
     const i = info.current;
-    if (!c || !i?.ready) return;
+    // A anterior só termina: o relógio do bot já é o da música nova.
+    if (!c || !i?.ready || leavingRef.current) return;
     const s = entryRef.current.state;
     const live = !!s.current?.live;
     const exp = elapsedNow(entryRef.current);
@@ -348,21 +417,27 @@ function GroovePlayer({ botId, entry, hidden }: { botId: string; entry: PanelEnt
   useEffect(() => {
     sync();
   }, [entry]);
+  // Meu volume mudou, ou a transição está andando (a cada 100 ms, até ela acabar).
   useEffect(() => {
-    ctl.current?.volume(deafened ? 0 : volume);
-  }, [volume, deafened]);
+    applyVolume();
+    if (!leaving && fadeProgress(entry) >= 1) return;
+    const t = window.setInterval(() => {
+      applyVolume();
+      if (!leavingRef.current && fadeProgress(entryRef.current) >= 1) window.clearInterval(t);
+    }, 100);
+    return () => window.clearInterval(t);
+  }, [entry, leaving, volume, deafened]);
 
   return (
-    <div className={cls('radio-video', hidden && 'hidden')}>
-      <iframe
-        ref={iframeRef}
-        key={src}
-        src={src}
-        title={cur.title}
-        allow="autoplay; encrypted-media"
-        referrerPolicy="strict-origin-when-cross-origin"
-      />
-    </div>
+    <iframe
+      ref={iframeRef}
+      key={src}
+      className={cls(leaving && 'leaving')}
+      src={src}
+      title={track.title}
+      allow="autoplay; encrypted-media"
+      referrerPolicy="strict-origin-when-cross-origin"
+    />
   );
 }
 

@@ -10,7 +10,7 @@
 import { classify } from './links.js';
 import { bold, code, formatDuration, parseTime, plural, progressBar, votesNeeded } from './format.js';
 import { Panel, type PanelReply } from './panel.js';
-import { describe, MAX_VOLUME, Player, type AudioMode, type PlayerDeps } from './player.js';
+import { DEFAULT_CROSSFADE, describe, MAX_CROSSFADE, MAX_VOLUME, Player, type AudioMode, type PlayerDeps } from './player.js';
 import { Perm } from './sdk/perms.js';
 import type { Client } from './sdk/client.js';
 import type { Message } from './sdk/types.js';
@@ -235,6 +235,7 @@ export class Commands {
       { names: ['replay', 'restart', 'recomecar', 'recomeçar', 'denovo'], needs: ['same', 'playing', 'dj'], run: (c) => this.replay(c) },
       { names: ['volume', 'vol', 'v'], needs: [], run: (c) => this.volume(c) },
       { names: ['autoplay', 'ap', 'auto', 'radio', 'rádio'], needs: ['dj'], run: (c) => this.autoplay(c) },
+      { names: ['crossfade', 'cf', 'fade', 'transicao', 'transição'], needs: [], run: (c) => this.crossfade(c) },
       { names: ['removedupes', 'rmd', 'rd', 'drm', 'tirarrepetidas'], needs: ['same', 'dj'], run: (c) => this.removeDupes(c) },
       { names: ['leavecleanup', 'lc', 'limparausentes'], needs: ['same', 'dj'], run: (c) => this.leaveCleanup(c) },
       { names: ['announce', 'avisos', 'anunciar'], needs: ['manage'], run: (c) => this.announce(c) },
@@ -471,6 +472,7 @@ export class Commands {
         player.app ? `🎧 ${plural(player.audienceHere().length, 'pessoa ouvindo', 'pessoas ouvindo')}` : `🔊 ${player.volume}%`,
         loopLabel(player.queue.loop),
         `📻 autoplay ${player.autoplay ? 'ligado' : 'desligado'}`,
+        ...(player.app ? [crossfadeLabel(player.crossfade)] : []),
       ].join(' · '),
       // Link com prévia: a capa da música aparece embaixo, como no cartão dos bots de música.
       track.videoId ? `https://youtu.be/${track.videoId}` : track.url,
@@ -719,6 +721,48 @@ export class Commands {
     );
   }
 
+  /** Transição no fim de cada música: a próxima entra por cima, uma abaixando e a outra subindo. */
+  private async crossfade(ctx: Ctx) {
+    const { message, prefix, used } = ctx;
+    if (this.deps.audio !== 'app') {
+      await this.reply(message, '🎚️ **A transição entre músicas só existe quando cada um ouve no próprio app.**');
+      return;
+    }
+    const current = this.deps.settings.get(ctx.serverId).crossfade ?? DEFAULT_CROSSFADE;
+    const arg = ctx.args.trim().toLowerCase();
+    const how = `Mude com ${code(`${prefix}${used} 8`)} (de 1 a ${MAX_CROSSFADE} segundos) ou desligue com ${code(`${prefix}${used} off`)}.`;
+    if (!arg) {
+      await this.reply(
+        message,
+        current
+          ? `🎚️ **Transição de** \`${current} s\`: no fim de cada música, a próxima entra por cima. ${how}`
+          : `🎚️ **Transição desligada:** uma música termina e a outra começa. Ligue com ${code(`${prefix}${used} on`)}.`,
+      );
+      return;
+    }
+    if (!this.isDj(ctx.serverId, message.author.id)) {
+      await this.reply(message, '❌ **Só quem tem o cargo DJ pode mudar a transição.**');
+      return;
+    }
+    const seconds = /^(off|desligar|desliga|desligada|nao|não|0)$/.test(arg)
+      ? 0
+      : /^(on|ligar|liga|ligada|sim)$/.test(arg)
+        ? DEFAULT_CROSSFADE
+        : Number.parseInt(arg.replace(/\s*(s|seg|segundos?)$/, ''), 10);
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_CROSSFADE) {
+      await this.reply(message, `❌ **A transição vai de 1 a ${MAX_CROSSFADE} segundos** (ou ${code(`${prefix}${used} off`)} para desligar).`);
+      return;
+    }
+    this.deps.settings.set(ctx.serverId, { crossfade: seconds });
+    this.players.get(ctx.serverId)?.crossfadeChanged();
+    await this.reply(
+      message,
+      seconds
+        ? `🎚️ **Transição de** \`${seconds} s\`: no fim de cada música, a próxima entra por cima, uma abaixando e a outra subindo.`
+        : '🎚️ **Transição desligada:** uma música termina e a outra começa.',
+    );
+  }
+
   private async removeDupes(ctx: Ctx) {
     const n = this.players.get(ctx.serverId)!.queue.removeDupes();
     await this.reply(ctx.message, n ? `✅ **Tirei ${plural(n, 'música repetida', 'músicas repetidas')}.**` : '👌 **Não há músicas repetidas na fila.**');
@@ -779,7 +823,11 @@ export class Commands {
         '**Autoplay**',
         `${c('autoplay')} liga/desliga: quando a fila acaba, eu continuo com músicas no mesmo estilo da última.`,
         ...(this.deps.audio === 'app'
-          ? ['**Ouvir**', 'Cada um ouve no próprio app, com o próprio volume: quem pede música já ouve; quem está na chamada clica em **Ouvir junto**.']
+          ? [
+              `${c('crossfade 6')} transição: no fim de cada música, a próxima entra por cima, com fade (${c('crossfade off')} desliga).`,
+              '**Ouvir**',
+              'Cada um ouve no próprio app, com o próprio volume: quem pede música já ouve; quem está na chamada clica em **Ouvir junto**.',
+            ]
           : []),
         '**Servidor**',
         `${c('prefix <novo>')} · ${c('announce')} (avisar cada música) · ${c('ping')}`,
@@ -815,6 +863,10 @@ export class Commands {
 /** Tira a formatação do chat (negrito, código, menções de canal) para mostrar no painel. */
 function plainText(text: string): string {
   return text.replace(/\*\*|__|`/g, '').replace(/<#[\w-]+>/g, 'o chat').trim();
+}
+
+function crossfadeLabel(seconds: number): string {
+  return seconds ? `🎚️ transição de ${seconds} s` : '🎚️ sem transição';
 }
 
 function loopLabel(mode: 'off' | 'track' | 'queue'): string {

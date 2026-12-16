@@ -15307,10 +15307,15 @@ div.office-editor-note {
 }
 .bp-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 8px 10px;
   border-top: 1px solid var(--border);
+}
+/* Sem espaço para todos os botões numa linha, Desconectar desce e fica à direita. */
+.bp-foot .bp-chip.danger {
+  margin-left: auto;
 }
 .bp-chip {
   display: inline-flex;
@@ -15323,6 +15328,7 @@ div.office-editor-note {
   color: var(--text-2);
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .bp-chip:hover:not(:disabled) {
   background: var(--bg-hover);
@@ -15517,4 +15523,15 @@ div.office-editor-note {
 .voice-user-listening {
   color: var(--accent);
   flex: 0 0 auto;
+}
+/* Transição do Groove: a música que acaba fica por cima da nova e some aos poucos. */
+.groove-video {
+  position: relative;
+}
+.groove-video iframe.leaving {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.2s linear;
 }
