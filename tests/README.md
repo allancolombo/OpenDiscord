@@ -1,5 +1,16 @@
 # Testes
 
+## Visual do Valorant
+
+```powershell
+node --import tsx --test tests/valorant-art.mjs
+```
+
+Sem rede: confere o nome do agente e do mapa (como o app desktop manda, com "KAY/O" e "Campo de treino")
+virando o id do valorant-api.com, os endereços do rosto, do corpo inteiro e da faixa do mapa, e o elo
+("Ouro 2", "Radiante") virando o número do elo do jogo e o ícone. Também confere as cores do cartão por
+agente (as da ultimate; agente novo usa a cor do fundo dele no jogo; sem agente, o vermelho).
+
 ## Visual Hextech do LoL
 
 ```powershell

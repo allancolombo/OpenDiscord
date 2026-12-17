@@ -69,7 +69,7 @@ function CutText({ text, tone = 'gold', className, style }: { text: string; tone
   return (
     <span className={cls('lhx-cut', tone, className)} style={style} aria-label={text} role="img">
       {[...text].map((ch, i) => {
-        if (ch === ' ') return <span key={i} className="sp" aria-hidden />;
+        if (ch === ' ') return <span key={i} className="lhx-gap" aria-hidden />;
         const [r, y, s] = JITTER[(i * 3 + ch.charCodeAt(0)) % JITTER.length];
         return (
           <span key={i} aria-hidden style={{ '--r': `${r}deg`, '--y': `${y}px`, '--s': s } as CSSProperties}>

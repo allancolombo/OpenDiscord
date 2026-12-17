@@ -12,6 +12,7 @@ import { cls } from '../util';
 import { Avatar } from './Avatar';
 import { DeadlockCard } from './DeadlockPunk';
 import { LolCard } from './LolHextech';
+import { ValorantCard } from './ValorantPoster';
 import type { DeadlockInfo } from '../deadlock';
 
 /** pausedAt: ausente (sem teclado/mouse) desde então; o contador fica parado. */
@@ -201,6 +202,23 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
         }
       />
     );
+  // Valorant: cartão com cara de cartaz, nas cores do jogo (ValorantPoster.tsx).
+  if (activity.valorant)
+    return (
+      <ValorantCard
+        v={activity.valorant}
+        clockText={formatClock(current)}
+        paused={paused}
+        hours={userId ? (total === null ? '…' : formatHours(total)) : null}
+        ranking={
+          rank ? (
+            <span className={cls('vx-ranking', rank.rank <= 3 && `top${rank.rank}`)}>
+              <Trophy size={12} /> <b>{rankLabel(rank.rank)}</b> de {rank.players}
+            </span>
+          ) : null
+        }
+      />
+    );
   // Deadlock: cartão próprio, com cara de punk (DeadlockPunk.tsx).
   if (activity.deadlock)
     return (
@@ -232,7 +250,6 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
           </span>
         </span>
         {activity.detail && <span className="game-card-detail truncate">{activity.detail}</span>}
-        {activity.valorant && <ValorantCardLines v={activity.valorant} />}
         <MatchPlayers players={matchPlayers(activity)} />
         {userId && (
           <span className="game-card-time">
@@ -374,36 +391,6 @@ export function VoiceClock({ since, className, label }: { since: number; classNa
 /** "Vitória 13–9" / "Derrota 9–13" / "Empate 12–12". */
 export function valorantResult(l: NonNullable<ValorantInfo['last']>) {
   return { label: l.won === null ? 'Empate' : l.won ? 'Vitória' : 'Derrota', tone: l.won === null ? 'draw' : l.won ? 'win' : 'loss' } as const;
-}
-
-function ValorantCardLines({ v }: { v: ValorantInfo }) {
-  const r = v.last ? valorantResult(v.last) : null;
-  return (
-    <>
-      {(v.rank || v.partySize > 1) && (
-        <span className="game-card-time">
-          {v.rank && (
-            <>
-              Elo: <b>{v.rank}</b>
-            </>
-          )}
-          {v.rank && v.partySize > 1 && ' · '}
-          {v.partySize > 1 && (
-            <span className="truncate" title={v.party.join(', ')}>
-              Grupo de <b>{v.partySize}</b>
-              {v.party.length > 0 && ` com ${v.party.join(', ')}`}
-            </span>
-          )}
-        </span>
-      )}
-      {v.last && r && (
-        <span className={cls('game-card-last', r.tone)}>
-          Última: <b>{r.label} {v.last.ally}–{v.last.enemy}</b> · {v.last.kills}/{v.last.deaths}/{v.last.assists}
-          {v.last.map && ` · ${v.last.map}`}
-        </span>
-      )}
-    </>
-  )
 }
 
 /** Jogador da partida em formato comum ao LoL e ao Valorant. */
