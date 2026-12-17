@@ -115,7 +115,7 @@ export interface AppState {
   /** status que escolhi (U1) */
   myStatus: ChosenStatus;
   /** userId → jogo que a pessoa está jogando (detectado pelo app desktop e aprovado pelo admin) */
-  activities: Record<string, { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: import('./components/GameActivity').ValorantInfo | null; lol?: import('./components/GameActivity').LolInfo | null; deadlock?: import('./deadlock').DeadlockInfo | null }>;
+  activities: Record<string, { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: import('./components/GameActivity').ValorantInfo | null; lol?: import('./components/GameActivity').LolInfo | null; deadlock?: import('./deadlock').DeadlockInfo | null; cs2?: import('./cs2').Cs2Info | null }>;
   /** superadmin (users.is_superadmin): vê o grupo Admin das configurações */
   isAdmin: boolean;
   /** e-mail da conta (A1) */

@@ -26,6 +26,8 @@ mod valorant;
 mod lol;
 #[cfg(windows)]
 mod steam_local;
+#[cfg(windows)]
+mod cs2;
 #[cfg(desktop)]
 mod updater;
 
@@ -287,7 +289,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, steam_local::steam_account, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release, perf::perf_sample, perf::perf_grant, autostart::autostart_settings, autostart::set_autostart]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, steam_local::steam_account, cs2::cs2_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release, perf::perf_sample, perf::perf_grant, autostart::autostart_settings, autostart::set_autostart]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -329,6 +331,8 @@ pub fn run() {
                     .permission("allow-lol-match")
                     // Conta da Steam deste PC (placar do Deadlock pela API da comunidade).
                     .permission("allow-steam-account")
+                    // Placar do CS2 (integração de estado oficial do jogo, cs2.rs).
+                    .permission("allow-cs2-match")
                     // Iniciar com o Windows (aba App desktop).
                     .permission("allow-autostart-settings")
                     .permission("allow-set-autostart")
@@ -349,6 +353,9 @@ pub fn run() {
             )?;
             #[cfg(windows)]
             overlay::load_setting(handle);
+            // CS2: escuta o jogo e grava o arquivo da integração na pasta dele.
+            #[cfg(windows)]
+            cs2::start();
             // Iniciar com o Windows ligado: o registro acompanha o .exe se ele mudou de pasta.
             #[cfg(windows)]
             autostart::refresh();

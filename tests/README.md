@@ -1,5 +1,24 @@
 # Testes
 
+## Placar do CS2
+
+```powershell
+node --import tsx --test tests/cs2.mjs
+```
+
+Sem rede: confere os nomes em português do mapa ("de_dust2" vira "Dust II"), do modo e da arma, o placar
+do lado da pessoa (TR ou CT), o número da rodada, o resultado e o texto curto do placar. Também confere a
+limpeza no servidor: mapa, modo, lado, rodadas, bomba e arma fora do formato viram vazio, e números e o
+nome têm limite. A leitura do jogo (integração de estado do CS2, `desktop/src-tauri/src/cs2.rs`) tem testes
+em Rust:
+
+```powershell
+cd desktop/src-tauri; cargo test --lib cs2::
+```
+
+Eles conferem o placar da própria pessoa, os números dela quando morre e assiste um colega, o fim de
+jogo virando "última partida" uma vez só, a leitura das bibliotecas da Steam e o arquivo de configuração.
+
 ## Visual do Valorant
 
 ```powershell

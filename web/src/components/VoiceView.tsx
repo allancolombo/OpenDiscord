@@ -66,6 +66,7 @@ import { StreamDiagOptions, StreamDiagPanel, useStreamDiag } from './StreamDiag'
 import { useSoft } from '../softSensor';
 import { StreamViewers } from './StreamViewers';
 import { useActivity } from './GameActivity';
+import { Cs2Hud } from './Cs2Graffiti';
 import { DeadlockHud } from './DeadlockPunk';
 import { LolHud } from './LolHextech';
 import { ValorantHud } from './ValorantPoster';
@@ -592,6 +593,8 @@ function Tile({
         <LolHud l={game.lol} />
       ) : game?.deadlock ? (
         <DeadlockHud d={game.deadlock} />
+      ) : game?.cs2 ? (
+        <Cs2Hud c={game.cs2} />
       ) : (
         game?.detail && <TileScore detail={game.detail} color={game.color} />
       )}

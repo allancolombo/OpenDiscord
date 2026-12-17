@@ -12,6 +12,7 @@ import { getSocket } from '../socket';
 import { isAppMusic, trackThumb, useBotPanel } from '../botPanel';
 import { useGrooveDock } from './BotMusic';
 import { deadlockDetail, deadlockMatch, type DeadlockInfo } from '../deadlock';
+import { cs2Detail, type Cs2Info } from '../cs2';
 
 /**
  * Convite para baixar o app desktop: só no navegador do Windows (nunca dentro do próprio app),
@@ -452,27 +453,31 @@ export function syncDesktopGame(): () => void {
     if (!socket?.connected) return;
     socket.emit('activity:set', game ? { exe: game.exe, title: game.title, icon: game.icon ?? null, color: game.color ?? null } : { exe: null });
     if (game && idleAt !== null) socket.emit('activity:idle', { idle: true, at: idleAt });
-    if (game && (detail || valorant || lol || deadlock)) socket.emit('activity:detail', { detail, valorant, lol, deadlock });
+    if (game && (detail || valorant || lol || deadlock || cs2)) socket.emit('activity:detail', { detail, valorant, lol, deadlock, cs2 });
   };
   // Valorant: placar pela API local do cliente da Riot (comando valorant_match).
   let detail = '';
   let valorant: ValorantMatch = null;
   let lol: LolMatch = null;
   let deadlock: DeadlockInfo | null = null;
-  // Placar dos jogos que o app sabe ler (Valorant, LoL e Deadlock), a cada 5 s.
+  let cs2: Cs2Info | null = null;
+  // Placar dos jogos que o app sabe ler (Valorant, LoL, Deadlock e CS2), a cada 5 s.
   const checkValorant = async () => {
     const v = game && /^valorant/i.test(game.exe) ? await desktopInvoke<ValorantMatch>('valorant_match').catch(() => null) : null;
     const l = game && /^league of legends/i.test(game.exe) ? await desktopInvoke<LolMatch>('lol_match').catch(() => null) : null;
     // Deadlock: pela conta da Steam deste PC, na API da comunidade (deadlock.ts). App antigo: sem o comando.
     const account = game && /^deadlock/i.test(game.exe) ? await desktopInvoke<number | null>('steam_account').catch(() => null) : null;
     const d = account ? await deadlockMatch(account).catch(() => null) : null;
-    const next = v ? valorantDetail(v) : l ? lolDetail(l) : deadlockDetail(d);
-    if (next === detail && JSON.stringify(v) === JSON.stringify(valorant) && JSON.stringify(l) === JSON.stringify(lol) && JSON.stringify(d) === JSON.stringify(deadlock)) return;
+    // CS2: integração de estado do próprio jogo (cs2.rs). App antigo: sem o comando.
+    const c = game && /^cs2/i.test(game.exe) ? await desktopInvoke<Cs2Info | null>('cs2_match').catch(() => null) : null;
+    const next = v ? valorantDetail(v) : l ? lolDetail(l) : c ? cs2Detail(c) : deadlockDetail(d);
+    if (next === detail && JSON.stringify(v) === JSON.stringify(valorant) && JSON.stringify(l) === JSON.stringify(lol) && JSON.stringify(d) === JSON.stringify(deadlock) && JSON.stringify(c) === JSON.stringify(cs2)) return;
     detail = next;
     valorant = v;
     lol = l;
     deadlock = d;
-    if (game) getSocket()?.emit('activity:detail', { detail, valorant, lol, deadlock });
+    cs2 = c;
+    if (game) getSocket()?.emit('activity:detail', { detail, valorant, lol, deadlock, cs2 });
   };
   const valorantTimer = window.setInterval(() => void checkValorant(), 5000);
   const checkIdle = async () => {
@@ -502,6 +507,7 @@ export function syncDesktopGame(): () => void {
       valorant = null;
       lol = null;
       deadlock = null;
+      cs2 = null;
     }
     game = g;
     send();
