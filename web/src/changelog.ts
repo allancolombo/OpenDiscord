@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-16-deadlock-historico',
+    date: '2026-12-16',
+    title: 'Deadlock mais em dia',
+    items: [
+      { emoji: '⏱️', title: 'Última partida mais rápida', text: 'O resultado da última partida do Deadlock e as vitórias e derrotas do dia agora são conferidos a cada 2 minutos, e não mais a cada 5. A partida ainda precisa chegar na API da comunidade, o que pode levar alguns minutos.' },
+    ],
+  },
+  {
     id: '2026-12-16-avisos-de-som',
     date: '2026-12-16',
     title: 'Avisos de som de volta',
