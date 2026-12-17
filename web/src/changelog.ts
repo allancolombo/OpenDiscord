@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-17-cs2-graffiti',
+    date: '2026-12-17',
+    title: 'CS2 na chamada, em estilo graffiti',
+    items: [
+      { emoji: '🧨', title: 'Placar do CS2 na chamada', text: 'Quem joga CS2 pelo app para Windows agora mostra o placar no quadro da chamada: os pontos do seu lado e do adversário (azul do CT, amarelo do TR) e o mapa pichado no meio, em pedaços de muro velho. Embaixo, um risco por rodada na cor de quem venceu, o seu K/D/A e a bomba plantada. Depois da partida, no menu, aparece o resultado.' },
+      { emoji: '🎨', title: 'Cartão do CS2 como muro pichado', text: 'Ao passar o mouse em quem está jogando CS2: um muro velho, manchado e descascado, com cartazes rasgados e o mapa pichado em letras grandes com escorrido, uma etiqueta "Olá, eu sou" com o seu nome no jogo, o placar em adesivos, a placa da rodada, adesivos com K/D/A, MVPs, dinheiro, vida e arma, e a fita zebrada com as horas no rodapé.' },
+      { emoji: '🔌', title: 'Como o app lê o CS2', text: 'O app usa a integração oficial do CS2 (a mesma de overlays de transmissão): grava um arquivo na pasta do jogo e recebe o placar no próprio PC, sem mexer no jogo. Se o CS2 já estava aberto quando o app atualizou, feche e abra o jogo uma vez. O CS2 só manda os dados de quem joga, então o placar não mostra os outros nove jogadores.' },
+    ],
+  },
+  {
     id: '2026-12-17-valorant-cartaz',
     date: '2026-12-17',
     title: 'Valorant de cara nova',

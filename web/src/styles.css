@@ -16181,3 +16181,275 @@ div.office-editor-note {
 .vx-ranking.top1 b, .vx-ranking.top1 svg { color: #f5c542; }
 .vx-ranking.top2 b, .vx-ranking.top2 svg { color: #c9d1d9; }
 .vx-ranking.top3 b, .vx-ranking.top3 svg { color: #d08a4f; }
+/* =========================================================================
+   CS2 em estilo graffiti num muro velho (Cs2Graffiti.tsx): reboco manchado e rachado, cartazes
+   rasgados, tinta de spray gasta e adesivos sujos. Cores desbotadas: azul do CT, ocre do TR.
+   ========================================================================= */
+.gx-hud,
+.gx-card {
+  --gx-ct: #7ba6cc;
+  --gx-t: #d5a347;
+  --gx-pink: #b9483d;
+  --gx-lime: #a5b577;
+  --gx-violet: #7f7193;
+  --gx-yellow: #d6ae4b;
+  --gx-ink: #18150f;
+  --gx-paper: #e9e1cd;
+  --gx-block: Impact, 'Haettenschweiler', 'Anton', 'Arial Black', sans-serif;
+  --gx-marker: 'Ink Free', 'Segoe Print', 'Comic Sans MS', cursive;
+  --gx-stencil: 'Bahnschrift', 'DIN Condensed', 'Arial Narrow', sans-serif;
+  /* Grão fino (sujeira). */
+  --gx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* Manchas escuras de umidade e sujeira. */
+  --gx-stains: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.011' numOctaves='4' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .12 0 0 0 0 .09 0 0 0 0 .05 0 0 -1.5 0 .82'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
+  /* Reboco descascado (manchas claras). */
+  --gx-peel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='280'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.03' numOctaves='3' seed='8' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .86 0 0 0 0 .83 0 0 0 0 .76 4 0 0 0 -2.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
+}
+
+/* Letras pichadas: o filtro (no componente) faz o contorno, a borda colorida, a sombra, a névoa do
+   spray e as falhas da tinta. */
+.gx-spray { position: relative; display: inline-flex; align-items: baseline; padding: 0.16em 0.22em; white-space: nowrap; font: 400 1em/1 var(--gx-block); letter-spacing: 0.01em; color: var(--gx-paper); filter: var(--spray); }
+.gx-spray > span { display: inline-block; margin-right: var(--gx-gap, 0.05em); transform: rotate(var(--r, 0deg)) translateY(var(--y, 0)) scale(var(--s, 1)); }
+.gx-spray > span:last-of-type { margin-right: 0; }
+.gx-spray > span.pop { color: var(--gx-pop, var(--gx-yellow)); }
+.gx-spray > .gx-gap { width: 0.26em; }
+.gx-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.gx-spray .gx-ink { flood-color: var(--gx-ink); }
+.gx-spray .gx-out { flood-color: var(--gx-out, var(--gx-pink)); }
+
+/* Riscos das rodadas a giz/tinta, de cinco em cinco (o quinto atravessa os outros quatro). */
+.gx-tally { display: inline-flex; align-items: center; gap: 6px; }
+.gx-tally-group { position: relative; display: inline-flex; align-items: center; gap: 2px; }
+.gx-tally i { width: 2.5px; height: 12px; border-radius: 2px; background: var(--gx-ct); opacity: 0.9; transform: rotate(5deg); }
+.gx-tally i:nth-child(even) { height: 11px; transform: rotate(-4deg); }
+.gx-tally i.t { background: var(--gx-t); }
+.gx-tally i.five { position: absolute; left: -3px; right: -3px; top: calc(50% - 1px); width: auto; height: 2.5px; transform: rotate(-26deg); }
+
+/* Placa de atenção velha: losango ocre, borda dupla e sujeira. */
+.gx-caution { position: relative; display: grid; place-items: center; width: 64px; height: 64px; flex: none; }
+.gx-caution::before { content: ''; position: absolute; inset: 9px; border-radius: 4px; background: var(--gx-grain) 0 0 / 90px, linear-gradient(160deg, var(--gx-yellow), #b38a35); background-blend-mode: multiply; transform: rotate(45deg); box-shadow: inset 0 0 0 3px var(--gx-ink), inset 0 0 0 5px rgba(214, 174, 75, 0.9), inset 0 0 0 7px var(--gx-ink), 3px 3px 0 rgba(0, 0, 0, 0.45); }
+.gx-caution-in { position: relative; display: flex; flex-direction: column; align-items: center; color: var(--gx-ink); }
+.gx-caution.small { width: 34px; height: 34px; }
+.gx-caution.small::before { inset: 5px; border-radius: 3px; box-shadow: inset 0 0 0 2px var(--gx-ink), 2px 2px 0 rgba(0, 0, 0, 0.45); }
+
+/* Pedaço de muro (fundo das peças do placar na chamada): reboco com a borda lascada. */
+.gx-chip { background: var(--gx-grain) 0 0 / 120px, var(--gx-stains) 0 0 / 220px, linear-gradient(180deg, #57524a, #3d3933); background-blend-mode: multiply, normal, normal; }
+
+/* Placar no topo do quadro da chamada. */
+.gx-hud {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  /* Sem isto a largura para na metade do quadro (left: 50%) e as peças se espremem. */
+  width: max-content;
+  max-width: calc(100% - 20px);
+  white-space: nowrap;
+  pointer-events: none;
+  color: var(--gx-paper);
+  font-family: var(--gx-stencil);
+  font-variant-numeric: tabular-nums;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+}
+.gx-bar { display: flex; align-items: stretch; }
+.gx-hscore,
+.gx-hmid,
+.gx-hsub { background: var(--gx-grain) 0 0 / 120px, var(--gx-stains) 0 0 / 220px, linear-gradient(180deg, #5a554c, #3e3a33); background-blend-mode: multiply, normal, normal; }
+.gx-hscore { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; padding: 4px 6px 0; }
+.gx-hscore.ally { clip-path: polygon(4% 6%, 30% 0, 62% 5%, 100% 0, 100% 100%, 70% 96%, 38% 100%, 0 95%, 3% 52%); }
+.gx-hscore.enemy { clip-path: polygon(0 0, 34% 5%, 70% 0, 96% 7%, 100% 48%, 97% 95%, 62% 100%, 30% 96%, 0 100%); }
+.gx-hscore small { font: 700 9px/1 var(--gx-stencil); letter-spacing: 0.16em; opacity: 0.9; }
+.gx-hscore.ally small { color: var(--gx-ally); }
+.gx-hscore.enemy small { color: var(--gx-enemy); }
+.gx-hscore.ally .gx-spray { --gx-out: var(--gx-ally); }
+.gx-hscore.enemy .gx-spray { --gx-out: var(--gx-enemy); }
+.gx-hscore .gx-spray { margin-top: -4px; }
+/* Meio: o mapa pichado no pedaço de muro. */
+.gx-hmid { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 5px 14px 0; clip-path: polygon(0 3%, 18% 0, 47% 4%, 76% 0, 100% 5%, 100% 100%, 82% 95%, 55% 100%, 24% 96%, 0 100%); }
+.gx-hmid small { font: 700 8.5px/1 var(--gx-stencil); letter-spacing: 0.16em; text-transform: uppercase; color: #e2dac6; }
+.gx-hmid .gx-spray { --gx-out: var(--gx-pink); margin-top: -3px; }
+.gx-hresult { align-self: center; margin-right: 4px; padding: 4px 10px; font: 400 17px/1 var(--gx-block); letter-spacing: 0.04em; text-transform: uppercase; color: var(--gx-ink); background: var(--gx-grain) 0 0 / 90px, var(--gx-lime); background-blend-mode: multiply; transform: rotate(-5deg); box-shadow: 0 0 0 2px var(--gx-ink); }
+.gx-hresult.loss { color: #f3ead6; background-color: var(--gx-pink); }
+.gx-hresult.draw { background-color: var(--gx-paper); }
+.gx-hsub { display: flex; align-items: center; gap: 7px; padding: 4px 12px 5px; clip-path: polygon(0 0, 100% 0, 97% 60%, 100% 100%, 64% 94%, 30% 100%, 3% 92%); }
+.gx-hkda { padding: 2px 5px; font: 700 10px/1 var(--gx-stencil); letter-spacing: 0.08em; color: var(--gx-ink); background: var(--gx-lime); transform: rotate(-3deg); }
+.gx-hbomb { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; font: 700 9px/1 var(--gx-stencil); letter-spacing: 0.1em; text-transform: uppercase; color: var(--gx-ink); background: var(--gx-yellow); transform: rotate(2deg); }
+.gx-hbomb.planted { animation: gx-blink 1s steps(2, jump-none) infinite; }
+.gx-hbomb.exploded { color: #f3ead6; background: var(--gx-pink); }
+.gx-hbomb.defused { background: var(--gx-ct); }
+@keyframes gx-blink { 50% { opacity: 0.4; } }
+@container (max-width: 560px) {
+  .gx-hscore { min-width: 34px; }
+  .gx-hscore .gx-spray { font-size: 19px !important; }
+  .gx-hmid .gx-spray { font-size: 16px !important; }
+  .gx-hresult { font-size: 14px; }
+}
+@media (max-width: 720px) {
+  .gx-hud { top: 6px; }
+  .gx-hscore small, .gx-hmid small, .gx-hsub { display: none; }
+  .gx-hscore .gx-spray { font-size: 17px !important; margin-top: 0; }
+  .gx-hmid .gx-spray { font-size: 14px !important; margin-top: 0; }
+  .gx-hmid { padding-top: 1px; }
+  .gx-hresult { font-size: 13px; }
+}
+@container (max-width: 380px) {
+  .gx-hud { top: 6px; }
+  .gx-hscore small, .gx-hmid small, .gx-hsub { display: none; }
+  .gx-hscore .gx-spray { font-size: 17px !important; margin-top: 0; }
+  .gx-hmid .gx-spray { font-size: 14px !important; margin-top: 0; }
+  .gx-hmid { padding-top: 1px; }
+  .gx-hresult { font-size: 13px; }
+}
+
+/* Cartão do jogo (ao passar o mouse): muro velho pichado, rodapé de tinta escura gasta e fita zebrada. */
+.game-card.gx-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: 430px;
+  max-width: calc(100vw - 16px);
+  padding: 0;
+  color: var(--gx-paper);
+  background: #2a2722;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: 0 0 0 3px var(--gx-ink), 0 18px 40px rgba(0, 0, 0, 0.6);
+  font-family: var(--gx-stencil);
+  font-variant-numeric: tabular-nums;
+}
+/* Muro: reboco claro e velho, com manchas, descascado, rachaduras e sujeira escorrendo de cima. */
+.gx-wall {
+  position: relative;
+  display: block;
+  height: 212px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(30, 24, 16, 0.38), transparent 22%, transparent 72%, rgba(30, 24, 16, 0.5)),
+    repeating-linear-gradient(90deg, transparent 0 37px, rgba(40, 30, 18, 0.07) 37px 39px, transparent 39px 61px, rgba(40, 30, 18, 0.05) 61px 62px),
+    var(--gx-grain) 0 0 / 160px,
+    var(--gx-peel) 40px 10px / 280px,
+    var(--gx-stains) 0 0 / 320px,
+    linear-gradient(180deg, #8d8677, #777064);
+}
+/* Cartazes velhos colados e rasgados, quase todos arrancados. */
+.gx-poster {
+  position: absolute;
+  z-index: 0;
+  top: -8px;
+  right: 92px;
+  width: 104px;
+  height: 92px;
+  background:
+    var(--gx-grain) 0 0 / 120px,
+    linear-gradient(180deg, transparent 18%, rgba(160, 60, 48, 0.55) 18% 40%, transparent 40%),
+    repeating-linear-gradient(180deg, transparent 0 52px, rgba(40, 30, 20, 0.35) 52px 55px, transparent 55px 60px),
+    linear-gradient(180deg, #d2c8ae, #bdb294);
+  background-blend-mode: multiply, normal, normal, normal;
+  opacity: 0.78;
+  transform: rotate(4deg);
+  clip-path: polygon(0 0, 100% 0, 100% 38%, 88% 46%, 94% 58%, 76% 66%, 70% 88%, 52% 80%, 40% 100%, 30% 84%, 12% 92%, 6% 70%, 0 76%);
+}
+.gx-poster.b { top: auto; right: auto; left: -14px; bottom: 26px; width: 88px; height: 70px; opacity: 0.6; transform: rotate(-7deg); background-color: #b9ad8f; clip-path: polygon(14% 0, 100% 8%, 92% 30%, 100% 52%, 84% 100%, 60% 84%, 46% 96%, 22% 78%, 0 88%, 6% 40%); }
+/* Rachaduras no reboco. */
+.gx-crack {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='430' height='212' fill='none' stroke='%23231a10' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 128 L22 124 L41 133 L58 129 L77 141 L92 138 L104 150' stroke-width='1.4' stroke-opacity='.55'/%3E%3Cpath d='M58 129 L63 116 L60 104' stroke-width='1' stroke-opacity='.45'/%3E%3Cpath d='M430 64 L414 70 L401 66 L386 79 L372 76 L361 88 L349 86' stroke-width='1.3' stroke-opacity='.5'/%3E%3Cpath d='M386 79 L390 94 L384 106 L389 118' stroke-width='1' stroke-opacity='.4'/%3E%3Cpath d='M238 212 L242 199 L236 188 L244 176 L240 166' stroke-width='1.1' stroke-opacity='.45'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+}
+.gx-top { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: flex-start; padding: 12px 14px 0; }
+/* Assinatura a caneta grossa, já meio apagada. */
+.gx-tag { font: 700 21px/1 var(--gx-marker); color: #1d1913; opacity: 0.82; transform: rotate(-6deg) skewX(-10deg); text-shadow: 0 0 1px rgba(29, 25, 19, 0.6); }
+.gx-clock { padding: 5px 8px; font: 700 13px/1 var(--gx-stencil); color: var(--gx-ink); background: var(--gx-grain) 0 0 / 90px, var(--gx-yellow); background-blend-mode: multiply; transform: rotate(3deg); box-shadow: 0 0 0 2px var(--gx-ink), 2px 3px 0 2px rgba(0, 0, 0, 0.35); }
+.gx-clock.paused { background-color: #a29d92; }
+.gx-title { position: relative; z-index: 2; display: block; width: max-content; max-width: 290px; margin: 22px 0 0 6px; transform: rotate(-4deg); }
+.gx-title .gx-spray { --gx-pop: var(--gx-yellow); }
+/* Escorrido da tinta da borda. */
+.gx-drip { position: absolute; z-index: -1; top: 74%; width: 4px; height: var(--h, 14px); border-radius: 0 0 3px 3px; background: var(--gx-out); opacity: 0.8; }
+.gx-drip::after { content: ''; position: absolute; left: -1.5px; bottom: -4px; width: 7px; height: 8px; border-radius: 50%; background: inherit; }
+/* Estêncil pintado direto no muro. */
+.gx-stencil { position: relative; z-index: 2; display: block; width: max-content; margin: 16px 0 0 20px; font: 700 12px/1 var(--gx-stencil); letter-spacing: 0.24em; text-transform: uppercase; color: #1d1913; opacity: 0.85; transform: rotate(1.5deg); text-shadow: 0 0 2px rgba(29, 25, 19, 0.45); }
+/* Etiqueta "Olá, eu sou" colada torta, suja e com o canto descolando; o nome a caneta. */
+.gx-name { position: absolute; z-index: 3; right: 16px; top: 88px; display: flex; flex-direction: column; width: 124px; overflow: hidden; border-radius: 5px; background: var(--gx-grain) 0 0 / 120px, #ece5d3; background-blend-mode: multiply; transform: rotate(7deg); box-shadow: 0 0 0 1.5px rgba(24, 21, 15, 0.75), 3px 4px 0 1px rgba(0, 0, 0, 0.3); }
+.gx-name-head { padding: 5px 8px 4px; font: 700 9px/1.1 var(--gx-stencil); letter-spacing: 0.12em; text-transform: uppercase; color: #f3ead6; background: var(--gx-grain) 0 0 / 90px, var(--gx-pink); background-blend-mode: multiply; }
+.gx-name-head b { display: block; font: 400 21px/1 var(--gx-block); letter-spacing: 0.05em; }
+.gx-name-body { padding: 9px 8px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 18px/1.05 var(--gx-marker); color: #1f2433; transform: rotate(-3deg); }
+.gx-name::after { content: ''; position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; background: linear-gradient(315deg, #7a7366 50%, #cfc6b0 50%); }
+
+/* Parte de baixo: muro pintado de tinta escura, gasta e lascada, com o placar e os adesivos. */
+.gx-street {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 18px 16px 16px;
+  background:
+    var(--gx-grain) 0 0 / 160px,
+    var(--gx-peel) 0 0 / 260px,
+    var(--gx-stains) 60px 0 / 300px,
+    linear-gradient(180deg, #34382f, #23251f);
+  background-blend-mode: multiply, soft-light, normal, normal;
+}
+/* Borda lascada da tinta escura. */
+.gx-street::before { content: ''; position: absolute; left: 0; right: 0; top: -6px; height: 7px; background: #34382f; clip-path: polygon(0 60%, 6% 20%, 11% 70%, 19% 10%, 27% 55%, 34% 30%, 41% 80%, 49% 15%, 58% 60%, 66% 25%, 73% 75%, 81% 20%, 88% 65%, 95% 30%, 100% 55%, 100% 100%, 0 100%); }
+.gx-board { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.gx-side { justify-self: center; display: flex; flex-direction: column; align-items: center; gap: 0; min-width: 96px; padding: 7px 10px 2px; color: var(--gx-ink); background: var(--gx-grain) 0 0 / 120px, var(--gx-paper); background-blend-mode: multiply; border: 3px solid var(--gx-ink); }
+.gx-side small { font: 700 10px/1 var(--gx-stencil); letter-spacing: 0.16em; text-transform: uppercase; }
+.gx-side.ally { transform: rotate(-4deg) skewX(-4deg); box-shadow: 0 0 0 3px var(--gx-ally), 4px 5px 0 3px rgba(0, 0, 0, 0.45); }
+.gx-side.enemy { transform: rotate(3deg) skewX(4deg); box-shadow: 0 0 0 3px var(--gx-enemy), 4px 5px 0 3px rgba(0, 0, 0, 0.45); }
+.gx-side.ally .gx-spray { --gx-out: var(--gx-ally); }
+.gx-side.enemy .gx-spray { --gx-out: var(--gx-enemy); }
+.gx-round { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.gx-round b { font: 400 24px/1 var(--gx-block); }
+.gx-round small { padding: 2px 6px; font: 700 9px/1 var(--gx-stencil); letter-spacing: 0.16em; text-transform: uppercase; color: var(--gx-paper); opacity: 0.85; transform: rotate(-3deg); }
+.gx-result { justify-self: center; padding: 6px 12px; font: 400 24px/1 var(--gx-block); letter-spacing: 0.04em; text-transform: uppercase; color: var(--gx-ink); background: var(--gx-grain) 0 0 / 90px, var(--gx-lime); background-blend-mode: multiply; transform: rotate(-5deg); box-shadow: 0 0 0 3px var(--gx-ink), 3px 4px 0 3px rgba(0, 0, 0, 0.4); }
+.gx-result.loss { color: #f3ead6; background-color: var(--gx-pink); }
+.gx-result.draw { background-color: var(--gx-paper); }
+.gx-street .gx-tally { align-self: center; padding: 4px 10px; }
+.gx-street .gx-tally i { width: 3px; height: 16px; }
+.gx-street .gx-tally i:nth-child(even) { height: 15px; }
+.gx-street .gx-tally i.five { width: auto; height: 3px; }
+.gx-stickers { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 12px; }
+/* Adesivos sujos e desbotados. */
+.gx-sticker { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; font: 700 11px/1 var(--gx-stencil); letter-spacing: 0.08em; text-transform: uppercase; color: var(--gx-ink); background: var(--gx-grain) 0 0 / 90px, var(--gx-paper); background-blend-mode: multiply; box-shadow: 0 0 0 1.5px rgba(24, 21, 15, 0.8), 2px 3px 0 1px rgba(0, 0, 0, 0.35); }
+.gx-sticker:nth-child(odd) { transform: rotate(-3deg); }
+.gx-sticker:nth-child(even) { transform: rotate(2.5deg); }
+.gx-sticker small { font-size: 9px; letter-spacing: 0.14em; opacity: 0.75; }
+.gx-sticker b { font: 400 16px/1 var(--gx-block); letter-spacing: 0.02em; }
+.gx-sticker.kda { background-color: var(--gx-lime); }
+.gx-sticker.mvp { background-color: var(--gx-yellow); }
+.gx-sticker.cash { background-color: #8fb58a; font: 400 15px/1 var(--gx-block); letter-spacing: 0.03em; }
+.gx-sticker.hp { color: #f3ead6; background-color: var(--gx-pink); }
+.gx-sticker.hp.dead { background-color: #6f6a61; }
+.gx-sticker.gun { color: #f3ead6; background-color: var(--gx-violet); font: 400 15px/1 var(--gx-block); letter-spacing: 0.03em; }
+.gx-bomb { display: flex; align-items: center; justify-content: center; gap: 6px; font: 400 18px/1 var(--gx-block); letter-spacing: 0.05em; text-transform: uppercase; color: var(--gx-yellow); }
+.gx-bomb.planted .gx-caution { animation: gx-blink 1s steps(2, jump-none) infinite; }
+.gx-bomb.exploded { color: #d76a5c; }
+.gx-bomb.defused { color: var(--gx-ct); }
+.gx-last { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 6px 0; }
+.gx-last-text { display: flex; flex-direction: column; gap: 4px; }
+.gx-last-text b { font: 400 30px/1 var(--gx-block); letter-spacing: 0.03em; }
+.gx-last-text span { font: 600 12px/1.4 var(--gx-stencil); color: #c9c3b4; }
+.gx-idle { align-self: center; padding: 8px 0; font: 700 20px/1 var(--gx-marker); color: #d6cfbd; opacity: 0.85; transform: rotate(-3deg); }
+/* Rodapé: fita zebrada velha e suja, com a etiqueta das horas e do ranking. */
+.gx-tape { display: block; padding: 6px 0; background: var(--gx-grain) 0 0 / 120px, repeating-linear-gradient(-45deg, #c5a046 0 12px, #1d1a14 12px 24px); background-blend-mode: multiply; }
+.gx-tape-label { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 12px; padding: 5px 10px; font: 600 12px/1 var(--gx-stencil); color: #e4ddcc; background: var(--gx-ink); }
+.gx-tape-label b { color: #f3ead6; }
+.gx-ranking { display: inline-flex; align-items: center; gap: 4px; }
+.gx-ranking.top1 b { color: #e2b84f; }
+.gx-ranking.top2 b { color: #cfd3d8; }
+.gx-ranking.top3 b { color: #c9925e; }
+@media (prefers-reduced-motion: reduce) {
+  .gx-hbomb.planted, .gx-bomb.planted .gx-caution { animation: none; }
+}

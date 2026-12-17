@@ -10,10 +10,12 @@ import { useApp } from '../state';
 import type { User } from '../types';
 import { cls } from '../util';
 import { Avatar } from './Avatar';
+import { Cs2Card } from './Cs2Graffiti';
 import { DeadlockCard } from './DeadlockPunk';
 import { LolCard } from './LolHextech';
 import { ValorantCard } from './ValorantPoster';
 import type { DeadlockInfo } from '../deadlock';
+import type { Cs2Info } from '../cs2';
 
 /** pausedAt: ausente (sem teclado/mouse) desde então; o contador fica parado. */
 /** Valorant (app desktop): partida, grupo, elo e última partida. */
@@ -55,7 +57,7 @@ export type LolInfo = {
   /** Os 10 jogadores, aliados primeiro. */
   players?: LolPlayer[];
 };
-export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: ValorantInfo | null; lol?: LolInfo | null; deadlock?: DeadlockInfo | null };
+export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: ValorantInfo | null; lol?: LolInfo | null; deadlock?: DeadlockInfo | null; cs2?: Cs2Info | null };
 
 /** Tempo de jogo agora (parado enquanto ausente). */
 export const playedMs = (a: Activity, now: number) => Math.max(0, (a.pausedAt ?? now) - a.since);
@@ -213,6 +215,23 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
         ranking={
           rank ? (
             <span className={cls('vx-ranking', rank.rank <= 3 && `top${rank.rank}`)}>
+              <Trophy size={12} /> <b>{rankLabel(rank.rank)}</b> de {rank.players}
+            </span>
+          ) : null
+        }
+      />
+    );
+  // CS2: cartão em estilo graffiti de rua (Cs2Graffiti.tsx).
+  if (activity.cs2)
+    return (
+      <Cs2Card
+        c={activity.cs2}
+        clockText={formatClock(current)}
+        paused={paused}
+        hours={userId ? (total === null ? '…' : formatHours(total)) : null}
+        ranking={
+          rank ? (
+            <span className={cls('gx-ranking', rank.rank <= 3 && `top${rank.rank}`)}>
               <Trophy size={12} /> <b>{rankLabel(rank.rank)}</b> de {rank.players}
             </span>
           ) : null
