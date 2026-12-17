@@ -235,8 +235,9 @@ export function deadlockDetail(d: DeadlockInfo | null): string {
 // ---------------------------------------------------------------------------
 // Rede
 
-async function getJson<T>(path: string): Promise<T> {
-  const r = await fetch(`${API}${path}`, { headers: { accept: 'application/json' } });
+/** `cache: 'no-cache'` pergunta de novo à API em vez de reaproveitar a cópia do navegador. */
+async function getJson<T>(path: string, cache: RequestCache = 'default'): Promise<T> {
+  const r = await fetch(`${API}${path}`, { headers: { accept: 'application/json' }, cache });
   if (!r.ok) throw new Error(`deadlock-api ${r.status}`);
   return (await r.json()) as T;
 }
@@ -296,7 +297,7 @@ type Session = {
   names: Map<number, string>;
   playerRanks: Map<number, RankApi>;
 };
-const EVERY = { live: 30_000, rank: 3 * 60_000, history: 5 * 60_000 };
+const EVERY = { live: 30_000, rank: 3 * 60_000, history: 2 * 60_000 };
 /** Depois que a partida ao vivo some, a última partida demora uns minutos para chegar na API. */
 const AFTER_MATCH = 90_000;
 let session: Session | null = null;
@@ -337,7 +338,9 @@ export async function deadlockMatch(account: number): Promise<DeadlockInfo | nul
   }
   if (due(s.history, EVERY.history)) {
     jobs.push(
-      getJson<HistEntry[]>(`/v1/players/${account}/match-history`)
+      // A API manda o navegador guardar o histórico por 5 min; sem 'no-cache' a busca a cada 2 min
+      // devolveria a mesma cópia. A borda da API (Cloudflare) continua segurando as repetições.
+      getJson<HistEntry[]>(`/v1/players/${account}/match-history`, 'no-cache')
         .then((v) => {
           s.history = { at: now, v: Array.isArray(v) ? v : [] };
         })
