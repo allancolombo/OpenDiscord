@@ -12827,57 +12827,6 @@ a.btn { text-decoration: none; }
 .game-card-last.win b { color: #3ee0b5; }
 .game-card-last.loss b { color: #ff4655; }
 
-/* LoL: placar no topo do quadro (azul x vermelho, moldura dourada). */
-.lhud {
-  --l-ally: #2f9bff;
-  --l-enemy: #e84057;
-  --l-gold: #c8aa6e;
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  pointer-events: none;
-  max-width: calc(100% - 20px);
-  color: #f0e6d2;
-  font-variant-numeric: tabular-nums;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
-}
-.lhud-row { display: flex; align-items: stretch; height: 28px; background: rgba(1, 10, 19, 0.9); border: 1px solid var(--l-gold); }
-.lhud-side { display: flex; align-items: center; gap: 6px; padding: 0 8px; }
-.lhud-side b { font-size: 17px; font-weight: 800; line-height: 1; }
-.lhud-side small { font-size: 9px; font-weight: 600; letter-spacing: 0.06em; opacity: 0.75; }
-.lhud-side.ally b { color: var(--l-ally); }
-.lhud-side.enemy b { color: var(--l-enemy); }
-.lhud-side.ally { border-left: 3px solid var(--l-ally); }
-.lhud-side.enemy { border-right: 3px solid var(--l-enemy); }
-.lhud-mid {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 0 12px;
-  border-left: 1px solid rgba(200, 170, 110, 0.4);
-  border-right: 1px solid rgba(200, 170, 110, 0.4);
-}
-.lhud-clock { font-size: 12px; font-weight: 700; color: var(--l-gold); line-height: 1.05; }
-.lhud-mode { font-size: 8.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.7; white-space: nowrap; }
-.lhud-sub {
-  padding: 1px 8px;
-  background: rgba(1, 10, 19, 0.8);
-  border-bottom: 1px solid rgba(200, 170, 110, 0.5);
-  font-size: 9.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
 /* Ideias da comunidade (estrela do topo e Admin > Ideias). */
 .titlebar-ideas svg, .rail-item.ideas svg { color: #f5c542; }
 .idea-form textarea, .idea-prompt textarea {
@@ -12925,8 +12874,8 @@ a.btn { text-decoration: none; }
 
 /* Celular e quadros estreitos: placar ainda mais compacto, sem a linha de baixo. */
 @media (max-width: 720px) {
-  .vhud, .lhud { top: 6px; }
-  .vhud-row, .lhud-row { height: 22px; }
+  .vhud { top: 6px; }
+  .vhud-row { height: 22px; }
   .vhud-score { min-width: 26px; padding: 0 6px; font-size: 15px; }
   .vhud-score.ally { padding-left: 10px; }
   .vhud-score.enemy { padding-right: 10px; }
@@ -12934,18 +12883,14 @@ a.btn { text-decoration: none; }
   .vhud-queue { font-size: 10px; letter-spacing: 0.04em; }
   .vhud-map { display: none; }
   .vhud-banner { font-size: 12px; padding: 0 8px 0 11px; }
-  .vhud-sub, .lhud-sub { display: none; }
-  .lhud-side { padding: 0 6px; gap: 4px; }
-  .lhud-side b { font-size: 14px; }
-  .lhud-side small, .lhud-mode { display: none; }
-  .lhud-clock { font-size: 10px; }
+  .vhud-sub { display: none; }
 }
 
 /* O mesmo para quadros pequenos no PC (chamada cheia). */
 .tile { container-type: inline-size; }
 @container (max-width: 380px) {
-  .vhud, .lhud { top: 6px; }
-  .vhud-row, .lhud-row { height: 22px; }
+  .vhud { top: 6px; }
+  .vhud-row { height: 22px; }
   .vhud-score { min-width: 26px; padding: 0 6px; font-size: 15px; }
   .vhud-score.ally { padding-left: 10px; }
   .vhud-score.enemy { padding-right: 10px; }
@@ -12953,11 +12898,7 @@ a.btn { text-decoration: none; }
   .vhud-queue { font-size: 10px; letter-spacing: 0.04em; }
   .vhud-map { display: none; }
   .vhud-banner { font-size: 12px; padding: 0 8px 0 11px; }
-  .vhud-sub, .lhud-sub { display: none; }
-  .lhud-side { padding: 0 6px; gap: 4px; }
-  .lhud-side b { font-size: 14px; }
-  .lhud-side small, .lhud-mode { display: none; }
-  .lhud-clock { font-size: 10px; }
+  .vhud-sub { display: none; }
 }
 
 /* Primeira vez: estrela pulsando e balão "Algo novo te espera". */
@@ -15017,8 +14958,6 @@ div.office-editor-note {
 .hud-player { display: flex; align-items: baseline; gap: 4px; padding: 0 5px; max-width: 100%; background: rgba(10, 16, 24, 0.78); font-size: 9.5px; line-height: 14px; white-space: nowrap; text-transform: none; letter-spacing: 0.02em; font-family: inherit; }
 .hud-players-side.ally .hud-player { border-left: 2px solid #3ee0b5; }
 .hud-players-side.enemy .hud-player { border-right: 2px solid #ff4655; flex-direction: row-reverse; }
-.lhud .hud-players-side.ally .hud-player { border-left-color: #2f9bff; }
-.lhud .hud-players-side.enemy .hud-player { border-right-color: #e84057; }
 .hud-player b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .hud-player small { font-size: 8.5px; opacity: 0.75; }
 .hud-player.me { background: rgba(236, 232, 225, 0.22); }
@@ -15804,3 +15743,285 @@ div.office-editor-note {
 .dl-ranking.top1 b { color: #f5c542; }
 .dl-ranking.top2 b { color: #c9d1d9; }
 .dl-ranking.top3 b { color: #d08a4f; }
+
+/* ---------------------------------------------------------------------------
+   LoL Hextech em estilo cartaz (LolHextech.tsx): latão dourado, azul-escuro e a energia azul
+   da hextec, com letras recortadas, papel rasgado, grão, rebites e engrenagens.
+   --------------------------------------------------------------------------- */
+.lhx-hud,
+.game-card.lhx {
+  --hx-gold1: #f0e6d2;
+  --hx-gold2: #c8aa6e;
+  --hx-gold3: #c89b3c;
+  --hx-gold4: #785a28;
+  --hx-blue1: #cdfafa;
+  --hx-blue2: #0ac8b9;
+  --hx-blue4: #005a82;
+  --hx-navy: #0a1428;
+  --hx-black: #010a13;
+  --hx-grey: #a09b8c;
+  --hx-ally: #3cc8f0;
+  --hx-enemy: #e84057;
+  --hx-cut: 'Arial Black', 'Segoe UI Black', Impact, sans-serif;
+  --hx-serif: 'Beaufort for LOL', 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  --hx-sans: 'Spiegel', 'Segoe UI', system-ui, sans-serif;
+  --hx-brass: linear-gradient(180deg, var(--hx-gold1) 0%, var(--hx-gold2) 38%, var(--hx-gold4) 100%);
+  --hx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Papel rasgado com borda de latão: o fundo é a borda e o ::before, 1,5 px para dentro, é o miolo. */
+.lhx-torn { position: relative; isolation: isolate; clip-path: var(--torn); background: var(--rim, linear-gradient(90deg, var(--hx-gold4), var(--hx-gold2) 50%, var(--hx-gold4))); }
+.lhx-torn::before { content: ''; position: absolute; inset: 1.5px; z-index: -1; clip-path: var(--torn); background: var(--fill, linear-gradient(180deg, #0f2038, var(--hx-black))); }
+
+/* Letras recortadas à mão. */
+.lhx-cut { display: inline-flex; align-items: flex-end; font-family: var(--hx-cut); font-weight: 900; line-height: 1; text-transform: uppercase; white-space: nowrap; }
+.lhx-cut > span { display: inline-block; transform: rotate(var(--r, 0deg)) translateY(var(--y, 0px)) scale(var(--s, 1)); }
+.lhx-cut > .sp { width: 0.28em; }
+/* Dourado em relevo com sombra de recorte (sem background-clip: text, que some com letra girada). */
+.lhx-cut.gold { color: #ecd49b; filter: drop-shadow(0 0 10px rgba(10, 200, 185, 0.25)); }
+.lhx-cut.gold > span { text-shadow: 0 -1px 0 #fff6dc, 0 1px 0 #b08d4e, 0 2px 0 var(--hx-gold4), 2px 4px 0 var(--hx-black); }
+.lhx-cut.ally { color: var(--hx-ally); filter: drop-shadow(2px 2px 0 var(--hx-black)) drop-shadow(0 0 7px rgba(60, 200, 240, 0.45)); }
+.lhx-cut.enemy { color: var(--hx-enemy); filter: drop-shadow(2px 2px 0 var(--hx-black)) drop-shadow(0 0 7px rgba(232, 64, 87, 0.45)); }
+
+/* Peças comuns */
+.lhx-portrait { position: relative; flex: none; display: grid; place-items: center; width: 20px; height: 20px; overflow: hidden; background: var(--hx-navy); border: 1.5px solid var(--frame, var(--hx-gold4)); box-shadow: 2px 2px 0 rgba(1, 10, 19, 0.9); transform: rotate(var(--tilt, 0deg)); }
+.lhx-portrait img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.12); }
+.lhx-portrait b { font: 900 8px/1 var(--hx-cut); color: var(--hx-gold2); text-transform: uppercase; }
+/* Faixa do elo embaixo do retrato. */
+.lhx-portrait::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--tier, transparent); }
+.lhx-portrait.round { width: 18px; height: 18px; border-radius: 50%; border-color: var(--hx-gold2); box-shadow: 0 0 6px rgba(200, 170, 110, 0.5); transform: none; }
+.lhx-portrait.round::after { display: none; }
+.lhx-portrait.me { --frame: var(--hx-gold1); z-index: 1; box-shadow: 2px 2px 0 rgba(1, 10, 19, 0.9), 0 0 9px rgba(240, 230, 210, 0.75); }
+.lhx-rank { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: color-mix(in srgb, var(--tier) 72%, var(--hx-gold1)); white-space: nowrap; }
+.lhx-rank i { flex: none; width: 7px; height: 7px; transform: rotate(45deg); background: linear-gradient(135deg, #fff 0%, var(--tier) 45%, color-mix(in srgb, var(--tier) 45%, #000) 100%); box-shadow: 0 0 0 1px rgba(1, 10, 19, 0.8), 0 0 6px color-mix(in srgb, var(--tier) 70%, transparent); }
+.lhx-objs { display: inline-flex; align-items: center; gap: 7px; font-size: 10.5px; font-weight: 800; color: var(--hx-gold2); }
+.lhx-objs > span { display: inline-flex; align-items: center; gap: 2px; }
+.lhx-objs svg { width: 11px; height: 11px; color: var(--hx-gold3); }
+@keyframes lhx-spin { to { transform: rotate(360deg); } }
+
+/* Placar no topo do quadro da chamada: asas escuras com moldura dourada e o medalhão hexagonal do relógio. */
+.lhx-hud {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  /* Sem isto a largura para na metade do quadro (left: 50%) e as peças se espremem. */
+  width: max-content;
+  max-width: calc(100% - 20px);
+  white-space: nowrap;
+  pointer-events: none;
+  color: var(--hx-gold1);
+  font-family: var(--hx-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.65));
+}
+.lhx-bar { display: flex; align-items: center; }
+/* Asas do placar: fundo dourado recortado, com o miolo escuro 1 px para dentro (vira a moldura). */
+.lhx-wing { position: relative; isolation: isolate; display: flex; align-items: center; gap: 10px; height: 28px; background: linear-gradient(180deg, var(--hx-gold2), var(--hx-gold4)); clip-path: var(--shape); }
+.lhx-wing::before { content: ''; position: absolute; inset: 1px; z-index: -1; clip-path: var(--shape); background: linear-gradient(180deg, #13243d 0%, var(--hx-black) 100%); }
+.lhx-wing.ally { --shape: polygon(12px 0, 100% 0, 100% 100%, 12px 100%, 0 50%); margin-right: -14px; padding: 0 24px 0 18px; }
+.lhx-wing.enemy { --shape: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%); margin-left: -14px; padding: 0 18px 0 24px; }
+.lhx-wing.ally::before { background: linear-gradient(90deg, rgba(0, 90, 130, 0.35), transparent 70%), linear-gradient(180deg, #13243d 0%, var(--hx-black) 100%); }
+.lhx-wing.enemy::before { background: linear-gradient(270deg, rgba(150, 30, 50, 0.35), transparent 70%), linear-gradient(180deg, #13243d 0%, var(--hx-black) 100%); }
+.lhx-kills { font-size: 19px; font-weight: 800; line-height: 1; }
+.lhx-wing.ally .lhx-kills { color: var(--hx-ally); text-shadow: 0 0 10px rgba(60, 200, 240, 0.55); }
+.lhx-wing.enemy .lhx-kills { color: var(--hx-enemy); text-shadow: 0 0 10px rgba(232, 64, 87, 0.5); }
+/* Medalhão do relógio: hexágono de latão com o miolo azul. */
+.lhx-medal {
+  --shape: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 80px;
+  height: 40px;
+  padding: 0 18px;
+  clip-path: var(--shape);
+  background: linear-gradient(180deg, var(--hx-gold1) 0%, var(--hx-gold2) 40%, var(--hx-gold4) 100%);
+}
+.lhx-medal::before { content: ''; position: absolute; inset: 2px; z-index: -1; clip-path: var(--shape); background: radial-gradient(ellipse at 50% 120%, rgba(10, 200, 185, 0.5), transparent 62%), linear-gradient(180deg, #0f2038 0%, var(--hx-black) 100%); }
+.lhx-time { font-size: 14px; font-weight: 800; line-height: 1; letter-spacing: 0.02em; color: var(--hx-gold1); }
+.lhx-medal small { margin-top: 3px; font: 700 7.5px/1 var(--hx-serif); letter-spacing: 0.16em; text-transform: uppercase; color: var(--hx-gold2); }
+/* Você: retrato, campeão, nível, K/D/A, farm e elo. */
+.lhx-me { display: flex; align-items: center; gap: 7px; height: 24px; padding: 0 12px 0 3px; border-radius: 12px; background: linear-gradient(180deg, rgba(14, 28, 50, 0.94), rgba(1, 10, 19, 0.94)); box-shadow: inset 0 0 0 1px rgba(200, 170, 110, 0.5); font-size: 10.5px; font-weight: 600; color: var(--hx-grey); }
+.lhx-me-champ { font: 700 11px/1 var(--hx-serif); letter-spacing: 0.08em; text-transform: uppercase; color: var(--hx-gold1); }
+.lhx-me-kda { color: var(--hx-gold1); }
+.lhx-me .lhx-rank { font-size: 10px; }
+/* Os 10 campeões: aliados à esquerda, inimigos à direita, gema no meio. */
+.lhx-roster { display: flex; align-items: center; gap: 8px; padding: 3px 6px; background: rgba(1, 10, 19, 0.82); box-shadow: inset 0 0 0 1px rgba(200, 170, 110, 0.28); }
+.lhx-roster-side { display: flex; gap: 3px; }
+/* No placar os retratos ficam retos, com moldura fina (os adesivos tortos são do cartão). */
+.lhx-hud .lhx-portrait { border: 0; transform: none; box-shadow: 0 0 0 1px var(--hx-gold4); }
+.lhx-hud .lhx-portrait.round { box-shadow: 0 0 0 1px var(--hx-gold2), 0 0 6px rgba(200, 170, 110, 0.45); }
+.lhx-roster-side.ally .lhx-portrait { box-shadow: 0 0 0 1px rgba(60, 200, 240, 0.75); }
+.lhx-roster-side.enemy .lhx-portrait { box-shadow: 0 0 0 1px rgba(232, 64, 87, 0.8); }
+.lhx-roster .lhx-portrait.me { box-shadow: 0 0 0 1.5px var(--hx-gold1), 0 0 8px rgba(240, 230, 210, 0.65); }
+.lhx-roster-gem { flex: none; width: 7px; height: 7px; transform: rotate(45deg); background: linear-gradient(135deg, var(--hx-blue1), var(--hx-blue2) 50%, var(--hx-blue4)); box-shadow: 0 0 0 1px var(--hx-gold3), 0 0 7px rgba(10, 200, 185, 0.9); }
+@media (max-width: 720px) {
+  .lhx-hud { top: 6px; }
+  .lhx-wing { height: 22px; }
+  .lhx-kills { font-size: 15px; }
+  .lhx-medal { min-width: 60px; height: 30px; padding: 0 14px; }
+  .lhx-time { font-size: 11px; }
+  .lhx-objs, .lhx-medal small, .lhx-me, .lhx-roster { display: none; }
+}
+@container (max-width: 380px) {
+  .lhx-hud { top: 6px; }
+  .lhx-wing { height: 22px; }
+  .lhx-kills { font-size: 15px; }
+  .lhx-medal { min-width: 60px; height: 30px; padding: 0 14px; }
+  .lhx-time { font-size: 11px; }
+  .lhx-objs, .lhx-medal small, .lhx-me, .lhx-roster { display: none; }
+}
+
+/* Cartão do jogo (ao passar o mouse): cartaz colado com cantoneiras de latão. */
+.game-card.lhx {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: 380px;
+  max-width: calc(100vw - 16px);
+  padding: 0 0 10px;
+  color: var(--hx-gold1);
+  background: radial-gradient(ellipse at 15% 105%, rgba(10, 200, 185, 0.14), transparent 55%), linear-gradient(180deg, #0c1a30 0%, var(--hx-black) 100%);
+  border: 2px solid var(--hx-gold4);
+  border-radius: 0;
+  box-shadow: 6px 6px 0 rgba(1, 10, 19, 0.92), 0 18px 40px rgba(0, 0, 0, 0.6);
+  font-family: var(--hx-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.game-card.lhx.with-players { width: 430px; }
+/* Grão de papel impresso por cima de tudo. */
+.game-card.lhx::after { content: ''; position: absolute; inset: 0; z-index: 6; pointer-events: none; background-image: var(--hx-grain); background-size: 180px; opacity: 0.14; mix-blend-mode: overlay; }
+.lhx-clamp {
+  position: absolute;
+  z-index: 5;
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+  background: radial-gradient(circle at 4px 4px, #fff6dc 0 0.9px, #b8945a 1.5px, #3a2a10 2.4px, transparent 2.8px), radial-gradient(circle at 4px 16px, #fff6dc 0 0.9px, #b8945a 1.5px, #3a2a10 2.4px, transparent 2.8px), radial-gradient(circle at 16px 4px, #fff6dc 0 0.9px, #b8945a 1.5px, #3a2a10 2.4px, transparent 2.8px), linear-gradient(135deg, var(--hx-gold1) 0%, var(--hx-gold2) 40%, #6b4f22 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 36%, 36% 36%, 36% 100%, 0 100%);
+}
+.lhx-clamp.tl { top: 0; left: 0; }
+.lhx-clamp.tr { top: 0; right: 0; transform: scaleX(-1); }
+.lhx-clamp.bl { bottom: 0; left: 0; transform: scaleY(-1); }
+.lhx-clamp.br { bottom: 0; right: 0; transform: scale(-1); }
+/* Topo: splash do campeão rasgado embaixo, com uma beira de latão. */
+.lhx-hero-rim { position: relative; display: block; padding-bottom: 3px; clip-path: var(--torn); background: linear-gradient(90deg, var(--hx-gold4), var(--hx-gold2) 40%, var(--hx-gold1) 55%, var(--hx-gold4)); }
+.lhx-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 140px;
+  padding: 12px 14px;
+  overflow: hidden;
+  clip-path: var(--torn);
+  background:
+    linear-gradient(180deg, rgba(1, 10, 19, 0.05) 0%, rgba(1, 10, 19, 0.25) 50%, rgba(1, 10, 19, 0.92) 100%),
+    linear-gradient(90deg, rgba(1, 10, 19, 0.55) 0%, transparent 60%),
+    var(--splash, radial-gradient(ellipse at 70% 30%, rgba(10, 200, 185, 0.35), transparent 60%)),
+    var(--hx-navy);
+  background-size: cover;
+  background-position: center 18%;
+}
+.lhx-hero-top { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Plaquinha de latão rebitada. */
+.lhx-plaque {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 15px;
+  color: #241904;
+  font: 900 8.5px/1 var(--hx-cut);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 0 rgba(255, 246, 220, 0.45);
+  background: radial-gradient(circle at 6px 50%, #fff6dc 0 0.9px, #8a6a30 1.5px, #3a2a10 2.3px, transparent 2.7px), radial-gradient(circle at calc(100% - 6px) 50%, #fff6dc 0 0.9px, #8a6a30 1.5px, #3a2a10 2.3px, transparent 2.7px), var(--hx-brass);
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px);
+  transform: rotate(-1.5deg);
+}
+.lhx-clock { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px 0 4px; background: rgba(1, 10, 19, 0.82); box-shadow: inset 0 0 0 1px rgba(200, 170, 110, 0.6); font: 900 11px/1 var(--hx-cut); color: var(--hx-gold1); transform: rotate(1.5deg); }
+.lhx-clock-gear { width: 16px; height: 16px; animation: lhx-spin 8s linear infinite; }
+.lhx-clock.paused { color: var(--hx-grey); }
+.lhx-clock.paused .lhx-clock-gear { animation-play-state: paused; }
+.lhx-clock em { margin-left: 2px; font-style: normal; font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--hx-gold3); }
+.lhx-gear { position: absolute; z-index: 0; pointer-events: none; opacity: 0.85; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8)); }
+.lhx-gear.big { right: -30px; bottom: -34px; width: 96px; height: 96px; animation: lhx-spin 26s linear infinite; }
+.lhx-gear.small { right: 54px; bottom: -2px; width: 52px; height: 52px; animation: lhx-spin 16.7s linear infinite reverse; }
+/* Chamas de energia hextec cruzando o rasgo. */
+.lhx-energy { position: absolute; left: 0; top: 82px; z-index: 1; width: 100%; height: 110px; pointer-events: none; mix-blend-mode: screen; }
+/* Nome do campeão em letras recortadas, colado em cima do rasgo. */
+.lhx-title { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; margin-top: -42px; padding: 0 16px; }
+.lhx-champ { font-size: var(--size, 34px); transform: rotate(-3deg); transform-origin: left bottom; }
+.lhx-stamp { margin-left: 4px; padding: 4px 9px; background: var(--hx-black); color: var(--hx-blue1); font: 800 9px/1 var(--hx-sans); letter-spacing: 0.18em; text-transform: uppercase; box-shadow: 2px 2px 0 var(--hx-gold4); transform: rotate(1.2deg); }
+/* Números da partida em etiquetas rasgadas, cada uma colada torta. */
+.lhx-stats { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 14px 14px 8px; }
+.lhx-stat { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; transform: rotate(var(--tilt, 0deg)); }
+.lhx-stat small { font: 900 7.5px/1 var(--hx-cut); letter-spacing: 0.1em; text-transform: uppercase; color: var(--hx-gold3); white-space: nowrap; }
+.lhx-stat b { font: 900 16px/1 var(--hx-cut); color: var(--hx-gold1); white-space: nowrap; transform: skewX(-6deg); }
+.lhx-stat b i { margin: 0 1px; font-style: normal; color: var(--hx-gold4); }
+.lhx-stat b em { font-style: normal; color: var(--hx-enemy); }
+.lhx-stat-sub { font-size: 9px; line-height: 1; color: var(--hx-grey); white-space: nowrap; }
+/* Abates: números recortados e um pavio de energia (azul contra vermelho, com a faísca no encontro). */
+.lhx-score { position: relative; z-index: 2; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 16px 10px; }
+.lhx-score-side { display: flex; align-items: center; gap: 8px; }
+.lhx-score-side .lhx-cut { font-size: 24px; }
+.lhx-fuse { position: relative; height: 8px; }
+.lhx-fuse::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #ff9a6a, var(--hx-enemy) 40%, #5a1520); clip-path: polygon(0 25%, 4% 0, 30% 15%, 60% 0, 96% 12%, 100% 45%, 98% 90%, 70% 100%, 35% 85%, 3% 100%, 0 70%); }
+.lhx-fuse-ally { position: absolute; left: 0; top: -1px; bottom: -1px; width: var(--share); background: linear-gradient(90deg, var(--hx-blue4), var(--hx-ally) 70%, var(--hx-blue1)); clip-path: polygon(0 20%, 5% 0, 50% 12%, 100% 0, 96% 30%, 100% 55%, 95% 80%, 100% 100%, 45% 88%, 4% 100%, 0 75%); }
+.lhx-spark { position: absolute; left: var(--share); top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); }
+.lhx-spark::before, .lhx-spark::after { content: ''; position: absolute; left: 50%; top: 50%; width: 22px; height: 4px; border-radius: 50%; background: radial-gradient(ellipse, #fff 0%, var(--hx-gold1) 35%, rgba(200, 170, 110, 0) 70%); transform: translate(-50%, -50%); }
+.lhx-spark::after { transform: translate(-50%, -50%) rotate(90deg); width: 16px; }
+.lhx-spark { filter: drop-shadow(0 0 4px var(--hx-gold1)) drop-shadow(0 0 8px rgba(10, 200, 185, 0.8)); }
+/* Times: títulos recortados com pincelada e os campeões como adesivos. */
+.lhx-teams { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 4px 14px 10px; }
+.lhx-team { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lhx-team-title { position: relative; display: flex; align-items: baseline; gap: 6px; padding: 0 0 8px 2px; }
+.lhx-team-title .lhx-cut { font-size: 13px; letter-spacing: 0.03em; }
+.lhx-team-title small { font: 900 10px/1 var(--hx-cut); opacity: 0.6; }
+.lhx-team.ally .lhx-team-title { color: var(--hx-ally); }
+.lhx-team.enemy .lhx-team-title { color: var(--hx-enemy); }
+.lhx-brush { position: absolute; left: 0; bottom: 0; width: 88%; height: 7px; }
+.lhx-player { position: relative; isolation: isolate; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 6px 4px 3px; }
+.lhx-player + .lhx-player { border-top: 1px dashed rgba(200, 170, 110, 0.14); }
+.lhx-team.ally .lhx-portrait { --frame: rgba(60, 200, 240, 0.85); }
+.lhx-team.enemy .lhx-portrait { --frame: rgba(232, 64, 87, 0.85); }
+.lhx-player .lhx-portrait { width: 30px; height: 30px; }
+/* Você: marca-texto dourado rasgado atrás da linha. */
+.lhx-player.me::before { content: ''; position: absolute; inset: 0 -4px; z-index: -1; clip-path: var(--torn); background: linear-gradient(90deg, rgba(200, 170, 110, 0.45), rgba(200, 170, 110, 0.1)); }
+.lhx-player.me .lhx-portrait { --frame: var(--hx-gold1); box-shadow: 2px 2px 0 rgba(1, 10, 19, 0.9), 0 0 9px rgba(240, 230, 210, 0.6); }
+.lhx-player-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.lhx-player-text b { font: 900 11px/1.25 var(--hx-cut); letter-spacing: 0.02em; text-transform: uppercase; color: var(--hx-gold1); }
+.lhx-player-text small { font-size: 10px; color: var(--hx-grey); }
+.lhx-player-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 10.5px; }
+.lhx-player-kda { font-weight: 800; color: var(--hx-gold1); }
+.lhx-player .lhx-rank { font-size: 8.5px; }
+.lhx-player .lhx-rank i { width: 5px; height: 5px; }
+.lhx-player-cs { font-size: 9px; color: var(--hx-grey); }
+/* Rodapé: etiqueta rasgada com o elo, as horas totais e o ranking do servidor. */
+.lhx-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 12px; padding: 8px 12px; font-size: 11px; color: var(--hx-grey); transform: rotate(-0.4deg); }
+.lhx-foot b { color: var(--hx-gold1); }
+.lhx-foot .lhx-rank { font-size: 11.5px; }
+.lhx-foot .lhx-rank i { width: 8px; height: 8px; }
+.lhx-foot-norank { font-style: italic; }
+.lhx-foot-right { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.lhx-ranking { display: inline-flex; align-items: center; gap: 4px; }
+.lhx-ranking svg { color: var(--hx-gold3); }
+.lhx-ranking.top1 b, .lhx-ranking.top1 svg { color: #f5c542; }
+.lhx-ranking.top2 b, .lhx-ranking.top2 svg { color: #c9d1d9; }
+.lhx-ranking.top3 b, .lhx-ranking.top3 svg { color: #d08a4f; }
+@media (prefers-reduced-motion: reduce) {
+  .lhx-gear, .lhx-clock-gear { animation: none; }
+}
