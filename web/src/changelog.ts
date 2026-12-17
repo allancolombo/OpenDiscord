@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-17-valorant-cartaz',
+    date: '2026-12-17',
+    title: 'Valorant de cara nova',
+    items: [
+      { emoji: '🎯', title: 'Placar do Valorant na chamada', text: 'Quem joga Valorant pelo app para Windows ganha um placar com cara de cartaz, como o cartão: os agentes dos dois times como adesivos em volta das rodadas, o mapa em letras recortadas num papel preso com fita, e embaixo um adesivo com "VALORANT" recortado, o elo com o ícone e o grupo. A cor de destaque é a da ultimate do seu agente. Na seleção de agente aparecem os escolhidos; no menu, o resultado da última partida.' },
+      { emoji: '🟥', title: 'Cartão do Valorant como cartaz', text: 'Ao passar o mouse em quem está jogando Valorant, o cartão vira um cartaz colado, com as cores do agente inspiradas na ultimate dele (laranja do Phoenix, roxo da Reyna, verde da Viper...): a faixa do mapa, o agente de corpo inteiro, "VALORANT" e o nome do agente em letras recortadas à mão, como cartaz punk, o placar de rodadas, o elo, o grupo, a última partida e aliados e inimigos com o rosto do agente e o elo.' },
+      { emoji: '🐛', title: 'Nome do campeão sem caixinha', text: 'No cartão do LoL, nomes com espaço (como Lee Sin e Miss Fortune) mostravam uma caixinha entre as palavras. Agora fica só o espaço.' },
+    ],
+  },
+  {
     id: '2026-12-17-lol-hextech',
     date: '2026-12-17',
     title: 'LoL com visual Hextech',
