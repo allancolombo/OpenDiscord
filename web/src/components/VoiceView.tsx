@@ -65,8 +65,9 @@ import { BotPanel } from './BotPanel';
 import { StreamDiagOptions, StreamDiagPanel, useStreamDiag } from './StreamDiag';
 import { useSoft } from '../softSensor';
 import { StreamViewers } from './StreamViewers';
-import { matchPlayers, shortRank, useActivity, useNow, valorantResult, type LolInfo, type MatchPlayer, type ValorantInfo } from './GameActivity';
+import { matchPlayers, shortRank, useActivity, useNow, valorantResult, type MatchPlayer, type ValorantInfo } from './GameActivity';
 import { DeadlockHud } from './DeadlockPunk';
+import { LolHud } from './LolHextech';
 import { contextMenuProps, openMenuAt, type MenuEntry } from './ContextMenu';
 import { voiceMemberMenu } from './menus';
 import { openMicMenu, openMoreMenu, openSoundboard } from './voiceMenus';
@@ -1096,36 +1097,6 @@ function ValorantHud({ v }: { v: ValorantInfo }) {
       {body}
       {sub && <div className="vhud-sub" title={v.party.length ? `Com ${v.party.join(', ')}` : undefined}>{sub}</div>}
       <HudPlayers players={matchPlayers({ valorant: v })} />
-    </div>
-  );
-}
-
-/** Placar do LoL no topo do quadro: abates do seu time (azul) e do outro (vermelho), tempo e modo. */
-function LolHud({ l }: { l: LolInfo }) {
-  const clock = `${Math.floor(l.time / 60)}:${String(l.time % 60).padStart(2, '0')}`;
-  const me = [l.champion && `${l.champion} nv ${l.level}`, `${l.kills}/${l.deaths}/${l.assists}`, `${l.cs} CS`].filter(Boolean).join(' · ');
-  return (
-    <div className="lhud" aria-label={`League of Legends: ${me}`}>
-      <div className="lhud-row">
-        <span className="lhud-side ally">
-          <b>{l.allyKills}</b>
-          <small title="Torres e dragões">
-            {l.allyTowers}T · {l.allyDragons}D
-          </small>
-        </span>
-        <span className="lhud-mid">
-          <span className="lhud-clock">{clock}</span>
-          {l.mode && <span className="lhud-mode">{l.mode}</span>}
-        </span>
-        <span className="lhud-side enemy">
-          <small title="Torres e dragões">
-            {l.enemyTowers}T · {l.enemyDragons}D
-          </small>
-          <b>{l.enemyKills}</b>
-        </span>
-      </div>
-      <div className="lhud-sub">{l.rank ? `${me} · ${l.rank}` : me}</div>
-      <HudPlayers players={matchPlayers({ lol: l })} />
     </div>
   );
 }

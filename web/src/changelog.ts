@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-17-lol-hextech',
+    date: '2026-12-17',
+    title: 'LoL com visual Hextech',
+    items: [
+      { emoji: '⚜️', title: 'Placar Hextech na chamada', text: 'Quem joga League of Legends pelo app para Windows ganha um placar dourado e azul no quadro da chamada: abates dos dois times em volta do relógio, torres e dragões, seu campeão com nível, K/D/A, farm e elo, e os retratos dos 10 campeões da partida.' },
+      { emoji: '🖼️', title: 'Cartão com o campeão', text: 'Ao passar o mouse em quem está jogando LoL, o cartão vira um cartaz: a arte do campeão rasgada com o nome em letras recortadas, engrenagens, energia hextec, K/D/A, farm por minuto, ouro, participação em abates, o placar dos times e aliados e inimigos com retrato e elo.' },
+      { emoji: '🐛', title: 'Cartão inteiro na tela', text: 'Os cartões de jogo mais altos (LoL e Deadlock com os jogadores da partida) não passam mais do fim da janela quando a pessoa está embaixo da lista.' },
+    ],
+  },
+  {
     id: '2026-12-16-deadlock-historico',
     date: '2026-12-16',
     title: 'Deadlock mais em dia',

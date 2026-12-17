@@ -3,7 +3,7 @@
  * cor do jogo, cartão ao passar o mouse e o histórico de jogos do perfil. Também os relógios
  * (tempo no canal de voz e tempo de jogo).
  */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Clock, Gamepad2, Trophy } from 'lucide-react';
 import { loadGames, peekGames, type GameHistoryItem } from '../profilePrefetch';
 import { useApp } from '../state';
@@ -11,6 +11,7 @@ import type { User } from '../types';
 import { cls } from '../util';
 import { Avatar } from './Avatar';
 import { DeadlockCard } from './DeadlockPunk';
+import { LolCard } from './LolHextech';
 import type { DeadlockInfo } from '../deadlock';
 
 /** pausedAt: ausente (sem teclado/mouse) desde então; o contador fica parado. */
@@ -183,6 +184,23 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
   const current = playedMs(activity, now);
   const paused = !!activity.pausedAt;
   const total = hist ? hist.totalMs + (hist.open && !paused ? now - hist.at : 0) : null;
+  // LoL: cartão Hextech, com o splash do campeão (LolHextech.tsx).
+  if (activity.lol)
+    return (
+      <LolCard
+        l={activity.lol}
+        clockText={formatClock(current)}
+        paused={paused}
+        hours={userId ? (total === null ? '…' : formatHours(total)) : null}
+        ranking={
+          rank ? (
+            <span className={cls('lhx-ranking', rank.rank <= 3 && `top${rank.rank}`)}>
+              <Trophy size={12} /> <b>{rankLabel(rank.rank)}</b> de {rank.players}
+            </span>
+          ) : null
+        }
+      />
+    );
   // Deadlock: cartão próprio, com cara de punk (DeadlockPunk.tsx).
   if (activity.deadlock)
     return (
@@ -215,16 +233,6 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
         </span>
         {activity.detail && <span className="game-card-detail truncate">{activity.detail}</span>}
         {activity.valorant && <ValorantCardLines v={activity.valorant} />}
-        {activity.lol && (
-          <span className="game-card-time">
-            {activity.lol.champion && (
-              <>
-                <b>{activity.lol.champion}</b> nv {activity.lol.level} · {activity.lol.cs} CS
-              </>
-            )}
-            {activity.lol.rank && ` · ${activity.lol.rank}`}
-          </span>
-        )}
         <MatchPlayers players={matchPlayers(activity)} />
         {userId && (
           <span className="game-card-time">
@@ -249,6 +257,14 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
  */
 export function WithGameCard({ activity, userId, side, children }: { activity: Activity | undefined; userId?: string; side: 'left' | 'right'; children: ReactNode }) {
   const [pos, setPos] = useState<CSSProperties | null>(null);
+  const cardRef = useRef<HTMLSpanElement>(null);
+  // Cartão alto (LoL e Deadlock com os jogadores): sobe o que precisar para caber na janela.
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!pos || !el || typeof pos.top !== 'number') return;
+    const fit = Math.max(8, Math.min(pos.top, window.innerHeight - 8 - el.getBoundingClientRect().height));
+    if (fit !== pos.top) setPos({ ...pos, top: fit });
+  }, [pos]);
   if (!activity) return <>{children}</>;
   const show = (el: HTMLElement) => {
     const r = el.getBoundingClientRect();
@@ -265,7 +281,7 @@ export function WithGameCard({ activity, userId, side, children }: { activity: A
     >
       {children}
       {pos && (
-        <span className="game-card-pos" style={pos}>
+        <span ref={cardRef} className="game-card-pos" style={pos}>
           <GameCard activity={activity} userId={userId} />
         </span>
       )}

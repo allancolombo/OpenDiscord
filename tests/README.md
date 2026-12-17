@@ -1,5 +1,14 @@
 # Testes
 
+## Visual Hextech do LoL
+
+```powershell
+node --import tsx --test tests/lol-hextech.mjs
+```
+
+Sem rede: confere o nome do campeão (em português ou inglês, com acento e apóstrofo) virando o id do
+Data Dragon da Riot, os endereços dos retratos e do splash, e o elo (tier, divisão, PdL e cor da gema).
+
 ## Placar do Deadlock
 
 ```powershell
