@@ -352,6 +352,58 @@ export interface UserProfile {
   mutualFriends: User[];
   /** Conquistas da Steam (null: sem Steam conectada ou escondida pela pessoa) */
   steam?: SteamSummary | null;
+  /** Jogo favorito (null: nenhum escolhido) */
+  favoriteGame?: FavoriteGame | null;
+  /** Música do perfil (Turbo): toca um trecho quando alguém abre o perfil. null: nenhuma, ou a dona está sem Turbo */
+  music?: ProfileMusic | null;
+  /** só no próprio perfil: tem música guardada que não aparece por falta do Turbo (volta com ele) */
+  musicHidden?: boolean;
+}
+
+/**
+ * Jogo favorito do perfil. `steam`: um jogo da biblioteca da Steam conectada; `app`: um dos jogos que
+ * o app desktop viu a pessoa jogar.
+ */
+export interface FavoriteGame {
+  source: 'steam' | 'app';
+  /** appid da Steam (em texto) ou o exe do jogo */
+  id: string;
+  name: string;
+  /** steam: capa do jogo (/api/steam/cover/:appid); app: ícone do jogo */
+  imageUrl: string | null;
+  /** cor do jogo (só nos do app) */
+  color: string | null;
+  /** tempo jogado (ms); null quando não se sabe ou a pessoa esconde o perfil da Steam */
+  playtimeMs: number | null;
+}
+
+/** O que dá para escolher como jogo favorito (só para a própria pessoa). */
+export interface FavoriteGameOptions {
+  /** tem Steam conectada (sem ela, `steam` vem vazio) */
+  steamLinked: boolean;
+  /** jogos da Steam com tempo jogado, do jogado mais recentemente para o mais antigo */
+  steam: { appid: number; name: string; playtimeMin: number; lastPlayed: number | null }[];
+  /** jogos que o app desktop viu a pessoa jogar, do mais recente para o mais antigo */
+  recent: { exe: string; name: string; icon: string | null; color: string | null; totalMs: number; lastPlayed: number; playingNow: boolean }[];
+}
+
+/**
+ * Música do perfil (Turbo). Toca sempre pelo player do YouTube, como o Groove: um link do Spotify vira
+ * a mesma música no YouTube quando a pessoa salva.
+ */
+export interface ProfileMusic {
+  /** vídeo do YouTube que toca */
+  videoId: string;
+  title: string;
+  artist: string | null;
+  /** de onde é o link que a pessoa colou */
+  source: 'youtube' | 'spotify';
+  /** o link que a pessoa colou (limpo) */
+  url: string;
+  /** segundo em que o trecho começa */
+  start: number;
+  /** duração da música (s), quando já se sabe */
+  duration: number | null;
 }
 
 /** Steam: jogo da biblioteca com o progresso das conquistas. Platina = 100% (achieved === total > 0). */
