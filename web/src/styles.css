@@ -9801,6 +9801,40 @@ img.emoji-footer-big.custom {
 .badge-icon.locked {
   filter: grayscale(1) brightness(0.55);
 }
+/* Triunfo e Resiliência: arte de grafite em SVG (RockBadge.tsx), sem a moldura sextavada. */
+.badge-icon.graffiti {
+  clip-path: none;
+  background: none;
+  overflow: visible;
+}
+.badge-icon.graffiti::before,
+.badge-icon.graffiti::after {
+  display: none;
+}
+.badge-icon.graffiti > svg {
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45));
+}
+.rb-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rb-twinkle 1.6s ease-in-out infinite;
+}
+@keyframes rb-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rb-twinkle {
+    animation: none;
+  }
+}
 .badge-icon.locked::after {
   display: none;
 }

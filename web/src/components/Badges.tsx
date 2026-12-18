@@ -113,6 +113,7 @@ import { openModal, toast, useApp, type ModalState } from '../state';
 import type { BadgeCatalog, BadgeDef, BadgeId, ResultGame, UserBadge, UserProfile } from '../types';
 import { cls, errorMessage } from '../util';
 import { Modal } from './Modals';
+import { isRockBadge, RockBadgeArt, ROCK_COLORS } from './RockBadge';
 
 const GLYPHS: Record<string, typeof Award> = {
   games: Gamepad2,
@@ -120,8 +121,6 @@ const GLYPHS: Record<string, typeof Award> = {
   voice: Headphones,
   age: Sprout,
   collector: CalendarHeart,
-  wins: Trophy,
-  losses: Shield,
   beta: FlaskConical,
   honor: Award,
   star: Sparkles,
@@ -199,6 +198,7 @@ const isCustom = (id: string) => id.startsWith('c_');
 
 function colorsOf(id: BadgeId, tier: number): [string, string] {
   if (isCustom(id)) return useBadgeCatalog.getState()?.badges.find((b) => b.id === id)?.icon?.colors ?? ['#d9dee7', '#4b5563'];
+  if (isRockBadge(id)) return ROCK_COLORS[Math.min(Math.max(tier, 1), 8) - 1];
   const key = eventKey(id);
   if (key) return EVENTS[key]?.colors ?? ['#d9dee7', '#4b5563'];
   return SPECIAL_COLORS[id] ?? TIER_COLORS[Math.min(Math.max(tier, 1), 8) - 1];
@@ -207,7 +207,22 @@ function colorsOf(id: BadgeId, tier: number): [string, string] {
 export function BadgeIcon({ id, tier, size = 22, locked }: { id: BadgeId; tier: number; size?: number; locked?: boolean }) {
   const custom = useBadgeCatalog((c) => (isCustom(id) ? c?.badges.find((b) => b.id === id)?.icon : undefined));
   if (isCustom(id)) return <CustomBadgeIcon id={id} icon={custom} size={size} locked={locked} />;
+  if (isRockBadge(id)) return <RockBadgeIcon id={id} tier={tier} size={size} locked={locked} />;
   return <BuiltinBadgeIcon id={id} tier={tier} size={size} locked={locked} />;
+}
+
+/** Triunfo e Resiliência: mão do rock em grafite punk (RockBadge.tsx), com as cores de cada nível. */
+function RockBadgeIcon({ id, tier, size, locked }: { id: BadgeId; tier: number; size: number; locked?: boolean }) {
+  return (
+    <span className={cls('badge-icon graffiti', `badge-${id}`, `tier-${tier}`, locked && 'locked')} style={{ width: size, height: size }} aria-hidden>
+      <RockBadgeArt kind={id === 'losses' ? 'losses' : 'wins'} tier={tier} size={size} />
+      {locked && size >= 32 && (
+        <span className="badge-lock">
+          <Lock size={Math.round(size * 0.26)} />
+        </span>
+      )}
+    </span>
+  );
 }
 
 /**
