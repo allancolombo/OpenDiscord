@@ -114,6 +114,13 @@ import type { BadgeCatalog, BadgeDef, BadgeId, ResultGame, UserBadge, UserProfil
 import { cls, errorMessage } from '../util';
 import { Modal } from './Modals';
 import { isRockBadge, RockBadgeArt, ROCK_COLORS } from './RockBadge';
+import { EVENT_ART_A } from './badgeArt/EventArtA';
+import { EVENT_ART_B } from './badgeArt/EventArtB';
+import { SPECIAL_ART } from './badgeArt/SpecialArt';
+import { TIER_ART } from './badgeArt/TieredArt';
+
+/** Arte própria de cada data comemorativa (badgeArt/), pela chave da data. */
+const EVENT_ART = { ...EVENT_ART_A, ...EVENT_ART_B };
 
 const GLYPHS: Record<string, typeof Award> = {
   games: Gamepad2,
@@ -271,6 +278,26 @@ function BuiltinBadgeIcon({ id, tier, size, locked }: { id: BadgeId; tier: numbe
   const Glyph = (key ? EVENTS[key]?.glyph : GLYPHS[id]) ?? Award;
   const [c1, c2] = colorsOf(id, tier);
   const shape = key ? 'event' : id in SPECIAL_COLORS ? 'special' : 'tiered';
+  // Cada insígnia tem o seu estilo artístico (badgeArt/); o hexágono com símbolo fica para o que ainda não tiver arte.
+  const TierArt = !key ? TIER_ART[id] : undefined;
+  const Art = key ? EVENT_ART[key] : SPECIAL_ART[id];
+  if (TierArt || Art) {
+    const t = Math.min(Math.max(tier, 1), 8);
+    return (
+      <span
+        className={cls('badge-icon art', shape, key ? `badge-ev-${key}` : `badge-${id}`, shape === 'tiered' && `tier-${tier}`, first && 'first', locked && 'locked')}
+        style={{ width: size, height: size, '--badge-c1': c1, '--badge-c2': c2 } as CSSProperties}
+        aria-hidden
+      >
+        {TierArt ? <TierArt tier={t} size={size} c1={c1} c2={c2} /> : Art && <Art size={size} />}
+        {locked && size >= 32 && (
+          <span className="badge-lock">
+            <Lock size={Math.round(size * 0.26)} />
+          </span>
+        )}
+      </span>
+    );
+  }
   return (
     <span
       className={cls('badge-icon', shape, key ? `badge-ev-${key}` : `badge-${id}`, shape === 'tiered' && `tier-${tier}`, first && 'first', locked && 'locked')}

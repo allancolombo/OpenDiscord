@@ -25,6 +25,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-18-insignias-arte',
+    date: '2026-12-18',
+    title: 'Cada insígnia com a sua arte',
+    items: [
+      { emoji: '🎨', title: 'Um estilo para cada insígnia', text: 'As insígnias deixaram de ser todas hexágonos com um ícone: cada uma ganhou um desenho próprio, num estilo artístico diferente das outras.' },
+      { emoji: '📈', title: 'Insígnias de nível', text: 'Jogatina virou um controle em pixel art, Presença um letreiro de neon, Resenha um fone em quadrinho pop art, Raízes uma planta de papel recortado (que vira árvore e espalha raízes com o tempo) e Colecionador de Datas um selo postal (a coleção de selos cresce). Cada nível mantém a sua cor e ganha mais detalhes.' },
+      { emoji: '✨', title: 'Especiais', text: 'Pioneiro do Beta em planta técnica, Honraria em brasão, Estrela Cadente em aquarela, Turbo em synthwave anos 80 e Dev num terminal antigo de fósforo verde.' },
+      { emoji: '📅', title: 'Datas comemorativas', text: 'Cada data tem o seu estilo: Natal em ponto-cruz, Ceia na Call em vitral, Virada em art déco, Virada na Call num relógio de plaquinhas, Carnaval em Memphis anos 80, Páscoa em arte popular, Orgulho Nerd em low poly, Namorados em tatuagem old school, Arraiá em xilogravura de cordel, Fim do Beta em patch bordado, Dia do Gamer em isométrico, Dia das Crianças em giz de cera, Dia das Bruxas em silhueta e o aniversário do Concord em 3D inflado. A primeira edição continua com o contorno dourado.' },
+    ],
+  },
+  {
     id: '2026-12-18-insignias-vitorias',
     date: '2026-12-18',
     title: 'Insígnias de vitória e de derrota',
