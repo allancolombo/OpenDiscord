@@ -560,16 +560,54 @@
   color: var(--vx-red);
 }
 
-/* LoL: três etiquetas (vitórias, derrotas, aproveitamento). */
+/* LoL: textos do tamanho dos outros jogos (a plaquinha e o carimbo do cartão são miúdos), engrenagens
+   menores para o "Favorito" grande e três etiquetas (vitórias, derrotas, aproveitamento). */
+.pf-fav-themed .lhx-hero-top {
+  gap: 6px;
+}
+.pf-fav-themed .lhx-plaque {
+  flex: none;
+  height: 26px;
+  padding: 0 15px;
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+}
+.pf-fav-themed .lhx-clock {
+  flex: none;
+  height: 26px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pf-fav-themed .lhx-gear.big {
+  width: 80px;
+  height: 80px;
+  opacity: 0.7;
+}
+.pf-fav-themed .lhx-gear.small {
+  right: 44px;
+  width: 42px;
+  height: 42px;
+  opacity: 0.7;
+}
 .pf-fav-themed .lhx-title {
+  margin-top: -50px;
   padding-bottom: 6px;
+}
+.pf-fav-themed .lhx-stamp {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+.pf-lhx-record .lhx-stat small {
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
 }
 .pf-lhx-record {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding-bottom: 4px;
 }
 .pf-lhx-record .lhx-stat b {
-  font-size: 18px;
+  font-size: 22px;
 }
 .pf-lhx-record .lhx-stat b.pf-lhx-win {
   color: var(--hx-ally);

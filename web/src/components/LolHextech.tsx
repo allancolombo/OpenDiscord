@@ -450,14 +450,14 @@ export function LolFavorite({ playtime, record, winRate }: FavoriteThemeProps) {
             <span className="lhx-plaque">League of Legends</span>
             <span className="lhx-clock">
               <Gear className="lhx-clock-gear" small />
-              Jogo favorito
+              Favorito
             </span>
           </span>
         </span>
       </span>
       <Energy className="lhx-energy" />
       <span className="lhx-title">
-        <CutText text="Favorito" className="lhx-champ" style={{ '--size': '30px' } as CSSProperties} />
+        <CutText text="Favorito" className="lhx-champ" style={{ '--size': '46px' } as CSSProperties} />
         {playtime && <span className="lhx-stamp">{playtime}</span>}
       </span>
       {stats.length > 0 && (
