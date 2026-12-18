@@ -31,7 +31,7 @@ import type { FavoriteGameOptions, ProfileMusic, UserProfile } from '../types';
 import { cls, errorMessage } from '../util';
 import { connectPlayer, embedUrl, useYoutubeVolume, youtubeThumb, YT, type PlayerControl } from '../voice/youtube';
 import { formatLong } from './GameActivity';
-import { FavoriteGameCard, MUSIC_SNIPPET_S } from './ProfileFavorites';
+import { claimPlayback, FavoriteGameCard, MUSIC_SNIPPET_S, releasePlayback } from './ProfileFavorites';
 import './ProfileFavoritesEditor.css';
 
 /** Limite de jogos da Steam exibidos de uma vez na lista de escolha. */
@@ -62,7 +62,7 @@ function AppGameThumb({ icon, color }: { icon: string | null; color: string | nu
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [icon]);
   return (
-    <span className="pfe-thumb app" style={{ '--game-color': color ?? 'var(--accent)' } as CSSProperties} aria-hidden>
+    <span className="pfe-thumb from-app" style={{ '--game-color': color ?? 'var(--accent)' } as CSSProperties} aria-hidden>
       {icon && !broken ? (
         <img src={icon} alt="" loading="lazy" draggable={false} onError={() => setBroken(true)} />
       ) : (
@@ -398,6 +398,48 @@ export function FavoriteGameSection({
 // Música do perfil (Turbo)
 // ---------------------------------------------------------------------------
 
+/**
+ * Link do YouTube não traz a duração: um player mudo, fora da vista, abre a música só para o YouTube
+ * contar quanto ela dura, e avisa uma vez. Assim o trecho nunca fica depois do fim, mesmo sem a prévia.
+ */
+function DurationProbe({ videoId, onDuration }: { videoId: string; onDuration: (seconds: number) => void }) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const onDurationRef = useRef(onDuration);
+  onDurationRef.current = onDuration;
+  const src = useMemo(() => `${embedUrl(videoId, { start: 0, controls: false })}&mute=1`, [videoId]);
+  useEffect(() => {
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    let done = false;
+    const c = connectPlayer(iframe, (info) => {
+      if (done) return;
+      if (info.ready) c.volume(0);
+      if (info.error !== null) done = true;
+      else if (info.duration > 0 && Number.isFinite(info.duration)) {
+        done = true;
+        c.pause();
+        onDurationRef.current(Math.round(info.duration));
+      }
+    });
+    return () => {
+      c.pause();
+      c.dispose();
+    };
+  }, [src]);
+  return (
+    <iframe
+      ref={iframeRef}
+      className="pfe-yt-hidden"
+      src={src}
+      title="Duração da música"
+      allow="autoplay; encrypted-media"
+      referrerPolicy="strict-origin-when-cross-origin"
+      tabIndex={-1}
+      aria-hidden="true"
+    />
+  );
+}
+
 export function ProfileMusicSection({
   profile,
   turbo,
@@ -548,6 +590,8 @@ export function ProfileMusicSection({
       ctlRef.current?.pause();
       if (mountedRef.current) setPreview(null);
     };
+    // Uma música de perfil por vez: a prévia para a do cartão, e a do cartão para a prévia.
+    claimPlayback(stop);
 
     const c = connectPlayer(iframe, (info) => {
       if (stopped) return;
@@ -610,6 +654,7 @@ export function ProfileMusicSection({
     ctlRef.current = c;
     return () => {
       stopped = true;
+      releasePlayback(stop);
       c.dispose();
       ctlRef.current = null;
     };
@@ -870,6 +915,24 @@ export function ProfileMusicSection({
               )}
             </div>
           </div>
+
+          {!preview && hasTurbo && music.duration === null && reportedDurationRef.current !== music.videoId && (
+            <DurationProbe
+              key={music.videoId}
+              videoId={music.videoId}
+              onDuration={(duration) => {
+                const id = music.videoId;
+                reportedDurationRef.current = id;
+                void updateProfileMusic({ duration })
+                  .then((updated) => {
+                    if (mountedRef.current && musicRef.current?.videoId === id) onChange({ music: updated });
+                  })
+                  .catch(() => {
+                    /* sem a duração, o controle segue até 10 min */
+                  });
+              }}
+            />
+          )}
 
           {preview && (
             <iframe

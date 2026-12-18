@@ -78,12 +78,13 @@ export function useProfileMusicAutoplay(): boolean {
 
 let activeStop: (() => void) | null = null;
 
-function claimPlayback(stop: () => void) {
+/** Vai tocar: para a música de perfil que estiver tocando (também a prévia do editor). */
+export function claimPlayback(stop: () => void) {
   if (activeStop && activeStop !== stop) activeStop();
   activeStop = stop;
 }
 
-function releasePlayback(stop: () => void) {
+export function releasePlayback(stop: () => void) {
   if (activeStop === stop) activeStop = null;
 }
 
@@ -157,7 +158,7 @@ export function FavoriteGameCard({ game }: { game: FavoriteGame }) {
   } as CSSProperties;
 
   return (
-    <section className={cls('pf-fav-game', 'app', color && 'has-color')} style={style} aria-label={`Jogo favorito: ${game.name}`}>
+    <section className={cls('pf-fav-game', 'from-app', color && 'has-color')} style={style} aria-label={`Jogo favorito: ${game.name}`}>
       <div className="pf-fav-app-body">
         {imgOk && (
           <span className="pf-fav-icon" aria-hidden>

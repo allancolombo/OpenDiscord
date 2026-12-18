@@ -73,13 +73,13 @@
 }
 
 /* App: ícone sobre um fundo na cor do jogo (ou degradê com o nome se não carregar). */
-.pf-fav-game.app {
+.pf-fav-game.from-app {
   background:
     linear-gradient(180deg, rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.44)),
     linear-gradient(135deg, hsl(var(--h) 45% 22%), hsl(calc(var(--h) + 40) 60% 44%));
 }
 
-.pf-fav-game.app.has-color {
+.pf-fav-game.from-app.has-color {
   background:
     radial-gradient(circle at 18% 20%, color-mix(in srgb, var(--game-color) 65%, transparent), transparent 68%),
     linear-gradient(135deg, color-mix(in srgb, var(--game-color) 48%, #0a0c12), color-mix(in srgb, var(--game-color) 22%, #07090e));
