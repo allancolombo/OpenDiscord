@@ -375,6 +375,24 @@ export interface FavoriteGame {
   color: string | null;
   /** tempo jogado (ms); null quando não se sabe ou a pessoa esconde o perfil da Steam */
   playtimeMs: number | null;
+  /** jogo com integração do Concord: o cartão usa o visual do Concord para ele (servidor antigo: ausente) */
+  kind?: FavoriteGameKind | null;
+  /** vitórias e derrotas contadas pelo app (insígnias Triunfo e Resiliência); null sem partidas */
+  record?: { wins: number; losses: number } | null;
+}
+
+/** Jogos com placar ao vivo no Concord. */
+export type FavoriteGameKind = 'valorant' | 'lol' | 'cs2' | 'deadlock';
+
+/** O que o cartão do favorito com o visual do jogo mostra (Cs2Favorite, ValorantFavorite...). */
+export interface FavoriteThemeProps {
+  /** "1.874 h jogadas" (null quando não se sabe) */
+  playtime: string | null;
+  /** só o número de horas: "1.874" (null abaixo de 1 h ou quando não se sabe) */
+  hours: string | null;
+  record: { wins: number; losses: number } | null;
+  /** aproveitamento em % (312 vitórias e 201 derrotas → 61); null sem partidas */
+  winRate: number | null;
 }
 
 /** O que dá para escolher como jogo favorito (só para a própria pessoa). */

@@ -472,3 +472,119 @@
     transition: none;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Jogos com integração do Concord (CS2, Valorant, LoL, Deadlock): o cartão usa o
+   visual do Concord para o jogo (classes .gx-*, .vx-*, .lhx-* e .dl-* de
+   styles.css), na largura do perfil. A sombra deslocada fica dentro da margem.
+   -------------------------------------------------------------------------- */
+.game-card.pf-fav-themed[class] {
+  width: auto;
+  max-width: none;
+  margin: 14px 7px 20px 0;
+}
+
+/* CS2: muro mais baixo (sem o placar), adesivos das vitórias embaixo do estêncil. */
+.pf-fav-themed .gx-wall {
+  height: auto;
+  min-height: 150px;
+  padding-bottom: 18px;
+}
+.pf-fav-themed .gx-title {
+  margin-top: 16px;
+}
+.pf-gx-star {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pf-gx-record {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 14px 14px 0 16px;
+}
+.pf-gx-record .gx-sticker.mvp {
+  font-size: 10px;
+}
+.pf-fav-themed .pf-gx-tape {
+  padding: 0;
+  height: 14px;
+}
+
+/* Valorant: só a faixa de cima quando não há partidas; o placar vira vitórias × derrotas. */
+.pf-fav-themed .vx-hero {
+  height: 158px;
+}
+.pf-fav-themed.no-paper .vx-hero {
+  height: 140px;
+  padding-bottom: 14px;
+}
+.pf-fav-themed .vx-paper {
+  padding-bottom: 16px;
+}
+.pf-vx-record {
+  align-self: stretch;
+  justify-content: space-around;
+  gap: 10px;
+  padding: 8px 14px;
+}
+.pf-vx-record small {
+  white-space: nowrap;
+}
+.pf-vx-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.pf-vx-side small {
+  font: 600 8.5px/1 var(--vx-sans);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.pf-vx-side b {
+  font: 700 condensed 34px/1 var(--vx-cond);
+}
+.pf-vx-side b.ally {
+  color: var(--vx-ally);
+}
+.pf-vx-side b.enemy {
+  color: var(--vx-red);
+}
+
+/* LoL: três etiquetas (vitórias, derrotas, aproveitamento). */
+.pf-fav-themed .lhx-title {
+  padding-bottom: 6px;
+}
+.pf-lhx-record {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-bottom: 4px;
+}
+.pf-lhx-record .lhx-stat b {
+  font-size: 18px;
+}
+.pf-lhx-record .lhx-stat b.pf-lhx-win {
+  color: var(--hx-ally);
+}
+.pf-lhx-record .lhx-stat b.pf-lhx-loss {
+  color: var(--hx-enemy);
+}
+
+/* Deadlock: o nome em letras de resgate maiores. */
+.pf-dl-logo > span {
+  font-size: 22px;
+}
+.pf-dl-name {
+  align-self: flex-start;
+}
+.pf-fav-themed .dl-bg-word {
+  top: 26px;
+}

@@ -1,8 +1,10 @@
 // Música do perfil (Turbo): links aceitos, leitura da página do Spotify, escolha do vídeo no YouTube e
-// início do trecho (server/src/profileMusicLinks.ts). Sem rede nem banco.
+// início do trecho (server/src/profileMusicLinks.ts). Também: qual jogo com integração é o jogo favorito
+// (server/src/favoriteGameKind.ts). Sem rede nem banco.
 // node --import tsx --test tests/profile-music.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { favoriteKind } from '../server/src/favoriteGameKind.ts';
 import { clampStart, cleanArtist, MUSIC_SNIPPET_S, parseMusicLink, rankCandidates, spotifyMeta } from '../server/src/profileMusicLinks.ts';
 
 test('links do YouTube e do YouTube Music viram o vídeo, com o segundo do t=', () => {
@@ -80,4 +82,19 @@ test('início do trecho: inteiro, nunca depois do fim da música menos o trecho'
   assert.equal(clampStart(10, 20), 0, 'música mais curta que o trecho toca do começo');
   assert.equal(clampStart(Number.NaN, 200), 0);
   assert.equal(clampStart(99_999, null), 4 * 3600);
+});
+
+test('jogo favorito com integração do Concord: pelo appid da Steam, pelo exe ou pelo nome', () => {
+  assert.equal(favoriteKind('steam', '730', 'Counter-Strike 2'), 'cs2');
+  assert.equal(favoriteKind('steam', '1422450', 'Deadlock'), 'deadlock');
+  // Na Steam vale só o appid (um jogo qualquer chamado "Deadlock" não conta).
+  assert.equal(favoriteKind('steam', '570', 'Deadlock'), null);
+  assert.equal(favoriteKind('app', 'VALORANT-Win64-Shipping.exe', 'VALORANT'), 'valorant');
+  assert.equal(favoriteKind('app', 'league of legends.exe', 'League of Legends'), 'lol');
+  assert.equal(favoriteKind('app', 'cs2.exe', 'cs2'), 'cs2');
+  assert.equal(favoriteKind('app', 'project8.exe', 'project8'), 'deadlock');
+  // Exe com outro nome de arquivo, aprovado pelo admin com o nome do jogo.
+  assert.equal(favoriteKind('app', 'deadlock-beta.exe', 'Deadlock'), 'deadlock');
+  assert.equal(favoriteKind('app', 'eldenring.exe', 'ELDEN RING'), null);
+  assert.equal(favoriteKind('app', 'leagueclient.exe', 'League of Legends Client'), null);
 });

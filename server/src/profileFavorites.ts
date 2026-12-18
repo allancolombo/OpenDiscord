@@ -14,6 +14,7 @@
 import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import { q } from './db.js';
+import { favoriteKind, type FavoriteKind } from './favoriteGameKind.js';
 import { approvedGame, cleanExe, gameHistory } from './games.js';
 import { HttpError } from './http.js';
 import {
@@ -51,6 +52,19 @@ export interface FavoriteGameView {
   imageUrl: string | null;
   color: string | null;
   playtimeMs: number | null;
+  /** jogo com integração do Concord: o cartão usa o visual do Concord para ele */
+  kind: FavoriteKind | null;
+  /** vitórias e derrotas contadas pelo app (as das insígnias Triunfo e Resiliência); null sem partidas */
+  record: { wins: number; losses: number } | null;
+}
+
+/** Vitórias e derrotas da pessoa num jogo com integração (tabela game_results). */
+async function recordOf(userId: string, kind: FavoriteKind | null): Promise<FavoriteGameView['record']> {
+  if (!kind) return null;
+  const rows = await q.all<{ won: boolean; n: string }>('SELECT won, COUNT(*) AS n FROM game_results WHERE user_id = $1 AND game = $2 GROUP BY won', userId, kind);
+  const wins = Number(rows.find((r) => r.won)?.n ?? 0);
+  const losses = Number(rows.find((r) => !r.won)?.n ?? 0);
+  return wins + losses > 0 ? { wins, losses } : null;
 }
 
 /** O favorito como aparece no perfil. null: nenhum, ou o jogo não está mais disponível. */
@@ -67,6 +81,7 @@ export async function favoriteGameView(userId: string, raw: unknown, self: boole
       c.appid,
     );
     if (!row) return null;
+    const kind = favoriteKind('steam', String(c.appid), row.name);
     return {
       source: 'steam',
       id: String(c.appid),
@@ -75,6 +90,8 @@ export async function favoriteGameView(userId: string, raw: unknown, self: boole
       color: null,
       // Quem escondeu o perfil da Steam continua mostrando o favorito, mas não o tempo jogado nela.
       playtimeMs: self || row.show_profile ? row.playtime_min * 60_000 : null,
+      kind,
+      record: await recordOf(userId, kind),
     };
   }
   const game = approvedGame(c.exe);
@@ -86,7 +103,17 @@ export async function favoriteGameView(userId: string, raw: unknown, self: boole
     Date.now(),
   );
   if (!row?.total) return null;
-  return { source: 'app', id: c.exe, name: game.name, imageUrl: game.icon, color: game.color, playtimeMs: Number(row.total) };
+  const kind = favoriteKind('app', c.exe, game.name);
+  return {
+    source: 'app',
+    id: c.exe,
+    name: game.name,
+    imageUrl: game.icon,
+    color: game.color,
+    playtimeMs: Number(row.total),
+    kind,
+    record: await recordOf(userId, kind),
+  };
 }
 
 /** O que dá para escolher: os jogos da Steam com tempo jogado e os que o app viu a pessoa jogar. */

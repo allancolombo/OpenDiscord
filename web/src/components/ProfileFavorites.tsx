@@ -4,7 +4,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AlertCircle, Clock, LoaderCircle, Music, Pause, Play, RotateCcw, Star, Volume2, VolumeX } from 'lucide-react';
 import { create } from 'zustand';
-import type { FavoriteGame, ProfileMusic } from '../types';
+import type { FavoriteGame, FavoriteThemeProps, ProfileMusic } from '../types';
+import { Cs2Favorite } from './Cs2Graffiti';
+import { DeadlockFavorite } from './DeadlockPunk';
+import { LolFavorite } from './LolHextech';
+import { ValorantFavorite } from './ValorantPoster';
 import { cls, readLocal, writeLocal } from '../util';
 import { connectPlayer, embedUrl, YT, youtubeThumb, type PlayerControl, type PlayerInfo } from '../voice/youtube';
 import './ProfileFavorites.css';
@@ -111,12 +115,33 @@ function formatPlaytime(ms: number | null): string | null {
   return h === 1 ? '1 h jogada' : `${h.toLocaleString('pt-BR')} h jogadas`;
 }
 
+/** Só o número de horas ("1.874"); null abaixo de 1 h ou quando não se sabe. */
+function hoursOnly(ms: number | null): string | null {
+  if (ms === null || !Number.isFinite(ms) || ms < 3_600_000) return null;
+  return Math.floor(ms / 3_600_000).toLocaleString('pt-BR');
+}
+
 /** Cartão do jogo favorito no perfil. */
 export function FavoriteGameCard({ game }: { game: FavoriteGame }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const imgOk = !!game.imageUrl && failedUrl !== game.imageUrl;
   const hue = hueOf(game.id);
   const playtime = formatPlaytime(game.playtimeMs);
+
+  // Jogos com integração do Concord: o cartão com o visual do Concord para o jogo.
+  if (game.kind) {
+    const record = game.record ?? null;
+    const theme: FavoriteThemeProps = {
+      playtime,
+      hours: hoursOnly(game.playtimeMs),
+      record,
+      winRate: record ? Math.round((record.wins / Math.max(1, record.wins + record.losses)) * 100) : null,
+    };
+    if (game.kind === 'cs2') return <Cs2Favorite {...theme} />;
+    if (game.kind === 'valorant') return <ValorantFavorite {...theme} />;
+    if (game.kind === 'lol') return <LolFavorite {...theme} />;
+    if (game.kind === 'deadlock') return <DeadlockFavorite {...theme} />;
+  }
 
   if (game.source === 'steam') {
     return (

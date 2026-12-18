@@ -14,6 +14,7 @@ import { Bomb, Heart, Star } from 'lucide-react';
 import { cls } from '../util';
 import { useNow } from './GameActivity';
 import { cs2Enemy, cs2MapName, cs2ModeName, cs2Result, cs2Round, cs2Score, cs2WeaponName, type Cs2Info } from '../cs2';
+import type { FavoriteThemeProps } from '../types';
 
 // ---------------------------------------------------------------------------
 // Letras pichadas
@@ -333,5 +334,50 @@ export function Cs2Card({ c, clockText, paused, hours, ranking }: { c: Cs2Info; 
         </span>
       )}
     </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Jogo favorito no perfil
+
+/**
+ * O CS2 como jogo favorito no perfil: o mesmo muro pichado do cartão, com "Favorito" em graffiti, as
+ * horas em estêncil, as vitórias e derrotas em adesivos e a fita zebrada embaixo.
+ */
+export function Cs2Favorite({ playtime, record, winRate }: FavoriteThemeProps) {
+  const size = 50;
+  return (
+    <section className="game-card gx-card pf-fav-themed" aria-label="Jogo favorito: Counter-Strike 2" style={{ '--gx-out': 'var(--gx-t)', '--gx-pop': 'var(--gx-ct)' } as CSSProperties}>
+      <span className="gx-wall">
+        <i className="gx-poster" aria-hidden />
+        <i className="gx-poster b" aria-hidden />
+        <i className="gx-crack" aria-hidden />
+        <span className="gx-top">
+          <span className="gx-tag">Counter-Strike 2</span>
+          <span className="gx-clock pf-gx-star">
+            <Star size={11} fill="currentColor" /> Jogo favorito
+          </span>
+        </span>
+        <span className="gx-title">
+          <SprayText text="Favorito" size={size} pop={3} />
+          {DRIPS.map(([left, h], i) => (
+            <i key={i} className="gx-drip" style={{ left: `${left}%`, '--h': `${Math.round((h * size) / 54)}px` } as CSSProperties} aria-hidden />
+          ))}
+        </span>
+        {playtime && <span className="gx-stencil">{playtime}</span>}
+        {record && (
+          <span className="pf-gx-record">
+            <span className="gx-sticker kda">
+              <small>Vitórias</small> <b>{record.wins.toLocaleString('pt-BR')}</b>
+            </span>
+            <span className="gx-sticker hp">
+              <small>Derrotas</small> <b>{record.losses.toLocaleString('pt-BR')}</b>
+            </span>
+            {winRate !== null && <span className="gx-sticker mvp">{winRate}% de vitórias</span>}
+          </span>
+        )}
+      </span>
+      <span className="gx-tape pf-gx-tape" aria-hidden />
+    </section>
   );
 }

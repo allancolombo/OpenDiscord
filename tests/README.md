@@ -40,7 +40,8 @@ Sem rede nem banco: confere os links aceitos (YouTube, YouTube Music e músicas 
 do `t=`) e os recusados com o motivo (playlist, álbum, artista, link curto do Spotify, SoundCloud, outros
 sites), a leitura da página da música do Spotify (título, artista e duração), a ordem de tentar os vídeos
 da busca no YouTube (primeiro os de duração parecida, sem transmissões ao vivo) e o início do trecho de
-30 s (nunca depois do fim da música).
+30 s (nunca depois do fim da música). Também confere qual jogo favorito ganha o visual do Concord (CS2,
+Valorant, LoL e Deadlock, pelo appid da Steam, pelo exe ou pelo nome do jogo).
 
 ## Triunfo e Resiliência — quais partidas contam
 

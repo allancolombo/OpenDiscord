@@ -10,6 +10,7 @@ import { useId, type CSSProperties, type ReactNode } from 'react';
 import { champIcon, champId, champSplash, rankTier, shortMode, useChampIndex, type ChampIndex } from '../lolArt';
 import { cls } from '../util';
 import type { LolInfo, LolPlayer } from './GameActivity';
+import type { FavoriteThemeProps } from '../types';
 
 const clockOf = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const kda = (p: { kills: number; deaths: number; assists: number }) => `${p.kills}/${p.deaths}/${p.assists}`;
@@ -417,5 +418,58 @@ export function LolCard({
         </span>
       </span>
     </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Jogo favorito no perfil
+
+/**
+ * O LoL como jogo favorito no perfil, com o visual Hextech do cartão: cantoneiras de latão, a
+ * plaquinha, as engrenagens girando, a energia azul, "Favorito" em letras recortadas e, nas
+ * etiquetas, as vitórias, as derrotas e o aproveitamento.
+ */
+export function LolFavorite({ playtime, record, winRate }: FavoriteThemeProps) {
+  const stats: [string, string][] = record
+    ? [
+        ['Vitórias', record.wins.toLocaleString('pt-BR')],
+        ['Derrotas', record.losses.toLocaleString('pt-BR')],
+        ['% de vitória', `${winRate ?? 0}%`],
+      ]
+    : [];
+  return (
+    <section className="game-card lhx pf-fav-themed" aria-label="Jogo favorito: League of Legends">
+      {(['tl', 'tr', 'bl', 'br'] as const).map((c) => (
+        <i key={c} className={`lhx-clamp ${c}`} aria-hidden />
+      ))}
+      <span className="lhx-hero-rim" style={tornStyle(TORN_HERO)}>
+        <span className="lhx-hero" style={tornStyle(TORN_HERO)}>
+          <Gear className="lhx-gear big" />
+          <Gear className="lhx-gear small" small />
+          <span className="lhx-hero-top">
+            <span className="lhx-plaque">League of Legends</span>
+            <span className="lhx-clock">
+              <Gear className="lhx-clock-gear" small />
+              Jogo favorito
+            </span>
+          </span>
+        </span>
+      </span>
+      <Energy className="lhx-energy" />
+      <span className="lhx-title">
+        <CutText text="Favorito" className="lhx-champ" style={{ '--size': '30px' } as CSSProperties} />
+        {playtime && <span className="lhx-stamp">{playtime}</span>}
+      </span>
+      {stats.length > 0 && (
+        <span className="lhx-stats pf-lhx-record">
+          {stats.map(([label, value], i) => (
+            <span key={label} className="lhx-stat lhx-torn" style={{ ...tornStyle(TORN_TAGS[i]), '--tilt': `${[-1.6, 1.2, -0.8][i]}deg` } as CSSProperties}>
+              <small>{label}</small>
+              <b className={cls(i === 0 && 'pf-lhx-win', i === 1 && 'pf-lhx-loss')}>{value}</b>
+            </span>
+          ))}
+        </span>
+      )}
+    </section>
   );
 }
