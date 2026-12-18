@@ -12,6 +12,7 @@ COPY server/package.json server/
 COPY web/package.json web/
 COPY bots/lorito/package.json bots/lorito/
 COPY bots/groove/package.json bots/groove/
+COPY bots/muse/package.json bots/muse/
 RUN npm ci
 
 COPY . .
