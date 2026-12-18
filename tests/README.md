@@ -30,6 +30,19 @@ virando o id do valorant-api.com, os endereços do rosto, do corpo inteiro e da 
 ("Ouro 2", "Radiante") virando o número do elo do jogo e o ícone. Também confere as cores do cartão por
 agente (as da ultimate; agente novo usa a cor do fundo dele no jogo; sem agente, o vermelho).
 
+## Música do perfil (Turbo) — links e trecho
+
+```powershell
+node --import tsx --test tests/profile-music.mjs
+```
+
+Sem rede nem banco: confere os links aceitos (YouTube, YouTube Music e músicas do Spotify, com o segundo
+do `t=`) e os recusados com o motivo (playlist, álbum, artista, link curto do Spotify, SoundCloud, outros
+sites), a leitura da página da música do Spotify (título, artista e duração), a ordem de tentar os vídeos
+da busca no YouTube (primeiro os de duração parecida, sem transmissões ao vivo) e o início do trecho de
+30 s (nunca depois do fim da música). Também confere qual jogo favorito ganha o visual do Concord (CS2,
+Valorant, LoL e Deadlock, pelo appid da Steam, pelo exe ou pelo nome do jogo).
+
 ## Triunfo e Resiliência — quais partidas contam
 
 ```powershell

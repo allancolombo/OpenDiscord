@@ -9,6 +9,7 @@
  */
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { shortSouls, type DeadlockInfo, type DeadlockPlayer } from '../deadlock';
+import type { FavoriteThemeProps } from '../types';
 import { cls } from '../util';
 
 function useTick(ms: number): number {
@@ -284,5 +285,47 @@ export function DeadlockCard({
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * O Deadlock como jogo favorito no perfil, na colagem punk do cartão: o nome em letras de bilhete de
+ * resgate, o risco vermelho com retícula, "Jogo favorito" no recorte cor de osso, as vitórias e as
+ * derrotas no bloco de anotações e as horas em números grandes cor de alma.
+ */
+export function DeadlockFavorite({ hours, record, winRate }: FavoriteThemeProps) {
+  return (
+    <section className="game-card dl pf-fav-themed" aria-label="Jogo favorito: Deadlock">
+      <span className="dl-bg" aria-hidden>
+        <span className="dl-bg-word">Deadlock</span>
+      </span>
+      <span className="dl-top">
+        <Ransom text="Deadlock" className="pf-dl-logo" />
+        <span className="dl-clock">favorito</span>
+      </span>
+      <span className="dl-name pf-dl-name">Jogo favorito</span>
+      {(record || hours) && (
+        <span className="dl-row">
+          {record ? (
+            <span className="dl-stats">
+              <i>Vitórias</i>
+              <b>{record.wins.toLocaleString('pt-BR')}</b>
+              <i>Derrotas</i>
+              <b>{record.losses.toLocaleString('pt-BR')}</b>
+              <i>Aproveit.</i>
+              <b>{winRate ?? 0}%</b>
+            </span>
+          ) : (
+            <span />
+          )}
+          {hours && (
+            <span className="dl-souls">
+              <Ransom text="Horas" className="small" />
+              <b>{hours}</b>
+            </span>
+          )}
+        </span>
+      )}
+    </section>
   );
 }

@@ -14,6 +14,7 @@ import { useId, type CSSProperties, type ReactNode } from 'react';
 import { cls } from '../util';
 import { valorantResult, useNow, type ValorantInfo, type ValorantPlayer } from './GameActivity';
 import { agentArt, agentIcon, agentPortrait, agentTheme, mapBanner, mapId, useValIndex, valRank, type ValIndex } from '../valorantArt';
+import type { FavoriteThemeProps } from '../types';
 
 // ---------------------------------------------------------------------------
 // Papel rasgado (fixo: o mesmo rasgo em todo render)
@@ -354,5 +355,50 @@ export function ValorantCard({
         )}
       </span>
     </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Jogo favorito no perfil
+
+/**
+ * O Valorant como jogo favorito no perfil, com a cara de cartaz do cartão: "VALORANT" e "Favorito" em
+ * letras recortadas, o risco vermelho, a retícula e, no papel rasgado, as vitórias e as derrotas.
+ */
+export function ValorantFavorite({ playtime, record, winRate }: FavoriteThemeProps) {
+  return (
+    <section className={cls('game-card vx-card pf-fav-themed', !record && 'no-paper')} aria-label="Jogo favorito: VALORANT">
+      <span className="vx-hero">
+        <span className="vx-hero-map" aria-hidden />
+        <span className="vx-hero-top">
+          <PunkText text="Valorant" className="vx-mark" rough={1.6} />
+          <span className="vx-clock">Jogo favorito</span>
+        </span>
+        <span className="vx-title">
+          <b className="vx-name" style={{ '--size': '46px' } as CSSProperties}>
+            <PunkText text="Favorito" rough={3} />
+          </b>
+          {playtime && <span className="vx-stencil">{playtime}</span>}
+        </span>
+      </span>
+      {record && (
+        <span className="vx-paper" style={{ '--torn': TORN_PAPER } as CSSProperties}>
+          <span className="vx-slab pf-vx-record" aria-label={`${record.wins} vitórias e ${record.losses} derrotas`}>
+            <span className="pf-vx-side">
+              <small>Vitórias</small>
+              <b className="ally">{record.wins.toLocaleString('pt-BR')}</b>
+            </span>
+            <span className="vx-slab-mid">
+              <b>{winRate ?? 0}%</b>
+              <small>de vitórias</small>
+            </span>
+            <span className="pf-vx-side">
+              <small>Derrotas</small>
+              <b className="enemy">{record.losses.toLocaleString('pt-BR')}</b>
+            </span>
+          </span>
+        </span>
+      )}
+    </section>
   );
 }

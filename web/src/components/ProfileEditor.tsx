@@ -44,6 +44,8 @@ import {
   themeProps,
   TurboChip,
 } from './ProfileCard';
+import { FavoriteGameCard, ProfileMusicPlayer } from './ProfileFavorites';
+import { FavoriteGameSection, ProfileMusicSection } from './ProfileFavoritesEditor';
 
 const BANNER_COLORS = ['#5865f2', '#3ba55d', '#faa61a', '#ed4245', '#eb459e', '#9b59b6', '#1abc9c', '#2c2f33'];
 
@@ -580,6 +582,10 @@ export function ProfileModal() {
                 </label>
               </Section>
 
+              <FavoriteGameSection profile={profile} onChange={(patch) => setProfile((p) => p && { ...p, ...patch })} />
+
+              <ProfileMusicSection profile={profile} turbo={turbo} onChange={(patch) => setProfile((p) => p && { ...p, ...patch })} />
+
               <BadgesSection profile={profile} style={style} onToggle={(hiddenBadges) => changeStyle({ hiddenBadges })} />
             </>
           )}
@@ -744,11 +750,13 @@ function ProfilePreview({ me, profile, style, name, bio, pronouns }: { me: User;
             <BadgeRow badges={badges} userId={me.id} back={{ type: 'profile' }} />
           </div>
         </div>
+        {profile.music && <ProfileMusicPlayer music={profile.music} autoplay={false} />}
         {bio && <p className="profile-bio">{bio}</p>}
         <div className="field">
           <span>Membro desde</span>
           <div className="small pe-since">{since}</div>
         </div>
+        {profile.favoriteGame && <FavoriteGameCard game={profile.favoriteGame} />}
       </div>
     </div>
   );

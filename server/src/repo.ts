@@ -37,6 +37,10 @@ export interface UserRow {
   profile_style?: unknown;
   /** foto do tema do perfil (Turbo) */
   profile_bg_id?: string | null;
+  /** jogo favorito (validado por profileFavorites.favoriteGameView) */
+  favorite_game?: unknown;
+  /** música do perfil (Turbo; validada por profileFavorites.musicOf) */
+  profile_music?: unknown;
 }
 
 export interface ServerRow {

@@ -23,6 +23,9 @@ import type {
   OAuthProvider,
   Privacy,
   UserProfile,
+  FavoriteGame,
+  FavoriteGameOptions,
+  ProfileMusic,
   BadgeId,
   ProfileStyle,
   Presence,
@@ -2411,6 +2414,48 @@ export async function removeThemeImage() {
   await api('/me/profile-background', { method: 'DELETE' });
   const me = useApp.getState().me;
   if (me) profileCache.delete(me.id);
+}
+
+// ---------------------------------------------------------------------------
+// Jogo favorito e música do perfil (Turbo)
+// ---------------------------------------------------------------------------
+
+const forgetMyProfile = () => {
+  const me = useApp.getState().me;
+  if (me) profileCache.delete(me.id);
+};
+
+/** Jogos que dá para escolher como favorito: os da Steam conectada e os que o app viu eu jogar. */
+export const loadFavoriteGameOptions = () => api<FavoriteGameOptions>('/me/favorite-game/options');
+
+export async function saveFavoriteGame(choice: { source: 'steam'; appid: number } | { source: 'app'; exe: string }): Promise<FavoriteGame> {
+  const game = await api<FavoriteGame>('/me/favorite-game', { method: 'PUT', body: choice });
+  forgetMyProfile();
+  return game;
+}
+
+export async function removeFavoriteGame() {
+  await api('/me/favorite-game', { method: 'DELETE' });
+  forgetMyProfile();
+}
+
+/** Música do perfil (Turbo): link do YouTube, do YouTube Music ou de uma música do Spotify. */
+export async function saveProfileMusic(url: string, start?: number): Promise<ProfileMusic> {
+  const music = await api<ProfileMusic>('/me/profile-music', { method: 'PUT', body: { url, ...(start !== undefined ? { start } : {}) } });
+  forgetMyProfile();
+  return music;
+}
+
+/** Muda onde o trecho começa (e conta a duração que o player descobriu), sem trocar a música. */
+export async function updateProfileMusic(patch: { start?: number; duration?: number }): Promise<ProfileMusic> {
+  const music = await api<ProfileMusic>('/me/profile-music', { method: 'PATCH', body: patch });
+  forgetMyProfile();
+  return music;
+}
+
+export async function removeProfileMusic() {
+  await api('/me/profile-music', { method: 'DELETE' });
+  forgetMyProfile();
 }
 
 // ---------------------------------------------------------------------------

@@ -75,6 +75,7 @@ import { BadgeRow } from './Badges';
 import { bannerBackground, bannerSeeThrough, DecoratedAvatar, FadeImg, ProfileEffect, StyledName, themeProps, TurboChip } from './ProfileCard';
 import { BotTag } from './Bots';
 import { PlatinumPill, SteamProfileSection } from './Steam';
+import { FavoriteGameCard, ProfileMusicPlayer, useProfileMusicAutoplay } from './ProfileFavorites';
 
 const ROLE_COLORS = [
   '#f0545c', '#ff8a4c', '#f5b83d', '#3ecf8e', '#22b8cf', '#5b8cff',
@@ -1181,6 +1182,8 @@ export function MemberProfile({
   const voiceState = details ? Object.values(details.voice).flat().find((p) => p.userId === userId) : undefined;
   const inVoice = !!voiceState;
   const watching = useVoice((s) => !!voiceState && !!s.watching[voiceState.socketId]);
+  const myVoiceChannelId = useVoice((s) => s.channelId);
+  const musicAutoplayPref = useProfileMusicAutoplay();
   const profile = useProfile(userId);
   const { ready, late } = useProfileReady(userId);
 
@@ -1245,6 +1248,9 @@ export function MemberProfile({
               {profile && <BadgeRow badges={profile.badges} userId={member.id} back={{ type: 'member', serverId, userId }} />}
             </div>
           </div>
+          {profile?.music && (
+            <ProfileMusicPlayer music={profile.music} autoplay={!compact && myVoiceChannelId === null && musicAutoplayPref} />
+          )}
           {profile && (profile.mutualFriends.length > 0 || profile.mutualServers.length > 0) && (
             <div className="profile-mutual-summary">
               {profile.mutualFriends.length > 0 && <span className="profile-mutual-avatars" aria-hidden>
@@ -1257,6 +1263,7 @@ export function MemberProfile({
           )}
           <StatusLine user={member} className="card-status" />
           {profile && <ProfileDetails profile={profile} joinedAt={isDm ? null : member.joinedAt} isOwner={isOwner} />}
+          {profile?.favoriteGame && <FavoriteGameCard game={profile.favoriteGame} />}
           <GameHistory user={member} separateStatus collection />
           {profile?.steam && <SteamProfileSection steam={profile.steam} userId={member.id} isMe={member.id === meId} back={{ type: 'member', serverId, userId }} />}
           {canRoles ? (

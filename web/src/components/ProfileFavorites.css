@@ -1,0 +1,628 @@
+/*
+ * Jogo favorito (.pf-fav-*) e música do perfil (.pf-music-*) no cartão de perfil.
+ * Usa as variáveis do cartão (--bg-main, --bg-input, --text, --text-2, --border e --pf-primary
+ * nos perfis com tema), funcionando no tema claro, no escuro e nos temas personalizados.
+ */
+
+/* ---------- Jogo favorito ---------- */
+
+.pf-fav-game {
+  position: relative;
+  margin: 14px 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+}
+
+/* Steam: capa larga 460×215 com o nome por cima (ou degradê se não carregar). */
+.pf-fav-game.steam {
+  aspect-ratio: 460 / 215;
+  background: linear-gradient(135deg, hsl(var(--h) 45% 22%), hsl(calc(var(--h) + 40) 60% 44%));
+}
+
+.pf-fav-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pf-fav-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0.08) 40%, rgba(0, 0, 0, 0.84) 100%);
+  pointer-events: none;
+}
+
+.pf-fav-overlay {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  padding: 9px 11px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  color: #fff;
+}
+
+.pf-fav-kicker {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(6px);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.pf-fav-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* App: ícone sobre um fundo na cor do jogo (ou degradê com o nome se não carregar). */
+.pf-fav-game.from-app {
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.44)),
+    linear-gradient(135deg, hsl(var(--h) 45% 22%), hsl(calc(var(--h) + 40) 60% 44%));
+}
+
+.pf-fav-game.from-app.has-color {
+  background:
+    radial-gradient(circle at 18% 20%, color-mix(in srgb, var(--game-color) 65%, transparent), transparent 68%),
+    linear-gradient(135deg, color-mix(in srgb, var(--game-color) 48%, #0a0c12), color-mix(in srgb, var(--game-color) 22%, #07090e));
+}
+
+.pf-fav-app-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  min-height: 76px;
+  color: #fff;
+}
+
+.pf-fav-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  overflow: hidden;
+  flex: none;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.pf-fav-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pf-fav-app-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.pf-fav-name {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.22;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pf-fav-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.86);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+/* ---------- Música do perfil ---------- */
+
+.pf-music {
+  --pf-music-accent: var(--accent);
+  margin: 14px 0;
+  padding: 9px 10px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+:root[data-theme='light'] .member-profile:not(.themed) .pf-music {
+  --pf-music-accent: var(--accent-fill);
+}
+
+.member-profile.themed .pf-music {
+  --pf-music-accent: color-mix(in srgb, var(--pf-primary) 65%, #fff);
+  background: color-mix(in srgb, var(--pf-primary) 16%, var(--bg-input));
+}
+
+.member-profile.themed.tone-light .pf-music {
+  --pf-music-accent: color-mix(in srgb, var(--pf-primary) 60%, #000);
+  background: color-mix(in srgb, var(--pf-primary) 18%, var(--bg-input));
+}
+
+.member-profile.has-bg .pf-music {
+  backdrop-filter: blur(8px);
+}
+
+.pf-music-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pf-music-thumb {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+  background: var(--bg-main);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+}
+
+/* hqdefault do YouTube (4:3) tem faixas pretas em cima e embaixo: o zoom corta só as faixas. */
+.pf-music-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.35);
+}
+
+.pf-music-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pf-music-title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.pf-music-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--text-2);
+  min-width: 0;
+}
+
+.pf-music-source {
+  flex: none;
+  display: block;
+}
+
+/* Equalizador animado enquanto a música toca. */
+.pf-music-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+  flex: none;
+  padding: 0 2px;
+}
+
+.pf-music-eq i {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--pf-music-accent);
+  transform-origin: bottom;
+  animation: pf-eq 0.6s ease-in-out infinite alternate;
+}
+
+.pf-music-eq i:nth-child(1) {
+  animation-duration: 0.52s;
+  animation-delay: -0.1s;
+}
+
+.pf-music-eq i:nth-child(2) {
+  animation-duration: 0.42s;
+  animation-delay: -0.32s;
+}
+
+.pf-music-eq i:nth-child(3) {
+  animation-duration: 0.6s;
+  animation-delay: -0.2s;
+}
+
+@keyframes pf-eq {
+  0% {
+    transform: scaleY(0.22);
+  }
+  50% {
+    transform: scaleY(0.95);
+  }
+  100% {
+    transform: scaleY(0.38);
+  }
+}
+
+/* Barrinha do quanto do trecho já tocou. */
+.pf-music-progress {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.pf-music-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pf-music-accent);
+  transition: width 0.12s linear;
+}
+
+.pf-music-progress > span.reset {
+  transition: none;
+}
+
+/* Controles: tocar/pausar/repetir, volume e preferência de tocar sozinho. */
+.pf-music-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pf-music-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: color-mix(in srgb, var(--pf-music-accent) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pf-music-accent) 42%, var(--border));
+  flex-shrink: 0;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.pf-music-play:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pf-music-accent) 32%, transparent);
+  border-color: var(--pf-music-accent);
+}
+
+.pf-music-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pf-music-vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pf-music-icon-btn {
+  width: 26px;
+  height: 26px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-2);
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+
+.pf-music-icon-btn:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.pf-music-range {
+  width: 50px;
+  height: 4px;
+  margin: 0;
+  accent-color: var(--pf-music-accent);
+  cursor: pointer;
+}
+
+.pf-music-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+  opacity: 0.72;
+  flex-shrink: 0;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+}
+
+.pf-music-auto:hover:not(:disabled) {
+  opacity: 1;
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.pf-music-auto.on {
+  opacity: 1;
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--pf-music-accent) 52%, var(--border));
+  background: color-mix(in srgb, var(--pf-music-accent) 18%, transparent);
+}
+
+.pf-music-auto-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  flex-shrink: 0;
+}
+
+.pf-music-auto.on .pf-music-auto-dot {
+  border-color: var(--pf-music-accent);
+  background: var(--pf-music-accent);
+}
+
+.pf-music-error {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text-2);
+}
+
+.pf-music-error svg {
+  flex: none;
+  color: var(--yellow);
+}
+
+/* Player do YouTube fora da vista, como no Groove (200×113 para o YouTube aceitar tocar). */
+.pf-music-iframe {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 200px;
+  height: 113px;
+  border: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* Entrada suave quando o perfil chega depois (rede lenta), como o resto do cartão. */
+.member-profile.pf-late :is(.pf-fav-game, .pf-music) {
+  animation: pf-in 0.22s ease-out both;
+}
+
+@media (max-width: 340px) {
+  .pf-music-range {
+    width: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-music-eq i,
+  .member-profile.pf-late :is(.pf-fav-game, .pf-music) {
+    animation: none;
+  }
+  .pf-music-eq i:nth-child(1) {
+    transform: scaleY(0.5);
+  }
+  .pf-music-eq i:nth-child(2) {
+    transform: scaleY(0.92);
+  }
+  .pf-music-eq i:nth-child(3) {
+    transform: scaleY(0.68);
+  }
+  .pf-music-progress > span,
+  .pf-music-play,
+  .pf-music-icon-btn,
+  .pf-music-auto {
+    transition: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Jogos com integração do Concord (CS2, Valorant, LoL, Deadlock): o cartão usa o
+   visual do Concord para o jogo (classes .gx-*, .vx-*, .lhx-* e .dl-* de
+   styles.css), na largura do perfil. A sombra deslocada fica dentro da margem.
+   -------------------------------------------------------------------------- */
+.game-card.pf-fav-themed[class] {
+  width: auto;
+  max-width: none;
+  margin: 14px 7px 20px 0;
+}
+
+/* CS2: muro mais baixo (sem o placar), adesivos das vitórias embaixo do estêncil. */
+.pf-fav-themed .gx-wall {
+  height: auto;
+  min-height: 150px;
+  padding-bottom: 18px;
+}
+.pf-fav-themed .gx-title {
+  margin-top: 16px;
+}
+.pf-gx-star {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pf-gx-record {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 14px 14px 0 16px;
+}
+.pf-gx-record .gx-sticker.mvp {
+  font-size: 10px;
+}
+.pf-fav-themed .pf-gx-tape {
+  padding: 0;
+  height: 14px;
+}
+
+/* Valorant: só a faixa de cima quando não há partidas; o placar vira vitórias × derrotas. */
+.pf-fav-themed .vx-hero {
+  height: 158px;
+}
+.pf-fav-themed.no-paper .vx-hero {
+  height: 140px;
+  padding-bottom: 14px;
+}
+.pf-fav-themed .vx-paper {
+  padding-bottom: 16px;
+}
+.pf-vx-record {
+  align-self: stretch;
+  justify-content: space-around;
+  gap: 10px;
+  padding: 8px 14px;
+}
+.pf-vx-record small {
+  white-space: nowrap;
+}
+.pf-vx-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.pf-vx-side small {
+  font: 600 8.5px/1 var(--vx-sans);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.pf-vx-side b {
+  font: 700 condensed 34px/1 var(--vx-cond);
+}
+.pf-vx-side b.ally {
+  color: var(--vx-ally);
+}
+.pf-vx-side b.enemy {
+  color: var(--vx-red);
+}
+
+/* LoL: textos do tamanho dos outros jogos (a plaquinha e o carimbo do cartão são miúdos), engrenagens
+   menores para o "Favorito" grande e três etiquetas (vitórias, derrotas, aproveitamento). */
+.pf-fav-themed .lhx-hero-top {
+  gap: 6px;
+}
+.pf-fav-themed .lhx-plaque {
+  flex: none;
+  height: 26px;
+  padding: 0 15px;
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+}
+.pf-fav-themed .lhx-clock {
+  flex: none;
+  height: 26px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pf-fav-themed .lhx-gear.big {
+  width: 80px;
+  height: 80px;
+  opacity: 0.7;
+}
+.pf-fav-themed .lhx-gear.small {
+  right: 44px;
+  width: 42px;
+  height: 42px;
+  opacity: 0.7;
+}
+.pf-fav-themed .lhx-title {
+  margin-top: -50px;
+  padding-bottom: 6px;
+}
+.pf-fav-themed .lhx-stamp {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+.pf-lhx-record .lhx-stat small {
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+}
+.pf-lhx-record {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-bottom: 4px;
+}
+.pf-lhx-record .lhx-stat b {
+  font-size: 22px;
+}
+.pf-lhx-record .lhx-stat b.pf-lhx-win {
+  color: var(--hx-ally);
+}
+.pf-lhx-record .lhx-stat b.pf-lhx-loss {
+  color: var(--hx-enemy);
+}
+
+/* Deadlock: o nome em letras de resgate maiores. */
+.pf-dl-logo > span {
+  font-size: 22px;
+}
+.pf-dl-name {
+  align-self: flex-start;
+}
+.pf-fav-themed .dl-bg-word {
+  top: 26px;
+}
