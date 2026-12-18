@@ -10050,6 +10050,25 @@ img.emoji-footer-big.custom {
   color: var(--yellow);
   font-weight: 700;
 }
+.badge-by-game {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.badge-by-game > span {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+.badge-by-game b {
+  color: var(--text);
+  font-weight: 600;
+}
 .badge-note {
   max-width: 440px;
   margin: 14px 0 0;

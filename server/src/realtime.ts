@@ -327,7 +327,8 @@ type ValorantInfo = {
   rank: string;
   /** Jogadores da partida (aliados primeiro); elo só dos aliados. */
   players: ValorantPlayer[];
-  last: { won: boolean | null; ally: number; enemy: number; kills: number; deaths: number; assists: number; map: string; queue: string; endedAt: number } | null;
+  /** custom: partida personalizada (não conta no Triunfo nem na Resiliência) */
+  last: { won: boolean | null; ally: number; enemy: number; kills: number; deaths: number; assists: number; map: string; queue: string; endedAt: number; custom: boolean } | null;
 };
 type ValorantPlayer = { name: string; agent: string; ally: boolean; me: boolean; rank: string };
 type LolPlayer = { name: string; champion: string; level: number; kills: number; deaths: number; assists: number; cs: number; ally: boolean; me: boolean; rank: string };
@@ -337,6 +338,8 @@ type LolInfo = {
   champion: string; level: number; kills: number; deaths: number; assists: number; cs: number; gold: number; time: number;
   allyKills: number; enemyKills: number; allyTowers: number; enemyTowers: number; allyDragons: number; enemyDragons: number;
   mode: string; rank: string; players: LolPlayer[];
+  /** Última partida terminada (só as da fila: sem treino nem personalizada), para o Triunfo e a Resiliência. */
+  last: { won: boolean | null; champion: string; kills: number; deaths: number; assists: number; mode: string; endedAt: number } | null;
 };
 const lolBySocket = new Map<string, LolInfo>();
 /** Deadlock (app desktop): elo, hoje, última partida e partida ao vivo (deadlockDetail.ts). */
@@ -368,12 +371,24 @@ function cleanLol(v: unknown): LolInfo | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   const n = (k: string, max = 999) => vInt(o[k], 0, max);
+  const l = o.last && typeof o.last === 'object' ? (o.last as Record<string, unknown>) : null;
   return {
     champion: vStr(o.champion, 30), level: n('level', 30), kills: n('kills'), deaths: n('deaths'), assists: n('assists'),
     cs: n('cs', 9999), gold: n('gold', 999_999), time: n('time', 36_000),
     allyKills: n('allyKills'), enemyKills: n('enemyKills'), allyTowers: n('allyTowers', 30), enemyTowers: n('enemyTowers', 30),
     allyDragons: n('allyDragons', 10), enemyDragons: n('enemyDragons', 10), mode: vStr(o.mode, 30), rank: vStr(o.rank, 40),
     players: cleanList(o.players, cleanLolPlayer),
+    last: l
+      ? {
+          won: typeof l.won === 'boolean' ? l.won : null,
+          champion: vStr(l.champion, 30),
+          kills: vInt(l.kills, 0, 999),
+          deaths: vInt(l.deaths, 0, 999),
+          assists: vInt(l.assists, 0, 999),
+          mode: vStr(l.mode, 30),
+          endedAt: vInt(l.endedAt, 0, 8_640_000_000_000_000),
+        }
+      : null,
   };
 }
 function cleanValorant(v: unknown): ValorantInfo | null {
@@ -402,9 +417,18 @@ function cleanValorant(v: unknown): ValorantInfo | null {
           map: vStr(l.map, 30),
           queue: vStr(l.queue, 30),
           endedAt: vInt(l.endedAt, 0, 8_640_000_000_000_000),
+          custom: l.custom === true,
         }
       : null,
   };
+}
+
+/** Placar já limpo dos jogos que têm resultado de partida (Triunfo e Resiliência, em badges.ts). */
+export type MatchDetail = { valorant: ValorantInfo | null; lol: LolInfo | null; deadlock: DeadlockInfo | null; cs2: Cs2Info | null };
+const matchDetailHooks: ((userId: string, info: MatchDetail) => void)[] = [];
+/** Avisos de "chegou placar novo de um jogo" (a última partida pode ter terminado). */
+export function onMatchDetail(hook: (userId: string, info: MatchDetail) => void) {
+  matchDetailHooks.push(hook);
 }
 
 /** Fecha a sessão de histórico da conexão (parou de jogar, trocou de jogo, ficou ausente ou desconectou). */
@@ -1332,6 +1356,7 @@ async function handleConnection(socket: Socket) {
     if (val) valorantBySocket.set(socket.id, val);
     else valorantBySocket.delete(socket.id);
     void refreshActivity(userId).catch((err) => console.error('[socket] detalhe do jogo', err));
+    for (const hook of matchDetailHooks) hook(userId, { valorant: val, lol, deadlock, cs2 });
   });
 
   socket.on('activity:idle', (payload: unknown) => {

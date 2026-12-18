@@ -81,8 +81,10 @@ try {
   equal(catalog.tiers[0], 'Novato');
   // U10: depois das fixas vêm as datas comemorativas (natal-2026…), que dependem do dia.
   const fixed = catalog.badges.filter((b) => b.kind !== 'event');
-  equal(fixed.map((b) => b.id), ['games', 'online', 'voice', 'age', 'collector', 'beta', 'honor', 'star', 'turbo', 'dev']);
+  equal(fixed.map((b) => b.id), ['games', 'wins', 'losses', 'online', 'voice', 'age', 'collector', 'beta', 'honor', 'star', 'turbo', 'dev']);
   equal(catalog.badges.find((b) => b.id === 'games').thresholds[0], 10 * HOUR);
+  equal(catalog.badges.find((b) => b.id === 'wins').noun, ['vitória', 'vitórias']);
+  equal(catalog.badges.find((b) => b.id === 'losses').thresholds[0], 10);
   equal(fixed.filter((b) => b.grantable).map((b) => b.id), ['beta', 'honor']);
 
   // --- Beta automática e progresso só no próprio perfil ------------------------
@@ -188,6 +190,43 @@ try {
   overview = await request('/me/overview', { token: ana.token });
   equal(games(overview, S1).map((g) => [g.name, g.players]), [['U8 Play', 1]], 'na chamada do servidor 1: aparece lá');
   equal(games(overview, S2), [], 'e só lá (antes aparecia em todos os servidores em comum)');
+
+  // --- Triunfo e Resiliência: resultado das partidas que o app manda ------------------
+  // 9 vitórias antigas no Valorant; a 10ª chega pelo placar do CS2 e dá o Triunfo na hora.
+  const t0 = Date.now();
+  for (let i = 0; i < 9; i++) {
+    const at = t0 - (30 - i) * DAY;
+    await pool.query('INSERT INTO game_results (user_id, game, ended_at, won, recorded_at) VALUES ($1, $2, $3, TRUE, $3)', [bia.user.id, 'valorant', at]);
+  }
+  const rows = async () => Number((await pool.query('SELECT COUNT(*) AS n FROM game_results WHERE user_id = $1', [bia.user.id])).rows[0].n);
+  const waitRows = async (n) => {
+    for (let i = 0; i < 50 && (await rows()) !== n; i++) await sleep(100);
+    return rows();
+  };
+  const triunfo = nextEvent(biaSocket, 'badge:unlocked', (p) => p.badge === 'wins');
+  const cs2Last = (won, endedAt) => ({ state: 'MENU', last: { won, ally: 13, enemy: 8, kills: 20, deaths: 10, assists: 3, mvps: 2, map: 'de_mirage', mode: 'competitive', endedAt } });
+  biaSocket.emit('activity:detail', { detail: 'partida 1', cs2: cs2Last(true, t0 - 60_000) });
+  equal((await triunfo).tier, 1, 'Triunfo: 10 vitórias = Novato, avisado na hora');
+  equal(await rows(), 10);
+  // Repetida, colada na anterior (menos de 5 min), personalizada ou antiga demais: não contam.
+  const valLast = (won, endedAt, custom) => ({ state: 'MENU', last: { won, ally: 13, enemy: 5, kills: 1, deaths: 1, assists: 1, map: 'Ascent', queue: 'Competitivo', endedAt, custom } });
+  biaSocket.emit('activity:detail', {
+    detail: 'partida 2',
+    cs2: cs2Last(false, t0),
+    valorant: valLast(false, t0 - 30_000, true),
+    deadlock: { wins: 0, losses: 0, last: { won: true, endedAt: t0 - 13 * HOUR } },
+  });
+  await sleep(800);
+  equal(await rows(), 10, 'colada, personalizada e antiga ficam de fora');
+  biaSocket.emit('activity:detail', { detail: 'partida 3', valorant: valLast(false, t0 - 30_000, false) });
+  equal(await waitRows(11), 11, 'derrota nova no Valorant entra');
+  seen = await request(`/users/${bia.user.id}/profile`, { token: ana.token });
+  equal(badge(seen, 'wins').value, 10);
+  equal(badge(seen, 'wins').byGame, { valorant: 9, cs2: 1 });
+  equal(badge(seen, 'losses'), undefined, 'Resiliência: 1 derrota ainda não chega em 10');
+  const biaMine = await request(`/users/${bia.user.id}/profile`, { token: bia.token });
+  equal(biaMine.progress.losses, 1);
+  equal(biaMine.progressByGame, { wins: { valorant: 9, cs2: 1 }, losses: { valorant: 1 } });
 
   // --- Estrela Cadente e tempo online (laço de 1 minuto) -----------------------------
   equal((await star).tier, 1, 'Estrela Cadente sorteada (BADGE_STAR_ONE_IN=1)');

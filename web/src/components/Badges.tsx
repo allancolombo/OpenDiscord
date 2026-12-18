@@ -110,7 +110,7 @@ import {
 } from '../badges';
 import { forgetProfile, loadProfile, saveProfileStyle } from '../actions';
 import { openModal, toast, useApp, type ModalState } from '../state';
-import type { BadgeCatalog, BadgeDef, BadgeId, UserBadge, UserProfile } from '../types';
+import type { BadgeCatalog, BadgeDef, BadgeId, ResultGame, UserBadge, UserProfile } from '../types';
 import { cls, errorMessage } from '../util';
 import { Modal } from './Modals';
 
@@ -120,12 +120,21 @@ const GLYPHS: Record<string, typeof Award> = {
   voice: Headphones,
   age: Sprout,
   collector: CalendarHeart,
+  wins: Trophy,
+  losses: Shield,
   beta: FlaskConical,
   honor: Award,
   star: Sparkles,
   turbo: Zap,
   dev: Code,
 };
+
+const RESULT_GAMES: [ResultGame, string][] = [
+  ['valorant', 'Valorant'],
+  ['lol', 'League of Legends'],
+  ['cs2', 'CS2'],
+  ['deadlock', 'Deadlock'],
+];
 
 /** Cores de cada nível (claro, escuro): ferro, bronze, prata, ouro, turquesa, safira, ametista, rubi. */
 const TIER_COLORS: [string, string][] = [
@@ -602,6 +611,13 @@ function BadgeDetail({
   const prev = tiered && tier > 0 ? thresholds[tier - 1] : 0;
   const pct = next === null ? 100 : Math.max(0, Math.min(100, ((value - prev) / (next - prev)) * 100));
   const holders = catalog.holders[def.id] ?? 0;
+  const byGame = def.id === 'wins' || def.id === 'losses' ? (badge?.byGame ?? profile.progressByGame?.[def.id]) : undefined;
+  const byGameItems = byGame
+    ? RESULT_GAMES.flatMap(([key, label]) => {
+        const count = byGame[key];
+        return count && count > 0 ? [[key, label, count] as const] : [];
+      })
+    : [];
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(badge?.note ?? '');
   // Data acontecendo agora: a medalha aparece colorida (dá para ganhar), sem cadeado.
@@ -650,6 +666,16 @@ function BadgeDetail({
           {holders === 0 ? 'Ninguém tem ainda' : holders === 1 ? '1 pessoa tem' : `${holders.toLocaleString('pt-BR')} pessoas têm`}
         </span>
       </div>
+
+      {byGameItems.length > 0 && (
+        <div className="badge-by-game">
+          {byGameItems.map(([key, label, count]) => (
+            <span key={key}>
+              {label} <b>{count.toLocaleString('pt-BR')}</b>
+            </span>
+          ))}
+        </div>
+      )}
 
       {def.id === 'honor' && badge && (badge.note || badge.grantedBy) && (
         <blockquote className="badge-note">

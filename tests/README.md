@@ -30,6 +30,16 @@ virando o id do valorant-api.com, os endereços do rosto, do corpo inteiro e da 
 ("Ouro 2", "Radiante") virando o número do elo do jogo e o ícone. Também confere as cores do cartão por
 agente (as da ultimate; agente novo usa a cor do fundo dele no jogo; sem agente, o vermelho).
 
+## Triunfo e Resiliência — quais partidas contam
+
+```powershell
+node --import tsx --test tests/game-results.mjs
+```
+
+Sem rede nem banco: confere quais partidas que o app manda viram vitória ou derrota (empate, personalizada,
+fim antigo demais ou no futuro ficam de fora). A gravação no banco está no teste U8/U9 (`api-u8.mjs`). A
+leitura do resultado no LoL e no Valorant tem testes em Rust (`lol.rs` e `valorant.rs`).
+
 ## Visual Hextech do LoL
 
 ```powershell
@@ -282,7 +292,8 @@ node tests/api-u8.mjs
 ```
 
 O teste confere o catálogo, o Pioneiro do Beta, os níveis calculados a partir do tempo de jogo, online e em
-chamada, o progresso (só para a própria pessoa), insígnias ocultas, a validação do estilo do perfil, dar e tirar
+chamada, o Triunfo e a Resiliência (a partida que chega pelo placar do jogo conta uma vez só, e a colada na
+anterior, a personalizada e a antiga ficam de fora), o progresso (só para a própria pessoa), insígnias ocultas, a validação do estilo do perfil, dar e tirar
 Honraria como superadmin (e a recusa para quem não é), o evento `badge:unlocked`, a contagem de quem tem, a
 Estrela Cadente e a gravação do tempo em `user_stats`. Também confere a tela inicial: um jogo só conta no servidor
 da chamada em que a pessoa está. Demora até uns 2 minutos, porque espera o sorteio e a gravação do minuto.

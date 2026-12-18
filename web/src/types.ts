@@ -342,8 +342,10 @@ export interface UserProfile {
   themeImageHidden?: boolean;
   /** U8: as ocultas só vêm no próprio perfil (com hidden: true) */
   badges: UserBadge[];
-  /** U8: só no próprio perfil, valores atuais (ms; Colecionador em quantidade) também das insígnias que ainda não tem */
+  /** U8: só no próprio perfil, valores atuais (ms; Colecionador, Triunfo e Resiliência em quantidade) também das insígnias que ainda não tem */
   progress?: Record<TieredBadgeId, number>;
+  /** só no próprio perfil: vitórias/derrotas por jogo mesmo antes de ganhar a insígnia */
+  progressByGame?: { wins: Partial<Record<ResultGame, number>>; losses: Partial<Record<ResultGame, number>> };
   /** U10: só no próprio perfil, tempo (ms) já medido nas datas de minutos acontecendo agora */
   eventProgress?: Record<string, number>;
   mutualServers: { id: string; name: string; iconUrl: string | null }[];
@@ -417,7 +419,8 @@ export interface ProfileStyle {
 }
 
 /** U8: insígnias. As de data comemorativa (U10) são "chave-ano", ex.: natal-2026. */
-export type TieredBadgeId = 'games' | 'online' | 'voice' | 'age' | 'collector';
+export type ResultGame = 'valorant' | 'lol' | 'cs2' | 'deadlock';
+export type TieredBadgeId = 'games' | 'online' | 'voice' | 'age' | 'collector' | 'wins' | 'losses';
 export type BadgeId = string;
 
 export interface UserBadge {
@@ -425,8 +428,10 @@ export interface UserBadge {
   /** nível 1..8 nas de nível; 1 nas especiais */
   tier: number;
   grantedAt: number;
-  /** de nível: valor atual (ms) */
+  /** de nível: valor atual (ms, ou quantidade) */
   value?: number;
+  /** Triunfo e Resiliência: contagem por jogo */
+  byGame?: Partial<Record<ResultGame, number>>;
   /** Honraria: quem deu (nome de exibição) e o recado */
   grantedBy?: string | null;
   note?: string | null;
@@ -449,6 +454,8 @@ export interface BadgeDef {
   /** de nível: valor (ms, ou quantidade) de cada nível */
   thresholds?: number[];
   unit?: 'hours' | 'days' | 'count';
+  /** unit 'count': [singular, plural] do que é contado, ex.: ['vitória', 'vitórias'] */
+  noun?: [string, string];
   how: string;
   grantable?: boolean;
   /** U10: a data (chave e ano), a janela em ms (fim exclusivo) e a regra */

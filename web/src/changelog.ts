@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-18-insignias-vitorias',
+    date: '2026-12-18',
+    title: 'Insígnias de vitória e de derrota',
+    items: [
+      { emoji: '🏆', title: 'Triunfo', text: 'Insígnia nova que sobe de nível com as suas vitórias no Valorant, League of Legends, CS2 e Deadlock, somando todos os jogos: de Novato (10 vitórias) até Imortal (5.000). Na janela da insígnia aparece quantas vitórias vieram de cada jogo.' },
+      { emoji: '🛡️', title: 'Resiliência', text: 'A irmã do Triunfo: sobe de nível com as derrotas nesses mesmos jogos. Perdeu, voltou para a fila, ganhou ponto na Resiliência.' },
+      { emoji: '🎮', title: 'Como conta', text: 'Conta toda partida terminada com o app para Windows aberto, a partir de agora (as partidas de antes não entram). Empates, treinos, partidas personalizadas e a Arena do LoL ficam de fora. No LoL, a contagem precisa da versão nova do app.' },
+    ],
+  },
+  {
     id: '2026-12-17-cs2-graffiti',
     date: '2026-12-17',
     title: 'CS2 na chamada, em estilo graffiti',
