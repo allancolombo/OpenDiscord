@@ -1509,4 +1509,14 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 83,
+    name: 'jogo favorito e música do perfil',
+    sql: `
+      -- A escolha do jogo favorito: {"source":"steam","appid":N} ou {"source":"app","exe":"..."} (profileFavorites.ts).
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS favorite_game JSONB;
+      -- Música do perfil (Turbo): o vídeo do YouTube que toca, de onde veio o link e onde o trecho começa.
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_music JSONB;
+    `,
+  },
 ];

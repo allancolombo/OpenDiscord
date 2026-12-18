@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-18-perfil-jogo-musica',
+    date: '2026-12-18',
+    title: 'Jogo favorito e música no perfil',
+    items: [
+      { emoji: '🎮', title: 'Jogo favorito', text: 'Escolha o seu jogo favorito em Meu perfil: vale qualquer jogo da sua Steam conectada ou um dos que você jogou com o app do Windows aberto. Ele aparece no seu perfil com a capa e o tempo jogado.' },
+      { emoji: '🎵', title: 'Música do perfil (Turbo)', text: 'Quem tem Turbo pode colar o link de uma música do YouTube, do YouTube Music ou do Spotify e escolher o trecho. Quando alguém abre o seu perfil, toca 30 segundos desse trecho, pelo player do YouTube, como no Groove.' },
+      { emoji: '🔇', title: 'Você decide o som', text: 'Na música de um perfil dá para pausar, tirar o som ou desligar a música tocando sozinha ao abrir perfis. Ela não toca sozinha enquanto você está numa chamada.' },
+    ],
+  },
+  {
     id: '2026-12-18-insignias-arte',
     date: '2026-12-18',
     title: 'Cada insígnia com a sua arte',

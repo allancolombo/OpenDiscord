@@ -280,6 +280,7 @@ authRouter.post('/account/delete', requireAuth, async (req, res) => {
     await t.run(
       `UPDATE users SET username = $2, display_name = 'Conta excluída', password_hash = '!', email = NULL, email_verified = FALSE,
               avatar_color = '#747f8d', avatar_id = NULL, banner_id = NULL, banner_color = NULL, profile_bg_id = NULL, bio = '', pronouns = '',
+              favorite_game = NULL, profile_music = NULL,
               cs_text = NULL, cs_emoji = NULL, cs_expires = NULL, disabled_at = NULL, deleted_at = $3
         WHERE id = $1`,
       me,

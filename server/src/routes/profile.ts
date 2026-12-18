@@ -14,6 +14,19 @@ import { eventProgress } from '../badgeEvents.js';
 import { profileStyleSchema, styleOf, styleViolation, visibleStyle } from '../profileStyle.js';
 import { canUseTier, hasTurbo } from '../turbo.js';
 import { steamSummary } from '../steam.js';
+import {
+  clearFavoriteGame,
+  clearProfileMusic,
+  favoriteChoiceSchema,
+  favoriteGameOptions,
+  favoriteGameView,
+  musicHidden,
+  setFavoriteGame,
+  setProfileMusic,
+  updateProfileMusic,
+  visibleMusic,
+} from '../profileFavorites.js';
+import { MAX_MUSIC_S } from '../profileMusicLinks.js';
 
 export const profileRouter = Router();
 
@@ -72,6 +85,8 @@ export const profileExtras = (u: UserRow) => ({
   themeImageUrl: canUseTier('turbo', u.id) ? mediaUrl(u.profile_bg_id ?? null) : null,
   /** tem o Turbo: o cartão ganha a borda e o selo */
   turbo: hasTurbo(u.id),
+  /** música do perfil (Turbo): sem o plano não aparece, mas fica guardada e volta com ele */
+  music: visibleMusic(u.profile_music, u.id),
 });
 
 /** Só para a dona do perfil: tem foto do tema guardada que não aparece por falta do Turbo. */
@@ -150,6 +165,54 @@ profileRouter.delete('/me/banner', async (req, res) => {
     return (await t.one<UserRow>('SELECT * FROM users WHERE id = $1', me))!;
   });
   res.json({ ...toPublicUser(user), ...profileExtras(user) });
+});
+
+/** Jogo favorito: o que dá para escolher (Steam conectada e jogos que o app viu a pessoa jogar). */
+profileRouter.get('/me/favorite-game/options', async (req, res) => {
+  res.json(await favoriteGameOptions(currentUserId(req)));
+});
+
+profileRouter.put('/me/favorite-game', async (req, res) => {
+  const me = currentUserId(req);
+  res.json(await setFavoriteGame(me, parse(favoriteChoiceSchema, req.body)));
+});
+
+profileRouter.delete('/me/favorite-game', async (req, res) => {
+  await clearFavoriteGame(currentUserId(req));
+  res.json({ ok: true });
+});
+
+/** Música do perfil (Turbo): link do YouTube, do YouTube Music ou de uma música do Spotify. */
+profileRouter.put('/me/profile-music', async (req, res) => {
+  const me = currentUserId(req);
+  const body = parse(
+    z.object({
+      url: z.string('Cole o link da música').trim().min(1, 'Cole o link da música').max(500, 'Link longo demais'),
+      start: z.number().int().min(0).max(MAX_MUSIC_S).optional(),
+    }),
+    req.body,
+  );
+  res.json(await setProfileMusic(me, body.url, body.start));
+});
+
+/** Onde o trecho começa e a duração que o player do app contou (os links do YouTube não trazem). */
+profileRouter.patch('/me/profile-music', async (req, res) => {
+  const me = currentUserId(req);
+  const body = parse(
+    z
+      .object({
+        start: z.number().min(0).max(MAX_MUSIC_S).optional(),
+        duration: z.number().positive().max(MAX_MUSIC_S).optional(),
+      })
+      .refine((b) => b.start !== undefined || b.duration !== undefined, 'Nada para mudar'),
+    req.body,
+  );
+  res.json(await updateProfileMusic(me, body));
+});
+
+profileRouter.delete('/me/profile-music', async (req, res) => {
+  await clearProfileMusic(currentUserId(req));
+  res.json({ ok: true });
 });
 
 /** U4: status personalizado. `expiresAt` absoluto (o app calcula "hoje" no fuso da pessoa). */
@@ -239,8 +302,10 @@ profileRouter.get('/users/:id/profile', async (req, res) => {
     ...profileExtras(user),
     ...(hideBanner ? { bannerUrl: null, ...(id === me ? { bannerHidden: true } : {}) } : {}),
     ...(id === me && themeImageHidden(user) ? { themeImageHidden: true } : {}),
+    ...(id === me && musicHidden(user.profile_music, id) ? { musicHidden: true } : {}),
     badges,
     steam: await steamSummary(id, id === me).catch(() => null),
+    favoriteGame: await favoriteGameView(id, user.favorite_game, id === me).catch(() => null),
     // Só no próprio perfil: progresso também das insígnias que ainda não tem.
     ...(id === me ? { progress: await myProgress(id), progressByGame: await myResultsByGame(id), eventProgress: eventProgress(id) } : {}),
     mutualServers: id === me ? [] : servers.map((s) => ({ id: s.id, name: s.name, iconUrl: mediaUrl(s.icon_id) })),
