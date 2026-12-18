@@ -9801,18 +9801,29 @@ img.emoji-footer-big.custom {
 .badge-icon.locked {
   filter: grayscale(1) brightness(0.55);
 }
-/* Triunfo e Resiliência: arte de grafite em SVG (RockBadge.tsx), sem a moldura sextavada. */
-.badge-icon.graffiti {
+/*
+ * Arte própria de cada insígnia (badgeArt/ e RockBadge.tsx): o desenho tem a forma dele, sem a
+ * moldura sextavada. A primeira edição de uma data ganha um contorno dourado que segue o desenho.
+ */
+.badge-icon.graffiti,
+.badge-icon.art {
   clip-path: none;
   background: none;
   overflow: visible;
 }
 .badge-icon.graffiti::before,
-.badge-icon.graffiti::after {
+.badge-icon.graffiti::after,
+.badge-icon.art::before,
+.badge-icon.art::after {
   display: none;
 }
-.badge-icon.graffiti > svg {
+.badge-icon.graffiti > svg,
+.badge-icon.art > svg {
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45));
+}
+.badge-icon.art.first > svg {
+  filter: drop-shadow(1.4px 0 0 #f5c542) drop-shadow(-1.4px 0 0 #f5c542) drop-shadow(0 1.4px 0 #f5c542) drop-shadow(0 -1.4px 0 #f5c542)
+    drop-shadow(0 0 4px rgba(255, 210, 63, 0.6));
 }
 .rb-twinkle {
   transform-box: fill-box;
