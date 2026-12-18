@@ -50,10 +50,10 @@ pub struct ValorantPlayer {
     pub rank: String,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LastMatch {
-    /// None = empate.
+    /// None = empate ou partida incompleta.
     pub won: Option<bool>,
     pub ally: i64,
     pub enemy: i64,
@@ -62,6 +62,8 @@ pub struct LastMatch {
     pub assists: i64,
     pub map: String,
     pub queue: String,
+    /// Partida personalizada (não conta para vitórias e derrotas).
+    pub custom: bool,
     /// Fim da partida (ms desde 1970).
     pub ended_at: i64,
 }
@@ -269,14 +271,12 @@ fn remote(local: &ureq::Agent, port: u16, auth: &str, client_version: &str, fres
     Some(r)
 }
 
-fn fetch_last(remote: &Remote, puuid: &str) -> Option<LastMatch> {
-    let call = |path: &str| remote.pd(path);
-    let hist = call(&format!("/match-history/v1/history/{puuid}?startIndex=0&endIndex=1"))?;
-    let id = hist.pointer("/History/0/MatchID")?.as_str()?.to_string();
-    let m = call(&format!("/match-details/v1/matches/{id}"))?;
+/// Extrai a última partida a partir do JSON de `/match-details/v1/matches/{id}`.
+fn parse_last(m: &Value, puuid: &str) -> Option<LastMatch> {
     let me = m.get("players")?.as_array()?.iter().find(|p| p.get("subject").and_then(Value::as_str) == Some(puuid))?;
     let team = me.get("teamId")?.as_str()?;
     let teams = m.get("teams")?.as_array()?;
+    let my_team = teams.iter().find(|t| t.get("teamId").and_then(Value::as_str) == Some(team));
     let rounds = |mine: bool| {
         teams
             .iter()
@@ -290,17 +290,44 @@ fn fetch_last(remote: &Remote, puuid: &str) -> Option<LastMatch> {
     let info = m.get("matchInfo")?;
     let start = info.get("gameStartMillis").and_then(Value::as_i64).unwrap_or(0);
     let length = info.get("gameLengthMillis").and_then(Value::as_i64).unwrap_or(0);
+    let queue_id = info.get("queueID").and_then(Value::as_str).unwrap_or("");
+    let custom = info.get("provisioningFlowID").and_then(Value::as_str) == Some("CustomGame") || queue_id.is_empty();
+    let completed = info.get("isCompleted").and_then(Value::as_bool) != Some(false);
+    let team_won = my_team.and_then(|t| t.get("won")).and_then(Value::as_bool);
+    // Empate em partida de dois times: ambos vêm com won = false e placar igual (> 0).
+    let draw = teams.len() == 2
+        && ally == enemy
+        && ally > 0
+        && !teams.iter().any(|t| t.get("won").and_then(Value::as_bool) == Some(true));
+    let won = if !completed || draw {
+        None
+    } else if let Some(w) = team_won {
+        Some(w)
+    } else if ally == enemy {
+        None
+    } else {
+        Some(ally > enemy)
+    };
     Some(LastMatch {
-        won: if ally == enemy { None } else { Some(ally > enemy) },
+        won,
         ally,
         enemy,
         kills: stat("kills"),
         deaths: stat("deaths"),
         assists: stat("assists"),
         map: map_name(info.get("mapId").and_then(Value::as_str).unwrap_or("")),
-        queue: queue_name(info.get("queueID").and_then(Value::as_str).unwrap_or(""), false),
+        queue: queue_name(queue_id, false),
+        custom,
         ended_at: start + length,
     })
+}
+
+fn fetch_last(remote: &Remote, puuid: &str) -> Option<LastMatch> {
+    let call = |path: &str| remote.pd(path);
+    let hist = call(&format!("/match-history/v1/history/{puuid}?startIndex=0&endIndex=1"))?;
+    let id = hist.pointer("/History/0/MatchID")?.as_str()?.to_string();
+    let m = call(&format!("/match-details/v1/matches/{id}"))?;
+    parse_last(&m, puuid)
 }
 
 fn read() -> Option<ValorantMatch> {
@@ -630,5 +657,119 @@ mod tests {
         let list = build_players(&seats, "eu", &HashMap::new(), &HashMap::new(), "");
         assert_eq!((list[0].me, list[0].agent.as_str()), (true, "Yoru"));
         assert_eq!((list[1].me, list[1].agent.as_str()), (false, ""));
+    }
+
+    #[test]
+    fn ultima_partida_time_normal_e_empate() {
+        let m = serde_json::json!({
+            "matchInfo": {
+                "mapId": "/Game/Maps/Ascent/Ascent",
+                "queueID": "competitive",
+                "provisioningFlowID": "Matchmaking",
+                "isCompleted": true,
+                "gameStartMillis": 1_700_000_000_000i64,
+                "gameLengthMillis": 2_100_000i64
+            },
+            "players": [
+                {"subject": "eu", "teamId": "Blue", "stats": {"kills": 20, "deaths": 12, "assists": 6}},
+                {"subject": "outro", "teamId": "Red", "stats": {"kills": 15, "deaths": 18, "assists": 3}}
+            ],
+            "teams": [
+                {"teamId": "Blue", "won": true, "roundsWon": 13, "numPoints": 13},
+                {"teamId": "Red", "won": false, "roundsWon": 9, "numPoints": 9}
+            ]
+        });
+        let win = parse_last(&m, "eu").unwrap();
+        assert_eq!((win.won, win.ally, win.enemy, win.custom), (Some(true), 13, 9, false));
+        assert_eq!((win.kills, win.deaths, win.assists), (20, 12, 6));
+        assert_eq!((win.map.as_str(), win.queue.as_str()), ("Ascent", "Competitivo"));
+        assert_eq!(win.ended_at, 1_700_002_100_000);
+        let loss = parse_last(&m, "outro").unwrap();
+        assert_eq!((loss.won, loss.ally, loss.enemy, loss.custom), (Some(false), 9, 13, false));
+
+        // Empate 14-14: ambos os times vêm com won = false.
+        let mut draw = m.clone();
+        draw["teams"] = serde_json::json!([
+            {"teamId": "Blue", "won": false, "roundsWon": 14},
+            {"teamId": "Red", "won": false, "roundsWon": 14}
+        ]);
+        assert_eq!(parse_last(&draw, "eu").unwrap().won, None);
+    }
+
+    #[test]
+    fn ultima_partida_mata_mata() {
+        // No Mata-mata cada jogador é um time (teamId = puuid); perdedores ficam com roundsWon 0.
+        let m = serde_json::json!({
+            "matchInfo": {
+                "mapId": "/Game/Maps/Triad/Triad",
+                "queueID": "deathmatch",
+                "provisioningFlowID": "Matchmaking",
+                "isCompleted": true,
+                "gameStartMillis": 1000,
+                "gameLengthMillis": 500
+            },
+            "players": [
+                {"subject": "p1", "teamId": "p1", "stats": {"kills": 40, "deaths": 15, "assists": 2}},
+                {"subject": "p2", "teamId": "p2", "stats": {"kills": 31, "deaths": 20, "assists": 4}},
+                {"subject": "p3", "teamId": "p3", "stats": {"kills": 18, "deaths": 25, "assists": 1}}
+            ],
+            "teams": [
+                {"teamId": "p3", "won": false, "roundsWon": 0, "numPoints": 18},
+                {"teamId": "p2", "won": false, "roundsWon": 0, "numPoints": 31},
+                {"teamId": "p1", "won": true, "roundsWon": 1, "numPoints": 40}
+            ]
+        });
+        assert_eq!(parse_last(&m, "p1").unwrap().won, Some(true));
+        // Antes, p2 empatava roundsWon (0 == 0) com p3 e virava None; agora vem false de teams[].won.
+        assert_eq!(parse_last(&m, "p2").unwrap().won, Some(false));
+        assert!(!parse_last(&m, "p1").unwrap().custom);
+    }
+
+    #[test]
+    fn ultima_partida_sem_campo_won_usa_rounds() {
+        let m = serde_json::json!({
+            "matchInfo": {"mapId": "Ascent", "queueID": "unrated", "isCompleted": true},
+            "players": [
+                {"subject": "eu", "teamId": "Blue", "stats": {"kills": 10, "deaths": 10, "assists": 5}},
+                {"subject": "outro", "teamId": "Red", "stats": {"kills": 10, "deaths": 10, "assists": 5}}
+            ],
+            "teams": [
+                {"teamId": "Blue", "roundsWon": 13},
+                {"teamId": "Red", "roundsWon": 11}
+            ]
+        });
+        assert_eq!(parse_last(&m, "eu").unwrap().won, Some(true));
+        assert_eq!(parse_last(&m, "outro").unwrap().won, Some(false));
+        let mut draw = m.clone();
+        draw["teams"] = serde_json::json!([{"teamId": "Blue", "roundsWon": 12}, {"teamId": "Red", "roundsWon": 12}]);
+        assert_eq!(parse_last(&draw, "eu").unwrap().won, None);
+    }
+
+    #[test]
+    fn ultima_partida_incompleta_e_personalizada() {
+        let incomplete = serde_json::json!({
+            "matchInfo": {"mapId": "Ascent", "queueID": "competitive", "provisioningFlowID": "Matchmaking", "isCompleted": false},
+            "players": [{"subject": "eu", "teamId": "Blue", "stats": {"kills": 1, "deaths": 0, "assists": 0}}],
+            "teams": [{"teamId": "Blue", "won": true, "roundsWon": 1}, {"teamId": "Red", "won": false, "roundsWon": 0}]
+        });
+        assert_eq!(parse_last(&incomplete, "eu").unwrap().won, None);
+
+        // Personalizada por provisioningFlowID = "CustomGame".
+        let custom_flow = serde_json::json!({
+            "matchInfo": {"mapId": "Ascent", "queueID": "custom", "provisioningFlowID": "CustomGame", "isCompleted": true},
+            "players": [{"subject": "eu", "teamId": "Blue", "stats": {"kills": 5, "deaths": 5, "assists": 0}}],
+            "teams": [{"teamId": "Blue", "won": true, "roundsWon": 13}, {"teamId": "Red", "won": false, "roundsWon": 5}]
+        });
+        let c1 = parse_last(&custom_flow, "eu").unwrap();
+        assert!(c1.custom);
+        assert_eq!(serde_json::to_value(&c1).unwrap().get("custom").and_then(Value::as_bool), Some(true));
+
+        // Personalizada por queueID vazio.
+        let custom_empty_q = serde_json::json!({
+            "matchInfo": {"mapId": "Ascent", "queueID": "", "provisioningFlowID": "Matchmaking", "isCompleted": true},
+            "players": [{"subject": "eu", "teamId": "Blue", "stats": {"kills": 5, "deaths": 5, "assists": 0}}],
+            "teams": [{"teamId": "Blue", "won": true, "roundsWon": 13}, {"teamId": "Red", "won": false, "roundsWon": 5}]
+        });
+        assert!(parse_last(&custom_empty_q, "eu").unwrap().custom);
     }
 }

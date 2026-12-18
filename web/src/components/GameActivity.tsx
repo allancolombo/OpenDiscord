@@ -56,6 +56,7 @@ export type LolInfo = {
   rank: string;
   /** Os 10 jogadores, aliados primeiro. */
   players?: LolPlayer[];
+  last?: { won: boolean | null; champion: string; kills: number; deaths: number; assists: number; mode: string; endedAt: number } | null;
 };
 export type Activity = { name: string; icon: string | null; color: string | null; since: number; pausedAt?: number | null; detail?: string | null; valorant?: ValorantInfo | null; lol?: LolInfo | null; deadlock?: DeadlockInfo | null; cs2?: Cs2Info | null };
 

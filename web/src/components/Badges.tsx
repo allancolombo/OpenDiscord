@@ -110,9 +110,10 @@ import {
 } from '../badges';
 import { forgetProfile, loadProfile, saveProfileStyle } from '../actions';
 import { openModal, toast, useApp, type ModalState } from '../state';
-import type { BadgeCatalog, BadgeDef, BadgeId, UserBadge, UserProfile } from '../types';
+import type { BadgeCatalog, BadgeDef, BadgeId, ResultGame, UserBadge, UserProfile } from '../types';
 import { cls, errorMessage } from '../util';
 import { Modal } from './Modals';
+import { isRockBadge, RockBadgeArt, ROCK_COLORS } from './RockBadge';
 
 const GLYPHS: Record<string, typeof Award> = {
   games: Gamepad2,
@@ -126,6 +127,13 @@ const GLYPHS: Record<string, typeof Award> = {
   turbo: Zap,
   dev: Code,
 };
+
+const RESULT_GAMES: [ResultGame, string][] = [
+  ['valorant', 'Valorant'],
+  ['lol', 'League of Legends'],
+  ['cs2', 'CS2'],
+  ['deadlock', 'Deadlock'],
+];
 
 /** Cores de cada nível (claro, escuro): ferro, bronze, prata, ouro, turquesa, safira, ametista, rubi. */
 const TIER_COLORS: [string, string][] = [
@@ -190,6 +198,7 @@ const isCustom = (id: string) => id.startsWith('c_');
 
 function colorsOf(id: BadgeId, tier: number): [string, string] {
   if (isCustom(id)) return useBadgeCatalog.getState()?.badges.find((b) => b.id === id)?.icon?.colors ?? ['#d9dee7', '#4b5563'];
+  if (isRockBadge(id)) return ROCK_COLORS[Math.min(Math.max(tier, 1), 8) - 1];
   const key = eventKey(id);
   if (key) return EVENTS[key]?.colors ?? ['#d9dee7', '#4b5563'];
   return SPECIAL_COLORS[id] ?? TIER_COLORS[Math.min(Math.max(tier, 1), 8) - 1];
@@ -198,7 +207,22 @@ function colorsOf(id: BadgeId, tier: number): [string, string] {
 export function BadgeIcon({ id, tier, size = 22, locked }: { id: BadgeId; tier: number; size?: number; locked?: boolean }) {
   const custom = useBadgeCatalog((c) => (isCustom(id) ? c?.badges.find((b) => b.id === id)?.icon : undefined));
   if (isCustom(id)) return <CustomBadgeIcon id={id} icon={custom} size={size} locked={locked} />;
+  if (isRockBadge(id)) return <RockBadgeIcon id={id} tier={tier} size={size} locked={locked} />;
   return <BuiltinBadgeIcon id={id} tier={tier} size={size} locked={locked} />;
+}
+
+/** Triunfo e Resiliência: mão do rock em grafite punk (RockBadge.tsx), com as cores de cada nível. */
+function RockBadgeIcon({ id, tier, size, locked }: { id: BadgeId; tier: number; size: number; locked?: boolean }) {
+  return (
+    <span className={cls('badge-icon graffiti', `badge-${id}`, `tier-${tier}`, locked && 'locked')} style={{ width: size, height: size }} aria-hidden>
+      <RockBadgeArt kind={id === 'losses' ? 'losses' : 'wins'} tier={tier} size={size} />
+      {locked && size >= 32 && (
+        <span className="badge-lock">
+          <Lock size={Math.round(size * 0.26)} />
+        </span>
+      )}
+    </span>
+  );
 }
 
 /**
@@ -602,6 +626,13 @@ function BadgeDetail({
   const prev = tiered && tier > 0 ? thresholds[tier - 1] : 0;
   const pct = next === null ? 100 : Math.max(0, Math.min(100, ((value - prev) / (next - prev)) * 100));
   const holders = catalog.holders[def.id] ?? 0;
+  const byGame = def.id === 'wins' || def.id === 'losses' ? (badge?.byGame ?? profile.progressByGame?.[def.id]) : undefined;
+  const byGameItems = byGame
+    ? RESULT_GAMES.flatMap(([key, label]) => {
+        const count = byGame[key];
+        return count && count > 0 ? [[key, label, count] as const] : [];
+      })
+    : [];
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(badge?.note ?? '');
   // Data acontecendo agora: a medalha aparece colorida (dá para ganhar), sem cadeado.
@@ -650,6 +681,16 @@ function BadgeDetail({
           {holders === 0 ? 'Ninguém tem ainda' : holders === 1 ? '1 pessoa tem' : `${holders.toLocaleString('pt-BR')} pessoas têm`}
         </span>
       </div>
+
+      {byGameItems.length > 0 && (
+        <div className="badge-by-game">
+          {byGameItems.map(([key, label, count]) => (
+            <span key={key}>
+              {label} <b>{count.toLocaleString('pt-BR')}</b>
+            </span>
+          ))}
+        </div>
+      )}
 
       {def.id === 'honor' && badge && (badge.note || badge.grantedBy) && (
         <blockquote className="badge-note">

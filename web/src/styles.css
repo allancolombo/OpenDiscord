@@ -9801,6 +9801,40 @@ img.emoji-footer-big.custom {
 .badge-icon.locked {
   filter: grayscale(1) brightness(0.55);
 }
+/* Triunfo e Resiliência: arte de grafite em SVG (RockBadge.tsx), sem a moldura sextavada. */
+.badge-icon.graffiti {
+  clip-path: none;
+  background: none;
+  overflow: visible;
+}
+.badge-icon.graffiti::before,
+.badge-icon.graffiti::after {
+  display: none;
+}
+.badge-icon.graffiti > svg {
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45));
+}
+.rb-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rb-twinkle 1.6s ease-in-out infinite;
+}
+@keyframes rb-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rb-twinkle {
+    animation: none;
+  }
+}
 .badge-icon.locked::after {
   display: none;
 }
@@ -10049,6 +10083,25 @@ img.emoji-footer-big.custom {
 .badge-rarity.rare {
   color: var(--yellow);
   font-weight: 700;
+}
+.badge-by-game {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.badge-by-game > span {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+.badge-by-game b {
+  color: var(--text);
+  font-weight: 600;
 }
 .badge-note {
   max-width: 440px;

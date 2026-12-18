@@ -6,6 +6,9 @@
  * U10: as datas comemorativas (badgeCalendar.ts / badgeEvents.ts) são uma insígnia por edição
  * ("natal-2026"), e o Colecionador de Datas sobe de nível conforme a pessoa junta essas.
  *
+ * Triunfo e Resiliência sobem com as vitórias e as derrotas nos jogos que o app desktop sabe ler
+ * (Valorant, LoL, CS2 e Deadlock), somando todos (gameResults.ts).
+ *
  * O catálogo daqui é a única fonte: o app recebe nomes, descrições e limites por GET /badges.
  * As criadas pelo superadmin (pelo painel ou pelo Claude) vêm de customBadges.ts.
  */
@@ -14,6 +17,7 @@ import type { EventRule } from './badgeCalendar.js';
 import { catalogEditions, checkEvents, eventEdition, eventNow } from './badgeEvents.js';
 import { isBot } from './bots.js';
 import { checkClaimBadges, customBadgeDef, customBadgeDefs } from './customBadges.js';
+import { pickResults, recordResults, resultCounts, type ResultGame, type ResultsByGame } from './gameResults.js';
 import { turboCount, turboSince } from './turbo.js';
 import { BADGE_STAR_ONE_IN, BETA_ENDS_AT } from './config.js';
 import { q } from './db.js';
@@ -26,7 +30,7 @@ const DAY = 24 * HOUR;
 export const TIERS = ['Novato', 'Aprendiz', 'Veterano', 'Experiente', 'Mestre', 'Grão-Mestre', 'Lenda', 'Imortal'];
 
 /** As fixas; as datas comemorativas são "chave-ano" (natal-2026). */
-export type TieredBadgeId = 'games' | 'online' | 'voice' | 'age' | 'collector';
+export type TieredBadgeId = 'games' | 'wins' | 'losses' | 'online' | 'voice' | 'age' | 'collector';
 export type BadgeId = string;
 
 export interface BadgeDef {
@@ -38,6 +42,8 @@ export interface BadgeDef {
   thresholds?: number[];
   /** tiered: em que unidade mostrar os valores */
   unit?: 'hours' | 'days' | 'count';
+  /** tiered em quantidade: o que é contado, no singular e no plural ("vitória", "vitórias") */
+  noun?: [string, string];
   /** como se ganha (tela da insígnia) */
   how: string;
   /** a administração pode dar e tirar */
@@ -62,6 +68,30 @@ export const BADGES: BadgeDef[] = [
     thresholds: hours(10, 50, 150, 300, 600, 1000, 2000, 5000),
     unit: 'hours',
     how: 'Jogue com o app desktop do Concord aberto. Só contam os jogos reconhecidos, e o tempo ausente (sem mexer) fica de fora.',
+  },
+  {
+    id: 'wins',
+    name: 'Triunfo',
+    description: 'Vitórias no Valorant, LoL, CS2 e Deadlock.',
+    kind: 'tiered',
+    thresholds: [10, 50, 100, 250, 500, 1000, 2500, 5000],
+    unit: 'count',
+    noun: ['vitória', 'vitórias'],
+    how:
+      'Jogue Valorant, League of Legends, CS2 ou Deadlock com o app desktop do Concord aberto. Cada partida que você ' +
+      'vence conta uma vitória, somando todos os jogos. Empates, treinos e partidas personalizadas ficam de fora.',
+  },
+  {
+    id: 'losses',
+    name: 'Resiliência',
+    description: 'Derrotas no Valorant, LoL, CS2 e Deadlock. Perdeu, voltou para a fila.',
+    kind: 'tiered',
+    thresholds: [10, 50, 100, 250, 500, 1000, 2500, 5000],
+    unit: 'count',
+    noun: ['derrota', 'derrotas'],
+    how:
+      'Jogue Valorant, League of Legends, CS2 ou Deadlock com o app desktop do Concord aberto. Cada partida que você ' +
+      'perde conta uma derrota, somando todos os jogos. Empates, treinos e partidas personalizadas ficam de fora.',
   },
   {
     id: 'online',
@@ -97,6 +127,7 @@ export const BADGES: BadgeDef[] = [
     kind: 'tiered',
     thresholds: [3, 10, 25],
     unit: 'count',
+    noun: ['data', 'datas'],
     how: 'Cada data comemorativa (Natal, Virada, Carnaval…) dá uma insígnia que só existe naquela janela. Junte várias para subir de nível.',
   },
   {
@@ -185,6 +216,8 @@ export interface UserBadge {
   grantedAt: number;
   /** nas de nível: valor atual (ms) */
   value?: number;
+  /** Triunfo e Resiliência: quantas vieram de cada jogo */
+  byGame?: Partial<Record<ResultGame, number>>;
   /** Honraria: quem deu (nome de exibição) e o recado */
   grantedBy?: string | null;
   note?: string | null;
@@ -202,7 +235,7 @@ export function tierFor(def: BadgeDef, value: number): number {
 /** Valores atuais das insígnias de nível (banco + o que ainda está em memória). */
 export async function badgeValues(userId: string): Promise<Record<TieredBadgeId, number> | null> {
   const now = Date.now();
-  const [user, stats, games, events] = await Promise.all([
+  const [user, stats, games, events, results] = await Promise.all([
     q.one<{ created_at: number }>('SELECT created_at FROM users WHERE id = $1', userId),
     q.one<{ online_ms: number; voice_ms: number }>('SELECT online_ms, voice_ms FROM user_stats WHERE user_id = $1', userId),
     // Só jogos reconhecidos (aprovados); sessão aberta conta até agora.
@@ -214,11 +247,14 @@ export async function badgeValues(userId: string): Promise<Record<TieredBadgeId,
       now,
     ),
     q.one<{ n: string }>(`SELECT COUNT(*) AS n FROM user_badges WHERE user_id = $1 AND tier > 0 AND ${EVENT_SQL}`, userId),
+    resultCounts(userId),
   ]);
   if (!user) return null;
   const live = rt.liveTimes(userId);
   return {
     games: Math.max(0, Number(games?.total ?? 0)),
+    wins: results.wins,
+    losses: results.losses,
     online: Number(stats?.online_ms ?? 0) + live.onlineMs,
     voice: Number(stats?.voice_ms ?? 0) + live.voiceMs,
     age: Math.max(0, now - Number(user.created_at)),
@@ -276,9 +312,10 @@ export async function evaluateBadges(userId: string): Promise<{ id: BadgeId; tie
 
 /** Insígnias da pessoa como o app recebe. `viewerIsOwner` inclui as ocultas (marcadas). */
 export async function userBadges(userId: string, hidden: string[], viewerIsOwner: boolean): Promise<UserBadge[]> {
-  const [rows, values] = await Promise.all([
+  const [rows, values, results] = await Promise.all([
     q.all<BadgeRow>('SELECT * FROM user_badges WHERE user_id = $1 AND tier > 0', userId),
     badgeValues(userId),
+    resultCounts(userId),
   ]);
   const giverIds = [...new Set(rows.map((r) => r.granted_by).filter((x): x is string => !!x))];
   const givers = new Map(
@@ -297,6 +334,7 @@ export async function userBadges(userId: string, hidden: string[], viewerIsOwner
       tier: r.tier,
       grantedAt: Number(r.granted_at),
       ...(def.kind === 'tiered' && values ? { value: values[def.id as keyof typeof values] } : {}),
+      ...(def.id === 'wins' || def.id === 'losses' ? { byGame: results.byGame[def.id] } : {}),
       ...(def.id === 'honor' ? { grantedBy: r.granted_by ? (givers.get(r.granted_by) ?? null) : null, note: r.note } : {}),
       ...(viewerIsOwner ? { hidden: isHidden } : {}),
     });
@@ -319,7 +357,12 @@ export async function userBadges(userId: string, hidden: string[], viewerIsOwner
 
 /** Progresso da própria pessoa (também nas insígnias que ainda não tem). */
 export async function myProgress(userId: string) {
-  return (await badgeValues(userId)) ?? { games: 0, online: 0, voice: 0, age: 0, collector: 0 };
+  return (await badgeValues(userId)) ?? { games: 0, wins: 0, losses: 0, online: 0, voice: 0, age: 0, collector: 0 };
+}
+
+/** Triunfo e Resiliência da própria pessoa por jogo (também antes de ganhar). */
+export async function myResultsByGame(userId: string): Promise<ResultsByGame> {
+  return (await resultCounts(userId)).byGame;
 }
 
 /** Quantas pessoas têm cada insígnia (raridade). */
@@ -462,7 +505,16 @@ async function onConnect(userId: string) {
   if (events?.length) await settle(userId, events);
 }
 
+/** Terminou uma partida (Triunfo e Resiliência): grava e já confere o nível, sem esperar 5 minutos. */
+async function onMatchDetail(userId: string, info: rt.MatchDetail) {
+  if (isBot(userId)) return;
+  const results = pickResults(info, Date.now());
+  if (!results.length || (await recordResults(userId, results)) === 0) return;
+  announce(userId, await evaluateBadges(userId));
+}
+
 export function startBadges() {
   setInterval(() => void tick().catch((err) => console.error('[insígnias]', err)), 60_000).unref();
   rt.onUserConnect((userId) => void onConnect(userId).catch((err) => console.error('[insígnias] datas ao conectar', err)));
+  rt.onMatchDetail((userId, info) => void onMatchDetail(userId, info).catch((err) => console.error('[insígnias] resultado da partida', err)));
 }

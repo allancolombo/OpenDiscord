@@ -9,7 +9,7 @@ import { getUser, mediaUrl, toPublicUser, type UserRow } from '../repo.js';
 import * as rt from '../realtime.js';
 import { gameHistory } from '../games.js';
 import { isSuperadmin } from '../superadmin.js';
-import { announce, evaluateBadges, myProgress, userBadges } from '../badges.js';
+import { announce, evaluateBadges, myProgress, myResultsByGame, userBadges } from '../badges.js';
 import { eventProgress } from '../badgeEvents.js';
 import { profileStyleSchema, styleOf, styleViolation, visibleStyle } from '../profileStyle.js';
 import { canUseTier, hasTurbo } from '../turbo.js';
@@ -242,7 +242,7 @@ profileRouter.get('/users/:id/profile', async (req, res) => {
     badges,
     steam: await steamSummary(id, id === me).catch(() => null),
     // Só no próprio perfil: progresso também das insígnias que ainda não tem.
-    ...(id === me ? { progress: await myProgress(id), eventProgress: eventProgress(id) } : {}),
+    ...(id === me ? { progress: await myProgress(id), progressByGame: await myResultsByGame(id), eventProgress: eventProgress(id) } : {}),
     mutualServers: id === me ? [] : servers.map((s) => ({ id: s.id, name: s.name, iconUrl: mediaUrl(s.icon_id) })),
     mutualFriends: id === me ? [] : friends.map(toPublicUser),
   });

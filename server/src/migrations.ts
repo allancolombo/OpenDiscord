@@ -1494,4 +1494,19 @@ CREATE TABLE notification_prefs (
       UPDATE steam_games SET fetched_at = NULL;
     `,
   },
+  {
+    version: 82,
+    name: 'resultado das partidas (insígnias Triunfo e Resiliência)',
+    sql: `
+      -- Uma linha por partida terminada em vitória ou derrota, como o app desktop mandou (gameResults.ts).
+      CREATE TABLE IF NOT EXISTS game_results (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        game TEXT NOT NULL CHECK (game IN ('valorant', 'lol', 'cs2', 'deadlock')),
+        ended_at BIGINT NOT NULL,
+        won BOOLEAN NOT NULL,
+        recorded_at BIGINT NOT NULL,
+        PRIMARY KEY (user_id, game, ended_at)
+      );
+    `,
+  },
 ];

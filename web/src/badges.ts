@@ -50,7 +50,8 @@ export function tierName(c: BadgeCatalog | null, def: BadgeDef | undefined, tier
 /** Valor em horas, dias ou quantidade, do jeito que aparece na tela ("1.194 horas", "1 dia", "3 datas"). */
 export function formatBadgeValue(def: BadgeDef, ms: number, opts: { short?: boolean } = {}): string {
   if (def.unit === 'count') {
-    return opts.short ? ms.toLocaleString('pt-BR') : `${ms.toLocaleString('pt-BR')} ${ms === 1 ? 'data' : 'datas'}`;
+    const [singular, plural] = def.noun ?? ['data', 'datas'];
+    return opts.short ? ms.toLocaleString('pt-BR') : `${ms.toLocaleString('pt-BR')} ${ms === 1 ? singular : plural}`;
   }
   if (def.unit === 'days') {
     const d = Math.floor(ms / 86_400_000);
