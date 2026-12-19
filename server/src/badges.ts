@@ -9,6 +9,9 @@
  * Triunfo e Resiliência sobem com as vitórias e as derrotas nos jogos que o app desktop sabe ler
  * (Valorant, LoL, CS2 e Deadlock), somando todos (gameResults.ts).
  *
+ * Mente Brilhante sobe com as ideias da pessoa que a administração marcou como feitas (routes/ideas.ts).
+ * Desenvolvedor do Concord é automática para os nomes em DEVELOPER_USERNAMES (config.ts).
+ *
  * O catálogo daqui é a única fonte: o app recebe nomes, descrições e limites por GET /badges.
  * As criadas pelo superadmin (pelo painel ou pelo Claude) vêm de customBadges.ts.
  */
@@ -22,6 +25,7 @@ import { turboCount, turboSince } from './turbo.js';
 import { BADGE_STAR_ONE_IN, BETA_ENDS_AT } from './config.js';
 import { q } from './db.js';
 import * as rt from './realtime.js';
+import { isDeveloperUsername } from './superadmin.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -30,7 +34,7 @@ const DAY = 24 * HOUR;
 export const TIERS = ['Novato', 'Aprendiz', 'Veterano', 'Experiente', 'Mestre', 'Grão-Mestre', 'Lenda', 'Imortal'];
 
 /** As fixas; as datas comemorativas são "chave-ano" (natal-2026). */
-export type TieredBadgeId = 'games' | 'wins' | 'losses' | 'online' | 'voice' | 'age' | 'collector';
+export type TieredBadgeId = 'games' | 'wins' | 'losses' | 'online' | 'voice' | 'age' | 'ideas' | 'collector';
 export type BadgeId = string;
 
 export interface BadgeDef {
@@ -121,6 +125,18 @@ export const BADGES: BadgeDef[] = [
     how: 'Conta sozinho desde o dia em que você criou a conta.',
   },
   {
+    id: 'ideas',
+    name: 'Mente Brilhante',
+    description: 'Ideias suas que viraram parte do Concord.',
+    kind: 'tiered',
+    thresholds: [1, 3, 5, 10, 15, 25, 40, 60],
+    unit: 'count',
+    noun: ['ideia aprovada', 'ideias aprovadas'],
+    how:
+      'Mande ideias e melhorias pela estrela no topo do app. Cada ideia que a administração marca como feita conta uma. ' +
+      'As anônimas ficam de fora, para ninguém descobrir de quem são.',
+  },
+  {
     id: 'collector',
     name: 'Colecionador de Datas',
     description: 'Insígnias de datas comemorativas conquistadas.',
@@ -152,6 +168,14 @@ export const BADGES: BadgeDef[] = [
     description: 'Caiu do céu: o próprio servidor sorteou.',
     kind: 'special',
     how: 'Ninguém dá esta insígnia. A cada minuto conectado, o servidor sorteia com chance de 0,0000001% (1 em 1 bilhão).',
+  },
+  {
+    id: 'creator',
+    name: 'Desenvolvedor do Concord',
+    description: 'Faz o Concord.',
+    kind: 'special',
+    how: 'Só de quem programa e cuida do Concord. Chega sozinha, e o perfil de quem tem abre ainda "em construção".',
+    grantable: true,
   },
   {
     id: 'turbo',
@@ -235,7 +259,7 @@ export function tierFor(def: BadgeDef, value: number): number {
 /** Valores atuais das insígnias de nível (banco + o que ainda está em memória). */
 export async function badgeValues(userId: string): Promise<Record<TieredBadgeId, number> | null> {
   const now = Date.now();
-  const [user, stats, games, events, results] = await Promise.all([
+  const [user, stats, games, events, results, ideas] = await Promise.all([
     q.one<{ created_at: number }>('SELECT created_at FROM users WHERE id = $1', userId),
     q.one<{ online_ms: number; voice_ms: number }>('SELECT online_ms, voice_ms FROM user_stats WHERE user_id = $1', userId),
     // Só jogos reconhecidos (aprovados); sessão aberta conta até agora.
@@ -248,6 +272,8 @@ export async function badgeValues(userId: string): Promise<Record<TieredBadgeId,
     ),
     q.one<{ n: string }>(`SELECT COUNT(*) AS n FROM user_badges WHERE user_id = $1 AND tier > 0 AND ${EVENT_SQL}`, userId),
     resultCounts(userId),
+    // Anônimas ficam de fora: a insígnia subindo contaria de quem é a ideia.
+    q.one<{ n: string }>('SELECT COUNT(*) AS n FROM ideas WHERE user_id = $1 AND done_at IS NOT NULL AND NOT anonymous', userId),
   ]);
   if (!user) return null;
   const live = rt.liveTimes(userId);
@@ -258,6 +284,7 @@ export async function badgeValues(userId: string): Promise<Record<TieredBadgeId,
     online: Number(stats?.online_ms ?? 0) + live.onlineMs,
     voice: Number(stats?.voice_ms ?? 0) + live.voiceMs,
     age: Math.max(0, now - Number(user.created_at)),
+    ideas: Number(ideas?.n ?? 0),
     collector: Number(events?.n ?? 0),
   };
 }
@@ -294,17 +321,19 @@ export async function evaluateBadges(userId: string): Promise<{ id: BadgeId; tie
     );
     if (changed) unlocked.push({ id: def.id, tier });
   }
-  // Beta: automática uma vez; se a administração tirou (tier 0), a linha fica e ela não volta.
-  if (!have.has('beta')) {
-    const user = await q.one<{ created_at: number }>('SELECT created_at FROM users WHERE id = $1', userId);
-    if (user && inBeta(Number(user.created_at))) {
+  // Beta e Desenvolvedor: automáticas uma vez; se a administração tirou (tier 0), a linha fica e não voltam.
+  if (!have.has('beta') || !have.has('creator')) {
+    const user = await q.one<{ created_at: number; username: string }>('SELECT created_at, username FROM users WHERE id = $1 AND deleted_at IS NULL', userId);
+    const auto = user ? [...(inBeta(Number(user.created_at)) ? ['beta'] : []), ...(isDeveloperUsername(user.username) ? ['creator'] : [])] : [];
+    for (const id of auto) {
+      if (have.has(id)) continue;
       const added = await q.run(
         'INSERT INTO user_badges (user_id, badge, tier, granted_at) VALUES ($1, $2, 1, $3) ON CONFLICT DO NOTHING',
         userId,
-        'beta',
+        id,
         now,
       );
-      if (added) unlocked.push({ id: 'beta', tier: 1 });
+      if (added) unlocked.push({ id, tier: 1 });
     }
   }
   return unlocked;
@@ -350,14 +379,14 @@ export async function userBadges(userId: string, hidden: string[], viewerIsOwner
     out.push({ id: 'dev', tier: 1, grantedAt: Number(github.created_at), ...(viewerIsOwner ? { hidden: hidden.includes('dev') } : {}) });
   }
   // As fixas na ordem do catálogo; depois as datas, da mais antiga para a mais nova.
-  const rank = (b: UserBadge) => (b.id === 'turbo' ? -2 : b.id === 'dev' ? -1 : (order.get(b.id) ?? BADGES.length));
+  const rank = (b: UserBadge) => (b.id === 'creator' ? -3 : b.id === 'turbo' ? -2 : b.id === 'dev' ? -1 : (order.get(b.id) ?? BADGES.length));
   const start = (b: UserBadge) => eventEdition(b.id)?.start ?? 0;
   return out.sort((a, b) => rank(a) - rank(b) || start(a) - start(b));
 }
 
 /** Progresso da própria pessoa (também nas insígnias que ainda não tem). */
 export async function myProgress(userId: string) {
-  return (await badgeValues(userId)) ?? { games: 0, wins: 0, losses: 0, online: 0, voice: 0, age: 0, collector: 0 };
+  return (await badgeValues(userId)) ?? { games: 0, wins: 0, losses: 0, online: 0, voice: 0, age: 0, ideas: 0, collector: 0 };
 }
 
 /** Triunfo e Resiliência da própria pessoa por jogo (também antes de ganhar). */
@@ -401,6 +430,15 @@ export async function revokeBadge(userId: string, badge: BadgeId): Promise<boole
 /** Avisa a pessoa (todas as abas) que ganhou algo. */
 export function announce(userId: string, list: { id: BadgeId; tier: number }[]) {
   for (const b of list) rt.emitToUser(userId, 'badge:unlocked', { badge: b.id, tier: b.tier });
+}
+
+/** Ideias marcadas como feitas: confere a Mente Brilhante de quem mandou, sem esperar 5 minutos. */
+export async function ideasApproved(ideaIds: string[]) {
+  const rows = await q.all<{ user_id: string }>(
+    'SELECT DISTINCT user_id FROM ideas WHERE id = ANY($1) AND done_at IS NOT NULL AND NOT anonymous',
+    ideaIds,
+  );
+  for (const r of rows) announce(r.user_id, await evaluateBadges(r.user_id));
 }
 
 // --- Laço de fundo ---------------------------------------------------------------

@@ -54,6 +54,7 @@ import {
   Joystick,
   Key,
   Leaf,
+  Lightbulb,
   LoaderCircle,
   Lock,
   Medal,
@@ -127,12 +128,14 @@ const GLYPHS: Record<string, typeof Award> = {
   online: Wifi,
   voice: Headphones,
   age: Sprout,
+  ideas: Lightbulb,
   collector: CalendarHeart,
   beta: FlaskConical,
   honor: Award,
   star: Sparkles,
   turbo: Zap,
   dev: Code,
+  creator: Hammer,
 };
 
 const RESULT_GAMES: [ResultGame, string][] = [
@@ -160,6 +163,7 @@ const SPECIAL_COLORS: Record<string, [string, string]> = {
   star: ['#c4d0ff', '#2b1d6b'],
   turbo: ['#fff1a8', '#c2410c'],
   dev: ['#d7dde6', '#24292f'],
+  creator: ['#ff74b4', '#6d35f2'],
 };
 
 /** U10: símbolo e cores de cada data comemorativa (a chave vem antes do ano no id). */

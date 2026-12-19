@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { newId, q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { toPublicUser } from '../repo.js';
+import { ideasApproved } from '../badges.js';
 import { createJob, ideasPrompt } from '../claudeLink.js';
 import { isSuperadmin } from '../superadmin.js';
 import { deleteMedia, storeImage } from '../media.js';
@@ -139,13 +140,15 @@ ideasRouter.patch('/admin/ideas/:id', async (req, res) => {
   const me = currentUserId(req);
   if (!isSuperadmin(me)) throw new HttpError(403, 'Só para a administração.');
   const { done } = parse(doneSchema, req.body ?? {});
+  const id = param(req, 'id');
   const n = await q.run(
     `UPDATE ideas SET done_at = $2, done_by = $3 WHERE id = $1`,
-    param(req, 'id'),
+    id,
     done ? Date.now() : null,
     done ? me : null,
   );
   if (!n) throw new HttpError(404, 'Ideia não encontrada.');
+  if (done) void ideasApproved([id]).catch((err) => console.error('[insígnias] ideia aprovada', err));
   res.json(await listIdeas(me));
 });
 

@@ -207,15 +207,15 @@ authRouter.post('/username', requireAuth, async (req, res) => {
   const user = (await getUser(me))!;
   if (!(await confirmUserPassword(user, body.password))) throw new HttpError(400, hasPassword(user) && !body.password ? 'Informe a senha' : 'A senha não confere.');
   if (body.username === user.username) throw new HttpError(400, 'Esse já é o seu nome de usuário.');
-  if (isReservedUsername(body.username) && !isSuperadmin(me)) throw new HttpError(409, 'Esse nome de usuário já está em uso');
+  // Só mudar maiúsculas/minúsculas não conta para o limite (e quem tem um nome reservado pode).
+  const caseOnly = body.username.toLowerCase() === user.username.toLowerCase();
+  if (!caseOnly && isReservedUsername(body.username) && !isSuperadmin(me)) throw new HttpError(409, 'Esse nome de usuário já está em uso');
   const since = Date.now() - USERNAME_WINDOW;
   const recent = await q.all<{ changed_at: string }>(
     'SELECT changed_at FROM username_changes WHERE user_id = $1 AND changed_at > $2 ORDER BY changed_at',
     me,
     since,
   );
-  // Só mudar maiúsculas/minúsculas não conta para o limite.
-  const caseOnly = body.username.toLowerCase() === user.username.toLowerCase();
   if (!caseOnly && recent.length >= USERNAME_LIMIT) {
     const retryAt = Number(recent[0]!.changed_at) + USERNAME_WINDOW;
     const minutes = Math.max(1, Math.ceil((retryAt - Date.now()) / 60000));

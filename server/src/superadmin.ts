@@ -4,7 +4,7 @@
  * todos (inclusive nos criados depois) e não podem ser expulsas nem banidas. Os nomes de usuário
  * reservados (ADMIN_USERNAMES) ninguém mais consegue usar no cadastro nem ao trocar o nome.
  */
-import { RESERVED_USERNAMES } from './config.js';
+import { DEVELOPER_USERNAMES, RESERVED_USERNAMES } from './config.js';
 import { q } from './db.js';
 import { getServer, toServer } from './repo.js';
 import * as rt from './realtime.js';
@@ -14,7 +14,9 @@ let ids = new Set<string>();
 export const isSuperadmin = (userId: string) => ids.has(userId);
 export const superadminIds = () => [...ids];
 
-export const isReservedUsername = (username: string) => RESERVED_USERNAMES.has(username.trim().toLowerCase());
+export const isDeveloperUsername = (username: string) => DEVELOPER_USERNAMES.has(username.trim().toLowerCase());
+/** Nomes do dono e de quem faz o Concord (o nome dá a insígnia de desenvolvedor: ninguém mais pode pegar). */
+export const isReservedUsername = (username: string) => RESERVED_USERNAMES.has(username.trim().toLowerCase()) || isDeveloperUsername(username);
 
 /** Coloca os superadmins como membros de todos os servidores (ou só de `serverId`). */
 export async function ensureMemberships(serverId?: string) {

@@ -11,6 +11,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
+import { ideasApproved } from './badges.js';
 import { PUBLIC_URL, SERVER_ROOT } from './config.js';
 import { newId, q } from './db.js';
 import { HttpError } from './http.js';
@@ -538,7 +539,10 @@ export async function finishJob(
   // Versão publicada: as ideias do pedido ganham o check e a branch fica marcada como publicada.
   if (ok && row.kind === 'publish') {
     const ideaIds = (row.meta.ideaIds ?? []).filter((x) => typeof x === 'string');
-    if (ideaIds.length) await q.run(`UPDATE ideas SET done_at = $2, done_by = $3 WHERE id = ANY($1) AND done_at IS NULL`, ideaIds, Date.now(), userId);
+    if (ideaIds.length) {
+      await q.run(`UPDATE ideas SET done_at = $2, done_by = $3 WHERE id = ANY($1) AND done_at IS NULL`, ideaIds, Date.now(), userId);
+      void ideasApproved(ideaIds).catch((err) => console.error('[insígnias] ideias publicadas', err));
+    }
     if (row.meta.codeJobId) await q.run(`UPDATE claude_jobs SET meta = meta || '{"published": true}'::jsonb WHERE id = $1 AND user_id = $2`, row.meta.codeJobId, userId);
   }
   const job = await q.one<JobRow>('SELECT * FROM claude_jobs WHERE id = $1', id);
