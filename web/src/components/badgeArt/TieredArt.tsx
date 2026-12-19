@@ -6,6 +6,7 @@
  * - Presença: letreiro de neon com o sinal de conexão.
  * - Resenha: fone de ouvido em quadrinho pop art, com retícula e balão de fala.
  * - Raízes: papel recortado em camadas; a planta cresce e as raízes se espalham com o tempo.
+ * - Mente Brilhante: lâmpada art nouveau; acende, ganha raios, moldura, folhas e vira um sol.
  * - Colecionador de Datas: selo postal com picote e carimbo; a coleção de selos aumenta.
  */
 import type { JSX } from 'react';
@@ -470,11 +471,101 @@ function PostageStamp({ tier, size, c1, c2 }: TierArtProps) {
   );
 }
 
+/* ------------------------------------------------------------------ Mente Brilhante: art nouveau */
+
+const BULB = 'M50 15C34.5 15 25 26.5 25 39.5C25 49.5 30.5 54.5 34.5 61C36.8 64.8 37.4 67.5 37.8 70.5H62.2C62.6 67.5 63.2 64.8 65.5 61C69.5 54.5 75 49.5 75 39.5C75 26.5 65.5 15 50 15Z';
+/** Folha comprida e curva da moldura, do lado esquerdo (espelhada na direita). */
+const LEAVES = ['M22 78C11 75 6 66 6 56C15 59 21 67 22 78Z', 'M17 60C7 55 4 46 6 36C14 41 18 50 17 60Z', 'M30 88C20 89 12 84 9 77C18 75 26 80 30 88Z'];
+/** Raios em volta do vidro, de um lado ao outro por cima. */
+const RAYS = [-110, -82, -55, -28, 0, 28, 55, 82, 110];
+
+function BrightMind({ tier, size, c1, c2 }: TierArtProps) {
+  const u = useUid();
+  const lit = tier >= 2;
+  const gold = tier >= 8;
+  return (
+    <svg {...svgProps(size)}>
+      <defs>
+        <radialGradient id={`${u}g`} cx="50%" cy="44%" r="60%">
+          <stop offset="0" stopColor={lit ? '#fffef2' : c1} />
+          <stop offset="0.45" stopColor={lit ? '#ffe98a' : c1} />
+          <stop offset="1" stopColor={lit ? c1 : c2} />
+        </radialGradient>
+        <radialGradient id={`${u}a`} cx="50%" cy="50%" r="50%">
+          <stop offset="0.45" stopColor={gold ? '#ffdf5e' : c1} stopOpacity="0.95" />
+          <stop offset="1" stopColor={gold ? '#ff9d1f' : c1} stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${u}r`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={c1} />
+          <stop offset="1" stopColor={c2} />
+        </linearGradient>
+      </defs>
+
+      {/* Sol de raios longos atrás de tudo (nível máximo). */}
+      {gold && (
+        <g fill="#ffcb2e" stroke={INK} strokeWidth="1.4" strokeLinejoin="round">
+          {Array.from({ length: 16 }, (_, i) => (
+            <path key={i} d={i % 2 ? 'M46.6 8L50 0.8L53.4 8Z' : 'M45.6 8Q48 4 50 -1.5Q52 4 54.4 8Z'} transform={`rotate(${i * 22.5} 50 50)`} />
+          ))}
+        </g>
+      )}
+      {/* Moldura redonda (nível 4 em diante) com contas (nível 7). */}
+      {tier >= 4 && (
+        <>
+          <circle cx="50" cy="50" r="41" fill={c2} stroke={INK} strokeWidth="2.6" />
+          <circle cx="50" cy="50" r="37" fill="none" stroke={`url(#${u}r)`} strokeWidth="4.4" />
+          <circle cx="50" cy="50" r="34.4" fill="none" stroke={INK} strokeOpacity="0.55" strokeWidth="1" />
+        </>
+      )}
+      {tier >= 7 &&
+        Array.from({ length: 12 }, (_, i) => (
+          <circle key={i} cx="50" cy="11" r="2.3" fill={gold ? '#fff3b8' : '#ffffff'} stroke={INK} strokeWidth="1" transform={`rotate(${i * 30 + 15} 50 50)`} />
+        ))}
+      {/* Luz em volta do vidro: acende no nível 2. */}
+      {lit && <circle cx="50" cy="40" r={tier >= 4 ? 34 : 38} fill={`url(#${u}a)`} className="bm-glow" />}
+      {tier >= 3 && (
+        <g stroke={gold ? '#fff3b8' : tier >= 4 ? c1 : '#ffe98a'} strokeWidth="3.4" strokeLinecap="round">
+          {RAYS.map((a, i) => (
+            <path key={a} d={i % 2 ? 'M50 9.5V5.5' : 'M50 10V3'} transform={`translate(0 ${tier >= 4 ? 8 : 0}) rotate(${a} 50 40)`} />
+          ))}
+        </g>
+      )}
+      {/* Folhas da moldura (nível 5; a terceira no 6). */}
+      {tier >= 5 &&
+        [false, true].map((flip) => (
+          <g key={String(flip)} transform={flip ? 'translate(100 0) scale(-1 1)' : undefined} fill={gold ? '#ffcb2e' : c1} stroke={INK} strokeWidth="2" strokeLinejoin="round">
+            {LEAVES.slice(0, tier >= 6 ? 3 : 2).map((d) => (
+              <path key={d} d={d} />
+            ))}
+          </g>
+        ))}
+
+      {/* Vidro, filamento e rosca. */}
+      <path d={BULB} fill={`url(#${u}g)`} stroke={INK} strokeWidth="3.6" strokeLinejoin="round" />
+      <path d="M33 37C33.6 29.5 38 24.5 44 22.8" fill="none" stroke="#ffffff" strokeOpacity="0.85" strokeWidth="3.2" strokeLinecap="round" />
+      {tier >= 6 ? (
+        <>
+          <path d="M44.5 70V58M55.5 70V58" stroke={INK} strokeWidth="2.4" strokeLinecap="round" />
+          <polygon points={STAR5(50, 46, 13)} fill={gold ? '#ff8a1f' : c2} stroke={INK} strokeWidth="2.2" strokeLinejoin="round" />
+        </>
+      ) : (
+        <path d="M43.5 70L41 50Q43.5 42.5 46.5 49Q50 57.5 53.5 49Q56.5 42.5 59 50L56.5 70" fill="none" stroke={lit ? '#c2410c' : INK} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+      <g fill="#c9ced8" stroke={INK} strokeWidth="2.4" strokeLinejoin="round">
+        <rect x="36.8" y="70.5" width="26.4" height="6.6" rx="3" />
+        <rect x="38.4" y="77.1" width="23.2" height="6.4" rx="3" />
+        <path d="M42.5 83.5H57.5L54 90Q50 92.5 46 90Z" fill="#4c515e" />
+      </g>
+    </svg>
+  );
+}
+
 /** Arte de cada insígnia de nível, pelo id. */
 export const TIER_ART: Record<string, TierArt> = {
   games: PixelPad,
   online: NeonSign,
   voice: PopHeadphones,
   age: PaperRoots,
+  ideas: BrightMind,
   collector: PostageStamp,
 };

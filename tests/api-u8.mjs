@@ -81,11 +81,11 @@ try {
   equal(catalog.tiers[0], 'Novato');
   // U10: depois das fixas vêm as datas comemorativas (natal-2026…), que dependem do dia.
   const fixed = catalog.badges.filter((b) => b.kind !== 'event');
-  equal(fixed.map((b) => b.id), ['games', 'wins', 'losses', 'online', 'voice', 'age', 'collector', 'beta', 'honor', 'star', 'turbo', 'dev']);
+  equal(fixed.map((b) => b.id), ['games', 'wins', 'losses', 'online', 'voice', 'age', 'ideas', 'collector', 'beta', 'honor', 'star', 'creator', 'turbo', 'dev']);
   equal(catalog.badges.find((b) => b.id === 'games').thresholds[0], 10 * HOUR);
   equal(catalog.badges.find((b) => b.id === 'wins').noun, ['vitória', 'vitórias']);
   equal(catalog.badges.find((b) => b.id === 'losses').thresholds[0], 10);
-  equal(fixed.filter((b) => b.grantable).map((b) => b.id), ['beta', 'honor']);
+  equal(fixed.filter((b) => b.grantable).map((b) => b.id), ['beta', 'honor', 'creator']);
 
   // --- Beta automática e progresso só no próprio perfil ------------------------
   let mine = await request(`/users/${ana.user.id}/profile`, { token: ana.token });
@@ -162,6 +162,31 @@ try {
   await request(`/admin/users/${ana.user.id}/badges/beta`, { method: 'DELETE', token: adm.token, status: 404 });
   mine = await request(`/users/${ana.user.id}/profile`, { token: ana.token });
   equal(badge(mine, 'beta'), undefined, 'beta tirado não volta na reavaliação');
+  // --- Mente Brilhante: ideias marcadas como feitas, sem as anônimas ----------------
+  await request('/ideas', { method: 'POST', token: bia.token, status: 201, body: { text: `Ideia com nome ${suffix}` } });
+  const ideas = await request('/ideas', { method: 'POST', token: bia.token, status: 201, body: { text: `Ideia anônima ${suffix}`, anonymous: true } });
+  const idea = (text) => ideas.find((i) => i.text === `${text} ${suffix}`).id;
+  seen = await request(`/users/${bia.user.id}/profile`, { token: ana.token });
+  equal(badge(seen, 'ideas'), undefined, 'mandar ideia ainda não dá a insígnia');
+  await request(`/admin/ideas/${idea('Ideia anônima')}`, { method: 'PATCH', token: adm.token, body: { done: true } });
+  seen = await request(`/users/${bia.user.id}/profile`, { token: ana.token });
+  equal(badge(seen, 'ideas'), undefined, 'ideia anônima aprovada não conta');
+  await request(`/admin/ideas/${idea('Ideia com nome')}`, { method: 'PATCH', token: adm.token, body: { done: true } });
+  seen = await request(`/users/${bia.user.id}/profile`, { token: ana.token });
+  equal([badge(seen, 'ideas').tier, badge(seen, 'ideas').value], [1, 1], 'uma ideia aprovada = Novato');
+
+  // --- Desenvolvedor do Concord: automática pelo nome, que ninguém mais pode pegar ---
+  await request('/auth/register', { method: 'POST', status: 409, body: { username: 'GatoMaconha', password: 'test-password-123' } });
+  equal(badge(seen, 'creator'), undefined);
+  await pool.query("DELETE FROM user_badges WHERE badge = 'creator'");
+  await pool.query("UPDATE users SET username = 'x_' || substr(id, 1, 12) WHERE lower(username) = 'gatomaconha'");
+  await pool.query("UPDATE users SET username = 'GatoMaconha' WHERE id = $1", [bia.user.id]);
+  seen = await request(`/users/${bia.user.id}/profile`, { token: ana.token });
+  equal(seen.badges[0].id, 'creator', 'chega sozinha e vem primeiro');
+  await request(`/admin/users/${bia.user.id}/badges/creator`, { method: 'DELETE', token: adm.token, status: 204 });
+  seen = await request(`/users/${bia.user.id}/profile`, { token: ana.token });
+  equal(badge(seen, 'creator'), undefined, 'tirada pela administração, não volta sozinha');
+
   // Dar de novo avisa a pessoa.
   const back = nextEvent(anaSocket, 'badge:unlocked', (p) => p.badge === 'beta');
   await request(`/admin/users/${ana.user.id}/badges/beta`, { method: 'PUT', token: adm.token, body: {} });

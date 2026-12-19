@@ -490,7 +490,7 @@ export interface ProfileStyle {
 
 /** U8: insígnias. As de data comemorativa (U10) são "chave-ano", ex.: natal-2026. */
 export type ResultGame = 'valorant' | 'lol' | 'cs2' | 'deadlock';
-export type TieredBadgeId = 'games' | 'online' | 'voice' | 'age' | 'collector' | 'wins' | 'losses';
+export type TieredBadgeId = 'games' | 'online' | 'voice' | 'age' | 'ideas' | 'collector' | 'wins' | 'losses';
 export type BadgeId = string;
 
 export interface UserBadge {

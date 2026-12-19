@@ -25,6 +25,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-19-insignias-ideias-devs',
+    date: '2026-12-19',
+    title: 'Insígnias para quem melhora o Concord',
+    items: [
+      { emoji: '💡', title: 'Mente Brilhante', text: 'Insígnia nova para quem manda ideias pela estrela no topo do app. Cada ideia sua que a administração marca como feita conta uma, e ela sobe de Novato (1 ideia) até Imortal (60): a lâmpada acende, ganha raios, moldura, folhas e vira um sol. As ideias que já foram feitas contam. As anônimas ficam de fora, para ninguém descobrir de quem são.' },
+      { emoji: '🛠️', title: 'Desenvolvedor do Concord', text: 'Insígnia animada, só de quem faz o Concord. O perfil de quem tem ela abre torto e em construção, e uns segundos depois tudo volta para o lugar. Com a opção de menos movimento ligada no sistema, ele abre normal.' },
+      { emoji: '👁️', title: 'Esconder Triunfo e Resiliência', text: 'Ocultar uma dessas duas insígnias do perfil dava erro. Agora funciona como nas outras.' },
+    ],
+  },
+  {
     id: '2026-12-18-perfil-jogo-musica',
     date: '2026-12-18',
     title: 'Jogo favorito e música no perfil',

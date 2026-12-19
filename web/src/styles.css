@@ -9841,8 +9841,109 @@ img.emoji-footer-big.custom {
     transform: scale(0.7);
   }
 }
+/* Mente Brilhante: a luz da lâmpada respira. */
+.bm-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bm-glow 2.8s ease-in-out infinite;
+}
+@keyframes bm-glow {
+  50% {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+}
+/* Desenvolvedor do Concord (CreatorArt.tsx): entorta, separa as cores e volta para o lugar. */
+.cdv-tilt,
+.cdv-cyan,
+.cdv-pink {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: cdv-tilt 6s ease-in-out infinite;
+}
+.cdv-cyan {
+  animation-name: cdv-cyan;
+}
+.cdv-pink {
+  animation-name: cdv-pink;
+}
+.cdv-gear {
+  transform-box: view-box;
+  transform-origin: 80% 20%;
+  animation: cdv-spin 7s linear infinite;
+}
+.cdv-stripes {
+  animation: cdv-stripes 1.6s linear infinite;
+}
+@keyframes cdv-tilt {
+  0%,
+  50%,
+  94%,
+  100% {
+    transform: none;
+  }
+  54% {
+    transform: translate(-4px, 4px) rotate(-14deg);
+  }
+  60%,
+  78% {
+    transform: translate(-3px, 3px) rotate(-10deg);
+  }
+  84% {
+    transform: translate(1px, -1px) rotate(5deg);
+  }
+  90% {
+    transform: rotate(-2deg);
+  }
+}
+@keyframes cdv-cyan {
+  0%,
+  50%,
+  90%,
+  100% {
+    transform: translate(-1.2px, 0);
+  }
+  54%,
+  78% {
+    transform: translate(-4.5px, 1.5px);
+  }
+  66% {
+    transform: translate(-3px, -2px);
+  }
+}
+@keyframes cdv-pink {
+  0%,
+  50%,
+  90%,
+  100% {
+    transform: translate(1.2px, 0);
+  }
+  54%,
+  78% {
+    transform: translate(4.5px, -1.5px);
+  }
+  66% {
+    transform: translate(3px, 2px);
+  }
+}
+@keyframes cdv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes cdv-stripes {
+  to {
+    transform: translateX(12px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .rb-twinkle {
+  .rb-twinkle,
+  .bm-glow,
+  .cdv-tilt,
+  .cdv-cyan,
+  .cdv-pink,
+  .cdv-gear,
+  .cdv-stripes {
     animation: none;
   }
 }
