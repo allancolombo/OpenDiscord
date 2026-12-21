@@ -1,13 +1,25 @@
 /** Paletas locais: todas as superfícies compartilham o fundo e os mesmos níveis de contraste. */
-export const INTERFACE_PALETTES = [
+type PaletteId = 'default' | 'midnight' | 'forest' | 'coffee' | 'rose' | 'graphite' | 'deadlock';
+export interface PaletteOption {
+  id: PaletteId;
+  label: string;
+  dark: string;
+  light: string;
+  accent: string;
+  /** exclusiva do Turbo: além das cores, muda o desenho do app (data-skin no <html>) */
+  turbo?: boolean;
+}
+export const INTERFACE_PALETTES: readonly PaletteOption[] = [
   { id: 'default', label: 'Concord', dark: '#181c25', light: '#ffffff', accent: '#10b4af' },
   { id: 'midnight', label: 'Meia-noite', dark: '#101c30', light: '#edf4ff', accent: '#719dff' },
   { id: 'forest', label: 'Floresta', dark: '#14251e', light: '#edf7ef', accent: '#55c895' },
   { id: 'coffee', label: 'Café', dark: '#29201c', light: '#fbf3e8', accent: '#dfa873' },
   { id: 'rose', label: 'Rosa', dark: '#2b1b26', light: '#fff0f5', accent: '#ee88ad' },
   { id: 'graphite', label: 'Grafite', dark: '#191919', light: '#f2f2f2', accent: '#b4b4b4' },
-] as const;
-export type InterfacePalette = typeof INTERFACE_PALETTES[number]['id'] | 'custom';
+  { id: 'deadlock', label: 'Deadlock', dark: '#1d1715', light: '#ede3c9', accent: '#d8241c', turbo: true },
+];
+export type InterfacePalette = PaletteId | 'custom';
+export const isTurboPalette = (id: InterfacePalette) => INTERFACE_PALETTES.some(p => p.id === id && p.turbo);
 export const isHexColor = (value: unknown): value is string => typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 export function mixColor(color: string, target: string, amount: number): string {

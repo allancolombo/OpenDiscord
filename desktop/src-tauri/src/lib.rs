@@ -214,6 +214,25 @@ fn build_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWin
     Ok(window)
 }
 
+/// Tema Deadlock (Turbo): a página pede o ícone do tema, ou o de sempre, na janela e na bandeja.
+#[cfg(desktop)]
+#[tauri::command]
+fn set_app_icon<R: Runtime>(window: tauri::WebviewWindow<R>, deadlock: bool) -> Result<(), String> {
+    if window.label() != MAIN {
+        return Ok(());
+    }
+    let app = window.app_handle();
+    let icon = if deadlock {
+        tauri::image::Image::from_bytes(include_bytes!("../icons/deadlock.png")).map_err(|e| e.to_string())?
+    } else {
+        app.default_window_icon().cloned().ok_or("sem ícone padrão")?
+    };
+    if let Some(tray) = app.tray_by_id("main") {
+        tray.set_icon(Some(icon.clone())).map_err(|e| e.to_string())?;
+    }
+    window.set_icon(icon).map_err(|e| e.to_string())
+}
+
 #[cfg(desktop)]
 fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Abrir Concord", true, None::<&str>)?;
@@ -289,7 +308,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, steam_local::steam_account, cs2::cs2_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release, perf::perf_sample, perf::perf_grant, autostart::autostart_settings, autostart::set_autostart]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, set_app_icon, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, steam_local::steam_account, cs2::cs2_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release, perf::perf_sample, perf::perf_grant, autostart::autostart_settings, autostart::set_autostart]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -313,6 +332,7 @@ pub fn run() {
                     .permission("allow-overlay-toast")
                     .permission("allow-set-global-keys")
                     .permission("allow-current-game")
+                    .permission("allow-set-app-icon")
                     .permission("allow-app-info")
                     .permission("allow-install-update")
                     .permission("allow-set-game-whitelist")

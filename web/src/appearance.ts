@@ -4,7 +4,7 @@
  */
 import { create } from 'zustand';
 import { readLocal, writeLocal } from './util';
-import { interfaceColors, INTERFACE_PALETTES, isHexColor, type InterfacePalette } from './interfaceColors';
+import { interfaceColors, INTERFACE_PALETTES, isHexColor, isTurboPalette, type InterfacePalette } from './interfaceColors';
 
 export type Theme = 'dark' | 'light' | 'system';
 export type Density = 'cozy' | 'compact';
@@ -84,6 +84,8 @@ function apply(a: Appearance) {
     appliedColors = Object.keys(colors.tokens);
   }
   root.dataset.theme = light ? 'light' : 'dark';
+  if (isTurboPalette(a.palette) && !a.highContrast) root.dataset.skin = a.palette;
+  else delete root.dataset.skin;
   root.dataset.density = a.density;
   root.style.setProperty('--chat-font', `${a.chatFont}px`);
   root.toggleAttribute('data-zoomed', a.zoom !== 100);

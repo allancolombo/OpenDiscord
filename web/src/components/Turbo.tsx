@@ -4,7 +4,7 @@
  * Configurações > Admin > Turbo (superadmin): dar e tirar o Turbo de alguém.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { BadgeCheck, Brush, Film, Frame, LoaderCircle, Lock, Play, RotateCcw, ShieldCheck, Sparkles, Type, Upload, Volume2, Zap } from 'lucide-react';
+import { BadgeCheck, Brush, Film, Frame, LoaderCircle, Lock, Palette, Play, RotateCcw, ShieldCheck, Sparkles, Type, Upload, Volume2, Zap } from 'lucide-react';
 import { api } from '../api';
 import { loadProfileItems, useProfileItems, type ProfileItemKind } from '../profileItems';
 import { previewTurboSound } from '../sounds';
@@ -20,6 +20,7 @@ const when = (ts: number) => new Date(ts).toLocaleDateString('pt-BR', { day: 'nu
 /** O que o Turbo libera; `kind` conta os itens Turbo daquele tipo (os do app e os cadastrados). */
 const PERKS: { kind?: ProfileItemKind; label: string; icon: ReactNode; note?: string }[] = [
   { label: 'Selo Turbo e borda que brilha no seu perfil', icon: <BadgeCheck size={16} />, note: 'todo mundo vê' },
+  { label: 'Tema Deadlock para o app inteiro', icon: <Palette size={16} />, note: 'em Aparência e acessibilidade' },
   { label: 'GIF animado no banner', icon: <Film size={16} />, note: 'até 8 MB' },
   { label: 'Espirro do turbo quando você entra na chamada', icon: <Volume2 size={16} />, note: 'a sala toda ouve' },
   { kind: 'effect', label: 'Efeitos animados exclusivos', icon: <Sparkles size={16} /> },
