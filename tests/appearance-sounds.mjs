@@ -67,6 +67,20 @@ test('palette and custom colors keep readable text across all surfaces and white
   }
 });
 
+test('turbo palette turns the skin on, keeps it after reload and gives way to high contrast', async () => {
+  const h = await harness(); const a = await h.module('appearance'); a.installAppearance();
+  assert.equal('skin' in h.dataset, false);
+  a.updateAppearance({ palette: 'deadlock' });
+  assert.equal(h.dataset.skin, 'deadlock');
+  a.updateAppearance({ highContrast: true });
+  assert.equal('skin' in h.dataset, false);
+  a.updateAppearance({ highContrast: false, palette: 'forest' });
+  assert.equal('skin' in h.dataset, false);
+  const again = await harness({ 'opendiscord.appearance': JSON.stringify({ palette: 'deadlock' }) });
+  const b = await again.module('appearance'); b.installAppearance();
+  assert.equal(again.dataset.skin, 'deadlock');
+});
+
 test('appearance persists, follows system, clears custom tokens on reset and lets high contrast take precedence', async () => {
   const h = await harness(); const a = await h.module('appearance'); a.installAppearance();
   a.updateAppearance({ palette: 'forest', theme: 'system' });

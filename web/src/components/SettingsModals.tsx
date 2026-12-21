@@ -295,7 +295,7 @@ function OverlaySettingsPanel() {
                 disabled={!settings.enabled}
                 onClick={() => change({ position: p.id })}
               >
-                {settings.position === p.id && <Logo size={11} />}
+                {settings.position === p.id && <Logo size={11} original />}
               </button>
             ))}
           </div>
@@ -316,7 +316,7 @@ function OverlaySettingsPanel() {
               >
                 <span className="overlay-size-stage">
                   <span className="overlay-preview" style={{ width: size, height: size }}>
-                    <Logo size={Math.round(size * 0.62)} />
+                    <Logo size={Math.round(size * 0.62)} original />
                   </span>
                 </span>
                 <span className="overlay-size-label">{size} px</span>

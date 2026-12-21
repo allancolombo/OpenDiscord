@@ -1,0 +1,148 @@
+/*
+ * Tema Deadlock do app inteiro (Turbo). As cores vêm de interfaceColors.ts; aqui fica só o desenho:
+ * papel rasgado, retícula de jornal, letra de cartaz e sombra dura. Não vale no alto contraste
+ * (appearance.ts tira o data-skin).
+ */
+:root[data-skin='deadlock'],
+.ap-skin.deadlock {
+  --dl-ink: #0f0d0c;
+  --dl-bone: #ede3c9;
+  --dl-blood: #d8241c;
+  --dl-soul: #5ff0cf;
+}
+:root[data-skin='deadlock'] {
+  --radius: 3px;
+  --dl-poster: Impact, Haettenschweiler, 'Arial Narrow Bold', 'Roboto Condensed', sans-serif;
+  /* auréola de espinhos com um olho no meio, desenho nosso */
+  --dl-halo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-100 -100 200 200'%3E%3Cpath fill='%23d8241c' fill-rule='evenodd' d='M0 -80L7 -49L22 -73L21 -45L45 -70L33 -38L59 -51L42 -27L69 -31L48 -14L83 -12L50 -0L95 14L48 14L85 39L42 27L70 60L33 38L43 67L21 45L24 83L7 49L0 81L-7 49L-22 75L-21 45L-41 64L-33 38L-60 52L-42 27L-88 40L-48 14L-93 13L-50 0L-92 -13L-48 -14L-85 -39L-42 -27L-59 -51L-33 -38L-44 -69L-21 -45L-25 -85L-7 -49ZM0-45A45 45 0 1 0 .1-45Z M-36 0Q0-34 36 0Q0 34-36 0ZM0-14A14 14 0 1 0 .1-14ZM0-8Q4 0 0 8Q-4 0 0-8Z'/%3E%3C/svg%3E");
+}
+
+/* Área principal: retícula que nasce no canto e a auréola bem fraca atrás das mensagens. */
+:root[data-skin='deadlock'] .main {
+  background:
+    linear-gradient(color-mix(in srgb, var(--bg-main) 91%, transparent) 0 0) right -110px bottom -90px / 460px 460px no-repeat,
+    var(--dl-halo) right -110px bottom -90px / 460px 460px no-repeat,
+    radial-gradient(130% 110% at 0 0, transparent, var(--bg-main) 55%),
+    radial-gradient(circle, color-mix(in srgb, var(--dl-blood) 26%, transparent) 1.3px, transparent 1.7px) 0 0 / 9px 9px,
+    var(--bg-main);
+}
+
+/* Barra dos servidores: risco de tinta na borda. */
+:root[data-skin='deadlock'] .rail {
+  box-shadow: inset -3px 0 0 var(--dl-blood);
+}
+
+:root[data-skin='deadlock'] :is(.sidebar-header, .main-header) {
+  border-bottom: 3px solid var(--dl-blood);
+}
+:root[data-skin='deadlock'] :is(.sidebar-header, .main-header h1, .modal h2, .member-group h3, .channel-group-title) {
+  font-family: var(--dl-poster);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+:root[data-skin='deadlock'] .modal {
+  border: 2px solid var(--dl-blood);
+  border-radius: 3px;
+  box-shadow: 8px 8px 0 rgba(0, 0, 0, 0.55);
+}
+
+/* Canal aberto: um recorte de papel. As cores de dentro acompanham o papel. */
+:root[data-skin='deadlock'] .channel.active {
+  --text: var(--dl-ink);
+  --text-2: #3d332c;
+  --text-3: #5b4d42;
+  background: var(--dl-bone);
+  color: var(--dl-ink);
+  border-radius: 0;
+  clip-path: polygon(0 8%, 14% 0, 38% 6%, 63% 0, 86% 7%, 100% 2%, 98.5% 52%, 100% 95%, 78% 100%, 52% 94%, 27% 100%, 1% 94%, 1.5% 48%);
+}
+:root[data-skin='deadlock'][data-theme='light'] .channel.active {
+  --text: var(--dl-bone);
+  --text-2: #d3c7ab;
+  --text-3: #b3a78d;
+  background: var(--dl-ink);
+  color: var(--dl-bone);
+}
+
+:root[data-skin='deadlock'] .btn.primary {
+  border-radius: 2px;
+  box-shadow: 3px 3px 0 var(--dl-ink);
+}
+:root[data-skin='deadlock'] .settings-tab.active {
+  border-radius: 0;
+  box-shadow: inset 4px 0 0 var(--dl-blood);
+}
+:root[data-skin='deadlock'] .day-divider::before,
+:root[data-skin='deadlock'] .day-divider::after {
+  height: 3px;
+  background: repeating-linear-gradient(100deg, var(--dl-blood) 0 14px, transparent 14px 18px, var(--dl-blood) 18px 23px, transparent 23px 29px);
+  opacity: 0.55;
+}
+
+/* Cartão da escolha, em Aparência e acessibilidade: mostra o tema mesmo com outro em uso. */
+.ap-skin {
+  grid-column: 1 / -1;
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 16px;
+  overflow: hidden;
+}
+.ap-skin.deadlock {
+  background:
+    linear-gradient(104deg, transparent 62%, var(--dl-blood) 62.3% 80%, transparent 80.3%),
+    radial-gradient(circle, rgba(216, 36, 28, 0.4) 1.3px, transparent 1.7px) 0 0 / 9px 9px,
+    var(--dl-ink);
+  background-origin: border-box;
+  color: var(--dl-bone);
+}
+.ap-skin.deadlock small {
+  max-width: calc(100% - 84px);
+  padding: 2px 6px;
+  background: var(--dl-ink);
+  color: var(--dl-bone);
+}
+.ap-skin .dl-ransom > span { font-size: 24px; padding: 3px 6px 2px; }
+.ap-skin-tier {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  background: var(--dl-bone);
+  color: var(--dl-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.ap-skin .ap-card-check { position: absolute; top: 12px; right: 12px; }
+.ap-skin.locked { cursor: not-allowed; }
+.ap-skin.locked .dl-ransom { opacity: 0.6; }
+
+/* Peças com cor fixa no visual padrão: aqui acompanham a tinta do tema. */
+:root[data-skin='deadlock'] :is(.voice-panel, .user-panel) {
+  background: var(--bg-rail);
+}
+:root[data-skin='deadlock'] :is(.tile:not(.screen), .call-group) {
+  background: var(--bg-elev);
+}
+:root[data-skin='deadlock'] .tile {
+  border-radius: 3px;
+}
+:root[data-skin='deadlock'] .auth {
+  background:
+    var(--dl-halo) right -160px bottom -160px / 640px 640px no-repeat,
+    radial-gradient(circle, color-mix(in srgb, var(--dl-blood) 26%, transparent) 1.3px, transparent 1.7px) 0 0 / 9px 9px,
+    var(--bg-rail);
+}
+:root[data-skin='deadlock'] .tile-avatar {
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--tile-color) 30%, transparent), transparent 70%), var(--bg-elev);
+}
+:root[data-skin='deadlock'] .msg-text a {
+  color: var(--accent);
+}
+:root[data-skin='deadlock'] .channel.active .channel-count {
+  background: transparent;
+}

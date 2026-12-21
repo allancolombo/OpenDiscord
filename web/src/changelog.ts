@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-21-tema-deadlock',
+    date: '2026-12-21',
+    title: 'Tema Deadlock para quem tem Turbo',
+    items: [
+      { emoji: '🎩', title: 'O Concord com cara de Deadlock (Turbo)', text: 'Em Aparência e acessibilidade > Cores da interface tem uma opção nova, só para quem tem Turbo: o app inteiro vira colagem punk, com papel rasgado, tinta preta e vermelho-sangue. Funciona no tema escuro e no claro e vale só no seu aparelho.' },
+      { emoji: '🕵️', title: 'O ícone entra no clima', text: 'Com o tema Deadlock ligado, o ícone do Concord ganha chapéu e recorte de papel dentro do app e na aba do navegador. No app do Windows, muda também na barra de tarefas e na bandeja, depois de atualizar o app.' },
+    ],
+  },
+  {
     id: '2026-12-19-insignias-ideias-devs',
     date: '2026-12-19',
     title: 'Insígnias para quem melhora o Concord',
