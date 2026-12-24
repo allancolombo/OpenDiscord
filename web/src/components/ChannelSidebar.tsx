@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   Bell,
   Building2,
+  Dices,
   ChevronDown,
   FolderPlus,
   Hash,
@@ -81,6 +82,7 @@ import { useDefaultBots } from '../botLinks';
 import { ListeningIcon } from './BotMusic';
 import { liveStatus, markServerRead, moderateVoice } from '../actions';
 import { OFFICE_VIEW, useOffice } from '../office/store';
+import { TABLE_VIEW, useTable } from '../table/store';
 
 export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
   return (
@@ -234,6 +236,11 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         {server.kind === 'office' && (
           <section className="channel-group loose">
             <OfficeChannelItem serverId={server.id} active={activeChannelId === OFFICE_VIEW} />
+          </section>
+        )}
+        {server.kind === 'table' && (
+          <section className="channel-group loose">
+            <TableChannelItem serverId={server.id} active={activeChannelId === TABLE_VIEW} />
           </section>
         )}
         {loose.length > 0 && <section className="channel-group loose">{loose.map(renderChannel)}</section>}
@@ -480,6 +487,30 @@ function OfficeChannelItem({ serverId, active }: { serverId: string; active: boo
       <span className="channel-name">Escritório</span>
       {here > 0 && (
         <span className="office-here" title="Pessoas no escritório agora">
+          {here}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Mesa de RPG: o mapa do servidor, no topo da lista de canais. */
+function TableChannelItem({ serverId, active }: { serverId: string; active: boolean }) {
+  const here = useTable((s) => (s.serverId === serverId ? s.people.length : 0));
+  return (
+    <div
+      className={cls('channel office-channel', active && 'active')}
+      onClick={() => selectChannel(serverId, TABLE_VIEW)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => e.key === 'Enter' && selectChannel(serverId, TABLE_VIEW)}
+    >
+      <span className="channel-icon-wrap">
+        <Dices size={18} className="channel-icon" />
+      </span>
+      <span className="channel-name">Mesa</span>
+      {here > 0 && (
+        <span className="office-here" title="Pessoas na mesa agora">
           {here}
         </span>
       )}

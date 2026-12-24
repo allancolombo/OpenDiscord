@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-24-mesa-rpg',
+    date: '2026-12-24',
+    title: 'Mesa de RPG, em teste',
+    items: [
+      { emoji: '🎲', title: 'Um servidor que é uma mesa de RPG', text: 'O mestre põe o mapa dele com grade, cria as fichinhas com foto e vida, e cada jogador move a sua, com todo mundo vendo na hora. Tem régua, iniciativa e ordem dos turnos, além dos canais de texto e de voz de sempre. Por enquanto só a administração do Concord cria mesas; em breve abre para todos.' },
+      { emoji: '🎯', title: 'Dados na mesa', text: 'Toque num dado ou escreva /r 2d6+3 no chat da mesa. O sorteio é feito no servidor, e o mestre pode rolar escondido.' },
+    ],
+  },
+  {
     id: '2026-12-24-natal-animado',
     date: '2026-12-24',
     title: 'O tema de Natal ganhou vida',

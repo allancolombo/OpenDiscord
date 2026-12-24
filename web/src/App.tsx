@@ -34,7 +34,9 @@ import { TitleBar } from './components/TitleBar';
 import { syncGlobalKeys } from './voice/globalKeys';
 import { ActivityFrame } from './components/Activities';
 import { OfficeView } from './components/OfficeView';
+import { TableView } from './components/TableView';
 import { OFFICE_VIEW } from './office/store';
+import { TABLE_VIEW } from './table/store';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -125,6 +127,7 @@ function Shell() {
     );
   // No escritório, o canal de voz (escondido) também abre o mapa: a voz é nele.
   else if ((channelId === OFFICE_VIEW || channel?.type === 'voice') && details.server.kind === 'office') main = <OfficeView key={details.server.id} details={details} />;
+  else if (channelId === TABLE_VIEW && details.server.kind === 'table') main = <TableView key={details.server.id} details={details} />;
   else if (channel?.type === 'voice')
     main = (
       <div className={cls('voice-split', voiceChat && 'with-chat')}>

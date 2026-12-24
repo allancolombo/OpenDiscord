@@ -1533,4 +1533,27 @@ CREATE TABLE notification_prefs (
       );
     `,
   },
+  {
+    version: 85,
+    name: 'mesa de RPG',
+    sql: `
+      -- Servidor do tipo 'table' (table.ts): mapa, grade, fichinhas e turnos, tudo num JSON.
+      CREATE TABLE IF NOT EXISTS table_rooms (
+        server_id  TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+        data       JSONB NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      -- Chat da mesa e dados rolados. secret: só o mestre vê o resultado.
+      CREATE TABLE IF NOT EXISTS table_log (
+        id        TEXT PRIMARY KEY,
+        server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+        at        BIGINT NOT NULL,
+        text      TEXT,
+        roll      JSONB,
+        secret    BOOLEAN NOT NULL DEFAULT FALSE
+      );
+      CREATE INDEX IF NOT EXISTS table_log_server ON table_log (server_id, at DESC);
+    `,
+  },
 ];

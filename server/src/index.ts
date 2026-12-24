@@ -40,6 +40,7 @@ import { myGamesRouter } from './routes/myGames.js';
 import { searchRouter } from './routes/search.js';
 import { serversRouter } from './routes/servers.js';
 import { officeLookRouter } from './routes/officeLook.js';
+import { tableRouter } from './routes/table.js';
 import { webhooksRouter, webhookPublicRouter } from './routes/webhooks.js';
 import { downloadRouter } from './routes/download.js';
 import { adminRouter } from './routes/admin.js';
@@ -131,7 +132,7 @@ app.use('/api/claude-link', claudeLinkRouter);
 // Modo TV: pedir código e buscar o token (sem login) e as rotas da própria TV.
 app.use('/api', tvPublicRouter);
 app.use('/api/mcp', mcpRouter);
-app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, myGamesRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter, ideasRouter, officeLookRouter, signupInvitesRouter);
+app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, tableRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, myGamesRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter, ideasRouter, officeLookRouter, signupInvitesRouter);
 app.use('/api', requireAuth, gameDealsRouter);
 app.use('/api', requireAuth, integrationSecretsRouter);
 app.use('/api', (_req, res) => {
