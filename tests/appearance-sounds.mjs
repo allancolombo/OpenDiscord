@@ -74,7 +74,9 @@ test('turbo palette turns the skin on, keeps it after reload and gives way to hi
   assert.equal(h.dataset.skin, 'deadlock');
   a.updateAppearance({ highContrast: true });
   assert.equal('skin' in h.dataset, false);
-  a.updateAppearance({ highContrast: false, palette: 'forest' });
+  a.updateAppearance({ highContrast: false, palette: 'natal' });
+  assert.equal(h.dataset.skin, 'natal');
+  a.updateAppearance({ palette: 'forest' });
   assert.equal('skin' in h.dataset, false);
   const again = await harness({ 'opendiscord.appearance': JSON.stringify({ palette: 'deadlock' }) });
   const b = await again.module('appearance'); b.installAppearance();

@@ -1,5 +1,5 @@
 /** Paletas locais: todas as superfícies compartilham o fundo e os mesmos níveis de contraste. */
-type PaletteId = 'default' | 'midnight' | 'forest' | 'coffee' | 'rose' | 'graphite' | 'deadlock';
+type PaletteId = 'default' | 'midnight' | 'forest' | 'coffee' | 'rose' | 'graphite' | 'deadlock' | 'natal';
 export interface PaletteOption {
   id: PaletteId;
   label: string;
@@ -8,6 +8,8 @@ export interface PaletteOption {
   accent: string;
   /** exclusiva do Turbo: além das cores, muda o desenho do app (data-skin no <html>) */
   turbo?: boolean;
+  /** presente de data comemorativa: também muda o desenho, e só fica com quem resgatou (natalTheme.ts) */
+  gift?: boolean;
 }
 export const INTERFACE_PALETTES: readonly PaletteOption[] = [
   { id: 'default', label: 'Concord', dark: '#181c25', light: '#ffffff', accent: '#10b4af' },
@@ -17,9 +19,12 @@ export const INTERFACE_PALETTES: readonly PaletteOption[] = [
   { id: 'rose', label: 'Rosa', dark: '#2b1b26', light: '#fff0f5', accent: '#ee88ad' },
   { id: 'graphite', label: 'Grafite', dark: '#191919', light: '#f2f2f2', accent: '#b4b4b4' },
   { id: 'deadlock', label: 'Deadlock', dark: '#1d1715', light: '#ede3c9', accent: '#d8241c', turbo: true },
+  { id: 'natal', label: 'Natal', dark: '#14231d', light: '#fbf6ee', accent: '#d23b3f', gift: true },
 ];
 export type InterfacePalette = PaletteId | 'custom';
 export const isTurboPalette = (id: InterfacePalette) => INTERFACE_PALETTES.some(p => p.id === id && p.turbo);
+/** Paletas que também mudam o desenho do app (data-skin). */
+export const isSkinPalette = (id: InterfacePalette) => INTERFACE_PALETTES.some(p => p.id === id && (p.turbo || p.gift));
 export const isHexColor = (value: unknown): value is string => typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 export function mixColor(color: string, target: string, amount: number): string {

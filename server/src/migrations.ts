@@ -1519,4 +1519,18 @@ CREATE TABLE notification_prefs (
       ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_music JSONB;
     `,
   },
+  {
+    version: 84,
+    name: 'temas de presente (Natal de 2026)',
+    sql: `
+      -- A resposta da pessoa ao tema que ganhou: ficou (é dela) ou não (natalTheme.ts).
+      CREATE TABLE IF NOT EXISTS theme_claims (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        theme TEXT NOT NULL,
+        kept BOOLEAN NOT NULL,
+        decided_at BIGINT NOT NULL,
+        PRIMARY KEY (user_id, theme)
+      );
+    `,
+  },
 ];

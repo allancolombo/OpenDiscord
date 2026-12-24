@@ -30,6 +30,7 @@ import { TvLinkModal } from './TvLink';
 import { SignupInvitesModal } from './SignupInvites';
 import { AddGameModal, GameInviteModal } from './MyGames';
 import { IdeasModal } from './Ideas';
+import { NatalGiftModal } from './NatalGift';
 import { WhatsNewModal } from './WhatsNew';
 import { OfficeLogoPicker, OfficeOptions, ServerKindPicker, type ServerKind } from './OfficeCreate';
 import { OfficeAvatarModal } from './OfficeAvatar';
@@ -69,6 +70,8 @@ export function ModalHost() {
       return <QuickSwitcher />;
     case 'shortcuts':
       return <ShortcutsModal />;
+    case 'natal':
+      return <NatalGiftModal />;
     case 'whatsNew':
       return <WhatsNewModal />;
     case 'ideas':
