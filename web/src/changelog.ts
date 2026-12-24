@@ -25,6 +25,18 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-24-mesa-etapa-2',
+    date: '2026-12-24',
+    title: 'Mesa de RPG: névoa, cenas, fichas e pistas',
+    items: [
+      { emoji: '🌫️', title: 'Névoa no mapa', text: 'O mestre cobre o mapa e revela aos poucos com o pincel, ou deixa os personagens revelarem ao andar. A névoa respeita paredes e portas, e os inimigos no escuro não aparecem para os jogadores.' },
+      { emoji: '🎬', title: 'Cenas com luz, clima e música', text: 'O mestre prepara o próximo mapa sem ninguém ver e leva todos de uma vez. Cada cena tem dia, entardecer ou noite, chuva, neve, neblina, areia ou brasas, e uma música do YouTube com volume só seu.' },
+      { emoji: '📜', title: 'Ficha que rola os dados', text: 'Cada personagem tem uma ficha: clique em Força, por exemplo, e o teste sai no chat com o bônus somado. Só o dono e o mestre veem. Dá para começar de um modelo de D&D 5e, de um simples ou do zero.' },
+      { emoji: '🗝️', title: 'Notas do mestre e pistas', text: 'O mestre guarda notas só dele e entrega as que quiser, com texto e imagem, para a mesa toda ou só para uma pessoa.' },
+      { emoji: '🗺️', title: 'Mapas do Dungeondraft', text: 'Em Mapa e grade, arquivos .dd2vtt entram com a grade no lugar, as paredes, as portas e as luzes.' },
+    ],
+  },
+  {
     id: '2026-12-24-mesa-rpg',
     date: '2026-12-24',
     title: 'Mesa de RPG, em teste',

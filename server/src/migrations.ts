@@ -1556,4 +1556,34 @@ CREATE TABLE notification_prefs (
       CREATE INDEX IF NOT EXISTS table_log_server ON table_log (server_id, at DESC);
     `,
   },
+  {
+    version: 86,
+    name: 'mesa de RPG: cenas e notas',
+    sql: `
+      -- Cada cena é um mapa inteiro (fichinhas, névoa, clima, música). table_rooms.data passa a guardar só
+      -- qual cena está aberta para os jogadores.
+      CREATE TABLE IF NOT EXISTS table_scenes (
+        id         TEXT PRIMARY KEY,
+        server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        created_at BIGINT NOT NULL,
+        data       JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS table_scenes_server ON table_scenes (server_id, created_at);
+      INSERT INTO table_scenes (id, server_id, created_at, data)
+        SELECT md5('cena:' || server_id), server_id, updated_at, data FROM table_rooms WHERE data->'map' IS NOT NULL
+        ON CONFLICT DO NOTHING;
+      UPDATE table_rooms SET data = jsonb_build_object('active', md5('cena:' || server_id)) WHERE data->'map' IS NOT NULL;
+      -- Notas do mestre. shared: "none" (só o mestre), "all" (a mesa toda) ou a lista de quem recebeu.
+      CREATE TABLE IF NOT EXISTS table_notes (
+        id         TEXT PRIMARY KEY,
+        server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        title      TEXT NOT NULL,
+        body       TEXT NOT NULL,
+        image_id   TEXT,
+        shared     JSONB NOT NULL DEFAULT '"none"',
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS table_notes_server ON table_notes (server_id, created_at);
+    `,
+  },
 ];

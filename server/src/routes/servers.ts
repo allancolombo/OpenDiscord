@@ -1,6 +1,6 @@
 import { ensureMemberships, isSuperadmin } from '../superadmin.js';
 import { defaultOfficeMap, getOfficeMap, insertOfficeMap, OFFICE_TEMPLATES, officeMapSchema, officePeople, saveOfficeMap } from '../office.js';
-import { defaultTable, forgetTable, insertTable, TABLE_PRESETS, tableMedia } from '../table.js';
+import { forgetTable, insertTable, TABLE_PRESETS, tableMedia } from '../table.js';
 import { groove } from '../groove.js';
 import { addLoritoTx, loritoJoined } from '../lorito.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -142,7 +142,7 @@ serversRouter.post('/servers', async (req, res) => {
       kind,
     );
     if (kind === 'office') await insertOfficeMap(t, id, defaultOfficeMap(template, size, me), me, now);
-    if (kind === 'table') await insertTable(t, id, defaultTable(preset), now);
+    if (kind === 'table') await insertTable(t, id, preset, now);
     await t.run('INSERT INTO invites (code, server_id, creator_id, created_at) VALUES ($1, $2, $3, $4)', inviteCode, id, me, now);
     await t.run('INSERT INTO members (server_id, user_id, joined_at) VALUES ($1, $2, $3)', id, me, now);
     await t.run(

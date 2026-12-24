@@ -10,6 +10,8 @@ export interface Roll {
   formula: string;
   total: number;
   dice: Die[];
+  /** o que foi testado, quando veio de uma ficha: "Força (Lira)" */
+  label?: string;
 }
 
 const TERM = String.raw`(?:\d*d\d+(?:k[hl]\d+)?|\d+)`;
