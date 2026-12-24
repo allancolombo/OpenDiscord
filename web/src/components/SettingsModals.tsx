@@ -2,6 +2,8 @@ import { AdminFeaturesPanel, NudgePreviewRow } from './Nudge';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Bell, Bot, BotMessageSquare, Check, Gamepad2, Headphones, Keyboard, Link2, LoaderCircle, Mail, Mic, Monitor, Palette, Play, Star, Video, Volume2, Zap } from 'lucide-react';
+import { useAppearance } from '../appearance';
+import { useNatal } from '../natalTheme';
 import { playSound, previewTurboSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
 import { sendTestPush, setDesktopNotifications, setNotifyKind, useNotify, type PushState } from '../notify';
 import { toast, useApp, type VoiceSettingsTab } from '../state';
@@ -551,6 +553,8 @@ function StreamBufferSettings() {
 
 function SoundSettings() {
   const sounds = useSounds();
+  const wearingNatal = useAppearance((a) => a.palette === 'natal');
+  const natal = useNatal((s) => !!s.status?.owned) || wearingNatal;
   return (
     <div className="field">
       <span>Sons</span>
@@ -641,6 +645,21 @@ function SoundSettings() {
             <Play size={14} />
           </button>
         </div>
+        {natal && (
+          <div className="switch-row">
+            <input
+              id="sound-natal-music"
+              type="checkbox"
+              checked={sounds.natalMusic}
+              disabled={!sounds.enabled}
+              onChange={(e) => updateSoundSettings({ natalMusic: e.target.checked })}
+            />
+            <label htmlFor="sound-natal-music">
+              <strong>Música de Natal</strong>
+              <small>Com o tema de Natal, toca ao deixar o mouse no ícone do Concord. Só você ouve.</small>
+            </label>
+          </div>
+        )}
       </div>
     </div>
   );

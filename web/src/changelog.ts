@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-24-natal-animado',
+    date: '2026-12-24',
+    title: 'O tema de Natal ganhou vida',
+    items: [
+      { emoji: '🎶', title: 'Deixe o mouse no ícone do Concord', text: 'Com o tema de Natal ligado, o "C" de gorro dança e toca uma música natalina, só para você ouvir. Tire o mouse e ela para. Para deixar sem música: Configurações > Sons > Música de Natal.' },
+      { emoji: '🛷', title: 'Trenó e luzinhas piscando', text: 'De vez em quando um trenó cruza o céu atrás das mensagens, e as luzes do pinheiro e do topo do canal piscam. Com a opção de menos movimento, tudo fica parado.' },
+    ],
+  },
+  {
     id: '2026-12-24-tema-natal',
     date: '2026-12-24',
     title: 'Feliz Natal! Tema de presente para todos',
