@@ -9,7 +9,7 @@
 import pitchWorkletUrl from './pitchShift.worklet.js?url';
 import { readLocal, writeLocal } from '../util';
 
-export type VoiceEffect = 'none' | 'robot' | 'radio' | 'phone' | 'cave' | 'alien';
+export type VoiceEffect = 'none' | 'robot' | 'radio' | 'phone' | 'cave' | 'alien' | 'growl';
 
 export interface VoiceFx {
   effect: VoiceEffect;
@@ -24,6 +24,7 @@ export const VOICE_EFFECTS: { id: VoiceEffect; label: string; detail: string }[]
   { id: 'phone', label: 'Telefone', detail: 'Abafada, como numa ligação antiga.' },
   { id: 'cave', label: 'Caverna', detail: 'Eco longo de um lugar grande e vazio.' },
   { id: 'alien', label: 'Alienígena', detail: 'Tremida, de outro planeta.' },
+  { id: 'growl', label: 'Monstro', detail: 'Rasgada e cheia, com um rosnado por baixo.' },
 ];
 
 export const PITCH_MIN = -12;
@@ -281,6 +282,20 @@ function buildEffect(ctx: AudioContext, id: VoiceEffect): Stage {
       const ring = gain(0);
       oscillator(240).connect(ring.gain);
       vibrato.connect(ring).connect(gain(0.35)).connect(pre);
+      break;
+    }
+    case 'growl': {
+      // Graves à frente, saturação e a garganta tremendo (o volume oscila perto de 30 vezes por segundo).
+      const throat = gain(0.6);
+      oscillator(29, 'sawtooth').connect(gain(0.28)).connect(throat.gain);
+      oscillator(43, 'triangle').connect(gain(0.16)).connect(throat.gain);
+      input
+        .connect(filter('lowshelf', 240, 0.7, 7))
+        .connect(gain(2))
+        .connect(shaper(saturation(2.4)))
+        .connect(filter('lowpass', 3600))
+        .connect(throat)
+        .connect(pre);
       break;
     }
   }

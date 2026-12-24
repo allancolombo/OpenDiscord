@@ -64,6 +64,7 @@ import { useVoice } from './voice/store';
 import { showPane } from './mobile';
 import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 import { OFFICE_VIEW, wireOfficeSocket } from './office/store';
+import { wireTableHearing } from './table/hearing';
 import { TABLE_VIEW, wireTableSocket } from './table/store';
 import { startOfficeHearing } from './office/hearing';
 
@@ -175,6 +176,7 @@ async function startSession(full: SelfUser, token: string) {
   wireSocket(socket);
   wireOfficeSocket(socket);
   wireTableSocket(socket);
+  wireTableHearing(socket);
   startOfficeHearing();
   watchIdle(socket);
   attachVoiceSocket(socket);

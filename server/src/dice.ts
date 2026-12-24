@@ -12,6 +12,8 @@ export interface Roll {
   dice: Die[];
   /** o que foi testado, quando veio de uma ficha: "Força (Lira)" */
   label?: string;
+  /** o que o resultado quer dizer, quando o sistema de regras diz (Sombras do Deserto) */
+  outcome?: { good: boolean; text: string };
 }
 
 const TERM = String.raw`(?:\d*d\d+(?:k[hl]\d+)?|\d+)`;

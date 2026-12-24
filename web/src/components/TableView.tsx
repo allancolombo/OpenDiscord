@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { CloudFog, Crosshair, Dices, Grid3x3, Layers, LoaderCircle, Map as MapIcon, Maximize, Minus, MousePointer2, NotebookPen, Pencil, Plus, Ruler, ScrollText, Send, Trash, UserRound, Users, X } from 'lucide-react';
+import { CloudFog, Crosshair, Dices, Ear, Grid3x3, Layers, LoaderCircle, Map as MapIcon, Maximize, Minus, MousePointer2, NotebookPen, Pencil, Plus, Ruler, ScrollText, Send, SlidersHorizontal, Trash, UserRound, Users, X } from 'lucide-react';
 import { useAppearance } from '../appearance';
 import { pickImageFile, squareImage } from '../image';
 import { can, Perm, useAccess } from '../permissions';
 import { openModal, toast, useApp } from '../state';
 import { drawFace, loadImage, TOKEN_ARTS } from '../table/art';
+import { speakingTokens, useTableHearing } from '../table/hearing';
 import { pickMapFile, readMapFile } from '../table/mapFile';
 import { TableScene, type FogBrush, type Tool } from '../table/scene';
+import { BEASTS, beastFields } from '../table/sombras';
 import {
   changeTable,
   closeTable,
@@ -23,21 +25,27 @@ import {
   useTable,
   type LogEntry,
   type Roll,
+  type Sd,
   type TableChange,
   type Token,
   type TokenFields,
 } from '../table/store';
 import type { Member, ServerDetails } from '../types';
 import { cls, errorMessage } from '../util';
+import { useVoice } from '../voice/store';
 import { Avatar } from './Avatar';
 import { MobileMenuButton } from './MobileMenuButton';
 import { Handout, NotesPanel } from './TableNotes';
 import { FogPanel, PreparingBar, SceneMusic, ScenesPanel } from './TableScenes';
+import { MaskBar, SettingsPanel, TokenVoiceRow } from './TableSettings';
 import { SheetPanel } from './TableSheet';
+import { EyesBar, SidesBar, SombrasLines, SombrasSheet } from './TableSombras';
 import './TableView.css';
 
 const HEALTH = ['Caído', 'Quase caindo', 'Ferido', 'Arranhado', 'Inteiro'];
 const DICE = [4, 6, 8, 10, 12, 20, 100];
+type PanelId = 'map' | 'scenes' | 'notes' | 'sheet' | 'settings';
+const SILENT: Record<string, boolean> = {};
 const fail = (err: unknown) => toast(errorMessage(err));
 const change = (c: TableChange) => changeTable(c).catch(fail);
 
@@ -45,7 +53,7 @@ const change = (c: TableChange) => changeTable(c).catch(fail);
 export function TableView({ details }: { details: ServerDetails }) {
   const serverId = details.server.id;
   const me = useApp((s) => s.me);
-  const { state, gm, active, log, people, notes, arrived, read, error } = useTable();
+  const { state, gm, active, settings, masks, log, people, notes, arrived, read, error } = useTable();
   const ready = useTable((s) => s.serverId === serverId) && !!state;
   const calm = useAppearance((a) => a.reduceMotion);
   const canChat = can(useAccess(serverId), Perm.SEND_MESSAGES);
@@ -56,13 +64,19 @@ export function TableView({ details }: { details: ServerDetails }) {
   const [tool, setTool] = useState<Tool>('move');
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [panel, setPanel] = useState<'map' | 'scenes' | 'notes' | 'sheet' | { token: Token | null } | null>(null);
+  const [panel, setPanel] = useState<PanelId | { token: Token | null } | null>(null);
   const [brush, setBrush] = useState<FogBrush>({ show: true, shape: 'brush', size: 3 });
   const [handout, setHandout] = useState<string | null>(null);
   const [flying, setFlying] = useState<{ key: number; roll: Roll; secret: boolean } | null>(null);
 
   const token = state?.tokens.find((t) => t.id === selected) ?? null;
   const mine = state?.tokens.find((t) => t.ownerId === me?.id);
+  const sombras = settings.system === 'sombras';
+  const speaking = useVoice((s) => (s.status !== 'idle' && s.serverId === serverId ? s.speaking : SILENT));
+  const gains = useTableHearing((s) => s.gains);
+  const mask = me ? masks[me.id] : undefined;
+  // O círculo do alcance fica em volta de quem fala por mim; o mestre vê o da fichinha escolhida.
+  const from = state?.tokens.find((t) => t.id === mask?.id) ?? mine ?? (gm && token?.ownerId ? token : undefined);
   const preparing = gm && !!state && state.id !== active;
   const unread = !gm && notes.some((n) => !read.includes(n.id));
   // A pista que acabou de chegar abre sozinha; as outras, pela lista.
@@ -127,6 +141,10 @@ export function TableView({ details }: { details: ServerDetails }) {
   }, [scene, state, gm]);
   useEffect(() => void scene?.select(selected), [scene, selected]);
   useEffect(() => {
+    if (!scene || !state) return;
+    scene.voices(speakingTokens(speaking, state.tokens, masks, gains), settings.voice.on && from ? { id: from.id, r: settings.voice.reach } : null);
+  }, [scene, state, speaking, masks, gains, settings.voice, from]);
+  useEffect(() => {
     if (!scene) return;
     scene.tool = tool;
     scene.brush = brush;
@@ -148,10 +166,14 @@ export function TableView({ details }: { details: ServerDetails }) {
     setTool(next);
     if (next === 'fog' || next === 'arrive') setPanel(null);
   }
-  const toggle = (id: 'map' | 'scenes' | 'notes' | 'sheet') => {
+  const toggle = (id: PanelId) => {
     if (tool === 'fog' || tool === 'arrive') setTool('move');
     setPanel(panel === id ? null : id);
   };
+  function pickToken(id: string) {
+    setSelected(id);
+    scene?.focus(id);
+  }
   function closePaper() {
     if (!paper) return;
     if (handout) setHandout(null);
@@ -178,7 +200,7 @@ export function TableView({ details }: { details: ServerDetails }) {
       {icon}
     </button>
   );
-  const panelButton = (id: 'map' | 'scenes' | 'notes' | 'sheet', label: string, icon: ReactNode, dot = false) => (
+  const panelButton = (id: PanelId, label: string, icon: ReactNode, dot = false) => (
     <button type="button" className={cls(panel === id && 'on', dot && 'dot')} aria-pressed={panel === id} aria-label={dot ? `${label} (nova)` : label} title={label} onClick={() => toggle(id)}>
       {icon}
     </button>
@@ -192,6 +214,11 @@ export function TableView({ details }: { details: ServerDetails }) {
         <h1 className="truncate">Mesa</h1>
         <span className="table-role">{ready && (gm ? 'Você é o mestre' : 'Você é jogador')}</span>
         <div className="spacer" />
+        {ready && settings.voice.on && (
+          <span className="table-people" title={`Voz por distância ligada: na chamada, você ouve quem está a até ${settings.voice.reach} quadrados`}>
+            <Ear size={14} /> {settings.voice.reach}
+          </span>
+        )}
         <span className="table-people" title={people.map((id) => members.get(id)?.displayName ?? '?').join(', ')}>
           <Users size={14} /> {people.length}
         </span>
@@ -218,15 +245,13 @@ export function TableView({ details }: { details: ServerDetails }) {
             <>
               <div className={cls('table-top', (panel || tool === 'fog') && 'beside')}>
                 {preparing && <PreparingBar arriving={tool === 'arrive'} setArriving={(on) => pickTool(on ? 'arrive' : 'move')} />}
-                <Turns
-                  scene={scene}
-                  gm={gm}
-                  meId={me?.id}
-                  onPick={(id) => {
-                    setSelected(id);
-                    scene.focus(id);
-                  }}
-                />
+                <MaskBar />
+                {sombras && <EyesBar gm={gm} />}
+                {state!.sides || (sombras && !state!.turn) ? (
+                  <SidesBar gm={gm} meId={me?.id} selected={selected} face={(t) => <Face scene={scene} token={t} size={44} />} onPick={pickToken} />
+                ) : (
+                  <Turns scene={scene} gm={gm} meId={me?.id} onPick={pickToken} />
+                )}
               </div>
               <div className={cls('table-panel table-tools', gm && 'many')} role="toolbar" aria-label="Ferramentas">
                 {toolButton('move', 'Mover (V)', <MousePointer2 size={18} />)}
@@ -242,6 +267,7 @@ export function TableView({ details }: { details: ServerDetails }) {
                     {panelButton('scenes', 'Cenas', <Layers size={18} />)}
                     {panelButton('map', 'Mapa e grade', <Grid3x3 size={18} />)}
                     {panelButton('notes', 'Notas do mestre', <NotebookPen size={18} />)}
+                    {panelButton('settings', 'Ajustes da mesa', <SlidersHorizontal size={18} />)}
                   </>
                 ) : (
                   <>
@@ -264,13 +290,16 @@ export function TableView({ details }: { details: ServerDetails }) {
                 )}
               </div>
               {gm && panel === 'map' && <MapPanel serverId={serverId} onClose={() => setPanel(null)} />}
+              {gm && panel === 'settings' && <SettingsPanel serverId={serverId} onClose={() => setPanel(null)} />}
               {gm && panel === 'scenes' && <ScenesPanel onTake={() => pickTool('arrive')} onClose={() => setPanel(null)} />}
               {gm && tool === 'fog' && !panel && <FogPanel state={state!} brush={brush} setBrush={setBrush} onClose={() => setTool('move')} />}
               {panel === 'notes' && <NotesPanel serverId={serverId} gm={gm} meId={me?.id} members={members} onOpen={setHandout} onClose={() => setPanel(null)} />}
-              {panel === 'sheet' && token?.sheet !== undefined && <SheetPanel key={token.id} token={token} onClose={() => setPanel(null)} />}
+              {panel === 'sheet' && sombras && token?.sd !== undefined && <SombrasSheet key={token.id} token={token} onClose={() => setPanel(null)} />}
+              {panel === 'sheet' && !sombras && token?.sheet !== undefined && <SheetPanel key={token.id} token={token} onClose={() => setPanel(null)} />}
               {gm && panel && typeof panel === 'object' && (
                 <TokenEditor
                   key={panel.token?.id ?? 'new'}
+                  sombras={sombras}
                   serverId={serverId}
                   token={panel.token}
                   members={details.members}
@@ -282,7 +311,17 @@ export function TableView({ details }: { details: ServerDetails }) {
                 />
               )}
               {token && !panel && tool !== 'fog' && (
-                <TokenCard scene={scene} token={token} gm={gm} mine={token.ownerId === me?.id && canChat} members={members} onEdit={() => setPanel({ token })} onSheet={() => setPanel('sheet')} />
+                <TokenCard
+                  serverId={serverId}
+                  scene={scene}
+                  token={token}
+                  gm={gm}
+                  sombras={sombras}
+                  mine={token.ownerId === me?.id && canChat}
+                  members={members}
+                  onEdit={() => setPanel({ token })}
+                  onSheet={() => setPanel('sheet')}
+                />
               )}
               {!state!.tokens.length && !panel && tool !== 'fog' && !(state!.fog.on && !gm) && (
                 <div className="table-empty table-panel">
@@ -406,10 +445,31 @@ function Turns({ scene, gm, meId, onPick }: { scene: TableScene; gm: boolean; me
 // Fichinhas
 // ---------------------------------------------------------------------------
 
-function TokenCard({ scene, token: t, gm, mine, members, onEdit, onSheet }: { scene: TableScene; token: Token; gm: boolean; mine: boolean; members: Map<string, Member>; onEdit: () => void; onSheet: () => void }) {
+function TokenCard({
+  serverId,
+  scene,
+  token: t,
+  gm,
+  sombras,
+  mine,
+  members,
+  onEdit,
+  onSheet,
+}: {
+  serverId: string;
+  scene: TableScene;
+  token: Token;
+  gm: boolean;
+  sombras: boolean;
+  mine: boolean;
+  members: Map<string, Member>;
+  onEdit: () => void;
+  onSheet: () => void;
+}) {
   const owner = t.ownerId ? members.get(t.ownerId)?.displayName : null;
   const sub = [t.info, owner].filter(Boolean).join(' · ');
   const inTurns = useTable((s) => !!s.state?.turn);
+  const sheet = sombras ? t.sd : t.sheet;
   return (
     <div className="table-panel table-card">
       <div className="table-card-head">
@@ -432,14 +492,14 @@ function TokenCard({ scene, token: t, gm, mine, members, onEdit, onSheet }: { sc
             </div>
           )}
           <div className="table-row">
-            <b className="table-hp">{t.hp !== null ? `Vida ${t.hp}/${t.maxHp}` : HEALTH[t.health]}</b>
+            <b className="table-hp">{t.hp !== null ? `${sombras ? 'Saúde' : 'Vida'} ${t.hp}/${t.maxHp}` : HEALTH[t.health]}</b>
             {(gm || mine) &&
               [-5, -1, 1, 5].map((delta) => (
                 <button
                   key={delta}
                   className="btn ghost"
                   aria-label={`${delta < 0 ? 'Tirar' : 'Curar'} ${Math.abs(delta)} de vida`}
-                  onClick={() => void change({ op: 'hp', id: t.id, delta })}
+                  onClick={() => void change(delta < 0 && t.sd ? { op: 'hit', id: t.id, amount: -delta } : { op: 'hp', id: t.id, delta })}
                 >
                   {delta > 0 ? `+${delta}` : `−${-delta}`}
                 </button>
@@ -447,11 +507,13 @@ function TokenCard({ scene, token: t, gm, mine, members, onEdit, onSheet }: { sc
           </div>
         </>
       )}
-      {t.sheet !== undefined && (
+      {sombras && <SombrasLines token={t} />}
+      {sheet !== undefined && (
         <button className="btn ghost" onClick={onSheet}>
-          <ScrollText size={15} /> {t.sheet ? 'Ficha' : 'Criar ficha'}
+          <ScrollText size={15} /> {sheet ? 'Ficha' : 'Criar ficha'}
         </button>
       )}
+      {gm && <TokenVoiceRow serverId={serverId} token={t} />}
       {gm && (
         <div className="table-row">
           {!t.ownerId && (
@@ -474,12 +536,14 @@ const BLANK: TokenFields = { name: '', info: '', art: 'nomade', color: '#3a9be8'
 
 function TokenEditor({
   serverId,
+  sombras,
   token,
   members,
   at,
   onClose,
 }: {
   serverId: string;
+  sombras: boolean;
   token: Token | null;
   members: Member[];
   at: () => [number, number];
@@ -490,6 +554,9 @@ function TokenEditor({
     const { name, info, art, color, size, ownerId, hidden } = token;
     return { name, info, art, color, size, ownerId, hidden, hp: token.hp ?? 0, maxHp: token.maxHp ?? 0, bonus: token.bonus ?? 0 };
   });
+  /** ficha da ameaça pronta escolhida */
+  const [sd, setSd] = useState<Sd | null>(null);
+  const hero = sombras && !!f.ownerId;
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [noPhoto, setNoPhoto] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -520,7 +587,9 @@ function TokenEditor({
         await changeTable({ op: 'update', id, token: { ...f, hp } });
       } else {
         const [x, y] = at();
-        id = (await changeTable({ op: 'create', token: f, x: x - f.size / 2, y: y - f.size / 2 })).id!;
+        // No Sombras do Deserto a Saúde é 8 para todo personagem.
+        const fields = hero ? { ...f, hp: 8, maxHp: 8 } : f;
+        id = (await changeTable({ op: 'create', token: fields, x: x - f.size / 2, y: y - f.size / 2, ...(sd && !f.ownerId ? { sd } : {}) })).id!;
       }
       try {
         if (photo) await uploadTokenImage(serverId, id, photo.blob);
@@ -549,6 +618,27 @@ function TokenEditor({
           <X size={18} />
         </button>
       </div>
+      {sombras && !token && (
+        <label className="field">
+          <span>Ameaça pronta</span>
+          <select
+            className="select"
+            value={sd ? BEASTS.findIndex((b) => b.sd === sd) : ''}
+            onChange={(e) => {
+              const b = e.target.value === '' ? undefined : BEASTS[Number(e.target.value)];
+              setSd(b?.sd ?? null);
+              setF(b ? beastFields(b) : BLANK);
+            }}
+          >
+            <option value="">Nenhuma</option>
+            {BEASTS.map((b, i) => (
+              <option key={b.art} value={i}>
+                {b.name} ({b.info})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="field">
         <span>Nome</span>
         <input autoFocus value={f.name} maxLength={40} required onChange={(e) => set({ name: e.target.value })} />
@@ -614,13 +704,19 @@ function TokenEditor({
           <span>Cor</span>
           <input type="color" value={f.color} onChange={(e) => set({ color: e.target.value })} />
         </label>
-        {number('Iniciativa +', 'bonus', -50, 50)}
+        {!sombras && number('Iniciativa +', 'bonus', -50, 50)}
       </div>
-      <div className="table-fields two">
-        {number('Vida', 'hp', 0, 9999)}
-        {number('Vida máxima', 'maxHp', 0, 9999)}
-      </div>
-      <p className="field-note">Vida máxima 0: objeto, como uma porta ou um baú.</p>
+      {hero ? (
+        <p className="field-note">A Saúde é 8. O resto fica na ficha, que quem controla também pode preencher.</p>
+      ) : (
+        <>
+          <div className="table-fields two">
+            {number('Vida', 'hp', 0, 9999)}
+            {number('Vida máxima', 'maxHp', 0, 9999)}
+          </div>
+          <p className="field-note">Vida máxima 0: objeto, como uma porta ou um baú.</p>
+        </>
+      )}
       {!f.ownerId && (
         <label className="table-check">
           <input type="checkbox" checked={f.hidden} onChange={(e) => set({ hidden: e.target.checked })} /> Escondida dos jogadores
@@ -713,6 +809,9 @@ function MapPanel({ serverId, onClose }: { serverId: string; onClose: () => void
       <div className="table-row">
         <button className="btn ghost grow" onClick={() => void change({ op: 'preset', preset: 'ruinas' })}>
           Ruínas
+        </button>
+        <button className="btn ghost grow" onClick={() => void change({ op: 'preset', preset: 'dunas' })}>
+          Deserto
         </button>
         <button className="btn ghost grow" onClick={() => void change({ op: 'preset', preset: 'pergaminho' })}>
           Em branco
@@ -866,12 +965,13 @@ function TableChat({ log, members, gm, disabled, children }: { log: LogEntry[]; 
 }
 
 function RollCard({ roll: r, secret }: { roll: Roll; secret: boolean }) {
-  const nat = natural(r);
+  // Com resultado pelas regras (Sombras do Deserto), o 20 natural não quer dizer nada a mais.
+  const nat = r.outcome ? 0 : natural(r);
   return (
     <div className={cls('table-roll', secret && 'secret')}>
       <div className="table-roll-head">
         <span>{r.label ? <b>{r.label}</b> : formulaName(r.formula)}</span>
-        {secret ? <span>Só o mestre vê</span> : r.label && <span>{r.formula}</span>}
+        {secret ? <span>Só o mestre vê</span> : r.label && r.dice.length > 0 && <span>{r.formula}</span>}
       </div>
       <div className="table-roll-dice">
         {r.dice.map((d, i) => (
@@ -881,6 +981,7 @@ function RollCard({ roll: r, secret }: { roll: Roll; secret: boolean }) {
         ))}
         <strong className={cls(nat === 20 && 'crit', nat === 1 && 'miss')}>{r.total}</strong>
       </div>
+      {r.outcome && <small className={r.outcome.good ? 'crit' : 'miss'}>{r.outcome.text}</small>}
       {nat === 20 && <small className="crit">20 natural!</small>}
       {nat === 1 && <small className="miss">1 natural...</small>}
     </div>

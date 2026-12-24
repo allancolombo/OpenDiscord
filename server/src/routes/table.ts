@@ -1,10 +1,16 @@
 import express, { Router } from 'express';
 import { currentUserId, param, parse } from '../http.js';
-import { mapSizeSchema, requireGm, setMapImage, setNoteImage, setTokenImage } from '../table.js';
+import { mapSizeSchema, openOverlay, requireGm, setMapImage, setNoteImage, setTokenImage } from '../table.js';
 import { rawImage } from './profile.js';
 
 /** Imagens da mesa de RPG (o resto vai pelo socket: table.ts). O app já manda a imagem reduzida. */
 export const tableRouter = Router();
+/** Overlay da live: a página do OBS não faz login; o segredo está no próprio link. */
+export const tableOverlayRouter = Router();
+tableOverlayRouter.get('/table-overlay/:serverId/:key', async (req, res) => {
+  await openOverlay(param(req, 'serverId'), param(req, 'key'), res);
+});
+
 const rawMap = express.raw({ type: () => true, limit: 8 * 1024 * 1024 });
 
 // O papel é conferido antes de ler o arquivo.

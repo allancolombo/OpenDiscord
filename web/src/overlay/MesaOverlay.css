@@ -1,0 +1,52 @@
+/* Overlay da mesa na live: papel recortado em nanquim e osso, por cima de um fundo transparente. */
+html, body, #root { background: transparent !important; }
+/* No esquema escuro o navegador pinta um fundo preto por baixo da página. */
+html { color-scheme: light !important; }
+body { margin: 0; overflow: hidden; }
+.mo { --ink: #16100f; --bone: #f0e4cd; --blood: #c3262a; position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 36px 44px; color: var(--bone); font-family: 'Arial Narrow', 'Roboto Condensed', system-ui, sans-serif; }
+.mo-card { background: var(--ink); clip-path: polygon(1% 3%, 34% 0, 67% 3%, 99% 0, 100% 52%, 98.5% 97%, 60% 100%, 28% 97%, 0 100%, 1.5% 45%); }
+.mo small { display: block; font-size: 19px; letter-spacing: 0.04em; color: #c9b99a; }
+.mo header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; min-height: 100px; }
+.mo-turn { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 16px; padding: 16px 34px 18px 24px; border-left: 10px solid var(--blood); animation: mo-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; }
+.mo-turn small { grid-column: 1 / -1; }
+.mo-turn canvas { width: 72px; height: 72px; }
+.mo-turn strong { font-size: 38px; line-height: 1.05; }
+.mo-eyes { margin-left: auto; padding: 16px 26px 14px; text-align: center; }
+.mo-eyes div { display: flex; gap: 8px; margin-top: 4px; }
+.mo-eyes svg { width: 40px; height: 40px; color: #55473f; transition: color 0.4s; }
+.mo-eyes svg.on { color: #ff4a3d; }
+.mo footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.mo-hero { display: flex; align-items: center; gap: 14px; width: 330px; box-sizing: border-box; padding: 14px 22px 16px 16px; }
+.mo-hero canvas { width: 96px; height: 96px; flex-shrink: 0; }
+.mo-hero > div { flex: 1; min-width: 0; }
+.mo-hero strong { display: block; font-size: 26px; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-hero.turn { background: var(--blood); }
+.mo-hero.down { opacity: 0.6; }
+.mo-life { position: relative; height: 26px; margin-top: 6px; background: #3a2b27; }
+.mo-life i { position: absolute; inset: 0 auto 0 0; background: #4fae5c; transition: width 0.5s; }
+.mo-life.mid i { background: #d99a2b; }
+.mo-life.low i { background: #e2413f; }
+.mo-life b { position: relative; display: block; text-align: center; font-size: 19px; line-height: 26px; color: #fff; text-shadow: 0 1px 2px #000; }
+.mo-hero.turn .mo-life { background: #5c1012; }
+.mo-layers { display: flex; gap: 14px; margin-top: 5px; font-size: 18px; color: #dccbab; }
+.mo-layers b { color: #fff; }
+.mo-hero em { display: block; margin-top: 3px; font-size: 18px; font-style: normal; font-weight: 700; color: #ff9c8f; }
+.mo-hero.turn em { color: #ffe2b8; }
+.mo-roll { position: absolute; left: 50%; top: 46%; min-width: 380px; padding: 24px 46px 28px; text-align: center; transform: translate(-50%, -50%); animation: mo-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both, mo-out 0.4s 6.5s both; }
+.mo-roll small { font-size: 24px; }
+.mo-roll > div { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 8px; }
+.mo-roll span { width: 62px; height: 62px; display: grid; place-items: center; background: var(--bone); color: var(--ink); font-size: 32px; font-weight: 800; clip-path: polygon(50% 0, 96% 25%, 96% 75%, 50% 100%, 4% 75%, 4% 25%); animation: mo-die 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.mo-roll span.drop { opacity: 0.4; }
+.mo-roll strong { margin-left: 10px; font-size: 92px; line-height: 0.9; font-variant-numeric: tabular-nums; }
+.mo-roll p { margin: 12px 0 0; font-size: 32px; font-weight: 800; }
+.mo-roll .good { color: #7fdb8a; }
+.mo-roll .bad { color: #ff6f61; }
+.mo-dead { margin: 24px; padding: 14px 18px; display: inline-block; background: #16100f; color: #f0e4cd; font: 600 22px system-ui, sans-serif; }
+@keyframes mo-in { from { transform: translateX(-60px); opacity: 0; } }
+@keyframes mo-pop { from { transform: translate(-50%, -30%) scale(0.7); opacity: 0; } }
+@keyframes mo-die { from { transform: translateY(-160px) rotate(-260deg); opacity: 0; } }
+@keyframes mo-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .mo-turn, .mo-roll span { animation: none; }
+  .mo-roll { animation: mo-out 0.4s 6.5s both; }
+}

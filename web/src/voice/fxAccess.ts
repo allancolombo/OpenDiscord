@@ -20,8 +20,12 @@ export function useCanUseVoiceFx(): boolean {
   return isAdmin || !!turbo?.active || !!turbo?.superadmin;
 }
 
+/** Efeito que o app põe por cima da escolha da pessoa (o mestre falando por uma fichinha da mesa); não pede Turbo. */
+let override: VoiceFx | null = null;
+export const overrideFx = (fx: VoiceFx | null) => void (override = fx);
+
 /** O efeito que de fato vai para o microfone. */
-export const effectiveFx = (fx: VoiceFx): VoiceFx => (canUseVoiceFx() ? fx : NO_FX);
+export const effectiveFx = (fx: VoiceFx): VoiceFx => override ?? (canUseVoiceFx() ? fx : NO_FX);
 
 /** Garante que o status do Turbo foi carregado (sem ele, ninguém teria acesso). */
 export const ensureFxAccessLoaded = () => loadTurbo();

@@ -1,3 +1,5 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Response } from 'express';
 import type { Socket } from 'socket.io';
 import { z } from 'zod';
 import { newId, q, tx, type Queries } from './db.js';
@@ -8,12 +10,15 @@ import { getAccess, has, Perm, type Access } from './permissions.js';
 import { parseMusicLink } from './profileMusicLinks.js';
 import { getChannel, mediaUrl } from './repo.js';
 import { checkAutomod } from './routes/automod.js';
+import { ATTRS, BURDENS, fixHero, GRADES, hit, MAX_EYES, recover, setActed, settleSides, startSides, tryRoll } from './sombras.js';
+import { addOverlay, closeOverlays, overlayOpen, overlayView, pushOverlay, pushOverlayRoll } from './tableOverlay.js';
 import {
   arrive,
   clamp,
   defaultScene,
   explore,
   loadScene,
+  loadSettings,
   nextTurn,
   paintFog,
   place,
@@ -24,12 +29,18 @@ import {
   SCENE_LIGHTS,
   SCENE_WEATHERS,
   seenByPlayers,
+  soundWalls,
   TABLE_PRESETS,
+  TABLE_SYSTEMS,
   TOKEN_ARTS,
+  TOKEN_VOICES,
   turnOrder,
   viewFor,
+  voiceGain,
   type Preset,
+  type Room,
   type Scene,
+  type Settings,
   type TableToken,
 } from './tableRules.js';
 
@@ -43,6 +54,8 @@ export { TABLE_PRESETS } from './tableRules.js';
  * Tudo passa por aqui: o app só pede, e o servidor confere quem pode, sorteia os dados e manda para cada
  * pessoa só o que ela pode ver (tableRules.ts, viewFor). A imagem do mapa é a exceção: ela vai inteira para o
  * app, e é ele que desenha a névoa por cima.
+ *
+ * As regras do kit Sombras do Deserto ficam em sombras.ts, e a página para a live, em tableOverlay.ts.
  */
 
 // --- Formato -------------------------------------------------------------------
@@ -82,13 +95,44 @@ const sheetFields = z.object({
   text: z.string().max(4000, 'Texto grande demais na ficha'),
 });
 
+const face = z.union(GRADES.map((n) => z.literal(n)) as [z.ZodLiteral<4>, z.ZodLiteral<6>, ...z.ZodLiteral<8 | 10 | 12>[]]);
+const few = (max: number) => z.number().int().min(0).max(max);
+const body = { armor: few(99), maxArmor: few(99), breath: few(99), maxBreath: few(99), burdens: z.array(z.boolean()).length(BURDENS.length) };
+const line = (max: number) => z.string().trim().max(max);
+/** Fichas do Sombras do Deserto (o formato e as contas ficam em sombras.ts). */
+const sdFields = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('heroi'),
+    ...body,
+    maxArmor: few(5),
+    dice: z.object({ for: face, agi: face, car: face, int: face }),
+    shadow: z.boolean(),
+    level: z.number().int().min(1).max(5),
+    weapon: few(20),
+    hit: z.enum(ATTRS),
+    origin: line(30),
+    group: line(60),
+    crafts: z.array(line(30)).max(6),
+    question: line(200),
+    sp: few(5),
+    rr: few(5),
+    notes: line(3000),
+  }),
+  z.object({
+    kind: z.literal('ameaca'),
+    ...body,
+    die: face,
+    res: face,
+    grade: few(5),
+    damage: few(99),
+    damageEyes: z.boolean(),
+    limit: few(20),
+    notes: line(3000),
+  }),
+]);
+
 // --- Banco -----------------------------------------------------------------------
 
-interface Room {
-  /** cena aberta para os jogadores */
-  active: string;
-  scenes: Scene[];
-}
 const rooms = new Map<string, Room>();
 /** servidor -> fila de mudanças: uma por vez, na ordem em que chegaram */
 const queues = new Map<string, Promise<unknown>>();
@@ -104,14 +148,14 @@ const insertScene = (t: Queries, serverId: string, scene: Scene, now: number) =>
 async function getRoom(serverId: string): Promise<Room | null> {
   const cached = rooms.get(serverId);
   if (cached) return cached;
-  const row = await q.one<{ data: { active: string } }>('SELECT data FROM table_rooms WHERE server_id = $1', serverId);
+  const row = await q.one<{ data: { active: string } & Partial<Settings> }>('SELECT data FROM table_rooms WHERE server_id = $1', serverId);
   if (!row) return null;
   const list = await q.all<{ id: string; data: Partial<Scene> }>('SELECT id, data FROM table_scenes WHERE server_id = $1 ORDER BY created_at, id', serverId);
   const again = rooms.get(serverId);
   if (again) return again;
   if (!list.length) return null;
   const scenes = list.map((r) => loadScene(r.id, r.data));
-  const room = { active: scenes.some((x) => x.id === row.data.active) ? row.data.active : scenes[0]!.id, scenes };
+  const room = { active: scenes.some((x) => x.id === row.data.active) ? row.data.active : scenes[0]!.id, scenes, settings: loadSettings(row.data) };
   rooms.set(serverId, room);
   return room;
 }
@@ -151,11 +195,12 @@ function mutate<T>(serverId: string, change: (draft: Draft, t: Queries) => Promi
   const run = async () => {
     const current = await getRoom(serverId);
     if (!current) throw new HttpError(404, 'Este servidor não tem mesa.');
-    const draft = new Draft({ ...current, scenes: [...current.scenes] });
+    const draft = new Draft({ ...current, scenes: [...current.scenes], settings: structuredClone(current.settings) });
     const result = await tx(async (t) => {
       const now = Date.now();
       const out = await change(draft, t);
-      const n = await t.run('UPDATE table_rooms SET data = $2::jsonb, updated_at = $3 WHERE server_id = $1', serverId, JSON.stringify({ active: draft.room.active }), now);
+      const data = JSON.stringify({ active: draft.room.active, ...draft.room.settings });
+      const n = await t.run('UPDATE table_rooms SET data = $2::jsonb, updated_at = $3 WHERE server_id = $1', serverId, data, now);
       if (!n) throw new HttpError(404, 'Este servidor não tem mesa.');
       for (const sceneId of draft.touched) {
         const scene = draft.room.scenes.find((x) => x.id === sceneId)!;
@@ -187,6 +232,7 @@ export async function tableMedia(t: Queries, serverId: string): Promise<string[]
 
 export function forgetTable(serverId: string) {
   rooms.delete(serverId);
+  closeOverlays(serverId);
 }
 
 // --- Quem pode ---------------------------------------------------------------------
@@ -220,6 +266,8 @@ interface Seat {
   sceneId: string | null;
   /** quando o papel (mestre ou jogador) foi conferido */
   checkedAt: number;
+  /** fichinha por quem o mestre está falando */
+  mask: string | null;
 }
 const seats = new Map<string, Map<string, Seat>>();
 const socketTable = new Map<string, string>();
@@ -242,14 +290,32 @@ async function seated(serverId: string): Promise<Seat[]> {
 
 /** A cena que esta pessoa está vendo: jogadores, sempre a aberta. */
 const sceneAt = (room: Room, s: Pick<Seat, 'gm' | 'sceneId'>): Scene =>
-  (s.gm && room.scenes.find((x) => x.id === s.sceneId)) || room.scenes.find((x) => x.id === room.active)!;
+  (s.gm && room.scenes.find((x) => x.id === s.sceneId)) || openScene(room);
 
-function stateFor(room: Room, s: Pick<Seat, 'gm' | 'sceneId' | 'userId'>) {
+const openScene = (room: Room) => room.scenes.find((x) => x.id === room.active)!;
+
+/** Quem está falando por qual fichinha: mestre -> fichinha da cena aberta. */
+function masksOf(serverId: string, room: Room): Map<string, TableToken> {
+  const out = new Map<string, TableToken>();
+  for (const s of seats.get(serverId)?.values() ?? []) {
+    const token = s.gm && s.mask && openScene(room).tokens.find((t) => t.id === s.mask);
+    // A fichinha saiu da cena: o mestre volta a falar como ele mesmo.
+    if (token) out.set(s.userId, token);
+    else s.mask = null;
+  }
+  return out;
+}
+
+function stateFor(serverId: string, room: Room, s: Pick<Seat, 'gm' | 'sceneId' | 'userId'>) {
+  const { overlay, ...settings } = room.settings;
+  const masks = [...masksOf(serverId, room)].filter(([, token]) => s.gm || seenByPlayers(openScene(room), token));
   return {
     gm: s.gm,
     state: viewFor(sceneAt(room, s), s, mediaUrl),
     active: room.active,
     scenes: s.gm ? room.scenes.map(({ id: sceneId, name }) => ({ id: sceneId, name })) : [],
+    settings: s.gm ? { ...settings, overlay } : settings,
+    masks: Object.fromEntries(masks.map(([who, { id, name, voice }]) => [who, { id, name, ...(s.gm ? { voice: voice ?? null } : {}) }])),
   };
 }
 
@@ -257,11 +323,13 @@ async function broadcast(serverId: string) {
   const list = await seated(serverId);
   const room = rooms.get(serverId);
   if (!room) return;
+  if (overlayOpen(serverId)) pushOverlay(serverId, overlayView(room, mediaUrl));
+  sendHearing(serverId, room);
   // A mesma pessoa em duas telas (ou dois mestres na mesma cena) recebe a mesma coisa: calcula uma vez.
   const made = new Map<string, ReturnType<typeof stateFor>>();
   for (const s of list) {
     const key = s.gm ? `gm:${sceneAt(room, s).id}` : s.userId;
-    if (!made.has(key)) made.set(key, stateFor(room, s));
+    if (!made.has(key)) made.set(key, stateFor(serverId, room, s));
     s.socket.emit('table:state', { serverId, ...made.get(key)! });
   }
 }
@@ -278,10 +346,60 @@ function leave(socketId: string) {
   const serverId = socketTable.get(socketId);
   if (!serverId) return;
   socketTable.delete(socketId);
-  const room = seats.get(serverId);
-  room?.delete(socketId);
-  if (room && !room.size) seats.delete(serverId);
+  const list = seats.get(serverId);
+  const masked = !!list?.get(socketId)?.mask;
+  list?.delete(socketId);
+  if (list && !list.size) seats.delete(serverId);
   announcePeople(serverId);
+  if (masked) void broadcast(serverId).catch((err) => console.error('[mesa] saída', err));
+}
+
+// --- Voz por distância -------------------------------------------------------------------
+
+interface InVoice {
+  socket: Socket;
+  userId: string;
+  channelId: string;
+}
+let voiceOf: (serverId: string) => InVoice[] = () => [];
+/** realtime.ts diz quem está em cada canal de voz. */
+export function linkTableVoice(list: typeof voiceOf) {
+  voiceOf = list;
+}
+/** socket -> o que foi mandado por último, para não repetir a cada mudança da mesa */
+const heard = new Map<string, string>();
+
+/**
+ * Diz a cada pessoa na voz com que volume ela ouve as outras do mesmo canal, e quem recebe o microfone dela.
+ * Vale mesmo com a tela da mesa fechada.
+ */
+function sendHearing(serverId: string, room: Room) {
+  const list = voiceOf(serverId);
+  if (!list.length) return;
+  const rule = room.settings.voice;
+  const scene = openScene(room);
+  const walls = rule.on ? soundWalls(scene, rule) : [];
+  const masks = masksOf(serverId, room);
+  const own = (userId: string) => scene.tokens.filter((t) => t.ownerId === userId);
+  const mouth = (userId: string) => (masks.has(userId) ? [masks.get(userId)!] : own(userId));
+  for (const me of list) {
+    if (!rule.on && !heard.has(me.socket.id)) continue;
+    const others = [...new Set(list.filter((x) => x.channelId === me.channelId && x.userId !== me.userId).map((x) => x.userId))];
+    const gains = rule.on ? Object.fromEntries(others.map((x) => [x, voiceGain(rule, walls, mouth(x), own(me.userId))])) : null;
+    const audience = rule.on ? others.filter((x) => voiceGain(rule, walls, mouth(me.userId), own(x)) > 0) : null;
+    const json = JSON.stringify([me.channelId, gains, audience]);
+    if (heard.get(me.socket.id) === json) continue;
+    if (rule.on) heard.set(me.socket.id, json);
+    else heard.delete(me.socket.id);
+    me.socket.emit('table:hear', { serverId, channelId: me.channelId, gains, audience });
+  }
+}
+
+/** Alguém entrou num canal de voz deste servidor. */
+export async function tableVoiceJoined(serverId: string, socketId: string) {
+  heard.delete(socketId);
+  const room = await getRoom(serverId);
+  if (room?.settings.voice.on) sendHearing(serverId, room);
 }
 
 // --- Chat e dados ------------------------------------------------------------------
@@ -325,6 +443,17 @@ async function addLog(serverId: string, userId: string, entry: { text?: string; 
     );
   }
   for (const s of await seated(serverId)) s.socket.emit('table:log', { serverId, entry: logView(row, s.gm) });
+  if (row.roll && !row.secret && overlayOpen(serverId) && rooms.get(serverId)?.settings.overlay.dice) {
+    pushOverlayRoll(serverId, { id: row.id, name: await nameIn(serverId, userId), roll: row.roll });
+  }
+}
+async function nameIn(serverId: string, userId: string) {
+  const row = await q.one<{ name: string }>(
+    'SELECT COALESCE(m.nickname, u.display_name) AS name FROM users u LEFT JOIN members m ON m.user_id = u.id AND m.server_id = $1 WHERE u.id = $2',
+    serverId,
+    userId,
+  );
+  return row?.name ?? '';
 }
 
 async function readLog(serverId: string, gm: boolean) {
@@ -381,7 +510,7 @@ const cell = z.number().int().min(0).max(MAX_CELLS);
 const opSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('move'), id, x: coord, y: coord }),
   z.object({ op: z.literal('hp'), id, delta: z.number().int().min(-9999).max(9999) }),
-  z.object({ op: z.literal('create'), token: tokenFields, x: coord, y: coord }),
+  z.object({ op: z.literal('create'), token: tokenFields, sd: sdFields.optional(), x: coord, y: coord }),
   z.object({ op: z.literal('update'), id, token: tokenFields }),
   z.object({ op: z.literal('hide'), id, hidden: z.boolean() }),
   z.object({ op: z.literal('remove'), id }),
@@ -419,10 +548,27 @@ const opSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('sceneDel'), id }),
   /** abre a cena para todos e leva as fichinhas dos jogadores para perto de x, y */
   z.object({ op: z.literal('go'), id, x: coord, y: coord }),
+  // A mesa inteira
+  z.object({ op: z.literal('hearing'), on: z.boolean(), reach: z.number().int().min(3).max(40), walls: z.boolean() }),
+  z.object({ op: z.literal('voice'), id, voice: z.enum(TOKEN_VOICES).nullable() }),
+  z.object({ op: z.literal('system'), system: z.enum(TABLE_SYSTEMS) }),
+  z.object({ op: z.literal('overlay'), party: z.boolean(), dice: z.boolean(), turns: z.boolean() }),
+  /** on: cria um link novo (o antigo para de valer); off: desliga */
+  z.object({ op: z.literal('overlayKey'), on: z.boolean() }),
+  // Sombras do Deserto
+  z.object({ op: z.literal('sd'), id, sd: sdFields.nullable() }),
+  z.object({ op: z.literal('hit'), id, amount: z.number().int().min(1).max(999) }),
+  z.object({ op: z.literal('layer'), id, layer: z.enum(['armor', 'breath']), delta: z.number().int().min(-99).max(99) }),
+  z.object({ op: z.literal('burden'), id, index: z.number().int().min(0).max(BURDENS.length - 1), on: z.boolean() }),
+  z.object({ op: z.literal('desafio'), id, eyes: z.number().int().min(1).max(MAX_EYES), echo: z.boolean() }),
+  z.object({ op: z.literal('eyes'), value: z.number().int().min(0).max(MAX_EYES) }),
+  z.object({ op: z.literal('recover'), rest: z.boolean() }),
+  z.object({ op: z.literal('sides'), side: z.enum(['jogadores', 'mestre']) }),
+  z.object({ op: z.literal('acted'), id, done: z.boolean() }),
 ]);
 type Op = z.infer<typeof opSchema>;
 /** O que um jogador pode pedir (sempre só com a própria fichinha). */
-const PLAYER_OPS = new Set<Op['op']>(['move', 'hp', 'next', 'sheet']);
+const PLAYER_OPS = new Set<Op['op']>(['move', 'hp', 'next', 'sheet', 'sd', 'hit', 'layer', 'burden', 'desafio', 'acted']);
 
 async function checkOwner(serverId: string, ownerId: string | null) {
   if (ownerId && !(await q.one('SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2', serverId, ownerId))) {
@@ -455,9 +601,26 @@ async function apply(serverId: string, userId: string, sceneId: string | undefin
     if (bad) throw new HttpError(400, `Não entendi os dados de "${bad.name}". Escreva como 1d20+valor.`);
   }
 
-  return mutate(serverId, async (draft, t) => {
+  let note: string | null = null;
+  const done = await mutate(serverId, async (draft, t) => {
     const { room } = draft;
+    const { settings } = room;
     switch (op.op) {
+      case 'hearing':
+        settings.voice = { on: op.on, reach: op.reach, walls: op.walls };
+        return;
+      case 'system':
+        settings.system = op.system;
+        return;
+      case 'eyes':
+        settings.eyes = op.value;
+        return;
+      case 'overlay':
+        Object.assign(settings.overlay, { party: op.party, dice: op.dice, turns: op.turns });
+        return;
+      case 'overlayKey':
+        settings.overlay.key = op.on ? randomBytes(18).toString('base64url') : null;
+        return;
       case 'sceneNew': {
         if (room.scenes.length >= MAX_SCENES) throw new HttpError(400, `A mesa pode ter no máximo ${MAX_SCENES} cenas.`);
         const made = defaultScene(newId(), op.name, op.preset);
@@ -480,6 +643,7 @@ async function apply(serverId: string, userId: string, sceneId: string | undefin
         from.tokens = from.tokens.filter((x) => !x.ownerId);
         // O combate não atravessa a porta: quem ficou para trás sai da ordem.
         from.turn = null;
+        from.sides = null;
         for (const x of from.tokens) x.init = null;
         arrive(to, party, op.x, op.y);
         explore(to);
@@ -491,131 +655,205 @@ async function apply(serverId: string, userId: string, sceneId: string | undefin
     if (!gm && sceneId && sceneId !== room.active) throw new HttpError(409, 'O mestre mudou de cena.');
     const scene = draft.scene((gm && sceneId) || room.active);
     const mine = (tokenId: string) => mineOf(scene, tokenId, userId, gm);
-    switch (op.op) {
-      case 'move': {
-        const token = mine(op.id);
-        Object.assign(token, place(scene, token.size, op.x, op.y));
-        explore(scene, token);
-        return;
-      }
-      case 'hp': {
-        const token = mine(op.id);
-        token.hp = clamp(token.hp + op.delta, 0, token.maxHp);
-        return;
-      }
-      case 'sheet':
-        mine(op.id).sheet = op.sheet;
-        return;
-      case 'create': {
-        if (scene.tokens.length >= MAX_TOKENS) throw new HttpError(400, `A cena pode ter no máximo ${MAX_TOKENS} fichinhas.`);
-        const f = { ...op.token, hp: Math.min(op.token.hp, op.token.maxHp) };
-        const token: TableToken = { ...f, id: newId(), imageId: null, init: null, ...place(scene, f.size, op.x, op.y) };
-        scene.tokens.push(token);
-        explore(scene, token);
-        return { id: token.id };
-      }
-      case 'update': {
-        const token = tokenOf(scene, op.id);
-        Object.assign(token, op.token, { hp: Math.min(op.token.hp, op.token.maxHp) });
-        Object.assign(token, place(scene, token.size, token.x, token.y));
-        explore(scene, token);
-        return;
-      }
-      case 'hide':
-        tokenOf(scene, op.id).hidden = op.hidden;
-        return;
-      case 'remove': {
-        const token = tokenOf(scene, op.id);
-        if (scene.turn?.tokenId === token.id) {
-          const next = nextTurn(scene);
-          scene.turn = next && next.tokenId !== token.id ? next : null;
+    const withSd = (tokenId: string) => {
+      const token = mine(tokenId);
+      if (!token.sd) throw new HttpError(400, 'Essa fichinha ainda não tem ficha do Sombras do Deserto.');
+      return { token, sd: token.sd };
+    };
+    const change = async () => {
+      switch (op.op) {
+        case 'move': {
+          const token = mine(op.id);
+          Object.assign(token, place(scene, token.size, op.x, op.y));
+          explore(scene, token);
+          return;
         }
-        scene.tokens = scene.tokens.filter((x) => x !== token);
-        await deleteMedia(t, token.imageId);
-        return;
+        case 'hp': {
+          const token = mine(op.id);
+          token.hp = clamp(token.hp + op.delta, 0, token.maxHp);
+          return;
+        }
+        case 'sheet':
+          mine(op.id).sheet = op.sheet;
+          return;
+        case 'create': {
+          if (scene.tokens.length >= MAX_TOKENS) throw new HttpError(400, `A cena pode ter no máximo ${MAX_TOKENS} fichinhas.`);
+          const f = { ...op.token, hp: Math.min(op.token.hp, op.token.maxHp) };
+          const token: TableToken = { ...f, id: newId(), imageId: null, init: null, ...place(scene, f.size, op.x, op.y) };
+          if (op.sd) fixHero(token, (token.sd = op.sd));
+          scene.tokens.push(token);
+          explore(scene, token);
+          return { id: token.id };
+        }
+        case 'update': {
+          const token = tokenOf(scene, op.id);
+          Object.assign(token, op.token, { hp: Math.min(op.token.hp, op.token.maxHp) });
+          if (token.sd) fixHero(token, token.sd);
+          Object.assign(token, place(scene, token.size, token.x, token.y));
+          explore(scene, token);
+          return;
+        }
+        case 'hide':
+          tokenOf(scene, op.id).hidden = op.hidden;
+          return;
+        case 'remove': {
+          const token = tokenOf(scene, op.id);
+          if (scene.turn?.tokenId === token.id) {
+            const next = nextTurn(scene);
+            scene.turn = next && next.tokenId !== token.id ? next : null;
+          }
+          scene.tokens = scene.tokens.filter((x) => x !== token);
+          await deleteMedia(t, token.imageId);
+          return;
+        }
+        case 'initiative': {
+          if (!scene.tokens.length) throw new HttpError(400, 'Crie uma fichinha primeiro.');
+          // Coisas sem vida (portas, baús) não entram na ordem.
+          for (const token of scene.tokens) token.init = token.maxHp > 0 ? rollDice('1d20')!.total + token.bonus : null;
+          const first = turnOrder(scene.tokens).find((x) => x.hp > 0);
+          scene.turn = first ? { round: 1, tokenId: first.id } : null;
+          scene.sides = null;
+          return;
+        }
+        case 'init': {
+          const token = tokenOf(scene, op.id);
+          if (op.value === null && scene.turn?.tokenId === token.id) scene.turn = nextTurn(scene);
+          token.init = op.value;
+          if (scene.turn && !turnOrder(scene.tokens).some((x) => x.id === scene.turn!.tokenId)) scene.turn = null;
+          return;
+        }
+        case 'next': {
+          const current = scene.tokens.find((x) => x.id === scene.turn?.tokenId);
+          if (!gm && current?.ownerId !== userId) throw new HttpError(403, 'Não é a sua vez.');
+          scene.turn = nextTurn(scene);
+          return;
+        }
+        case 'end':
+          scene.turn = null;
+          scene.sides = null;
+          for (const token of scene.tokens) token.init = null;
+          return;
+        case 'grid':
+          scene.grid = { opacity: op.opacity, snap: op.snap, meters: op.meters };
+          return;
+        case 'size':
+          resizeMap(scene, op.w, op.h);
+          return;
+        case 'preset': {
+          const old = scene.map.imageId;
+          const { w, h } = defaultScene('', '', op.preset).map;
+          scene.map = { preset: op.preset, imageId: null, w, h };
+          newGround(scene);
+          await deleteMedia(t, old);
+          return;
+        }
+        case 'fog':
+          scene.fog.on = op.on;
+          scene.fog.radius = op.radius;
+          explore(scene);
+          return;
+        case 'paint': {
+          const list: [number, number][] = [];
+          for (let i = 0; i + 1 < op.cells.length; i += 2) list.push([op.cells[i]!, op.cells[i + 1]!]);
+          paintFog(scene, list, op.show);
+          return;
+        }
+        case 'area':
+          paintFog(scene, rect(op.x, op.y, op.w, op.h), op.show);
+          return;
+        case 'fogAll':
+          scene.fog.cells = '';
+          if (op.show) paintFog(scene, rect(0, 0, MAX_CELLS, MAX_CELLS), true);
+          else explore(scene);
+          return;
+        case 'door': {
+          const door = scene.doors[op.index];
+          if (!door) throw new HttpError(404, 'Essa porta não existe mais.');
+          door.open = op.open;
+          if (op.open) explore(scene);
+          return;
+        }
+        case 'walls':
+          if (op.walls.length % 4) throw new HttpError(400, 'Paredes inválidas.');
+          scene.walls = op.walls;
+          scene.doors = op.doors;
+          scene.lamps = op.lamps;
+          // O mapa acabou de chegar: o que apareceu antes de existir parede não conta.
+          scene.fog.cells = '';
+          explore(scene);
+          return;
+        case 'sceneSet':
+          if (op.name !== undefined) scene.name = op.name;
+          if (op.light !== undefined) scene.light = op.light;
+          if (op.weather !== undefined) scene.weather = op.weather;
+          if (op.music !== undefined) scene.music = sceneMusic(op.music);
+          return;
+        case 'voice':
+          tokenOf(scene, op.id).voice = op.voice;
+          return;
+        case 'sd': {
+          const token = mine(op.id);
+          if (!gm && op.sd?.kind !== 'heroi') throw new HttpError(403, 'Só o mestre pode fazer isso.');
+          token.sd = op.sd;
+          if (op.sd) fixHero(token, op.sd);
+          return;
+        }
+        case 'hit':
+          hit(mine(op.id), op.amount);
+          return;
+        case 'layer': {
+          const { sd } = withSd(op.id);
+          if (op.layer === 'armor') sd.armor = clamp(sd.armor + op.delta, 0, sd.maxArmor);
+          else sd.breath = clamp(sd.breath + op.delta, 0, sd.maxBreath);
+          return;
+        }
+        case 'burden':
+          withSd(op.id).sd.burdens[op.index] = op.on;
+          return;
+        case 'desafio': {
+          const { token, sd } = withSd(op.id);
+          if (sd.kind !== 'heroi') throw new HttpError(400, 'Só personagens desafiam o destino.');
+          const before = settings.eyes;
+          settings.eyes = Math.min(MAX_EYES, before + op.eyes);
+          if (op.echo) sd.shadow = true;
+          const what = op.echo ? 'ouviu os Ecos e recuperou o Dado das Sombras' : 'fez um Desafio ao Destino';
+          note = `${token.name} ${what}. ${before === MAX_EYES ? 'Os Olhos já estão no máximo: o Mestre ganha um Sussurro.' : `Olhos de Teracek: ${before} → ${settings.eyes}.`}`;
+          return;
+        }
+        case 'recover':
+          for (const token of scene.tokens) recover(token, op.rest);
+          note = op.rest ? 'O grupo descansou.' : 'Fim da Cena: Armadura e Fôlego cheios.';
+          return;
+        case 'sides':
+          scene.turn = null;
+          for (const token of scene.tokens) token.init = null;
+          startSides(scene, op.side);
+          return;
+        case 'acted': {
+          const token = mine(op.id);
+          if (!gm && (!op.done || scene.sides?.side !== 'jogadores')) throw new HttpError(403, 'Agora não é a vez dos jogadores.');
+          setActed(scene, token, op.done);
+          return;
+        }
       }
-      case 'initiative': {
-        if (!scene.tokens.length) throw new HttpError(400, 'Crie uma fichinha primeiro.');
-        // Coisas sem vida (portas, baús) não entram na ordem.
-        for (const token of scene.tokens) token.init = token.maxHp > 0 ? rollDice('1d20')!.total + token.bonus : null;
-        const first = turnOrder(scene.tokens).find((x) => x.hp > 0);
-        scene.turn = first ? { round: 1, tokenId: first.id } : null;
-        return;
-      }
-      case 'init': {
-        const token = tokenOf(scene, op.id);
-        if (op.value === null && scene.turn?.tokenId === token.id) scene.turn = nextTurn(scene);
-        token.init = op.value;
-        if (scene.turn && !turnOrder(scene.tokens).some((x) => x.id === scene.turn!.tokenId)) scene.turn = null;
-        return;
-      }
-      case 'next': {
-        const current = scene.tokens.find((x) => x.id === scene.turn?.tokenId);
-        if (!gm && current?.ownerId !== userId) throw new HttpError(403, 'Não é a sua vez.');
-        scene.turn = nextTurn(scene);
-        return;
-      }
-      case 'end':
-        scene.turn = null;
-        for (const token of scene.tokens) token.init = null;
-        return;
-      case 'grid':
-        scene.grid = { opacity: op.opacity, snap: op.snap, meters: op.meters };
-        return;
-      case 'size':
-        resizeMap(scene, op.w, op.h);
-        return;
-      case 'preset': {
-        const old = scene.map.imageId;
-        const { w, h } = defaultScene('', '', op.preset).map;
-        scene.map = { preset: op.preset, imageId: null, w, h };
-        newGround(scene);
-        await deleteMedia(t, old);
-        return;
-      }
-      case 'fog':
-        scene.fog.on = op.on;
-        scene.fog.radius = op.radius;
-        explore(scene);
-        return;
-      case 'paint': {
-        const list: [number, number][] = [];
-        for (let i = 0; i + 1 < op.cells.length; i += 2) list.push([op.cells[i]!, op.cells[i + 1]!]);
-        paintFog(scene, list, op.show);
-        return;
-      }
-      case 'area':
-        paintFog(scene, rect(op.x, op.y, op.w, op.h), op.show);
-        return;
-      case 'fogAll':
-        scene.fog.cells = '';
-        if (op.show) paintFog(scene, rect(0, 0, MAX_CELLS, MAX_CELLS), true);
-        else explore(scene);
-        return;
-      case 'door': {
-        const door = scene.doors[op.index];
-        if (!door) throw new HttpError(404, 'Essa porta não existe mais.');
-        door.open = op.open;
-        if (op.open) explore(scene);
-        return;
-      }
-      case 'walls':
-        if (op.walls.length % 4) throw new HttpError(400, 'Paredes inválidas.');
-        scene.walls = op.walls;
-        scene.doors = op.doors;
-        scene.lamps = op.lamps;
-        // O mapa acabou de chegar: o que apareceu antes de existir parede não conta.
-        scene.fog.cells = '';
-        explore(scene);
-        return;
-      case 'sceneSet':
-        if (op.name !== undefined) scene.name = op.name;
-        if (op.light !== undefined) scene.light = op.light;
-        if (op.weather !== undefined) scene.weather = op.weather;
-        if (op.music !== undefined) scene.music = sceneMusic(op.music);
-        return;
-    }
+    };
+    const made = await change();
+    // Quem caiu, saiu ou foi embora não pode travar a vez do lado dele.
+    settleSides(scene);
+    return made;
   });
+  if (op.op === 'overlayKey') closeOverlays(serverId);
+  if (note) await addLog(serverId, userId, { text: note });
+  return done;
+}
+
+/** Abre o overlay da live para quem tem o link certo. */
+export async function openOverlay(serverId: string, key: string, res: Response) {
+  const room = await getRoom(serverId);
+  const good = room?.settings.overlay.key;
+  const same = !!good && good.length === key.length && timingSafeEqual(Buffer.from(good), Buffer.from(key));
+  if (!room || !same) throw new HttpError(404, 'Este link não vale mais. Peça um novo ao mestre.');
+  if (!addOverlay(serverId, res, overlayView(room, mediaUrl))) throw new HttpError(429, 'Este overlay já está aberto em muitos lugares.');
 }
 
 // --- Notas do mestre ---------------------------------------------------------------------
@@ -761,10 +999,10 @@ export function registerTableHandlers(socket: Socket, userId: string) {
       if (socketTable.get(socket.id) !== serverId) leave(socket.id);
       let room = seats.get(serverId);
       if (!room) seats.set(serverId, (room = new Map()));
-      const seat: Seat = { socket, userId, gm, sceneId: room.get(socket.id)?.sceneId ?? null, checkedAt: Date.now() };
+      const seat: Seat = { socket, userId, gm, sceneId: room.get(socket.id)?.sceneId ?? null, checkedAt: Date.now(), mask: room.get(socket.id)?.mask ?? null };
       room.set(socket.id, seat);
       socketTable.set(socket.id, serverId);
-      reply({ ...stateFor((await getRoom(serverId))!, seat), log, notes, people: people(serverId) });
+      reply({ ...stateFor(serverId, (await getRoom(serverId))!, seat), log, notes, people: people(serverId) });
       announcePeople(serverId);
     })().catch((err) => {
       console.error('[mesa] entrar', err);
@@ -773,7 +1011,10 @@ export function registerTableHandlers(socket: Socket, userId: string) {
   });
 
   socket.on('table:leave', () => leave(socket.id));
-  socket.on('disconnect', () => leave(socket.id));
+  socket.on('disconnect', () => {
+    leave(socket.id);
+    heard.delete(socket.id);
+  });
 
   on('table:op', z.object({ serverId: id, scene: id.optional(), change: opSchema }), async ({ serverId, scene, change }) => {
     if (!opLimit(userId)) throw slow();
@@ -788,7 +1029,7 @@ export function registerTableHandlers(socket: Socket, userId: string) {
     if (!(await player(serverId, userId)).gm) throw new HttpError(403, 'Só o mestre pode fazer isso.');
     if (scene && !room.scenes.some((x) => x.id === scene)) throw new HttpError(404, 'Essa cena não existe mais.');
     seat.sceneId = scene === room.active ? null : scene;
-    socket.emit('table:state', { serverId, ...stateFor(room, seat) });
+    socket.emit('table:state', { serverId, ...stateFor(serverId, room, seat) });
   });
 
   on('table:check', z.object({ serverId: id, scene: id, id, index: z.number().int().min(0).max(100), name: z.string().max(24), secret: z.boolean() }), async (p) => {
@@ -804,6 +1045,49 @@ export function registerTableHandlers(socket: Socket, userId: string) {
     // Rolar por quem os jogadores não veem entregaria o nome dele.
     const unseen = scene.id !== room.active || !seenByPlayers(scene, token);
     await addLog(p.serverId, userId, { roll: { ...roll, label: `${field.name} · ${token.name}` }, secret: gm && (p.secret || unseen) });
+  });
+
+  // Teste, Aposta ou dano de uma ficha do Sombras do Deserto.
+  const tryAs = z.object({
+    serverId: id,
+    scene: id,
+    id,
+    kind: z.enum(['teste', 'aposta', 'dano']),
+    what: z.enum([...ATTRS, 'ameaca', 'recursos']),
+    edge: z.number().int().min(-2).max(2),
+    shadow: z.boolean(),
+    secret: z.boolean(),
+  });
+  on('table:try', tryAs, async (p) => {
+    const { gm } = await player(p.serverId, userId);
+    if (!logLimit(userId)) throw slow();
+    const { roll, name, unseen } = await mutate(p.serverId, (draft) => {
+      const { room } = draft;
+      const scene = draft.scene(gm ? p.scene : room.active);
+      const token = mineOf(scene, p.id, userId, gm);
+      const { sd } = token;
+      const made = sd && tryRoll(sd, p, room.settings.eyes);
+      if (!made) throw new HttpError(409, 'A ficha mudou. Tente de novo.');
+      if (p.shadow && sd.kind === 'heroi' && p.kind !== 'dano') {
+        if (!sd.shadow) throw new HttpError(400, 'O Dado das Sombras já foi usado. Ouça os Ecos para recuperar.');
+        sd.shadow = false;
+      }
+      return { roll: made, name: token.name, unseen: scene.id !== room.active || !seenByPlayers(scene, token) };
+    });
+    await addLog(p.serverId, userId, { roll: { ...roll, label: `${roll.label} · ${name}` }, secret: gm && (p.secret || unseen) });
+  });
+
+  // O mestre fala por uma fichinha (voz e lugar dela) ou volta a falar como ele mesmo.
+  on('table:mask', z.object({ serverId: id, id: id.nullable() }), async (p) => {
+    const room = await getRoom(p.serverId);
+    const seat = seats.get(p.serverId)?.get(socket.id);
+    if (!room || !seat) throw new HttpError(400, 'Abra a mesa primeiro.');
+    await requireGm(p.serverId, userId);
+    if (p.id) tokenOf(openScene(room), p.id);
+    // Vale para a pessoa, não para a aba: quem está na voz pode estar em outra.
+    for (const s of seats.get(p.serverId)!.values()) if (s.userId === userId) s.mask = null;
+    seat.mask = p.id;
+    await broadcast(p.serverId);
   });
 
   const noteId = z.object({ serverId: id, id });

@@ -2,10 +2,11 @@
  * Arte da mesa, toda desenhada por código: o cenário das ruínas, o pergaminho em branco e as fichinhas
  * prontas. Não depende de React nem de rede.
  */
+import { BEAST_LABELS, BEASTS } from './bestiary';
+import { bola, forma, INK, olho, TAU, type Ctx } from './brush';
+import { DUNE_LIGHTS, paintDunes } from './dunes';
 import type { TablePreset, TokenArt } from './store';
 
-type Ctx = CanvasRenderingContext2D;
-const TAU = Math.PI * 2;
 /** pixels de um quadrado na arte e no mundo da cena */
 export const PX = 64;
 const W = 26;
@@ -339,16 +340,18 @@ function paintParchment(): HTMLCanvasElement {
   return c;
 }
 
+const PAINT: Record<TablePreset, () => HTMLCanvasElement> = { ruinas: paintRuins, dunas: paintDunes, pergaminho: paintParchment };
 const maps = new Map<TablePreset, HTMLCanvasElement>();
 /** O cenário pronto (pintado uma vez só). */
 export function presetMap(preset: TablePreset): HTMLCanvasElement {
   let c = maps.get(preset);
-  if (!c) maps.set(preset, (c = preset === 'ruinas' ? paintRuins() : paintParchment()));
+  if (!c) maps.set(preset, (c = PAINT[preset]()));
   return c;
 }
 
+type Light = [number, number, number, string, boolean];
 /** Luzes que pulsam nas ruínas: x, y, raio (em quadrados), cor e se é tocha. */
-export const RUIN_LIGHTS: [number, number, number, string, boolean][] = [
+const RUIN_LIGHTS: Light[] = [
   [13, 8, 3.2, '70,215,255', false],
   [22.4, 7, 1.9, '70,200,255', false],
   [4, 8.4, 1.6, '70,200,255', false],
@@ -358,29 +361,10 @@ export const RUIN_LIGHTS: [number, number, number, string, boolean][] = [
   [7.9, 12.1, 2, '255,150,50', true],
 ];
 
-const O = '#16100f';
-function forma(x: Ctx, p: string, f: string, l = 5) {
-  const q = new Path2D(p);
-  x.lineWidth = l * 2;
-  x.strokeStyle = O;
-  x.lineJoin = 'round';
-  x.stroke(q);
-  x.fillStyle = f;
-  x.fill(q);
-}
-const bola = (a: number, b: number, r: number, s = r) => `M${a - r} ${b}a${r} ${s} 0 1 0 ${2 * r} 0a${r} ${s} 0 1 0 ${-2 * r} 0Z`;
-function olho(x: Ctx, a: number, b: number, r: number, i = '#ffd04a') {
-  forma(x, bola(a, b, r, r * 0.8), '#f3e8d2', 3);
-  x.fillStyle = i;
-  x.beginPath();
-  x.arc(a, b, r * 0.55, 0, TAU);
-  x.fill();
-  x.fillStyle = '#120a0a';
-  x.beginPath();
-  x.ellipse(a, b, r * 0.18, r * 0.5, 0, 0, TAU);
-  x.fill();
-}
+export const PRESET_LIGHTS: Record<TablePreset, Light[]> = { ruinas: RUIN_LIGHTS, dunas: DUNE_LIGHTS, pergaminho: [] };
+
 const ARTS: Record<TokenArt, (x: Ctx) => void> = {
+  ...BEASTS,
   nomade(x) {
     forma(x, 'M40 206C42 150 74 132 100 132S158 150 160 206Z', '#2d5d86');
     forma(x, 'M100 30C54 34 44 84 50 122 64 146 136 146 150 122 156 84 146 34 100 30Z', '#3f83b8');
@@ -458,7 +442,7 @@ const ARTS: Record<TokenArt, (x: Ctx) => void> = {
         c = a + 0.8;
       x.lineCap = 'round';
       for (const [w, s] of [
-        [26, O],
+        [26, INK],
         [17, '#5d1526'],
       ] as [number, string][]) {
         x.strokeStyle = s;
@@ -490,7 +474,7 @@ const ARTS: Record<TokenArt, (x: Ctx) => void> = {
     for (const s of [-1, 1])
       for (let i = 0; i < 3; i++)
         for (const [w, c] of [
-          [14, O],
+          [14, INK],
           [7, '#6a3b20'],
         ] as [number, string][]) {
           x.strokeStyle = c;
@@ -502,7 +486,7 @@ const ARTS: Record<TokenArt, (x: Ctx) => void> = {
           x.stroke();
         }
     forma(x, 'M100 52C62 54 50 96 56 132 64 172 136 172 144 132 150 96 138 54 100 52Z', '#2f7466');
-    x.strokeStyle = O;
+    x.strokeStyle = INK;
     x.lineWidth = 5;
     x.beginPath();
     x.moveTo(100, 62);
@@ -527,6 +511,7 @@ export const TOKEN_ARTS: { id: TokenArt; label: string }[] = [
   { id: 'robo', label: 'Robô' },
   { id: 'olhos', label: 'Criatura de olhos' },
   { id: 'besouro', label: 'Besouro' },
+  ...BEAST_LABELS,
 ];
 
 /** Desenha a fichinha redonda (200 × 200): a foto enviada ou um dos desenhos, com a borda na cor dela. */
@@ -540,8 +525,9 @@ export function drawFace(c: HTMLCanvasElement, art: TokenArt, color: string, pho
   if (photo) x.drawImage(photo, 0, 0, 200, 200);
   else {
     const b = x.createRadialGradient(80, 60, 10, 100, 100, 110);
-    b.addColorStop(0, '#e5c08a');
-    b.addColorStop(1, '#6d4327');
+    const beast = art in BEASTS;
+    b.addColorStop(0, beast ? '#e79a63' : '#e5c08a');
+    b.addColorStop(1, beast ? '#4b1a20' : '#6d4327');
     x.fillStyle = b;
     x.fillRect(0, 0, 200, 200);
     if (art === 'olhos' || art === 'besouro') {
@@ -553,7 +539,7 @@ export function drawFace(c: HTMLCanvasElement, art: TokenArt, color: string, pho
   }
   x.restore();
   x.lineWidth = 16;
-  x.strokeStyle = O;
+  x.strokeStyle = INK;
   x.beginPath();
   x.arc(100, 100, 91, 0, TAU);
   x.stroke();
