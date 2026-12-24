@@ -3,10 +3,19 @@
  * da câmera. Não sabe nada de rede nem de React: o TableView diz o que há na mesa e recebe os pedidos.
  */
 import { drawFace, loadImage, presetMap, PX, RUIN_LIGHTS } from './art';
+import { drawWeather, fillClouds, fogSize, readFog } from './sky';
 import type { TableState, Token } from './store';
 
 const TAU = Math.PI * 2;
-export type Tool = 'move' | 'ruler' | 'ping';
+/** 'arrive': o próximo clique diz onde o grupo chega na cena nova. */
+export type Tool = 'move' | 'ruler' | 'ping' | 'fog' | 'arrive';
+/** Como a ferramenta de névoa pinta (só o mestre). */
+export interface FogBrush {
+  show: boolean;
+  shape: 'brush' | 'area';
+  /** lado do pincel, em quadrados */
+  size: number;
+}
 const HEALTH_COLORS = ['#f0545c', '#f0545c', '#f5b83d', '#3ecf8e', '#3ecf8e'];
 
 export interface SceneHooks {
@@ -16,7 +25,14 @@ export interface SceneHooks {
   onDrop(id: string, x: number, y: number): Promise<unknown>;
   onDrag(id: string, x: number, y: number): void;
   onPing(x: number, y: number): void;
+  onArrive(x: number, y: number): void;
   onZoom(z: number): void;
+  /** quadrados pintados na névoa: x, y, x, y… */
+  onPaint(cells: number[], show: boolean): Promise<unknown>;
+  onArea(x: number, y: number, w: number, h: number, show: boolean): void;
+  onDoor(index: number, open: boolean): void;
+  /** a fichinha de quem está olhando, para abrir a cena nela quando há névoa */
+  home(state: TableState): Token | undefined;
 }
 
 interface Look {
@@ -36,6 +52,8 @@ type Action =
   | { kind: 'pan'; dx: number; dy: number }
   | { kind: 'token'; id: string; dx: number; dy: number; x: number; y: number; ox: number; oy: number; moved: boolean }
   | { kind: 'ruler'; from: [number, number]; to: [number, number] }
+  | { kind: 'paint'; last: [number, number] }
+  | { kind: 'area'; from: [number, number]; to: [number, number] }
   | { kind: 'pinch'; dist: number; cx: number; cy: number };
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -44,6 +62,8 @@ export class TableScene {
   tool: Tool = 'move';
   selected: string | null = null;
   calm = false;
+  brush: FogBrush = { show: true, shape: 'brush', size: 3 };
+  gm = false;
   private g: CanvasRenderingContext2D;
   private state: TableState | null = null;
   private looks = new Map<string, Look>();
@@ -60,6 +80,16 @@ export class TableScene {
   private action: Action | null = null;
   private fingers = new Map<number, [number, number]>();
   private pings: Ping[] = [];
+  private hover: [number, number] | null = null;
+  /** névoa: 1 = coberto. `fogNow` persegue `fogGoal` para ela abrir aos poucos, sem nunca clarear o que segue coberto */
+  private fogGoal = new Uint8Array(0);
+  private fogNow = new Float32Array(0);
+  private fogMask = document.createElement('canvas');
+  /** pinceladas que o servidor ainda não confirmou */
+  private strokes: { cells: number[]; show: boolean }[] = [];
+  private pending: number[] = [];
+  private lastPaint = 0;
+  private layer = document.createElement('canvas');
   private lastDrag = 0;
   private off: (() => void)[] = [];
   private dust = Array.from({ length: 60 }, () => [Math.random(), Math.random(), 0.2 + Math.random() * 0.6, 1 + Math.random() * 2.4] as const);
@@ -104,8 +134,19 @@ export class TableScene {
 
   /** O que há na mesa agora. */
   set(state: TableState) {
+    const moved = this.state?.id !== state.id;
     const sizeChanged = this.state && (this.state.map.w !== state.map.w || this.state.map.h !== state.map.h);
     this.state = state;
+    if (moved) {
+      // Outra cena: nada desliza da anterior para esta.
+      this.looks.clear();
+      this.strokes = [];
+      this.pending = [];
+      this.pings = [];
+      this.action = null;
+      this.fitted = false;
+    }
+    this.setFog(moved || !!sizeChanged);
     const ids = new Set(state.tokens.map((t) => t.id));
     for (const id of [...this.looks.keys()]) if (!ids.has(id)) this.looks.delete(id);
     for (const t of state.tokens) {
@@ -132,6 +173,47 @@ export class TableScene {
     if (sizeChanged) this.fitted = false;
     if (!this.fitted) this.fit();
     this.dirty = true;
+  }
+
+  private setFog(jump: boolean) {
+    const { map, fog } = this.state!;
+    const { cols, rows } = fogSize(map);
+    if (!fog.on) this.fogGoal = new Uint8Array(cols * rows);
+    else {
+      this.fogGoal = readFog(fog.cells, cols * rows);
+      for (const s of this.strokes) this.stroke(s.cells, s.show);
+      this.stroke(this.pending, this.brush.show);
+    }
+    if (jump || this.fogNow.length !== this.fogGoal.length) this.fogNow = Float32Array.from(this.fogGoal);
+    this.dirty = true;
+  }
+  private stroke(cells: number[], show: boolean) {
+    const { cols } = fogSize(this.state!.map);
+    for (let i = 0; i < cells.length; i += 2) this.fogGoal[cells[i + 1]! * cols + cells[i]!] = show ? 0 : 1;
+  }
+  /** Passa o pincel no quadrado e guarda o que mudou para mandar ao servidor. */
+  private paintAt(x: number, y: number) {
+    const { cols, rows } = fogSize(this.state!.map);
+    const { size, show } = this.brush;
+    const ox = Math.floor(x - (size - 1) / 2);
+    const oy = Math.floor(y - (size - 1) / 2);
+    const fresh: number[] = [];
+    for (let j = oy; j < oy + size; j++) {
+      for (let i = ox; i < ox + size; i++) if (i >= 0 && j >= 0 && i < cols && j < rows && this.fogGoal[j * cols + i] !== (show ? 0 : 1)) fresh.push(i, j);
+    }
+    this.stroke(fresh, show);
+    this.pending.push(...fresh);
+  }
+  private flushPaint() {
+    while (this.pending.length) {
+      const stroke = { cells: this.pending.splice(0, 4000), show: this.brush.show };
+      this.strokes.push(stroke);
+      const done = () => {
+        this.strokes = this.strokes.filter((s) => s !== stroke);
+        if (this.state) this.setFog(false);
+      };
+      void this.hooks.onPaint(stroke.cells, stroke.show).then(done, done);
+    }
   }
 
   /** Rosto pronto da fichinha (também usado na lista de turnos). */
@@ -207,6 +289,12 @@ export class TableScene {
     this.cam.z = clamp(Math.min(this.w / (cols * PX), this.h / (rows * PX)), 0.1, 3);
     this.cam.x = this.w / 2 - cx * PX * this.cam.z;
     this.cam.y = this.h / 2 - cy * PX * this.cam.z;
+    // Com névoa, o mapa inteiro seria quase só escuridão: abre em volta de quem está olhando.
+    const home = this.state!.fog.on ? this.hooks.home(this.state!) : undefined;
+    if (home) {
+      this.cam.z = clamp(Math.min(this.w, this.h) / (11 * PX), 0.3, 1.2);
+      this.focus(home.id);
+    }
     this.fitted = true;
     this.hooks.onZoom(this.cam.z);
     this.dirty = true;
@@ -226,7 +314,12 @@ export class TableScene {
     }
     return null;
   }
-  /** Onde a fichinha cai, com a mesma conta do servidor (server/src/table.ts, place). */
+  /** Porta do mapa importado embaixo do cursor (só o mestre recebe as portas). */
+  private doorAt(x: number, y: number): number {
+    const reach = Math.max(0.4, 14 / this.cam.z / PX);
+    return (this.state?.doors ?? []).findIndex((d) => Math.hypot(x - (d.x1 + d.x2) / 2, y - (d.y1 + d.y2) / 2) < reach);
+  }
+  /** Onde a fichinha cai, com a mesma conta do servidor (server/src/tableRules.ts, place). */
   private place(size: number, x: number, y: number): [number, number] {
     const { map, grid } = this.state!;
     const mx = Math.max(0, map.w - size);
@@ -246,6 +339,7 @@ export class TableScene {
     this.fingers.set(e.pointerId, [e.clientX, e.clientY]);
     // Dois dedos: aproxima e arrasta o mapa (e a fichinha volta para onde estava).
     if (this.fingers.size === 2) {
+      this.flushPaint();
       this.cancelToken();
       this.action = { kind: 'pinch', ...this.pinchInfo() };
       return;
@@ -258,8 +352,18 @@ export class TableScene {
     const [x, y] = this.world(e);
     if (this.tool === 'ruler') this.action = { kind: 'ruler', from: [x, y], to: [x, y] };
     else if (this.tool === 'ping') this.hooks.onPing(x, y);
-    else {
+    else if (this.tool === 'arrive') this.hooks.onArrive(x, y);
+    else if (this.tool === 'fog') {
+      if (!this.state.fog.on) return;
+      if (this.brush.shape === 'area') this.action = { kind: 'area', from: [x, y], to: [x, y] };
+      else {
+        this.action = { kind: 'paint', last: [x, y] };
+        this.paintAt(x, y);
+      }
+    } else {
       const t = this.hit(x, y);
+      const door = t ? -1 : this.doorAt(x, y);
+      if (door >= 0) return this.hooks.onDoor(door, !this.state.doors![door]!.open);
       this.hooks.onSelect(t?.id ?? null);
       if (!t) this.action = pan;
       else if (this.hooks.canMove(t)) this.action = { kind: 'token', id: t.id, dx: x - t.x, dy: y - t.y, x: t.x, y: t.y, ox: t.x, oy: t.y, moved: false };
@@ -270,9 +374,13 @@ export class TableScene {
   private move = (e: PointerEvent) => {
     if (this.fingers.has(e.pointerId)) this.fingers.set(e.pointerId, [e.clientX, e.clientY]);
     const a = this.action;
+    this.hover = e.pointerType === 'mouse' ? this.world(e) : null;
+    if (this.tool === 'fog') this.dirty = true;
     if (!a) {
-      const t = this.tool === 'move' ? this.hit(...this.world(e)) : null;
-      this.canvas.style.cursor = this.tool !== 'move' ? 'crosshair' : t ? (this.hooks.canMove(t) ? 'grab' : 'pointer') : 'default';
+      const [x, y] = this.world(e);
+      const t = this.tool === 'move' ? this.hit(x, y) : null;
+      const hand = t ? (this.hooks.canMove(t) ? 'grab' : 'pointer') : this.doorAt(x, y) >= 0 ? 'pointer' : 'default';
+      this.canvas.style.cursor = this.tool !== 'move' ? 'crosshair' : hand;
       return;
     }
     if (a.kind === 'pinch') {
@@ -285,7 +393,18 @@ export class TableScene {
     } else if (a.kind === 'pan') {
       this.cam.x = e.clientX - a.dx;
       this.cam.y = e.clientY - a.dy;
-    } else if (a.kind === 'ruler') a.to = this.world(e);
+    } else if (a.kind === 'ruler' || a.kind === 'area') a.to = this.world(e);
+    else if (a.kind === 'paint') {
+      const [x, y] = this.world(e);
+      // Mouse rápido pula quadrados: preenche o caminho.
+      const steps = Math.min(200, Math.ceil(Math.hypot(x - a.last[0], y - a.last[1]) * 2));
+      for (let i = 1; i <= steps; i++) this.paintAt(a.last[0] + ((x - a.last[0]) * i) / steps, a.last[1] + ((y - a.last[1]) * i) / steps);
+      a.last = [x, y];
+      if (e.timeStamp - this.lastPaint > 250) {
+        this.lastPaint = e.timeStamp;
+        this.flushPaint();
+      }
+    }
     else {
       const [x, y] = this.world(e);
       a.x = x - a.dx;
@@ -307,7 +426,17 @@ export class TableScene {
   private up = (e: PointerEvent) => {
     this.fingers.delete(e.pointerId);
     const a = this.action;
+    this.flushPaint();
     if (e.type === 'pointercancel') this.cancelToken();
+    else if (a?.kind === 'area') {
+      const { cols, rows } = fogSize(this.state!.map);
+      const { x, y, w, h } = this.areaOf(a.from, a.to);
+      const x0 = clamp(x, 0, cols);
+      const y0 = clamp(y, 0, rows);
+      const right = clamp(x + w, 0, cols);
+      const bottom = clamp(y + h, 0, rows);
+      if (right > x0 && bottom > y0) this.hooks.onArea(x0, y0, right - x0, bottom - y0, this.brush.show);
+    }
     else if (a?.kind === 'token' && a.moved) {
       const t = this.state?.tokens.find((x) => x.id === a.id);
       const look = this.looks.get(a.id);
@@ -327,6 +456,12 @@ export class TableScene {
     this.action = null;
     this.dirty = true;
   };
+
+  private areaOf(a: [number, number], b: [number, number]) {
+    const x = Math.floor(Math.min(a[0], b[0]));
+    const y = Math.floor(Math.min(a[1], b[1]));
+    return { x, y, w: Math.floor(Math.max(a[0], b[0])) + 1 - x, h: Math.floor(Math.max(a[1], b[1])) + 1 - y };
+  }
 
   // --- desenho ---
 
@@ -386,9 +521,19 @@ export class TableScene {
       look.vy += (y - look.vy) * k;
       moving ||= far;
     }
-    // Parada, a cena só redesenha as luzes e a poeira, umas 20 vezes por segundo.
-    const ambient = !this.calm && ((state.map.preset === 'ruinas' && !state.map.imageUrl) || !!state.turn?.tokenId);
-    if (!this.dirty && !moving && (!ambient || now - this.last < 48)) return;
+    let fogMoving = false;
+    for (let i = 0; i < this.fogNow.length; i++) {
+      const gap = this.fogGoal[i]! - this.fogNow[i]!;
+      if (!gap) continue;
+      this.fogNow[i] = this.calm || Math.abs(gap) < 0.02 ? this.fogGoal[i]! : this.fogNow[i]! + gap * 0.12;
+      fogMoving = true;
+    }
+    moving ||= fogMoving;
+    // Parada, a cena só redesenha as luzes, a poeira, a névoa e o clima, de 20 a 30 vezes por segundo.
+    const weather = state.weather !== 'limpo';
+    const ruins = state.map.preset === 'ruinas' && !state.map.imageUrl;
+    const ambient = !this.calm && (ruins || weather || state.fog.on || state.light !== 'dia' || !!state.turn?.tokenId);
+    if (!this.dirty && !moving && (!ambient || now - this.last < (weather ? 32 : 48))) return;
     this.last = now;
     this.dirty = false;
 
@@ -405,7 +550,8 @@ export class TableScene {
       g.fillStyle = '#1f2430';
       g.fillRect(0, 0, W * PX, H * PX);
     }
-    if (state.map.preset === 'ruinas' && !state.map.imageUrl) this.lights(s, W, H);
+    if (ruins) this.lights(s, W, H);
+    if (state.light !== 'dia') this.lamps(s);
 
     if (state.grid.opacity > 0) {
       g.strokeStyle = `rgba(15,8,5,${state.grid.opacity})`;
@@ -431,11 +577,26 @@ export class TableScene {
       g.fillRect(x * PX, y * PX, heldToken.size * PX, heldToken.size * PX);
       this.path(held.ox + o, held.oy + o, held.x + o, held.y + o);
     }
-    for (const t of state.tokens) if (t !== heldToken) this.token(t, s, false);
+    // Quem é do mestre fica embaixo da névoa; as fichinhas dos jogadores aparecem sempre.
+    for (const t of state.tokens) if (t !== heldToken && !t.ownerId) this.token(t, s, false);
+    this.night(s, W, H);
+    this.doors();
+    this.fog(s, W, H);
+    for (const t of state.tokens) if (t !== heldToken && t.ownerId) this.token(t, s, false);
+    if (weather) {
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, W * PX, H * PX);
+      g.clip();
+      g.setTransform(d, 0, 0, d, 0, 0);
+      drawWeather(g, state.weather, this.w, this.h, s, this.calm, cam, state.light === 'noite');
+      g.restore();
+    }
     if (held && heldToken) {
       this.token(heldToken, s, true);
       this.label(this.distance(held.ox, held.oy, ...this.place(heldToken.size, held.x, held.y)), (held.x + heldToken.size / 2) * PX, held.y * PX - 20);
     }
+    this.brushMark();
     if (action?.kind === 'ruler') {
       this.path(...action.from, ...action.to);
       this.label(this.distance(...action.from, ...action.to), action.to[0] * PX, action.to[1] * PX - 24 / cam.z);
@@ -460,6 +621,164 @@ export class TableScene {
     // Um último quadro limpo depois que tudo parou.
     if (moving) this.dirty = true;
   };
+
+  /** Prepara a camada auxiliar com a mesma câmera do mapa. */
+  private startLayer(): CanvasRenderingContext2D {
+    const d = window.devicePixelRatio || 1;
+    const { layer, canvas, cam } = this;
+    if (layer.width !== canvas.width || layer.height !== canvas.height) {
+      layer.width = canvas.width;
+      layer.height = canvas.height;
+    }
+    const x = layer.getContext('2d')!;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalCompositeOperation = 'source-over';
+    x.globalAlpha = 1;
+    x.clearRect(0, 0, layer.width, layer.height);
+    x.setTransform(d * cam.z, 0, 0, d * cam.z, d * cam.x, d * cam.y);
+    return x;
+  }
+  private stampLayer(op: GlobalCompositeOperation, alpha: number) {
+    const { g } = this;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = op;
+    g.globalAlpha = alpha;
+    g.drawImage(this.layer, 0, 0);
+    g.restore();
+  }
+
+  /** A névoa: fumaça escura que se mexe devagar. O mestre enxerga através dela. */
+  private fog(s: number, W: number, H: number) {
+    if (!this.state!.fog.on) return;
+    const { cols, rows } = fogSize(this.state!.map);
+    const { fogMask } = this;
+    if (fogMask.width !== cols || fogMask.height !== rows) {
+      fogMask.width = cols;
+      fogMask.height = rows;
+    }
+    const m = fogMask.getContext('2d')!;
+    const px = m.createImageData(cols, rows);
+    for (let i = 0; i < this.fogNow.length; i++) px.data[i * 4 + 3] = this.fogNow[i]! * 255;
+    m.putImageData(px, 0, 0);
+    const x = this.startLayer();
+    x.save();
+    x.beginPath();
+    x.rect(0, 0, W * PX, H * PX);
+    x.clip();
+    x.imageSmoothingEnabled = true;
+    x.drawImage(fogMask, 0, 0, cols * PX, rows * PX);
+    x.globalCompositeOperation = 'source-atop';
+    x.fillStyle = '#0d1018';
+    x.fillRect(0, 0, W * PX, H * PX);
+    const box: [number, number, number, number] = [0, 0, W * PX, H * PX];
+    fillClouds(x, '#39415a', box, 900, s * 9, s * -3, 0.6);
+    fillClouds(x, '#39415a', box, 1500, s * -5, s * 2, 0.45);
+    x.restore();
+    this.stampLayer('source-over', this.gm ? 0.62 : 1);
+  }
+
+  /** Entardecer e noite: escurece tudo, menos em volta das luzes e das fichinhas dos jogadores. */
+  private night(s: number, W: number, H: number) {
+    const { light, lamps, map, tokens } = this.state!;
+    if (light === 'dia') return;
+    const x = this.startLayer();
+    x.save();
+    x.beginPath();
+    x.rect(0, 0, W * PX, H * PX);
+    x.clip();
+    x.fillStyle = light === 'noite' ? '#2a3568' : '#e8a27c';
+    x.fillRect(0, 0, W * PX, H * PX);
+    if (light === 'noite') {
+      x.globalCompositeOperation = 'lighter';
+      const glow = (cx: number, cy: number, r: number, rgb: string, power: number) => {
+        const c = x.createRadialGradient(cx * PX, cy * PX, 0, cx * PX, cy * PX, r * PX);
+        c.addColorStop(0, `rgba(${rgb},${power})`);
+        c.addColorStop(0.5, `rgba(${rgb},${power * 0.55})`);
+        c.addColorStop(1, `rgba(${rgb},0)`);
+        x.fillStyle = c;
+        x.fillRect((cx - r) * PX, (cy - r) * PX, r * 2 * PX, r * 2 * PX);
+      };
+      const ruins = map.preset === 'ruinas' && !map.imageUrl;
+      const lit = ruins ? RUIN_LIGHTS.map(([a, b, r, rgb]) => [a, b, r * 1.8, rgb] as const) : lamps.map(([a, b, r, rgb]) => [a, b, r * 1.15, rgb] as const);
+      for (const [i, [a, b, r, rgb]] of lit.entries()) glow(a, b, r, rgb, (ruins ? 0.8 : 0.7) + 0.06 * Math.sin(s * 7 + i * 2));
+      for (const t of tokens) {
+        const look = this.looks.get(t.id)!;
+        if (t.ownerId) glow(look.vx + t.size / 2, look.vy + t.size / 2, 4 + t.size / 2, '255,205,140', 0.75);
+      }
+    }
+    x.restore();
+    this.stampLayer('multiply', 1);
+  }
+
+  /** Luzes que vieram no mapa importado: acendem no entardecer e à noite (de dia, a imagem já vem iluminada). */
+  private lamps(s: number) {
+    const { g } = this;
+    const { map, lamps } = this.state!;
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, map.w * PX, map.h * PX);
+    g.clip();
+    g.globalCompositeOperation = 'screen';
+    for (const [i, [x, y, r, rgb]] of lamps.entries()) {
+      const glow = g.createRadialGradient(x * PX, y * PX, 0, x * PX, y * PX, r * PX);
+      glow.addColorStop(0, `rgba(${rgb},${0.34 + 0.05 * Math.sin(s * 5 + i * 1.7)})`);
+      glow.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = glow;
+      g.fillRect((x - r) * PX, (y - r) * PX, r * 2 * PX, r * 2 * PX);
+    }
+    g.restore();
+  }
+
+  /** As portas, para o mestre abrir e fechar com um clique. */
+  private doors() {
+    const { g, cam } = this;
+    for (const d of this.state!.doors ?? []) {
+      const [mx, my] = [((d.x1 + d.x2) / 2) * PX, ((d.y1 + d.y2) / 2) * PX];
+      g.lineCap = 'round';
+      g.setLineDash(d.open ? [2, 12] : []);
+      for (const [color, width] of [
+        ['#16100f', 13],
+        [d.open ? '#3ecf8e' : '#e0913f', 7],
+      ] as const) {
+        g.strokeStyle = color;
+        g.lineWidth = width;
+        g.beginPath();
+        g.moveTo(d.x1 * PX, d.y1 * PX);
+        g.lineTo(d.x2 * PX, d.y2 * PX);
+        g.stroke();
+      }
+      g.setLineDash([]);
+      g.lineCap = 'butt';
+      const r = Math.max(9, 7 / cam.z);
+      g.fillStyle = d.open ? '#3ecf8e' : '#e0913f';
+      g.strokeStyle = '#16100f';
+      g.lineWidth = r / 3;
+      g.beginPath();
+      g.arc(mx, my, r, 0, TAU);
+      g.fill();
+      g.stroke();
+    }
+  }
+
+  /** Contorno do pincel ou da área da névoa. */
+  private brushMark() {
+    if (this.tool !== 'fog') return;
+    const { g, action, brush, hover } = this;
+    const box =
+      action?.kind === 'area'
+        ? this.areaOf(action.from, action.to)
+        : hover && brush.shape === 'brush'
+          ? { x: Math.floor(hover[0] - (brush.size - 1) / 2), y: Math.floor(hover[1] - (brush.size - 1) / 2), w: brush.size, h: brush.size }
+          : null;
+    if (!box) return;
+    const color = brush.show ? '#ffd34d' : '#8fa3ff';
+    g.strokeStyle = color;
+    g.fillStyle = `${color}33`;
+    g.lineWidth = 2 / this.cam.z;
+    g.fillRect(box.x * PX, box.y * PX, box.w * PX, box.h * PX);
+    g.strokeRect(box.x * PX, box.y * PX, box.w * PX, box.h * PX);
+  }
 
   private lights(s: number, W: number, H: number) {
     const { g } = this;

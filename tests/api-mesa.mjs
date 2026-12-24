@@ -1,5 +1,5 @@
 // Mesa de RPG com várias pessoas ao mesmo tempo: criação, o que cada uma vê, quem move o quê, dados
-// secretos e imagens. Só contra um app e um banco de teste. MESA_ACCOUNTS aponta para um JSON
+// secretos, imagens, cenas, névoa, fichas e notas do mestre. Só contra um app e um banco de teste. MESA_ACCOUNTS aponta para um JSON
 // { mestra, ana, beto, fora: { id, token } }; a mestra é superadmin (só ela pode criar mesas).
 //   MESA_BASE_URL=http://127.0.0.1:3330 MESA_ACCOUNTS=contas.json node tests/api-mesa.mjs
 import assert from 'node:assert/strict';
@@ -34,8 +34,10 @@ function png() {
 const people = {};
 async function connect(who) {
   const socket = io(base, { auth: { token: acc[who].token }, transports: ['websocket'], forceNew: true });
-  const p = (people[who] = { socket, state: null, gm: null, log: [], drags: [], pings: [] });
-  socket.on('table:state', (e) => Object.assign(p, { state: e.state, gm: e.gm }));
+  const p = (people[who] = { socket, state: null, gm: null, log: [], drags: [], pings: [], notes: [], gone: [] });
+  socket.on('table:state', (e) => Object.assign(p, { state: e.state, gm: e.gm, active: e.active, scenes: e.scenes }));
+  socket.on('table:note', (e) => p.notes.push(e));
+  socket.on('table:note-gone', (e) => p.gone.push(e.id));
   socket.on('table:log', (e) => p.log.push(e.entry));
   socket.on('table:drag', (e) => p.drags.push(e));
   socket.on('table:ping', (e) => p.pings.push(e));
@@ -54,16 +56,23 @@ try {
   const inviteCode = (await http('mestra', 'GET', `/servers/${sid}/invite`)).body.code;
   for (const who of ['ana', 'beto']) ok((await http(who, 'POST', '/servers/join', { inviteCode })).status < 300, `${who} entrou`);
   for (const who of ['mestra', 'ana', 'beto', 'fora']) await connect(who);
-  const op = (who, change) => ask(who, 'table:op', { serverId: sid, change });
+  const op = (who, change, scene) => ask(who, 'table:op', { serverId: sid, scene, change });
+  const go = async (...args) => {
+    const r = await op(...args);
+    ok(r.ok, r.error);
+    await wait(120);
+    return r;
+  };
 
   ok((await op('mestra', { op: 'next' })).error, 'sem abrir a mesa nada funciona');
   for (const who of ['mestra', 'ana', 'beto']) {
     const r = await ask(who, 'table:enter', { serverId: sid });
     eq(r.gm, who === 'mestra', `${who} é mestre?`);
-    Object.assign(people[who], { state: r.state, gm: r.gm });
+    Object.assign(people[who], { state: r.state, gm: r.gm, active: r.active });
   }
   ok((await ask('fora', 'table:enter', { serverId: sid })).error, 'quem não é membro não entra');
 
+  const one = people.mestra.active;
   const make = async (over, x, y) => (await op('mestra', { op: 'create', token: { ...blank, ...over }, x, y })).id;
   const hero = await make({ name: 'Lira', ownerId: acc.ana.id }, 5, 5);
   const foe = await make({ name: 'Vigia', size: 2, hp: 40, maxHp: 40 }, 12, 6);
@@ -138,11 +147,11 @@ try {
   eq(people.ana.pings.length, 1);
 
   // Imagens
-  eq((await http('ana', 'PUT', `/servers/${sid}/table/map?w=20&h=10`, png(), true)).status, 403);
-  eq((await http('fora', 'PUT', `/servers/${sid}/table/map?w=20&h=10`, png(), true)).status, 404);
-  eq((await http('mestra', 'PUT', `/servers/${sid}/table/map?w=20&h=10`, Buffer.from('nada'), true)).status, 400);
-  eq((await http('mestra', 'PUT', `/servers/${sid}/table/map?w=9999&h=10`, png(), true)).status, 400);
-  eq((await http('mestra', 'PUT', `/servers/${sid}/table/map?w=20&h=10`, png(), true)).status, 204);
+  eq((await http('ana', 'PUT', `/servers/${sid}/table/scenes/${one}/map?w=20&h=10`, png(), true)).status, 403);
+  eq((await http('fora', 'PUT', `/servers/${sid}/table/scenes/${one}/map?w=20&h=10`, png(), true)).status, 404);
+  eq((await http('mestra', 'PUT', `/servers/${sid}/table/scenes/${one}/map?w=20&h=10`, Buffer.from('nada'), true)).status, 400);
+  eq((await http('mestra', 'PUT', `/servers/${sid}/table/scenes/${one}/map?w=9999&h=10`, png(), true)).status, 400);
+  eq((await http('mestra', 'PUT', `/servers/${sid}/table/scenes/${one}/map?w=20&h=10`, png(), true)).status, 204);
   eq((await http('mestra', 'PUT', `/servers/${sid}/table/tokens/${hero}/image`, png(), true)).status, 204);
   await wait(200);
   const { map, tokens } = people.ana.state;
@@ -152,6 +161,118 @@ try {
   ok((await op('mestra', { op: 'preset', preset: 'pergaminho' })).ok);
   eq((await fetch(base + old)).status, 404, 'o mapa trocado sai do banco');
   const face = tokens[0].imageUrl;
+
+  // Fichas: o dono e o mestre recebem; clicar rola no servidor com o nome da linha
+  await wait(5000);
+  const sheet = { fields: [{ name: 'Força', value: 16, roll: '1d20+mod' }, { name: 'Defesa', value: 14, roll: '' }], text: 'tem medo de cobra' };
+  await go('ana', { op: 'sheet', id: hero, sheet });
+  eq(people.ana.state.tokens[0].sheet, sheet);
+  eq(people.mestra.state.tokens[0].sheet, sheet);
+  ok(!JSON.stringify(people.beto.state).includes('cobra'), 'ficha dos outros não chega');
+  ok((await op('beto', { op: 'sheet', id: hero, sheet })).error);
+  ok((await op('ana', { op: 'sheet', id: hero, sheet: { fields: [{ name: 'X', value: 1, roll: 'um monte' }], text: '' } })).error.includes('"X"'));
+  const check = (who, id, index, name, secret = false) => ask(who, 'table:check', { serverId: sid, scene: one, id, index, name, secret });
+  ok((await check('ana', hero, 0, 'Força', true)).ok);
+  await wait(120);
+  const tested = people.beto.log.at(-1);
+  eq([tested.roll.label, tested.roll.formula, tested.secret], ['Força · Lira', '1d20+3', false], 'jogador não testa escondido');
+  ok((await check('ana', hero, 1, 'Defesa')).error, 'linha sem dados');
+  ok((await check('ana', hero, 0, 'Outra')).error, 'a ficha mudou');
+  ok((await check('beto', hero, 0, 'Força')).error);
+  await go('mestra', { op: 'sheet', id: trap, sheet });
+  ok((await check('mestra', trap, 0, 'Força')).ok);
+  await wait(120);
+  eq([people.beto.log.at(-1).secret, people.beto.log.at(-1).roll], [true, null], 'teste de quem está escondido não entrega o nome');
+
+  // Névoa
+  await go('mestra', { op: 'move', id: hero, x: 1, y: 1 });
+  await go('mestra', { op: 'move', id: foe, x: 20, y: 12 });
+  await go('mestra', { op: 'fog', on: true, radius: 2 });
+  eq(people.ana.state.tokens.map((t) => t.name), ['Lira'], 'inimigo no escuro some');
+  eq(people.mestra.state.tokens.length, 3);
+  const before = people.ana.drags.length;
+  people.mestra.socket.emit('table:drag', { serverId: sid, id: foe, x: 21, y: 12 });
+  await wait(120);
+  eq(people.ana.drags.length, before, 'nem o arrasto dele chega');
+  for (const change of [{ op: 'paint', show: true, cells: [20, 12] }, { op: 'area', show: true, x: 0, y: 0, w: 20, h: 20 }, { op: 'fogAll', show: true }, { op: 'fog', on: false, radius: 0 }]) {
+    ok((await op('ana', change)).error, `jogador não pode ${change.op}`);
+  }
+  await go('mestra', { op: 'paint', show: true, cells: [20, 12] });
+  eq(people.ana.state.tokens.length, 2);
+  await go('mestra', { op: 'fogAll', show: false });
+  eq(people.ana.state.tokens.length, 1);
+  await go('mestra', { op: 'walls', walls: [4, 0, 4, 17], doors: [{ x1: 4, y1: 0, x2: 4, y2: 3, open: false }], lamps: [[3, 3, 4, '255,200,120']] });
+  ok(!people.ana.state.doors && people.mestra.state.doors.length === 1 && people.ana.state.lamps.length === 1, 'só o mestre vê as portas');
+  const dark = people.ana.state.fog.cells;
+  await go('mestra', { op: 'door', index: 0, open: true });
+  ok((await op('mestra', { op: 'door', index: 7, open: true })).error);
+  await go('ana', { op: 'move', id: hero, x: 3, y: 1 });
+  ok(people.ana.state.fog.cells !== dark, 'andar revela');
+  ok((await op('mestra', { op: 'walls', walls: [1, 2, 3], doors: [], lamps: [] })).error);
+
+  // Cenas: o mestre prepara outra sem ninguém ver, depois leva todos
+  await wait(5000);
+  const { id: two } = await go('mestra', { op: 'sceneNew', name: 'Covil secreto', preset: 'pergaminho' });
+  ok((await ask('ana', 'table:look', { serverId: sid, scene: two })).error);
+  ok((await ask('mestra', 'table:look', { serverId: sid, scene: two })).ok);
+  await wait(100);
+  eq([people.mestra.state.id, people.mestra.state.name, people.mestra.active], [two, 'Covil secreto', one]);
+  await go('mestra', { op: 'create', token: { ...blank, name: 'Dragão', size: 3 }, x: 10, y: 5 }, two);
+  await go('mestra', { op: 'sceneSet', light: 'noite', weather: 'areia', music: 'https://youtu.be/dQw4w9WgXcQ?t=43' }, two);
+  eq(people.mestra.state.music, { videoId: 'dQw4w9WgXcQ', start: 43 });
+  ok((await op('mestra', { op: 'sceneSet', music: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC' }, two)).error.includes('YouTube'));
+  ok((await op('mestra', { op: 'sceneSet', music: 'nada' }, two)).error);
+  eq([people.ana.state.id, people.ana.state.weather, people.ana.scenes], [one, 'limpo', []]);
+  ok(!JSON.stringify(people.ana.state).includes('Covil'), 'jogador não sabe da outra cena');
+  ok((await ask('mestra', 'table:ping', { serverId: sid, x: 1, y: 1 })).ok);
+  await wait(100);
+  eq(people.ana.pings.length, 1, 'apontar na cena em preparo não aparece para os jogadores');
+  ok((await op('mestra', { op: 'sceneDel', id: one })).error, 'a cena aberta não pode ser excluída');
+  eq((await http('mestra', 'PUT', `/servers/${sid}/table/scenes/${two}/map?w=30&h=30`, png(), true)).status, 204);
+  eq((await http('mestra', 'PUT', `/servers/${sid}/table/scenes/nao-existe/map?w=30&h=30`, png(), true)).status, 404);
+  await go('mestra', { op: 'go', id: two, x: 15, y: 15 });
+  eq([people.ana.state.id, people.ana.state.name, people.ana.state.weather, people.ana.state.light], [two, null, 'areia', 'noite']);
+  eq(people.ana.state.tokens.map((t) => t.name).sort(), ['Dragão', 'Lira'], 'a fichinha do jogador vai junto');
+  eq(people.ana.state.tokens.find((t) => t.name === 'Lira').sheet, sheet, 'com a ficha');
+  ok((await op('ana', { op: 'move', id: hero, x: 1, y: 1 }, one)).error.includes('mudou de cena'));
+  await go('ana', { op: 'move', id: hero, x: 14, y: 15 }, two);
+  ok((await ask('mestra', 'table:look', { serverId: sid, scene: one })).ok);
+  await wait(100);
+  eq(people.mestra.state.tokens.map((t) => t.name).sort(), ['Emboscada', 'Vigia'], 'os inimigos ficaram');
+  await go('mestra', { op: 'go', id: one, x: 6, y: 6 });
+  eq(people.ana.state.id, one);
+  await wait(3000);
+  await go('mestra', { op: 'sceneDel', id: two });
+  eq(people.mestra.scenes.length, 1);
+  await go('mestra', { op: 'fog', on: false, radius: 5 });
+
+  // Notas: só o mestre, até entregar
+  const note = (who, event, payload) => ask(who, `table:note-${event}`, { serverId: sid, ...payload });
+  ok((await note('ana', 'save', { title: 'X', body: '' })).error);
+  const { id: clue } = await note('mestra', 'save', { title: 'Carta', body: 'O rei mente.' });
+  ok(clue);
+  eq((await http('mestra', 'PUT', `/servers/${sid}/table/notes/${clue}/image`, png(), true)).status, 204);
+  eq((await http('ana', 'PUT', `/servers/${sid}/table/notes/${clue}/image`, png(), true)).status, 403);
+  await wait(120);
+  eq([people.ana.notes.length, people.beto.notes.length], [0, 0], 'nota não entregue não sai do mestre');
+  ok((await note('ana', 'share', { id: clue, to: 'all' })).error);
+  ok((await note('mestra', 'share', { id: clue, to: [acc.ana.id] })).ok);
+  await wait(120);
+  eq([people.ana.notes.length, people.ana.notes[0].fresh, people.ana.notes[0].note.body, people.ana.notes[0].note.shared], [1, true, 'O rei mente.', undefined]);
+  eq(people.beto.notes.length, 0, 'só quem recebeu');
+  eq((await ask('beto', 'table:enter', { serverId: sid })).notes, []);
+  eq((await ask('ana', 'table:enter', { serverId: sid })).notes.length, 1);
+  ok((await note('mestra', 'save', { id: clue, title: 'Carta', body: 'O rei mente muito.' })).ok);
+  await wait(120);
+  eq([people.ana.notes[1].fresh, people.ana.notes[1].note.body], [false, 'O rei mente muito.'], 'corrigir não avisa de novo');
+  ok((await note('mestra', 'share', { id: clue, to: [] })).ok);
+  await wait(120);
+  eq(people.ana.gone, [clue], 'recolhida some da tela');
+  ok((await note('mestra', 'share', { id: clue, to: 'all' })).ok);
+  await wait(120);
+  eq([people.ana.notes.length, people.beto.notes.length], [3, 1]);
+  const paper = people.beto.notes[0].note.imageUrl;
+  eq((await fetch(base + paper)).status, 200);
 
   // Expulso no meio da sessão: para de receber
   eq((await http('mestra', 'DELETE', `/servers/${sid}/members/${acc.beto.id}`)).status < 300, true);
@@ -166,6 +287,7 @@ try {
   eq((await http('mestra', 'DELETE', `/servers/${sid}`)).status, 204);
   sid = null;
   eq((await fetch(base + face)).status, 404, 'as fotos saem com o servidor');
+  eq((await fetch(base + paper)).status, 404, 'e as imagens das notas também');
   console.log(`ok: ${checks} conferências`);
 } finally {
   if (sid && !process.env.MESA_KEEP) await http('mestra', 'DELETE', `/servers/${sid}`);

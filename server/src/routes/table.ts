@@ -1,6 +1,6 @@
 import express, { Router } from 'express';
 import { currentUserId, param, parse } from '../http.js';
-import { mapSizeSchema, requireGm, setMapImage, setTokenImage } from '../table.js';
+import { mapSizeSchema, requireGm, setMapImage, setNoteImage, setTokenImage } from '../table.js';
 import { rawImage } from './profile.js';
 
 /** Imagens da mesa de RPG (o resto vai pelo socket: table.ts). O app já manda a imagem reduzida. */
@@ -13,8 +13,8 @@ const gmOnly: express.RequestHandler = async (req, _res, next) => {
   next();
 };
 
-tableRouter.put('/servers/:id/table/map', gmOnly, rawMap, async (req, res) => {
-  await setMapImage(param(req, 'id'), req.body, parse(mapSizeSchema, req.query));
+tableRouter.put('/servers/:id/table/scenes/:sceneId/map', gmOnly, rawMap, async (req, res) => {
+  await setMapImage(param(req, 'id'), param(req, 'sceneId'), req.body, parse(mapSizeSchema, req.query));
   res.status(204).end();
 });
 
@@ -25,5 +25,15 @@ tableRouter.put('/servers/:id/table/tokens/:tokenId/image', gmOnly, rawImage, as
 
 tableRouter.delete('/servers/:id/table/tokens/:tokenId/image', gmOnly, async (req, res) => {
   await setTokenImage(param(req, 'id'), param(req, 'tokenId'), null);
+  res.status(204).end();
+});
+
+tableRouter.put('/servers/:id/table/notes/:noteId/image', gmOnly, rawImage, async (req, res) => {
+  await setNoteImage(param(req, 'id'), param(req, 'noteId'), req.body);
+  res.status(204).end();
+});
+
+tableRouter.delete('/servers/:id/table/notes/:noteId/image', gmOnly, async (req, res) => {
+  await setNoteImage(param(req, 'id'), param(req, 'noteId'), null);
   res.status(204).end();
 });
