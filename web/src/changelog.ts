@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-24-tema-natal',
+    date: '2026-12-24',
+    title: 'Feliz Natal! Tema de presente para todos',
+    items: [
+      { emoji: '🎄', title: 'Tema de Natal', text: 'Todo mundo ganhou um tema novo, com ou sem Turbo: neve caindo, luzinhas, fitas e o logo do Concord de gorro. Ele já vem ligado na primeira vez, e você escolhe se fica com ele ou volta ao seu.' },
+      { emoji: '🎁', title: 'Resgate até 31 de dezembro', text: 'Quem ficar com o tema até o dia 31 guarda para sempre na conta. Para ligar ou desligar quando quiser: Aparência e acessibilidade > Cores da interface. Com a opção de menos movimento, a neve fica parada.' },
+    ],
+  },
+  {
     id: '2026-12-21-tema-deadlock',
     date: '2026-12-21',
     title: 'Tema Deadlock para quem tem Turbo',

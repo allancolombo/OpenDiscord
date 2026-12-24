@@ -5,7 +5,9 @@ import { registerServiceWorker } from './mobile';
 import { installProtection } from './protect';
 import './styles.css';
 import './deadlockSkin.css';
+import './natalSkin.css';
 import { installAppearance } from './appearance';
+import { installNatalTheme } from './natalTheme';
 import { installTurboPalette } from './turboPalette';
 import { preferDesktopAppOnWindows } from './components/DesktopApp';
 import { isTvMode } from './tv/detect';
@@ -20,6 +22,7 @@ preferDesktopAppOnWindows();
 // I4/I5: tema, tamanho do texto, escala e acessibilidade (antes de desenhar, sem piscar).
 installAppearance();
 installTurboPalette();
+installNatalTheme();
 
 // Só no build de produção: em desenvolvimento o DevTools continua liberado.
 if (import.meta.env.PROD) installProtection();

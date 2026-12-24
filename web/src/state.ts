@@ -75,6 +75,8 @@ export type ModalState =
   | { type: 'quickSwitcher' }
   | { type: 'shortcuts' }
   | { type: 'whatsNew' }
+  /** Presente de Natal: ficar ou não com o tema */
+  | { type: 'natal' }
   | { type: 'ideas' }
   /** I4/I5 */
   | { type: 'appearance' }
