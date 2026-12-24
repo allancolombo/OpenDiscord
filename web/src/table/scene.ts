@@ -2,7 +2,7 @@
  * Cena da mesa de RPG: desenha o mapa visto de cima, a grade e as fichinhas, e cuida do mouse, do toque e
  * da câmera. Não sabe nada de rede nem de React: o TableView diz o que há na mesa e recebe os pedidos.
  */
-import { drawFace, loadImage, presetMap, PX, RUIN_LIGHTS } from './art';
+import { drawFace, loadImage, presetMap, PX, PRESET_LIGHTS } from './art';
 import { drawWeather, fillClouds, fogSize, readFog } from './sky';
 import type { TableState, Token } from './store';
 
@@ -64,6 +64,9 @@ export class TableScene {
   calm = false;
   brush: FogBrush = { show: true, shape: 'brush', size: 3 };
   gm = false;
+  /** quem está falando na chamada, e até onde vai a voz de uma fichinha */
+  private speaking = new Set<string>();
+  private reach: { id: string; r: number } | null = null;
   private g: CanvasRenderingContext2D;
   private state: TableState | null = null;
   private looks = new Map<string, Look>();
@@ -246,6 +249,12 @@ export class TableScene {
 
   ping(x: number, y: number, name: string, color: string) {
     this.pings.push({ x, y, at: performance.now(), name, color });
+    this.dirty = true;
+  }
+
+  voices(speaking: Set<string>, reach: { id: string; r: number } | null) {
+    this.speaking = speaking;
+    this.reach = reach;
     this.dirty = true;
   }
 
@@ -531,8 +540,8 @@ export class TableScene {
     moving ||= fogMoving;
     // Parada, a cena só redesenha as luzes, a poeira, a névoa e o clima, de 20 a 30 vezes por segundo.
     const weather = state.weather !== 'limpo';
-    const ruins = state.map.preset === 'ruinas' && !state.map.imageUrl;
-    const ambient = !this.calm && (ruins || weather || state.fog.on || state.light !== 'dia' || !!state.turn?.tokenId);
+    const lit = !state.map.imageUrl && PRESET_LIGHTS[state.map.preset].length > 0;
+    const ambient = !this.calm && (lit || weather || state.fog.on || state.light !== 'dia' || !!state.turn?.tokenId || !!state.sides || this.speaking.size > 0);
     if (!this.dirty && !moving && (!ambient || now - this.last < (weather ? 32 : 48))) return;
     this.last = now;
     this.dirty = false;
@@ -550,7 +559,7 @@ export class TableScene {
       g.fillStyle = '#1f2430';
       g.fillRect(0, 0, W * PX, H * PX);
     }
-    if (ruins) this.lights(s, W, H);
+    if (lit) this.lights(s, W, H);
     if (state.light !== 'dia') this.lamps(s);
 
     if (state.grid.opacity > 0) {
@@ -576,6 +585,25 @@ export class TableScene {
       g.fillStyle = 'rgba(16,214,207,.2)';
       g.fillRect(x * PX, y * PX, heldToken.size * PX, heldToken.size * PX);
       this.path(held.ox + o, held.oy + o, held.x + o, held.y + o);
+    }
+    const heard = this.reach && state.tokens.find((t) => t.id === this.reach!.id);
+    if (heard) {
+      const look = this.looks.get(heard.id)!;
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, W * PX, H * PX);
+      g.clip();
+      g.strokeStyle = 'rgba(86,214,140,.55)';
+      g.fillStyle = 'rgba(86,214,140,.05)';
+      g.lineWidth = Math.max(2, 1.5 / cam.z);
+      g.setLineDash([4, 12]);
+      g.lineCap = 'round';
+      g.beginPath();
+      // O servidor mede entre as beiradas das fichinhas (voiceGain, em tableRules.ts).
+      g.arc((look.vx + heard.size / 2) * PX, (look.vy + heard.size / 2) * PX, (this.reach!.r + heard.size / 2 - 0.5) * PX, 0, TAU);
+      g.fill();
+      g.stroke();
+      g.restore();
     }
     // Quem é do mestre fica embaixo da névoa; as fichinhas dos jogadores aparecem sempre.
     for (const t of state.tokens) if (t !== heldToken && !t.ownerId) this.token(t, s, false);
@@ -699,9 +727,9 @@ export class TableScene {
         x.fillStyle = c;
         x.fillRect((cx - r) * PX, (cy - r) * PX, r * 2 * PX, r * 2 * PX);
       };
-      const ruins = map.preset === 'ruinas' && !map.imageUrl;
-      const lit = ruins ? RUIN_LIGHTS.map(([a, b, r, rgb]) => [a, b, r * 1.8, rgb] as const) : lamps.map(([a, b, r, rgb]) => [a, b, r * 1.15, rgb] as const);
-      for (const [i, [a, b, r, rgb]] of lit.entries()) glow(a, b, r, rgb, (ruins ? 0.8 : 0.7) + 0.06 * Math.sin(s * 7 + i * 2));
+      const own = map.imageUrl ? [] : PRESET_LIGHTS[map.preset];
+      const lit = own.length ? own.map(([a, b, r, rgb]) => [a, b, r * 1.8, rgb] as const) : lamps.map(([a, b, r, rgb]) => [a, b, r * 1.15, rgb] as const);
+      for (const [i, [a, b, r, rgb]] of lit.entries()) glow(a, b, r, rgb, (own.length ? 0.8 : 0.7) + 0.06 * Math.sin(s * 7 + i * 2));
       for (const t of tokens) {
         const look = this.looks.get(t.id)!;
         if (t.ownerId) glow(look.vx + t.size / 2, look.vy + t.size / 2, 4 + t.size / 2, '255,205,140', 0.75);
@@ -783,7 +811,7 @@ export class TableScene {
   private lights(s: number, W: number, H: number) {
     const { g } = this;
     g.globalCompositeOperation = 'screen';
-    for (const [i, [x, y, radius, rgb, torch]] of RUIN_LIGHTS.entries()) {
+    for (const [i, [x, y, radius, rgb, torch]] of PRESET_LIGHTS[this.state!.map.preset].entries()) {
       const a = torch ? 0.34 + 0.08 * Math.sin(s * 9 + i) + 0.05 * Math.sin(s * 23 + i * 2) : 0.36 + 0.12 * Math.sin(s * 1.3 + i);
       const r = radius * PX;
       const glow = g.createRadialGradient(x * PX, y * PX, 0, x * PX, y * PX, r);
@@ -816,7 +844,19 @@ export class TableScene {
     const x = look.vx * PX + r;
     const y = look.vy * PX + r;
     const down = t.health === 0;
-    if (this.state!.turn?.tokenId === t.id) {
+    const { turn, sides } = this.state!;
+    const acted = !!sides?.acted.includes(t.id);
+    if (this.speaking.has(t.id)) {
+      const beat = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(s * 9);
+      g.strokeStyle = '#56d68c';
+      g.lineWidth = 6;
+      g.globalAlpha = 0.55 + 0.45 * beat;
+      g.beginPath();
+      g.arc(x, y, r + 9 + beat * 5, 0, TAU);
+      g.stroke();
+      g.globalAlpha = 1;
+    }
+    if (turn?.tokenId === t.id || (sides && !acted && t.health !== null && (t.ownerId || !down) && (sides.side === 'jogadores') === !!t.ownerId)) {
       g.strokeStyle = '#ffd34d';
       g.lineWidth = 5;
       g.setLineDash([14, 9]);
@@ -863,7 +903,38 @@ export class TableScene {
         g.fill();
       }
     }
+    if (t.layers?.maxBreath && t.hp !== null) {
+      g.fillStyle = '#120c0c';
+      g.beginPath();
+      g.roundRect(x - r * 0.8, y + r * 0.78 - 9, r * 1.6, 9, 4);
+      g.fill();
+      if (t.layers.breath > 0) {
+        g.fillStyle = '#58b8ff';
+        g.beginPath();
+        g.roundRect(x - r * 0.8 + 2, y + r * 0.78 - 7, Math.max(5, ((r * 1.6 - 4) * t.layers.breath) / t.layers.maxBreath), 5, 2.5);
+        g.fill();
+      }
+    }
     g.globalAlpha = 1;
+    if (t.layers?.armor) this.badge(x - r * 0.72, y - r * 0.72, '#c9d2dc', String(t.layers.armor));
+    if (acted) this.badge(x + r * 0.72, y - r * 0.72, '#8a93a5', '✓');
     if (this.selected === t.id || this.cam.z > 0.75) this.label(t.name + (t.hidden ? ' (escondida)' : ''), x, y + r + 12 + 12 / this.cam.z);
+  }
+
+  /** Selo redondo na beira da fichinha: pontos de Armadura, ou que ela já agiu. */
+  private badge(x: number, y: number, color: string, text: string) {
+    const { g } = this;
+    g.fillStyle = color;
+    g.strokeStyle = '#120c0c';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(x, y, 11, 0, TAU);
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#120c0c';
+    g.font = '800 14px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, x, y + 1);
   }
 }

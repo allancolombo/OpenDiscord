@@ -164,7 +164,10 @@ export async function connect(url: string, token: string, h: LkHooks): Promise<v
     })
     .on(RoomEvent.ConnectionStateChanged, (st) => {
       if (room !== r) return;
-      if (st === ConnectionState.Connected) hooks?.connection('connected');
+      if (st === ConnectionState.Connected) {
+        refreshWhisper();
+        hooks?.connection('connected');
+      }
       else if (st === ConnectionState.Reconnecting || st === ConnectionState.SignalReconnecting) hooks?.connection('reconnecting');
       else if (st === ConnectionState.Connecting) hooks?.connection('connecting');
       else hooks?.connection('disconnected');
@@ -368,6 +371,17 @@ export async function setAudience(userIds: string[] | null) {
   audience = next;
   await applyWhisper();
 }
+/**
+ * Voz por distância da mesa de RPG: enquanto não for null, só essas pessoas (ids de usuário) recebem o meu
+ * microfone. Câmera e tela continuam para todos.
+ */
+let micAudience: Set<string> | null = null;
+export async function setMicAudience(userIds: string[] | null) {
+  const next = userIds ? new Set(userIds) : null;
+  if (sameSet(next, micAudience)) return;
+  micAudience = next;
+  await applyWhisper();
+}
 const sameSet = (a: Set<string> | null, b: Set<string> | null) => (a === null || b === null ? a === b : a.size === b.size && [...a].every((x) => b.has(x)));
 
 /** Usuário dono de uma identity da sala (vem no metadata do token; o celular-câmera leva o do dono). */
@@ -382,10 +396,11 @@ function userOf(participant: RemoteParticipant): string | null {
 
 async function applyWhisper() {
   const r = room;
-  if (!r) return;
+  // Ainda ligando: ao conectar, as permissões são refeitas.
+  if (!r || !connected()) return;
   const lp = r.localParticipant;
   try {
-    if (!whisperTargets && !audience) {
+    if (!whisperTargets && !audience && !micAudience) {
       lp.setTrackSubscriptionPermissions(true);
       return;
     }
@@ -394,7 +409,8 @@ async function applyWhisper() {
       const identity = participant.identity;
       const user = userOf(participant);
       if (audience && (!user || !audience.has(user))) return { participantIdentity: identity, allowAll: false, allowedTrackSids: [] };
-      if (whisperTargets && !whisperTargets.includes(ownerOf(identity))) {
+      const far = micAudience && !(user && micAudience.has(user));
+      if (far || (whisperTargets && !whisperTargets.includes(ownerOf(identity)))) {
         return { participantIdentity: identity, allowAll: false, allowedTrackSids: otherSids };
       }
       return { participantIdentity: identity, allowAll: true };
@@ -407,5 +423,5 @@ async function applyWhisper() {
 
 /** Alguém entrou no meio do sussurro (ou do escritório): refaz as permissões (sem isso ele não receberia nada). */
 export function refreshWhisper() {
-  if (whisperTargets || audience) void applyWhisper();
+  if (whisperTargets || audience || micAudience) void applyWhisper();
 }

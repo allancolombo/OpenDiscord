@@ -7,12 +7,13 @@ import type { Socket } from 'socket.io-client';
 import { api } from '../api';
 import { getSocket } from '../socket';
 import { readLocal, writeLocal } from '../util';
+import type { TokenVoice } from './voices';
 
 /** "Canal" do mapa na lista de canais de um servidor do tipo mesa. */
 export const TABLE_VIEW = 'table';
 
-export type TokenArt = 'nomade' | 'mago' | 'robo' | 'olhos' | 'besouro';
-export type TablePreset = 'ruinas' | 'pergaminho';
+export type TokenArt = 'nomade' | 'mago' | 'robo' | 'olhos' | 'besouro' | 'verme' | 'saqueador' | 'aracnideo' | 'cultista' | 'cacador' | 'ceifador' | 'colosso';
+export type TablePreset = 'ruinas' | 'dunas' | 'pergaminho';
 
 export type SceneLight = 'dia' | 'entardecer' | 'noite';
 export type SceneWeather = 'limpo' | 'chuva' | 'neve' | 'neblina' | 'areia' | 'brasas';
@@ -36,6 +37,63 @@ export interface Door {
 }
 /** Luz do mapa importado: x, y, alcance (em quadrados) e cor "r,g,b". */
 export type Lamp = [number, number, number, string];
+
+// Kit Sombras do Deserto (as contas ficam em server/src/sombras.ts)
+export type Attr = 'for' | 'agi' | 'car' | 'int';
+export type Die = 4 | 6 | 8 | 10 | 12;
+interface Body {
+  armor: number;
+  maxArmor: number;
+  breath: number;
+  maxBreath: number;
+  /** Ferido, Lento, Abalado, Confuso */
+  burdens: boolean[];
+}
+export interface Hero extends Body {
+  kind: 'heroi';
+  dice: Record<Attr, Die>;
+  /** o Dado das Sombras está disponível */
+  shadow: boolean;
+  level: number;
+  weapon: number;
+  hit: Attr;
+  origin: string;
+  group: string;
+  crafts: string[];
+  question: string;
+  sp: number;
+  rr: number;
+  notes: string;
+}
+export interface Threat extends Body {
+  kind: 'ameaca';
+  die: Die;
+  res: Die;
+  grade: number;
+  damage: number;
+  /** o dano soma os Olhos de Teracek */
+  damageEyes: boolean;
+  limit: number;
+  notes: string;
+}
+export type Sd = Hero | Threat;
+export type Side = 'jogadores' | 'mestre';
+
+/** Vale para a mesa inteira, em qualquer cena. */
+export interface TableSettings {
+  voice: { on: boolean; reach: number; walls: boolean };
+  system: 'livre' | 'sombras';
+  eyes: number;
+  /** só o mestre recebe; key null = desligado */
+  overlay?: { key: string | null; party: boolean; dice: boolean; turns: boolean };
+}
+/** Fichinha por quem um mestre está falando. */
+export interface Mask {
+  id: string;
+  name: string;
+  /** só o mestre recebe */
+  voice?: TokenVoice | null;
+}
 
 /** O que o mestre preenche numa fichinha. */
 export interface TokenFields {
@@ -65,6 +123,12 @@ export interface Token extends Omit<TokenFields, 'hp' | 'maxHp' | 'bonus'> {
   bonus?: number;
   /** só o dono e o mestre recebem */
   sheet?: Sheet | null;
+  sd?: Sd | null;
+  /** só o mestre recebe */
+  voice?: TokenVoice | null;
+  burdens: boolean[] | null;
+  /** Armadura e Fôlego; null = não tem, ou é de um inimigo */
+  layers: Pick<Body, 'armor' | 'maxArmor' | 'breath' | 'maxBreath'> | null;
 }
 /** A cena que eu estou vendo. */
 export interface TableState {
@@ -76,6 +140,8 @@ export interface TableState {
   tokens: Token[];
   /** tokenId null: é a vez de alguém que eu não vejo */
   turn: { round: number; tokenId: string | null } | null;
+  /** combate do Sombras do Deserto: os lados se alternam */
+  sides: { round: number; side: Side; acted: string[] } | null;
   /** cells: um bit por quadrado já revelado (base64) */
   fog: { on: boolean; radius: number; cells: string };
   lamps: Lamp[];
@@ -101,6 +167,8 @@ export interface Roll {
   formula: string;
   total: number;
   dice: { v: number; f: number; drop?: boolean }[];
+  /** o que o resultado quer dizer, quando as regras dizem */
+  outcome?: { good: boolean; text: string };
 }
 export interface LogEntry {
   id: string;
@@ -114,7 +182,7 @@ export interface LogEntry {
 export type TableChange =
   | { op: 'move'; id: string; x: number; y: number }
   | { op: 'hp'; id: string; delta: number }
-  | { op: 'create'; token: TokenFields; x: number; y: number }
+  | { op: 'create'; token: TokenFields; sd?: Sd; x: number; y: number }
   | { op: 'update'; id: string; token: TokenFields }
   | { op: 'hide'; id: string; hidden: boolean }
   | { op: 'remove'; id: string }
@@ -135,7 +203,21 @@ export type TableChange =
   | { op: 'sceneNew'; name: string; preset: TablePreset }
   | { op: 'sceneSet'; name?: string; light?: SceneLight; weather?: SceneWeather; music?: string }
   | { op: 'sceneDel'; id: string }
-  | { op: 'go'; id: string; x: number; y: number };
+  | { op: 'go'; id: string; x: number; y: number }
+  | ({ op: 'hearing' } & TableSettings['voice'])
+  | { op: 'voice'; id: string; voice: TokenVoice | null }
+  | { op: 'system'; system: TableSettings['system'] }
+  | { op: 'overlay'; party: boolean; dice: boolean; turns: boolean }
+  | { op: 'overlayKey'; on: boolean }
+  | { op: 'sd'; id: string; sd: Sd | null }
+  | { op: 'hit'; id: string; amount: number }
+  | { op: 'layer'; id: string; layer: 'armor' | 'breath'; delta: number }
+  | { op: 'burden'; id: string; index: number; on: boolean }
+  | { op: 'desafio'; id: string; eyes: number; echo: boolean }
+  | { op: 'eyes'; value: number }
+  | { op: 'recover'; rest: boolean }
+  | { op: 'sides'; side: Side }
+  | { op: 'acted'; id: string; done: boolean };
 
 interface Store {
   serverId: string | null;
@@ -145,6 +227,9 @@ interface Store {
   active: string | null;
   /** só o mestre recebe */
   scenes: { id: string; name: string }[];
+  settings: TableSettings;
+  /** mestre -> fichinha por quem ele fala */
+  masks: Record<string, Mask>;
   notes: Note[];
   /** pistas que acabaram de chegar e ainda não fechei */
   arrived: string[];
@@ -154,7 +239,8 @@ interface Store {
   people: string[];
   error: string | null;
 }
-const EMPTY = { gm: false, state: null, active: null, scenes: [], notes: [], arrived: [], read: [], log: [], people: [], error: null };
+const SETTINGS: TableSettings = { voice: { on: false, reach: 8, walls: true }, system: 'livre', eyes: 1 };
+const EMPTY = { gm: false, state: null, active: null, scenes: [], settings: SETTINGS, masks: {}, notes: [], arrived: [], read: [], log: [], people: [], error: null };
 export const useTable = create<Store & { /** o mestre está rolando escondido */ secret: boolean }>(() => ({ serverId: null, secret: false, ...EMPTY }));
 
 export type TableEvent =
@@ -193,6 +279,13 @@ export const check = (id: string, index: number, name: string) => {
   const { state, secret } = useTable.getState();
   return ask('table:check', { scene: state?.id, id, index, name, secret });
 };
+/** Teste, Aposta ou dano de uma ficha do Sombras do Deserto. */
+export const tryDice = (id: string, t: { kind: 'teste' | 'aposta' | 'dano'; what: Attr | 'ameaca' | 'recursos'; edge: number; shadow: boolean }) => {
+  const { state, secret } = useTable.getState();
+  return ask('table:try', { scene: state?.id, id, ...t, secret });
+};
+/** O mestre fala por uma fichinha (voz e lugar dela); null = volta a falar como ele mesmo. */
+export const speakAs = (id: string | null) => ask('table:mask', { id });
 export const saveNote = (note: { id?: string; title: string; body: string }) => ask<{ id: string }>('table:note-save', note);
 export const shareNote = (id: string, to: NoteShare) => ask('table:note-share', { id, to });
 export const deleteNote = (id: string) => ask('table:note-delete', { id });
@@ -234,9 +327,9 @@ export function openTable(serverId: string) {
   useTable.setState((s) => (s.serverId === serverId ? { error: null } : { serverId, ...EMPTY }));
   // Sem conexão agora: o 'connect' (wireTableSocket) entra assim que ela voltar.
   if (!socket?.connected) return;
-  ask<Pick<Store, 'gm' | 'state' | 'active' | 'scenes' | 'notes' | 'log' | 'people'>>('table:enter', {}).then(
-    ({ gm, state, active, scenes, notes, log, people }) =>
-      useTable.getState().serverId === serverId && useTable.setState({ gm, state, active, scenes, notes, log, people, read: savedRead(serverId), error: null }),
+  ask<Pick<Store, 'gm' | 'state' | 'active' | 'scenes' | 'settings' | 'masks' | 'notes' | 'log' | 'people'>>('table:enter', {}).then(
+    ({ gm, state, active, scenes, settings, masks, notes, log, people }) =>
+      useTable.getState().serverId === serverId && useTable.setState({ gm, state, active, scenes, settings, masks, notes, log, people, read: savedRead(serverId), error: null }),
     (err: Error) => useTable.getState().serverId === serverId && useTable.setState({ error: err.message }),
   );
 }
@@ -254,9 +347,9 @@ export function wireTableSocket(socket: Socket) {
     const { serverId } = useTable.getState();
     if (serverId) openTable(serverId);
   });
-  socket.on('table:state', ({ gm, state, active, scenes, ...e }: { serverId: string } & Pick<Store, 'gm' | 'state' | 'active' | 'scenes'>) => {
+  socket.on('table:state', ({ gm, state, active, scenes, settings, masks, ...e }: { serverId: string } & Pick<Store, 'gm' | 'state' | 'active' | 'scenes' | 'settings' | 'masks'>) => {
     // Só a mesa que já abriu: um aviso que chega antes da resposta de entrar viria sem o resto.
-    if (mine(e) && useTable.getState().state) useTable.setState({ gm, state, active, scenes });
+    if (mine(e) && useTable.getState().state) useTable.setState({ gm, state, active, scenes, settings, masks });
   });
   socket.on('table:note', (e: { serverId: string; note: Note; fresh: boolean }) => {
     if (!mine(e)) return;

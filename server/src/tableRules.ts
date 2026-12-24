@@ -3,9 +3,13 @@
  * a névoa e, principalmente, o que cada pessoa pode ver. O resto fica em table.ts.
  */
 import { rollDice, type Roll } from './dice.js';
+import type { Sd, Sides } from './sombras.js';
 
-export const TABLE_PRESETS = ['ruinas', 'pergaminho'] as const;
-export const TOKEN_ARTS = ['nomade', 'mago', 'robo', 'olhos', 'besouro'] as const;
+export const TABLE_PRESETS = ['ruinas', 'dunas', 'pergaminho'] as const;
+export const TOKEN_ARTS = ['nomade', 'mago', 'robo', 'olhos', 'besouro', 'verme', 'saqueador', 'aracnideo', 'cultista', 'cacador', 'ceifador', 'colosso'] as const;
+/** Vozes que o mestre pode dar a uma fichinha (os efeitos ficam em web/src/table/voices.ts). */
+export const TOKEN_VOICES = ['monstro', 'gigante', 'demonio', 'goblin', 'fantasma', 'maquina', 'radio'] as const;
+export const TABLE_SYSTEMS = ['livre', 'sombras'] as const;
 export const SCENE_LIGHTS = ['dia', 'entardecer', 'noite'] as const;
 export const SCENE_WEATHERS = ['limpo', 'chuva', 'neve', 'neblina', 'areia', 'brasas'] as const;
 export type Preset = (typeof TABLE_PRESETS)[number];
@@ -42,6 +46,10 @@ export interface TableToken {
   imageId: string | null;
   init: number | null;
   sheet?: Sheet | null;
+  /** ficha do kit Sombras do Deserto (sombras.ts) */
+  sd?: Sd | null;
+  /** como o mestre soa quando fala por ela; só ele sabe */
+  voice?: (typeof TOKEN_VOICES)[number] | null;
 }
 
 export interface Door {
@@ -60,6 +68,8 @@ export interface Scene {
   tokens: TableToken[];
   /** null = fora de combate */
   turn: { round: number; tokenId: string } | null;
+  /** combate do Sombras do Deserto: os lados se alternam, sem iniciativa */
+  sides: Sides | null;
   /** cells: um bit por quadrado já revelado (base64); radius: quanto as fichinhas dos jogadores revelam ao andar */
   fog: { on: boolean; radius: number; cells: string };
   /** paredes do mapa importado, em sequência: x1, y1, x2, y2, … (em quadrados) */
@@ -78,6 +88,15 @@ const RUIN_WALLS = [
   10, 7, 10, 3, 10, 3, 7, 7, 7, 7, 7, 7, 3,
 ];
 
+/** Paredões do cânion pronto: os mesmos que web/src/table/dunes.ts desenha. */
+export const DUNE_WALLS = [
+  [10, 0, 9.2, 1.8, 7.6, 2.6, 6.8, 4.4, 4.6, 5.2, 3.2, 4.6, 0, 5.4],
+  [13, 17, 13.8, 15, 15.6, 14.2, 16.6, 12.6, 19, 12.2, 20.4, 10.8, 23, 11.2, 26, 9.6],
+  [17.5, 0, 18.4, 1.6, 20.2, 2.2, 21.6, 1.8, 23.4, 3, 26, 2.6],
+  [11.4, 7.6, 12.6, 7, 13.8, 7.7, 14, 8.9, 12.9, 9.8, 11.5, 9.3, 11.4, 7.6],
+].flatMap((line) => Array.from({ length: line.length / 2 - 1 }, (_, i) => line.slice(i * 2, i * 2 + 4)).flat());
+const PRESET_WALLS: Record<Preset, number[] | null> = { ruinas: RUIN_WALLS, dunas: DUNE_WALLS, pergaminho: null };
+
 export const defaultScene = (id: string, name: string, preset: Preset): Scene => ({
   id,
   name,
@@ -85,6 +104,7 @@ export const defaultScene = (id: string, name: string, preset: Preset): Scene =>
   grid: { opacity: 0.26, snap: true, meters: 1.5 },
   tokens: [],
   turn: null,
+  sides: null,
   fog: { on: false, radius: 5, cells: '' },
   walls: [],
   doors: [],
@@ -92,6 +112,29 @@ export const defaultScene = (id: string, name: string, preset: Preset): Scene =>
   light: 'dia',
   weather: 'limpo',
   music: null,
+});
+
+/** O que vale para a mesa inteira, em qualquer cena. */
+export interface Settings {
+  voice: VoiceRule;
+  /** 'sombras': fichas, turnos e Olhos de Teracek do Sombras do Deserto */
+  system: (typeof TABLE_SYSTEMS)[number];
+  eyes: number;
+  /** key: o segredo do link; null = overlay desligado */
+  overlay: { key: string | null; party: boolean; dice: boolean; turns: boolean };
+}
+export interface Room {
+  /** cena aberta para os jogadores */
+  active: string;
+  scenes: Scene[];
+  settings: Settings;
+}
+/** Configurações lidas do banco: as mesas antigas não têm nenhuma. */
+export const loadSettings = (data: Partial<Settings> = {}): Settings => ({
+  system: data.system ?? 'livre',
+  eyes: data.eyes ?? 1,
+  voice: { on: false, reach: 8, walls: true, ...data.voice },
+  overlay: { key: null, party: true, dice: true, turns: true, ...data.overlay },
 });
 
 /** Cena lida do banco: as gravadas antes de uma novidade ganham os valores padrão dela. */
@@ -191,7 +234,7 @@ export function* rect(x: number, y: number, w: number, h: number): Generator<[nu
   for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) yield [i, j];
 }
 
-export const wallsOf = (scene: Pick<Scene, 'map' | 'walls'>) => (scene.map.preset === 'ruinas' && !scene.map.imageId ? RUIN_WALLS : scene.walls);
+export const wallsOf = (scene: Pick<Scene, 'map' | 'walls'>) => (!scene.map.imageId && PRESET_WALLS[scene.map.preset]) || scene.walls;
 
 /** O segmento a→b cruza a parede c→d? Encostar na ponta da parede conta, para não vazar nos cantos. */
 function crosses(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number) {
@@ -230,6 +273,48 @@ export function sight(scene: Scene, token: Pick<TableToken, 'x' | 'y' | 'size'>,
     }
   }
   return out;
+}
+
+// --- Voz por distância --------------------------------------------------------------
+
+export interface VoiceRule {
+  on: boolean;
+  /** até onde a voz chega, em quadrados */
+  reach: number;
+  /** paredes e portas fechadas abafam */
+  walls: boolean;
+}
+
+const middle = (t: TableToken) => [t.x + t.size / 2, t.y + t.size / 2] as const;
+
+/** O que segura a voz nesta cena: paredes e portas fechadas, em sequência (x1, y1, x2, y2, …). */
+export const soundWalls = (scene: Scene, rule: VoiceRule): number[] =>
+  rule.walls ? [...wallsOf(scene), ...scene.doors.filter((d) => !d.open).flatMap((d) => [d.x1, d.y1, d.x2, d.y2])] : [];
+
+/**
+ * Volume (0 a 1) com que quem controla `to` ouve quem fala por `from`. Quem tem mais de uma fichinha fala e
+ * ouve pela mais perto; quem não tem nenhuma está fora do mapa: ouve tudo e todos ouvem.
+ */
+export function voiceGain(rule: VoiceRule, walls: number[], from: TableToken[], to: TableToken[]): number {
+  if (!rule.on || !from.length || !to.length) return 1;
+  const full = Math.max(1.5, rule.reach * 0.35);
+  let best = 0;
+  for (const a of from) {
+    for (const b of to) {
+      const [ax, ay] = middle(a);
+      const [bx, by] = middle(b);
+      // Entre as beiradas: um monstro grande não precisa encostar para ser ouvido.
+      let d = Math.max(0, Math.hypot(ax - bx, ay - by) - (a.size + b.size) / 2 + 1);
+      for (let i = 0; i + 3 < walls.length; i += 4) {
+        if (!crosses(ax, ay, bx, by, walls[i]!, walls[i + 1]!, walls[i + 2]!, walls[i + 3]!)) continue;
+        d += rule.reach / 2;
+        break;
+      }
+      if (d > rule.reach) continue;
+      best = Math.max(best, d <= full ? 1 : 1 - ((d - full) / (rule.reach - full)) * 0.8);
+    }
+  }
+  return Math.round(best * 100) / 100;
 }
 
 /** As fichinhas dos jogadores (ou só uma) revelam o que enxergam. */
@@ -294,7 +379,7 @@ export function viewFor(scene: Scene, who: Viewer, media: (id: string | null) =>
   const { gm } = who;
   const tokens = scene.tokens
     .filter((t) => gm || seenByPlayers(scene, t))
-    .map(({ imageId, bonus, hp, maxHp, sheet, ...t }) => {
+    .map(({ imageId, bonus, hp, maxHp, sheet, sd, voice, ...t }) => {
       const open = gm || t.ownerId !== null;
       return {
         ...t,
@@ -302,9 +387,12 @@ export function viewFor(scene: Scene, who: Viewer, media: (id: string | null) =>
         hp: open ? hp : null,
         maxHp: open ? maxHp : null,
         health: maxHp > 0 ? healthOf(hp, maxHp) : null,
-        ...(gm ? { bonus } : {}),
+        // Os Fardos de uma ameaça dão vantagem aos jogadores, então eles veem; a Armadura e o Fôlego dela, não.
+        burdens: sd?.burdens ?? null,
+        layers: open && sd ? { armor: sd.armor, maxArmor: sd.maxArmor, breath: sd.breath, maxBreath: sd.maxBreath } : null,
+        ...(gm ? { bonus, voice: voice ?? null } : {}),
         // A ficha é do dono e do mestre.
-        ...(gm || t.ownerId === who.userId ? { sheet: sheet ?? null } : {}),
+        ...(gm || t.ownerId === who.userId ? { sheet: sheet ?? null, sd: sd ?? null } : {}),
       };
     });
   // É a vez de alguém escondido: o jogador só sabe que não é a vez de quem ele vê.
@@ -312,6 +400,7 @@ export function viewFor(scene: Scene, who: Viewer, media: (id: string | null) =>
     round: scene.turn.round,
     tokenId: tokens.some((t) => t.id === scene.turn!.tokenId) ? scene.turn.tokenId : null,
   };
+  const sides = scene.sides && { ...scene.sides, acted: scene.sides.acted.filter((x) => tokens.some((t) => t.id === x)) };
   const { imageId, ...map } = scene.map;
   const { id, grid, lamps, light, weather, music } = scene;
   return {
@@ -322,6 +411,7 @@ export function viewFor(scene: Scene, who: Viewer, media: (id: string | null) =>
     grid,
     tokens,
     turn,
+    sides,
     fog: { on: scene.fog.on, radius: scene.fog.radius, cells: scene.fog.on || gm ? scene.fog.cells : '' },
     lamps,
     light,

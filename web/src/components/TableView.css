@@ -17,7 +17,7 @@
 
 .table-top { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px; pointer-events: none; }
 .table-top > .table-panel { position: static; pointer-events: auto; max-width: 100%; }
-.table-top.beside { left: 392px; right: 12px; width: auto; max-width: none; transform: none; }
+.table-top.beside { left: 420px; right: 12px; width: auto; max-width: none; transform: none; }
 .table-turns { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
 .table-preparing { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; padding: 6px 8px 6px 12px; font-size: 13px; border-color: var(--yellow); }
 .table-preparing svg { flex-shrink: 0; color: var(--yellow); }
@@ -45,7 +45,7 @@
 .table-zoom button:hover { background: var(--bg-hover); }
 .table-zoom span { width: 44px; text-align: center; }
 
-.table-card { left: 12px; bottom: 12px; width: 284px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.table-card { left: 68px; bottom: 12px; width: 284px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .table-card-head { display: flex; align-items: center; gap: 10px; }
 .table-card-head > div { flex: 1; min-width: 0; }
 .table-card-head canvas { flex-shrink: 0; }
@@ -105,6 +105,53 @@
 .sheet-edit { display: grid; grid-template-columns: minmax(0, 1fr) 62px 104px 28px; gap: 6px; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--text-3); }
 .sheet-edit-row { display: contents; }
 .sheet-edit input { height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--bg-input); color: var(--text); font-size: 13px; }
+
+/* Ajustes da mesa */
+.table-settings { width: 300px; }
+.table-settings h3 { margin: 6px 0 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; }
+:is(.table-settings, .table-card, .table-sheet > .table-row) .select { width: 100%; min-width: 0; height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--bg-input); color: var(--text); font-size: 13px; }
+:is(.table-card, .table-sheet) .table-row > .select { flex: 1; height: 34px; }
+.table-mask { border-color: var(--green); }
+.table-mask svg { color: var(--green); }
+
+/* Kit Sombras do Deserto */
+.sd-eyes { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; padding: 5px 8px 5px 12px; font-size: 13px; color: var(--text-2); }
+.sd-eyes > div { display: flex; }
+.sd-eyes > div button { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; color: var(--text-3); opacity: 0.55; }
+.sd-eyes > div button.on { color: #ff5a4e; opacity: 1; }
+.sd-eyes > div button:hover:not(:disabled) { background: var(--bg-hover); }
+.sd-eyes .btn { height: 28px; padding: 0 9px; }
+.sd-side { font-size: 13px; white-space: nowrap; }
+.sd-sides { flex-wrap: wrap; justify-content: center; }
+.sd-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12.5px; color: var(--text-2); }
+.sd-lines em { padding: 1px 7px; border-radius: 6px; background: var(--red); color: #2c0508; font-style: normal; font-weight: 700; font-size: 11.5px; }
+.table-sheet form > .btn, .table-sheet > .btn { width: 100%; }
+.sd-counters { display: grid; gap: 4px; margin-bottom: 8px; }
+.sd-counters.two { margin-top: 8px; }
+.sd-counter { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px 0 10px; border-radius: 8px; background: var(--bg-input); font-size: 13px; }
+.sd-counter span { flex: 1; min-width: 0; }
+.sd-counter b { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.sd-counter small { font-weight: 400; color: var(--text-3); }
+.sd-counter button, .sd-edge button { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--text-2); }
+.sd-counter button:hover:not(:disabled), .sd-edge button:hover:not(:disabled) { background: var(--accent-fill); color: #fff; }
+.sd-counter button:disabled, .sd-edge button:disabled { opacity: 0.35; }
+.sd-hit { margin-bottom: 10px; }
+.sd-hit input { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--bg-input); color: var(--text); font-size: 13px; }
+.sd-edge { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 4px; margin-bottom: 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--border); font-size: 13px; }
+.sd-attrs { display: grid; gap: 6px; margin-bottom: 8px; }
+.sd-attrs > div:not(.sd-burdens) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; font-size: 13px; }
+.sd-attrs .btn { height: 30px; padding: 0 9px; }
+.sd-attrs b { color: var(--text-2); }
+.sd-burden { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin: -4px 0 2px; font-size: 12px; color: var(--text-3); cursor: pointer; }
+.sd-burden.on { color: var(--red); font-weight: 700; }
+.sd-burden input { accent-color: var(--red); }
+.sd-burdens { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 6px; }
+.sd-crafts { display: flex; flex-wrap: wrap; gap: 5px; }
+.sd-crafts button { padding: 5px 9px; border-radius: 8px; background: var(--bg-input); font-size: 12.5px; color: var(--text-2); }
+.sd-crafts button.on { background: var(--accent-fill); color: #fff; }
+.sd-crafts button:disabled { opacity: 0.4; }
+.sd-question { font-style: italic; }
+.table-sheet .table-fields .table-check { align-self: center; margin: 8px 0 0; }
 
 /* Cenas e notas */
 .scene-list { display: grid; gap: 4px; margin-bottom: 8px; }
@@ -192,7 +239,7 @@
   .table-stage { min-height: 45%; }
   .table-chat { width: auto; height: 44%; border-left: 0; border-top: 1px solid var(--border); }
   .table-chat h2, .table-zoom { display: none; }
-  .table-card { width: min(260px, calc(100% - 24px)); padding: 9px; }
+  .table-card { left: 12px; width: min(260px, calc(100% - 24px)); padding: 9px; }
   .table-editor, .table-map { left: 12px; right: 12px; width: auto; }
   .table-tools { left: auto; right: 12px; top: auto; bottom: 12px; transform: none; }
   .table-tools button { width: 36px; height: 36px; }

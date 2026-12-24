@@ -1,5 +1,5 @@
 // Mesa de RPG com várias pessoas ao mesmo tempo: criação, o que cada uma vê, quem move o quê, dados
-// secretos, imagens, cenas, névoa, fichas e notas do mestre. Só contra um app e um banco de teste. MESA_ACCOUNTS aponta para um JSON
+// secretos, imagens, cenas, névoa, fichas, notas do mestre, voz por distância, overlay da live e o kit Sombras do Deserto. Só contra um app e um banco de teste. MESA_ACCOUNTS aponta para um JSON
 // { mestra, ana, beto, fora: { id, token } }; a mestra é superadmin (só ela pode criar mesas).
 //   MESA_BASE_URL=http://127.0.0.1:3330 MESA_ACCOUNTS=contas.json node tests/api-mesa.mjs
 import assert from 'node:assert/strict';
@@ -34,8 +34,9 @@ function png() {
 const people = {};
 async function connect(who) {
   const socket = io(base, { auth: { token: acc[who].token }, transports: ['websocket'], forceNew: true });
-  const p = (people[who] = { socket, state: null, gm: null, log: [], drags: [], pings: [], notes: [], gone: [] });
-  socket.on('table:state', (e) => Object.assign(p, { state: e.state, gm: e.gm, active: e.active, scenes: e.scenes }));
+  const p = (people[who] = { socket, state: null, gm: null, log: [], drags: [], pings: [], notes: [], gone: [], hear: [] });
+  socket.on('table:state', (e) => Object.assign(p, { state: e.state, gm: e.gm, active: e.active, scenes: e.scenes, settings: e.settings, masks: e.masks }));
+  socket.on('table:hear', (e) => p.hear.push(e));
   socket.on('table:note', (e) => p.notes.push(e));
   socket.on('table:note-gone', (e) => p.gone.push(e.id));
   socket.on('table:log', (e) => p.log.push(e.entry));
@@ -46,6 +47,26 @@ async function connect(who) {
 }
 const ask = (who, event, payload) => people[who].socket.timeout(8000).emitWithAck(event, payload);
 const blank = { name: 'X', info: '', art: 'mago', color: '#ffffff', size: 1, ownerId: null, hp: 10, maxHp: 10, bonus: 0, hidden: false };
+
+/** Página da live: lê os eventos (SSE) sem login. */
+async function openOverlay(path) {
+  const stop = new AbortController();
+  const res = await fetch(`${base}/api/table-overlay/${path}`, { signal: stop.signal });
+  const got = { status: res.status, events: [], ended: false, close: () => stop.abort() };
+  if (res.status !== 200) return got;
+  void (async () => {
+    let text = '';
+    for await (const part of res.body.pipeThrough(new TextDecoderStream())) {
+      text += part;
+      for (let cut; (cut = text.indexOf('\n\n')) >= 0; text = text.slice(cut + 2)) {
+        const [, event, data] = /^event: (.+)\ndata: (.+)$/.exec(text.slice(0, cut)) ?? [];
+        if (event) got.events.push([event, JSON.parse(data)]);
+      }
+    }
+    got.ended = true;
+  })().catch(() => {});
+  return got;
+}
 
 let sid;
 try {
@@ -274,18 +295,141 @@ try {
   const paper = people.beto.notes[0].note.imageUrl;
   eq((await fetch(base + paper)).status, 200);
 
+  // --- Etapa 3: numa cena limpa, com uma fichinha para cada um
+  let worm, relive;
+  {
+    await wait(5200);
+    const { id: camp } = await op('mestra', { op: 'sceneNew', name: 'Acampamento', preset: 'pergaminho' });
+    await go('mestra', { op: 'go', id: camp, x: 2, y: 2 });
+    ok((await ask('mestra', 'table:look', { serverId: sid, scene: null })).ok);
+    await wait(120);
+    for (const t of people.mestra.state.tokens) await op('mestra', { op: 'remove', id: t.id });
+    const nova = async (over, x, y, sd) => {
+      const r = await op('mestra', { op: 'create', token: { ...blank, ...over }, x, y, sd });
+      ok(r.id, r.error);
+      return r.id;
+    };
+    const body = { armor: 1, maxArmor: 1, breath: 9, maxBreath: 9, burdens: [false, false, false, false] };
+    const sheet = { kind: 'heroi', ...body, dice: { for: 8, agi: 6, car: 4, int: 10 }, shadow: true, level: 1, weapon: 1, hit: 'for', origin: 'Sucateiro', group: '', crafts: ['Tecnologia'], question: '', sp: 2, rr: 1, notes: '' };
+    const lira = await nova({ name: 'Lira', ownerId: acc.ana.id }, 2, 2, sheet);
+    const caio = await nova({ name: 'Caio', ownerId: acc.beto.id }, 3, 2);
+    worm = await nova({ name: 'Verme', hp: 14, maxHp: 14 }, 20, 12, { kind: 'ameaca', ...body, breath: 0, maxBreath: 0, die: 6, res: 6, grade: 1, damage: 7, damageEyes: false, limit: 3, notes: 'segredo' });
+    await wait(150);
+    const at = (who, id) => people[who].state.tokens.find((x) => x.id === id);
+
+    // Voz por distância: só o mestre liga, e vale para quem está na chamada
+    const { body: server } = await http('mestra', 'GET', `/servers/${sid}`);
+    const voice = server.channels.find((c) => c.type === 'voice').id;
+    for (const who of ['mestra', 'ana', 'beto']) ok((await ask(who, 'voice:join', { channelId: voice })).ok, `${who} entrou na voz`);
+    await wait(200);
+    eq(people.ana.hear, [], 'desligada, ninguém recebe nada');
+    ok((await op('ana', { op: 'hearing', on: true, reach: 6, walls: true })).error);
+    await go('mestra', { op: 'hearing', on: true, reach: 6, walls: true });
+    const last = (who) => people[who].hear.at(-1);
+    eq(last('ana'), { serverId: sid, channelId: voice, gains: { [acc.mestra.id]: 1, [acc.beto.id]: 1 }, audience: [acc.mestra.id, acc.beto.id] });
+    await go('beto', { op: 'move', id: caio, x: 15, y: 2 });
+    eq([last('ana').gains[acc.beto.id], last('ana').audience], [0, [acc.mestra.id]], 'longe, não ouve nem é ouvido');
+    eq([last('mestra').gains[acc.beto.id], last('mestra').audience.length], [1, 2], 'o mestre ouve todos');
+    const n = people.ana.hear.length;
+    await go('mestra', { op: 'eyes', value: 1 });
+    eq(people.ana.hear.length, n, 'sem mudança, não manda de novo');
+
+    // O mestre fala pelo verme, que está longe da Ana e do Beto
+    await go('mestra', { op: 'voice', id: worm, voice: 'monstro' });
+    eq([at('mestra', worm).voice, at('ana', worm).voice], ['monstro', undefined]);
+    ok((await ask('ana', 'table:mask', { serverId: sid, id: worm })).error);
+    ok((await ask('mestra', 'table:mask', { serverId: sid, id: worm })).ok);
+    await wait(120);
+    eq(people.ana.masks, { [acc.mestra.id]: { id: worm, name: 'Verme' } });
+    eq(last('ana').gains[acc.mestra.id], 0, 'a voz sai de onde a fichinha está');
+    await go('mestra', { op: 'move', id: worm, x: 4, y: 2 });
+    eq(last('ana').gains[acc.mestra.id], 1);
+    await go('mestra', { op: 'hide', id: worm, hidden: true });
+    eq([people.ana.masks, people.mestra.masks], [{}, { [acc.mestra.id]: { id: worm, name: 'Verme', voice: 'monstro' } }], 'escondida, ninguém sabe por quem ele fala');
+    await go('mestra', { op: 'hide', id: worm, hidden: false });
+    ok((await ask('mestra', 'table:mask', { serverId: sid, id: null })).ok);
+    await go('mestra', { op: 'hearing', on: false, reach: 6, walls: true });
+    eq([last('ana').gains, last('ana').audience], [null, null], 'desligou: volta ao normal');
+    for (const who of ['mestra', 'ana', 'beto']) people[who].socket.emit('voice:leave');
+
+    // Overlay da live
+    await wait(4000);
+    eq((await openOverlay(`${sid}/xxxxxxxxxxxxxxxxxxxxxxxx`)).status, 404, 'desligado');
+    ok((await op('ana', { op: 'overlayKey', on: true })).error);
+    await go('mestra', { op: 'overlayKey', on: true });
+    const key = people.mestra.settings.overlay.key;
+    ok(key.length >= 20);
+    eq(people.ana.settings.overlay, undefined, 'o link não chega aos jogadores');
+    eq((await openOverlay(`${sid}/${'x'.repeat(key.length)}`)).status, 404);
+    const live = await openOverlay(`${sid}/${key}`);
+    await wait(150);
+    eq([live.status, live.events[0][0], live.events[0][1].party.map((t) => t.name)], [200, 'state', ['Lira', 'Caio']]);
+    ok((await ask('ana', 'table:roll', { serverId: sid, formula: '1d6' })).ok);
+    ok((await ask('mestra', 'table:roll', { serverId: sid, formula: '1d6', secret: true })).ok);
+    await go('ana', { op: 'hit', id: lira, amount: 3 });
+    const rolls = live.events.filter(([e]) => e === 'roll');
+    eq([rolls.length, rolls[0][1].roll.formula], [1, '1d6'], 'o dado secreto não vai para a live');
+    eq(live.events.at(-1)[1].party[0].layers, { armor: 0, maxArmor: 1, breath: 6, maxBreath: 8 });
+    ok(!JSON.stringify(live.events).includes('segredo'));
+    await go('mestra', { op: 'overlayKey', on: true });
+    eq([live.events.at(-1)[0], live.ended], ['gone', true], 'link novo derruba o antigo');
+    eq((await openOverlay(`${sid}/${key}`)).status, 404);
+    relive = await openOverlay(`${sid}/${people.mestra.settings.overlay.key}`);
+    eq(relive.status, 200);
+
+    // Kit Sombras do Deserto
+    await go('mestra', { op: 'system', system: 'sombras' });
+    eq([people.ana.settings.system, people.ana.settings.eyes], ['sombras', 1]);
+    eq([at('ana', lira).sd.maxBreath, at('ana', lira).maxHp, at('ana', worm).sd, at('beto', lira).sd], [8, 8, undefined, undefined]);
+    const roll = (who, over) => ask(who, 'table:try', { serverId: sid, scene: camp, id: lira, kind: 'teste', what: 'agi', edge: 0, shadow: false, secret: false, ...over });
+    ok((await roll('beto')).error, 'a ficha é da Ana');
+    ok((await roll('ana', { edge: 1 })).ok);
+    await wait(120);
+    const said = people.beto.log.at(-1).roll;
+    ok(/^Agilidade · Lira$/.test(said.label) && said.formula === '1d20+1d6+2' && said.outcome.text, JSON.stringify(said));
+    ok((await roll('ana', { kind: 'aposta', what: 'int', shadow: true })).ok);
+    await wait(120);
+    eq([people.beto.log.at(-1).roll.dice[0].f, at('ana', lira).sd.shadow], [12, false], 'o Dado das Sombras foi gasto');
+    ok((await roll('ana', { shadow: true })).error);
+    await go('ana', { op: 'desafio', id: lira, eyes: 1, echo: true });
+    eq([at('ana', lira).sd.shadow, people.beto.settings.eyes], [true, 2]);
+    ok(/Olhos de Teracek: 1 → 2/.test(people.beto.log.at(-1).text));
+    ok((await roll('mestra', { id: worm, kind: 'dano', what: 'ameaca', secret: true })).ok);
+    await wait(120);
+    eq([people.mestra.log.at(-1).roll.total, people.ana.log.at(-1).roll], [7, null]);
+    ok((await op('ana', { op: 'eyes', value: 0 })).error);
+    ok((await op('ana', { op: 'hit', id: worm, amount: 1 })).error);
+    ok((await op('ana', { op: 'sd', id: lira, sd: { ...sheet, dice: { ...sheet.dice, for: 7 } } })).error, 'd7 não existe');
+    await go('ana', { op: 'sd', id: lira, sd: { ...sheet, dice: { ...sheet.dice, for: 10 }, breath: 99 } });
+    eq([at('ana', lira).sd.maxBreath, at('ana', lira).sd.breath], [10, 10]);
+    await go('mestra', { op: 'sides', side: 'jogadores' });
+    ok((await op('ana', { op: 'acted', id: caio, done: true })).error);
+    await go('ana', { op: 'acted', id: lira, done: true });
+    eq([people.beto.state.sides.side, people.beto.state.sides.acted], ['mestre', [lira]]);
+    ok((await op('beto', { op: 'acted', id: caio, done: true })).error, 'não é a vez dos jogadores');
+    await go('mestra', { op: 'hit', id: worm, amount: 99 });
+    eq(people.beto.state.sides.side, 'jogadores', 'a ameaça caiu e a vez passou');
+    await go('mestra', { op: 'recover', rest: true });
+    eq(at('ana', lira).sd.sp, 1);
+    await go('mestra', { op: 'end' });
+    eq(people.ana.state.sides, null);
+    await wait(4000);
+  }
+
   // Expulso no meio da sessão: para de receber
   eq((await http('mestra', 'DELETE', `/servers/${sid}/members/${acc.beto.id}`)).status < 300, true);
   people.beto.state = null;
   await wait(200);
-  ok((await op('mestra', { op: 'hide', id: trap, hidden: false })).ok);
+  ok((await op('mestra', { op: 'hide', id: worm, hidden: false })).ok);
   await wait(200);
   eq(people.beto.state, null);
-  eq(people.ana.state.tokens.length, 3, 'revelada');
+  ok(people.ana.state.tokens.some((x) => x.id === worm && !x.hidden), 'revelada');
   ok((await op('beto', { op: 'next' })).error);
 
   eq((await http('mestra', 'DELETE', `/servers/${sid}`)).status, 204);
   sid = null;
+  await wait(100);
+  eq(relive.ended, true, 'o overlay fecha com a mesa');
   eq((await fetch(base + face)).status, 404, 'as fotos saem com o servidor');
   eq((await fetch(base + paper)).status, 404, 'e as imagens das notas também');
   console.log(`ok: ${checks} conferências`);

@@ -25,6 +25,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-24-mesa-etapa-3',
+    date: '2026-12-24',
+    title: 'Mesa de RPG: vozes, live e Sombras do Deserto',
+    items: [
+      { emoji: '👂', title: 'Voz por distância no mapa', text: 'O mestre liga em Ajustes da mesa e escolhe o alcance. Na chamada, quem está longe no mapa fala mais baixo, e paredes e portas fechadas abafam. Quem fala acende na própria fichinha.' },
+      { emoji: '👹', title: 'Voz de monstro para o mestre', text: 'O mestre dá uma voz a cada fichinha (monstro, gigante, demônio, goblin, fantasma, máquina ou rádio) e fala por ela, do lugar dela no mapa. Não precisa de Turbo.' },
+      { emoji: '🎥', title: 'Overlay da mesa para a live', text: 'Em Ajustes da mesa, o mestre cria um link para o OBS que mostra o grupo, os dados e de quem é a vez. O que está escondido não aparece.' },
+      { emoji: '🏜️', title: 'Sombras do Deserto pronto para jogar', text: 'Nas regras da mesa, o mestre escolhe Sombras do Deserto: ficha com Teste, Aposta e Dado das Sombras, Olhos de Teracek, turnos por lado, sete ameaças prontas e o mapa Deserto.' },
+    ],
+  },
+  {
     id: '2026-12-24-mesa-etapa-2',
     date: '2026-12-24',
     title: 'Mesa de RPG: névoa, cenas, fichas e pistas',

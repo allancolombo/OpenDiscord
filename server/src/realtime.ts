@@ -17,7 +17,7 @@ import { getGame } from './activities.js';
 import { cleanDeadlock, type DeadlockInfo } from './deadlockDetail.js';
 import { cleanCs2, type Cs2Info } from './cs2Detail.js';
 import { hasTurbo, turboSound } from './turbo.js';
-import { registerTableHandlers } from './table.js';
+import { linkTableVoice, registerTableHandlers, tableVoiceJoined } from './table.js';
 import { inOffice, officeOfVoiceChannel, onOfficeLeave, registerOfficeHandlers } from './office.js';
 
 /**
@@ -897,6 +897,14 @@ onOfficeLeave((socketId, serverId) => {
   });
 });
 
+// Mesa de RPG (table.ts): voz por distância entre as fichinhas de quem está na chamada.
+linkTableVoice((serverId) =>
+  [...voice.values()].flatMap((p) => {
+    const socket = p.serverId === serverId ? io?.sockets.sockets.get(p.socketId) : undefined;
+    return socket ? [{ socket, userId: p.userId, channelId: p.channelId }] : [];
+  }),
+);
+
 function leaveVoice(socketId: string, reason?: string) {
   const p = voice.get(socketId);
   if (!p || !io) return;
@@ -1577,6 +1585,7 @@ async function handleConnection(socket: Socket) {
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
       broadcastVoice(scope, channel.id);
+      if (!isDm) void tableVoiceJoined(scope, socket.id).catch((err) => console.error('[mesa] voz', err));
       // Canal de ausentes não conta como "entrou na call"; bot também não (sem aviso de "entrou na call").
       if (!isDm && !socket.data.isBot && !(afk && afk.afk_channel_id === channel.id)) {
         for (const hook of voiceJoinHooks) hook(userId, scope, channel.id);
