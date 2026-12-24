@@ -67,6 +67,8 @@ export interface SoundSettings {
   categories: Record<SoundCategory, boolean>;
   /** Entrada Turbo: ouvir o som especial de quem tem Turbo (desligado: o som de entrada normal) */
   turboJoin: boolean;
+  /** Tema de Natal: música ao deixar o mouse no ícone do Concord */
+  natalMusic: boolean;
 }
 
 const KEY = 'opendiscord.sounds';
@@ -76,6 +78,7 @@ const DEFAULTS: SoundSettings = {
   volume: 0.6,
   categories: { calls: true, controls: true, stream: true, messages: true },
   turboJoin: true,
+  natalMusic: true,
 };
 
 function load(): SoundSettings {
@@ -215,6 +218,40 @@ function sample(ac: AudioContext, url: string): Promise<AudioBuffer | null> {
     buffers.set(url, p);
   }
   return p;
+}
+
+/**
+ * Toca um áudio em repetição, com entrada e saída suaves; devolve a função que para. Se a pessoa ainda
+ * não clicou em nada, o navegador segura o som: aí só começa se ninguém tiver mandado parar antes.
+ */
+export function startLoop(url: string, level = 1): () => void {
+  const ac = audio();
+  if (!ac) return () => {};
+  let stopped = false;
+  let stop = () => {};
+  void Promise.all([sample(ac, url), ac.resume()]).then(([buffer]) => {
+    if (!buffer || stopped) return;
+    const src = ac.createBufferSource();
+    const gain = ac.createGain();
+    src.buffer = buffer;
+    src.loop = true;
+    gain.gain.setValueAtTime(0, ac.currentTime);
+    gain.gain.linearRampToValueAtTime(useSounds.getState().volume * 0.5 * level, ac.currentTime + 0.25);
+    src.connect(gain).connect(ac.destination);
+    src.onended = () => gain.disconnect();
+    src.start();
+    stop = () => {
+      const now = ac.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setTargetAtTime(0, now, 0.15);
+      src.stop(now + 0.8);
+    };
+  }, () => {});
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    stop();
+  };
 }
 
 /** Baixa os áudios antes do primeiro uso, para o som de entrar não atrasar. */

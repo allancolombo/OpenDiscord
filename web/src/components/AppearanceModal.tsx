@@ -154,7 +154,7 @@ function AppearanceTab() {
           {natal && (natal.owned || natal.open) && <label className={cls('ap-card ap-skin natal', a.palette === 'natal' && 'active')}>
             <input type="radio" className="sr-only" name={`${ids}-palette`} checked={a.palette === 'natal'} aria-label="Natal" aria-describedby={`${ids}-skin-natal`} onChange={pickNatal} />
             <strong>Natal</strong>
-            <small id={`${ids}-skin-natal`}>{natal.owned ? 'Neve, luzinhas e gorro no app inteiro. Você resgatou: é seu.' : 'Neve, luzinhas e gorro no app inteiro. Presente para todos, com resgate até 31 de dezembro.'}</small>
+            <small id={`${ids}-skin-natal`}>{natal.owned ? 'Neve, trenó, luzinhas e música no ícone do Concord. Você resgatou: é seu.' : 'Neve, trenó, luzinhas e música no ícone do Concord. Presente para todos, com resgate até 31 de dezembro.'}</small>
             {!natal.owned && a.palette === 'natal' && <button type="button" className="btn primary" onClick={pickNatal}>Ficar com o tema</button>}
             <span className="ap-card-check" aria-hidden><Check size={14} /></span>
           </label>}

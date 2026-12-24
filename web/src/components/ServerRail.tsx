@@ -21,7 +21,7 @@ import type { ServerFolder, ServerSummary } from '../types';
 import { contextMenuProps } from './ContextMenu';
 import { serverMenu } from './menus';
 import { cls, initials, readLocal, writeLocal } from '../util';
-import { Logo } from './Logo';
+import { HomeLogo } from './HomeLogo';
 import { usePendingCount } from './Friends';
 import { useServerPeek } from './ServerPeek';
 
@@ -237,9 +237,7 @@ export function ServerRail() {
         aria-label="Início"
       >
         <span className={cls('rail-pill', home && 'active')} />
-        <span className="rail-logo">
-          <Logo size={30} />
-        </span>
+        <HomeLogo />
         {homeCount > 0 && <MentionBadge count={homeCount} label={`${homeCount} avisos no início`} />}
       </button>
       <div className="rail-sep" />
