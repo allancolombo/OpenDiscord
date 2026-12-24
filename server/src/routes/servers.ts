@@ -1,5 +1,6 @@
 import { ensureMemberships, isSuperadmin } from '../superadmin.js';
 import { defaultOfficeMap, getOfficeMap, insertOfficeMap, OFFICE_TEMPLATES, officeMapSchema, officePeople, saveOfficeMap } from '../office.js';
+import { defaultTable, forgetTable, insertTable, TABLE_PRESETS, tableMedia } from '../table.js';
 import { groove } from '../groove.js';
 import { addLoritoTx, loritoJoined } from '../lorito.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -107,19 +108,24 @@ serversRouter.get('/servers', async (req, res) => {
 });
 
 serversRouter.post('/servers', async (req, res) => {
-  const { name, kind, template, size } = parse(
+  const { name, kind, template, size, preset } = parse(
     z.object({
       name: serverName,
       // Escritório virtual: por enquanto só a administração do Concord cria (o app mostra "Em breve").
-      kind: z.enum(['voice', 'office'], 'Tipo de servidor inválido').default('voice'),
+      kind: z.enum(['voice', 'office', 'table'], 'Tipo de servidor inválido').default('voice'),
       template: z.enum(OFFICE_TEMPLATES, 'Modelo de mapa inválido').default('escritorio'),
       size: z.enum(['p', 'm', 'g'], 'Tamanho do mapa inválido').default('p'),
+      // Mesa de RPG: o cenário com que ela começa.
+      preset: z.enum(TABLE_PRESETS, 'Cenário inválido').default('ruinas'),
     }),
     req.body,
   );
   const me = currentUserId(req);
   if (kind === 'office' && !isSuperadmin(me)) {
     throw new HttpError(403, 'O escritório virtual ainda está em teste. Em breve todo mundo vai poder criar.');
+  }
+  if (kind === 'table' && !isSuperadmin(me)) {
+    throw new HttpError(403, 'A mesa de RPG ainda está em teste. Em breve todo mundo vai poder criar.');
   }
   const id = randomUUID();
   const now = Date.now();
@@ -136,6 +142,7 @@ serversRouter.post('/servers', async (req, res) => {
       kind,
     );
     if (kind === 'office') await insertOfficeMap(t, id, defaultOfficeMap(template, size, me), me, now);
+    if (kind === 'table') await insertTable(t, id, defaultTable(preset), now);
     await t.run('INSERT INTO invites (code, server_id, creator_id, created_at) VALUES ($1, $2, $3, $4)', inviteCode, id, me, now);
     await t.run('INSERT INTO members (server_id, user_id, joined_at) VALUES ($1, $2, $3)', id, me, now);
     await t.run(
@@ -155,6 +162,15 @@ serversRouter.post('/servers', async (req, res) => {
             ['geral', 'text', 'Canais de texto'],
             ['avisos', 'text', 'Canais de texto'],
           ]
+        : kind === 'table'
+          ? [
+              ['Canais de texto', 'category', null],
+              ['Canais de voz', 'category', null],
+              ['geral', 'text', 'Canais de texto'],
+              ['fichas', 'text', 'Canais de texto'],
+              ['diário-da-campanha', 'text', 'Canais de texto'],
+              ['Sessão', 'voice', 'Canais de voz'],
+            ]
         : [
             ['Canais de texto', 'category', null],
             ['Canais de voz', 'category', null],
@@ -438,9 +454,11 @@ serversRouter.delete('/servers/:id', async (req, res) => {
     // As imagens dos emojis e os áudios dos sons levam as linhas junto (ON DELETE CASCADE).
     await t.run('DELETE FROM media WHERE id IN (SELECT id FROM emojis WHERE server_id = $1)', serverId);
     await t.run('DELETE FROM media WHERE id IN (SELECT id FROM sounds WHERE server_id = $1)', serverId);
+    const images = await tableMedia(t, serverId);
     await t.run('DELETE FROM servers WHERE id = $1', serverId);
-    await deleteMedia(t, iconId);
+    for (const image of [iconId, ...images]) await deleteMedia(t, image);
   });
+  forgetTable(serverId);
   rt.emitToServer(serverId, 'server:delete', { id: serverId });
   rt.closeServerRoom(serverId);
   res.status(204).end();

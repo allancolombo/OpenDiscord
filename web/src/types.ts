@@ -73,8 +73,8 @@ export interface ServerSummary {
   afkTimeout?: number;
   /** painel de sons: duração máxima de cada som enviado (ms) */
   soundMaxMs?: number;
-  /** 'voice': canais de texto e de voz; 'office': escritório virtual (mapa em pixel art) */
-  kind?: 'voice' | 'office';
+  /** 'voice': canais de texto e de voz; 'office': escritório virtual (mapa em pixel art); 'table': mesa de RPG */
+  kind?: 'voice' | 'office' | 'table';
 }
 
 export type ChannelType = 'text' | 'voice' | 'category' | 'dm';

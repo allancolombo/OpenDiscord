@@ -17,6 +17,7 @@ import { getGame } from './activities.js';
 import { cleanDeadlock, type DeadlockInfo } from './deadlockDetail.js';
 import { cleanCs2, type Cs2Info } from './cs2Detail.js';
 import { hasTurbo, turboSound } from './turbo.js';
+import { registerTableHandlers } from './table.js';
 import { inOffice, officeOfVoiceChannel, onOfficeLeave, registerOfficeHandlers } from './office.js';
 
 /**
@@ -1267,6 +1268,8 @@ async function handleConnection(socket: Socket) {
   socket.emit('features', { nudge: nudgeEnabled });
   // Escritório virtual (office.ts): entrar, andar e bater na porta das salas privadas.
   if (!socket.data.isBot) registerOfficeHandlers(socket, userId);
+  // Mesa de RPG (table.ts): mapa, fichinhas, turnos e dados.
+  if (!socket.data.isBot) registerTableHandlers(socket, userId);
   markOnline(userId);
   if (!chosenStatus.has(userId)) chosenStatus.set(userId, (socket.data.status as ChosenStatus | undefined) ?? 'online');
 

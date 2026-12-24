@@ -64,6 +64,7 @@ import { useVoice } from './voice/store';
 import { showPane } from './mobile';
 import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 import { OFFICE_VIEW, wireOfficeSocket } from './office/store';
+import { TABLE_VIEW, wireTableSocket } from './table/store';
 import { startOfficeHearing } from './office/hearing';
 
 const LAST_SERVER_KEY = 'opendiscord.lastServer';
@@ -173,6 +174,7 @@ async function startSession(full: SelfUser, token: string) {
   const socket = connectSocket(token);
   wireSocket(socket);
   wireOfficeSocket(socket);
+  wireTableSocket(socket);
   startOfficeHearing();
   watchIdle(socket);
   attachVoiceSocket(socket);
@@ -640,6 +642,11 @@ export async function selectServer(serverId: string) {
     selectChannel(serverId, OFFICE_VIEW);
     return;
   }
+  // Mesa de RPG: igual, abre no mapa.
+  if (d.server.kind === 'table' && (current === TABLE_VIEW || !current)) {
+    selectChannel(serverId, TABLE_VIEW);
+    return;
+  }
   const channel = d.channels.find((c) => c.id === current);
   if (channel) {
     if (channel.type === 'text') void ensureMessages(channel.id);
@@ -877,9 +884,10 @@ function applyChannelDelete(channelId: string, serverId: string) {
 /**
  * `office`: escritório virtual, com o modelo e o tamanho do mapa (por enquanto só superadmin) e a
  * logo, que vira o ícone do servidor e vai para a parede do mapa.
+ * `table`: mesa de RPG, com o cenário do começo.
  */
-export async function createServer(name: string, office?: { template: string; size: string; logo?: Blob | null }) {
-  const body = office ? { name, kind: 'office', template: office.template, size: office.size } : { name };
+export async function createServer(name: string, office?: { template: string; size: string; logo?: Blob | null }, table?: { preset: string }) {
+  const body = office ? { name, kind: 'office', template: office.template, size: office.size } : table ? { name, kind: 'table', preset: table.preset } : { name };
   const server = await api<ServerSummary>('/servers', { method: 'POST', body });
   addServerLocal(server);
   if (office?.logo) {

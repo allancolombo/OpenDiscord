@@ -57,7 +57,7 @@ export interface ServerRow {
   afk_timeout?: number;
   /** duração máxima de cada som do painel de sons (ms) */
   sound_max_ms?: number;
-  /** 'voice' (canais, como sempre) ou 'office' (escritório virtual) */
+  /** 'voice' (canais, como sempre), 'office' (escritório virtual) ou 'table' (mesa de RPG) */
   kind?: string;
 }
 
@@ -201,7 +201,7 @@ export const toServer = (s: ServerRow) => ({
   afkChannelId: s.afk_channel_id ?? null,
   afkTimeout: s.afk_timeout ?? 300,
   soundMaxMs: s.sound_max_ms ?? 10000,
-  kind: s.kind === 'office' ? ('office' as const) : ('voice' as const),
+  kind: s.kind === 'office' || s.kind === 'table' ? (s.kind as 'office' | 'table') : ('voice' as const),
 });
 
 export const toChannel = (c: ChannelRow, overwrites: Overwrite[] = []) => ({
