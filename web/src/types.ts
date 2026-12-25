@@ -10,6 +10,8 @@ export interface User {
   deleted?: boolean;
   /** B2: usuário-bot de uma aplicação */
   bot?: boolean;
+  /** o perfil do próprio Concord */
+  official?: boolean;
 }
 
 export interface CustomStatus {

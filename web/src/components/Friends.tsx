@@ -6,6 +6,7 @@ import { Roll } from './Roll';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Ban, Check, Gamepad2, MessageCircle, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { acceptFriend, blockUser, closeDm, dmTitle, goHome, openDm, removeRelationship, sendFriendRequest, startDm } from '../actions';
+import { BotTag } from './Bots';
 import { DmAvatar } from './Groups';
 import { closeModal, DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Relationship } from '../types';
@@ -109,7 +110,10 @@ export function HomeSidebar() {
             >
               <DmAvatar dm={d} size={28} />
               <span className="dm-names">
-                <span className="channel-name truncate">{dmTitle(d)}</span>
+                <span className="channel-name truncate">
+                  {dmTitle(d)}
+                  {!d.group && <BotTag user={d.recipient} />}
+                </span>
                 {d.group && (
                   <span className="dm-sub dim truncate">
                     {d.group.recipients.length + 1} {d.group.recipients.length ? 'membros' : 'membro'}

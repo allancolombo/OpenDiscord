@@ -13,6 +13,13 @@ const botIds = new Set<string>();
 
 export const isBot = (userId: string | null | undefined) => !!userId && botIds.has(userId);
 
+/** A conta do próprio Concord (concordAccount.ts): o app mostra o selo OFICIAL no lugar de BOT. */
+let officialId: string | null = null;
+export const isOfficial = (userId: string | null | undefined) => !!userId && userId === officialId;
+export function rememberOfficial(id: string) {
+  officialId = id;
+}
+
 export async function loadBots() {
   const rows = await q.all<{ id: string }>('SELECT id FROM users WHERE is_bot AND deleted_at IS NULL');
   botIds.clear();

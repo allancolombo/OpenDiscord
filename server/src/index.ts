@@ -54,6 +54,8 @@ import { flushTimes, startBadges } from './badges.js';
 import { closeStaleSessions, loadGames } from './games.js';
 import { lookupPending, onGameLookupChange } from './gameLookup.js';
 import { refreshSuperadmins, startSuperadmins } from './superadmin.js';
+import { ensureConcord } from './concordAccount.js';
+import { startLetters } from './concordLetters.js';
 import { groove } from './groove.js';
 import { ensureLorito, startLorito, stopLorito } from './lorito.js';
 import { botAccessRouter } from './routes/botAccess.js';
@@ -80,6 +82,8 @@ await loadBots();
 // Os bots que vêm em todo servidor: Lorito e Groove (os programas ligam depois que o servidor estiver ouvindo).
 await ensureLorito();
 await groove.ensure();
+// O perfil oficial do Concord, que manda as cartas (depois de o servidor estar ouvindo).
+await ensureConcord();
 await loadGames();
 await loadProfileItems();
 await loadCustomBadges();
@@ -165,6 +169,7 @@ httpServer.listen(PORT, () => {
   startLorito();
   groove.start();
   startGameDeals();
+  startLetters();
 });
 
 // Encerramento limpo (docker stop, Ctrl+C).

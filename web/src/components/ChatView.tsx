@@ -131,6 +131,7 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
   // Chamada privada (D5): alguém na chamada desta conversa, ou eu.
   const dmCallActive = channel.type === 'dm' && (details.voice[channel.id]?.length ?? 0) > 0;
   const inThisCall = useVoice((v) => v.status !== 'idle' && v.channelId === channel.id);
+  const officialDm = useOfficialDm(channel);
   const dmGroup = useApp((s) => (channel.type === 'dm' ? s.dms.find((d) => d.id === channel.id && d.group) : undefined));
 
   return (
@@ -199,7 +200,7 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
           )
         )}
         <div className="spacer" />
-        {channel.type === 'dm' && !inThisCall && (
+        {channel.type === 'dm' && !inThisCall && !officialDm && (
           <button
             className="icon-btn"
             onClick={() => void startDmCall(channel.id).catch((err) => toast(errorMessage(err)))}
@@ -1361,11 +1362,15 @@ function MessageRequestBanner({ channelId }: { channelId: string }) {
   );
 }
 
+/** A conversa com o perfil oficial do Concord: só avisos, sem resposta nem chamada. */
+const useOfficialDm = (channel: Channel) =>
+  useApp((s) => channel.type === 'dm' && !!s.dms.find((d) => d.id === channel.id && !d.group)?.recipient.official);
+
 /** D7: estado da amizade com a outra pessoa da conversa a dois (null = não mostrar nada). */
 function useDmFriendship(channelId: string) {
   const dm = useApp((s) => s.dms.find((d) => d.id === channelId));
   const kind = useApp((s) => (dm ? s.relationships[dm.recipient.id]?.kind : undefined));
-  if (!dm || dm.group || dm.recipient.deleted) return null;
+  if (!dm || dm.group || dm.recipient.deleted || dm.recipient.bot) return null;
   return { dm, other: dm.recipient, kind: kind ?? null };
 }
 
@@ -1760,7 +1765,9 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     const other = dm?.recipient.id;
     return !!other && s.relationships[other]?.kind === 'blocked';
   });
-  const canSend = can(useAccess(details.server.id, channel.id), Perm.SEND_MESSAGES) && !blockedDm;
+  // O Concord só avisa: ele não lê respostas.
+  const officialDm = useOfficialDm(channel);
+  const canSend = can(useAccess(details.server.id, channel.id), Perm.SEND_MESSAGES) && !blockedDm && !officialDm;
   const myTimeout = useMyTimeout(details);
   const replying = useApp((s) => s.replying[channel.id]);
   const me = useApp((s) => s.me);
@@ -2101,6 +2108,8 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
                   ? `Mensagem para ${channel.name}`
                   : `Mensagem para @${channel.name}`
                 : `Conversar em #${channel.name}`
+              : officialDm
+                ? 'O Concord só manda avisos por aqui.'
               : blockedDm
                 ? 'Você bloqueou esta pessoa. Desbloqueie pelo cartão dela para conversar.'
                 : myTimeout
