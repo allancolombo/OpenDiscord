@@ -60,7 +60,7 @@ import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types'
 import { useAppear } from '../motion';
 import { liftCard, pointerIn, settle } from '../motion';
 import { cls, errorMessage, readLocal, writeLocal } from '../util';
-import { leaveVoice, setPushToTalk, setWatchingYoutube, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
+import { leaveVoice, setPushToTalk, setWatching, setWatchingYoutube, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
 import { AndroidAudioRouteButton } from './AndroidAudioRoute';
 import { canShareScreen, screenShareHint } from '../voice/androidMedia';
 import { keyLabel, NOISE_MODES } from '../voice/settings';
@@ -72,7 +72,7 @@ import { GameAvatar, gameRowStyle, VoiceClock, WithGameCard } from './GameActivi
 import { contextMenuProps } from './ContextMenu';
 import { channelMenu, voiceMemberMenu } from './menus';
 import { VoiceUserPopover } from './VoiceUserPopover';
-import { LivePreviewHover } from './LivePreview';
+import { StreamPeekCard, useStreamPeek } from './LivePreview';
 import { StreamViewers, watchedStreamers } from './StreamViewers';
 import { openNoiseMenu, openSoundboard } from './voiceMenus';
 import { openYoutubeMenu } from './Youtube';
@@ -707,6 +707,10 @@ function VoiceChannelItem({
   const [pop, setPop] = useState<{ socketId: string; el: HTMLElement } | null>(null);
   const popFor = pop ? participants.find((p) => p.socketId === pop.socketId) : undefined;
   const closePop = useCallback(() => setPop(null), []);
+  /** Cartão de quem está ao vivo (miniatura e "Assistir transmissão") ao passar o mouse na linha. */
+  const { peek, rowProps: peekProps, keep: keepPeek, leave: leavePeek, close: closePeek } = useStreamPeek();
+  const watching = useVoice((s) => s.watching);
+  const peekFor = peek && !pop ? participants.find((p) => p.socketId === peek.socketId && p.screen) : undefined;
   const details = useApp((s) => s.details[channel.serverId]);
   const [dropHere, setDropHere] = useState(false);
   const acceptsDrop = (e: DragEvent) =>
@@ -808,6 +812,8 @@ function VoiceChannelItem({
                   .map((s) => (s.socketId === selfId ? 'você' : members.get(s.userId)?.displayName ?? 'Usuário'))
                   .join(', ')}`
               : '';
+            /** outra pessoa ao vivo: a linha abre o cartão da transmissão (com o jogo dentro) */
+            const live = !!p.screen && !isMe;
             const movable = channel.serverId !== DM_SERVER && canMoveVoiceUser(channel.serverId, details, p.userId, isMe);
             return (
               <li
@@ -817,6 +823,7 @@ function VoiceChannelItem({
                   movable
                     ? (e) => {
                         e.stopPropagation();
+                        closePeek();
                         e.dataTransfer.effectAllowed = 'move';
                         e.dataTransfer.setData(VOICE_USER_MIME, p.userId);
                         e.dataTransfer.setData('text/plain', name);
@@ -829,11 +836,13 @@ function VoiceChannelItem({
                 {...(m ? contextMenuProps(() => voiceMemberMenu(m, p), m.displayName, { hideTitle: true }) : {})}
                 className={cls('voice-user', p.screen && 'streaming', pop?.socketId === p.socketId && 'open', activity && 'in-game')}
                 style={gameRowStyle(activity)}
+                {...(live ? peekProps(p.socketId) : {})}
                 // Clicar no nome abre o perfil (o meu também): volume, "assistir" (se estiver
                 // ao vivo) e "Conversar com @nome". Pelo teclado: Tab até o nome e Enter.
                 onClick={(e) => {
                   e.stopPropagation();
                   const el = e.currentTarget;
+                  closePeek();
                   setPop((cur) => (cur?.socketId === p.socketId ? null : { socketId: p.socketId, el }));
                 }}
                 onKeyDown={(e) => {
@@ -842,11 +851,12 @@ function VoiceChannelItem({
                   e.currentTarget.click();
                 }}
                 tabIndex={0}
-                title={isMe ? 'Seu perfil' : `Perfil e volume de ${name}`}
+                // Ao vivo, o cartão ao lado já diz tudo: a dica do navegador ficaria por cima dele.
+                title={live ? undefined : isMe ? 'Seu perfil' : `Perfil e volume de ${name}`}
                 aria-haspopup="dialog"
                 aria-expanded={pop?.socketId === p.socketId}
               >
-                <WithGameCard activity={activity} userId={p.userId} side="right">
+                <WithGameCard activity={live ? undefined : activity} userId={p.userId} side="right">
                   <GameAvatar user={m} activity={activity} size={22} speaking={connectedHere && !!speaking[p.socketId]} />
                   <span className="voice-user-name truncate">{name}</span>
                   {watched.length > 0 && (
@@ -867,20 +877,19 @@ function VoiceChannelItem({
                     (isMe ? (
                       <span className="badge-live sm">LIVE</span>
                     ) : (
-                      <LivePreviewHover socketId={p.socketId} name={name}>
-                        <button
-                          type="button"
-                          className="badge-live sm as-btn"
-                          aria-label={`Assistir à transmissão de ${name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPop(null);
-                            watchStream(channel.serverId, channel.id, p.socketId);
-                          }}
-                        >
-                          LIVE
-                        </button>
-                      </LivePreviewHover>
+                      <button
+                        type="button"
+                        className="badge-live sm as-btn"
+                        aria-label={`Assistir à transmissão de ${name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closePeek();
+                          setPop(null);
+                          watchStream(channel.serverId, channel.id, p.socketId);
+                        }}
+                      >
+                        LIVE
+                      </button>
                     ))}
                   {p.screen && (
                     <StreamViewers streamer={p} participants={participants} members={members} selfId={selfId} variant="list" />
@@ -926,6 +935,27 @@ function VoiceChannelItem({
             );
           })}
         </ul>
+      )}
+      {peek && peekFor && (
+        <StreamPeekCard
+          key={peekFor.socketId}
+          peek={peek}
+          userId={peekFor.userId}
+          name={members.get(peekFor.userId)?.displayName ?? 'Usuário'}
+          watching={connectedHere && !!watching[peekFor.socketId]}
+          joins={!connectedHere}
+          onWatch={() => {
+            closePeek();
+            watchStream(channel.serverId, channel.id, peekFor.socketId);
+          }}
+          onStop={() => {
+            closePeek();
+            setWatching(peekFor.socketId, false);
+          }}
+          keep={keepPeek}
+          leave={leavePeek}
+          close={closePeek}
+        />
       )}
       {pop && popFor && (
         <VoiceUserPopover anchor={pop.el} participant={popFor} serverId={channel.serverId} onClose={closePop} />

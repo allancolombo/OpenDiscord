@@ -91,6 +91,7 @@ import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate,
 import { Avatar } from './Avatar';
 import { BotTag } from './Bots';
 import { BotBubble, BotCard } from './BotCard';
+import { TeamCallButton, TeamCallCard } from './TeamCall';
 import { CustomEmoji, MentionContext, RichText } from './Markdown';
 import { InboxButton } from './Inbox';
 import { hasTitleBar } from './TitleBar';
@@ -1152,6 +1153,7 @@ function SystemMessage({ message, author, canDelete }: { message: Message; autho
   }
   if (message.type === 'call') return <CallNotice message={message} author={author} />;
   if (message.type === 'game_invite') return <GameInviteCard message={message} author={author} />;
+  if (message.type === 'team_call') return <TeamCallCard message={message} author={author} canDelete={canDelete} />;
   if (message.type === 'automod') return <AutomodNotice message={message} author={author} canDelete={canDelete} />;
   if (message.type?.startsWith('group_')) return <GroupNotice message={message} author={author} />;
   if (message.type === 'pin') {
@@ -2148,6 +2150,8 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
         />
         {canAttach && <VoiceRecorder key={channel.id} disabled={sending || slowWait > 0} onSend={sendVoice} />}
         {canSend && channel.type === 'dm' && <NudgeButton channelId={channel.id} />}
+        {/* No celular o espaço é pouco: o botão dá lugar ao texto. */}
+        {canSend && channel.type !== 'dm' && !(mobile && text) && <TeamCallButton serverId={channel.serverId} channelId={channel.id} />}
         {canSend && (
           <button
             className={cls('composer-btn', pickerOpen && 'active')}

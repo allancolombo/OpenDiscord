@@ -1,3 +1,4 @@
+import { readTeamCall, teamCallText } from './teamCall';
 import { clearSignupInvite, readSignupInvite } from './signupInvite';
 import { captureServerInvite, consumeServerInvite } from './serverInvite';
 import { bindSoft } from './softSensor';
@@ -326,13 +327,15 @@ function wireSocket(socket: Socket) {
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     // "Chamar pra jogar": o convite avisa como uma mensagem comum (os outros avisos automáticos não).
     const invite = m.type === 'game_invite' && m.author.id !== s.me?.id ? readInvite(m) : null;
-    const notifiable = (m.type ?? 'default') === 'default' || !!invite;
+    const team = m.author.id !== s.me?.id ? readTeamCall(m) : null;
+    const notifiable = (m.type ?? 'default') === 'default' || !!invite || !!team;
     // Som conforme as preferências de notificação; menção toca mesmo no canal aberto.
     if (notifiable && !isDoNotDisturb() && shouldNotify(m) && (mentionsUser(m, s.me, s.details[m.serverId]) || activeChannel !== m.channelId || document.hidden)) {
       playSound('message');
     }
     applyMessage(m);
     if (invite) notifyMessage(m, `🎮 Te chamou pra jogar ${invite.game.name}${invite.place ? ` no servidor ${invite.place.serverName}` : ''}`);
+    else if (team) notifyMessage(m, teamCallText(team));
     else if (notifiable) notifyMessage(m, plainText(m.content, useApp.getState().details[m.serverId]));
     const st = useApp.getState();
     const active = st.activeServerId ? st.activeChannelByServer[st.activeServerId] : undefined;
@@ -344,6 +347,12 @@ function wireSocket(socket: Socket) {
     if (e.status !== 'accepted' && e.status !== 'declined') return;
     if (e.status === 'accepted' && !isDoNotDisturb()) playSound('message');
     toast(e.status === 'accepted' ? `${e.user.displayName} aceitou jogar ${e.game}! 🎮` : `${e.user.displayName} recusou o convite pra jogar ${e.game}.`);
+  });
+  // Alguém entrou no time que eu chamei.
+  socket.on('team-call:join', (e: { serverId: string; game: string; user: User; left: number | null }) => {
+    const name = useApp.getState().details[e.serverId]?.members.find((x) => x.id === e.user.id)?.displayName ?? e.user.displayName;
+    if (!isDoNotDisturb()) playSound('message');
+    toast(`${name} entrou no time de ${e.game}! ${e.left === 0 ? 'Time completo 🎉' : '🎮'}`);
   });
   socket.on('dm:open', (dm: DirectMessage) => upsertDm(dm));
   // Amigo entrou numa call de um servidor em comum.

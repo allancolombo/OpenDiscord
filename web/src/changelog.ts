@@ -26,6 +26,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-25-ideias-da-comunidade',
+    date: '2026-12-25',
+    title: 'Três ideias da comunidade',
+    items: [
+      { emoji: '🎮', title: 'Chamar pro time', text: 'Clique no controle, ao lado do campo de mensagem de um servidor. O Concord vê qual jogo está aberto, mostra quem também tem e está disponível, e marca essas pessoas num cartão com as vagas do time. Ideia de @zDodoo.' },
+      { emoji: '📺', title: 'Assistir pelo canal de voz', text: 'No computador, passe o mouse em cima de quem está ao vivo na lista do canal de voz: aparecem a prévia da tela e o botão “Assistir transmissão”. Ideia de @Arkylz.' },
+      { emoji: '🗂️', title: 'Caixinha de novidades', text: 'Clique no brilho da barra de servidores (no app para Windows, na barra de cima) para ver tudo o que já mudou no Concord, com busca. Ideia de @anorakbzg.' },
+      { emoji: '🐛', title: 'Menções no tema claro', text: 'O nome de quem é marcado com @ voltou a dar para ler no tema claro.' },
+    ],
+  },
+  {
     id: '2026-12-25-correcoes',
     date: '2026-12-25',
     title: 'Correção de bugs',

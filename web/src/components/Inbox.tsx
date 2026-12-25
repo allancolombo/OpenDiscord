@@ -1,3 +1,4 @@
+import { readTeamCall, teamCallText } from '../teamCall';
 import { useCallback, useEffect, useState } from 'react';
 import { AtSign, Inbox, LoaderCircle, X } from 'lucide-react';
 import { dismissMention, goToMessage, loadDetails, loadMentions, type MentionFilters } from '../actions';
@@ -17,6 +18,12 @@ function readFilters(): MentionFilters {
     return { everyone: true, roles: true, thisServer: false };
   }
 }
+
+/** "Chamar pro time" guarda um JSON no conteúdo: na caixa vira uma frase. */
+const inboxText = (m: Message) => {
+  const team = readTeamCall(m);
+  return team ? teamCallText(team) : m.content;
+};
 
 /** Caixa de menções (N4): botão do cabeçalho; Ctrl+I também abre. */
 export function InboxButton({ compact = false }: { compact?: boolean } = {}) {
@@ -168,7 +175,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                   </div>
                   <div className="msg-content pin-content">
                     <MentionContext.Provider value={details ?? null}>
-                      <RichText text={m.content} />
+                      <RichText text={inboxText(m)} />
                     </MentionContext.Provider>
                     {m.attachments.length > 0 && (
                       <span className="dim small">📎 {m.attachments.length === 1 ? '1 anexo' : `${m.attachments.length} anexos`}</span>

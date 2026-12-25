@@ -243,6 +243,15 @@ export async function searchCatalog(text: string, limit = 20): Promise<CatalogGa
   return [...byName.values()];
 }
 
+/** As chaves do mesmo jogo no catálogo: a mesma obra pode ter uma entrada por loja. */
+export async function sameGameKeys(game: { key: string; name: string }): Promise<string[]> {
+  const rows = await q.all<{ key: string }>(
+    `SELECT DISTINCT COALESCE(external_id, 'exe:' || exe) AS key FROM games WHERE status = 'approved' AND lower(name) = lower($1) LIMIT 5`,
+    game.name,
+  );
+  return [...new Set([game.key, ...rows.map((r) => r.key)])];
+}
+
 /** Um jogo pela chave: o da lista da pessoa ou o do catálogo. */
 export async function gameByKey(userId: string, key: string): Promise<MyGame | CatalogGame | null> {
   const mine = (await collectGames([userId], key, true)).get(userId)?.get(key);

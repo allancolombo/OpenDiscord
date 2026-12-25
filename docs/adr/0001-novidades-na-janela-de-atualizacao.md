@@ -25,8 +25,9 @@ CI, scripts de build, ajustes internos de desempenho sem efeito visível. Na dú
 
 ### Onde
 
-`web/src/changelog.ts`, na lista `RELEASES`. A janela mostra apenas a **primeira** entrada da lista,
-e cada pessoa a vê uma vez por `id`.
+`web/src/changelog.ts`, na lista `RELEASES`. A janela que abre sozinha mostra apenas a **primeira**
+entrada da lista, e cada pessoa a vê uma vez por `id`. O botão "Novidades" abre a caixinha com todas
+as entradas, então as antigas continuam sendo lidas.
 
 ### Acrescentar na entrada atual ou criar uma nova
 

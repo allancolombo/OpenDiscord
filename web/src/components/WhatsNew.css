@@ -1,0 +1,123 @@
+/* Caixinha de novidades: todas as versões, com busca (a janela de uma versão só fica no styles.css) */
+.whats-new .whats-new-actions {
+  flex-wrap: wrap;
+}
+.whats-new.history {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, calc(100vw - 24px));
+  height: min(760px, calc(100dvh - 48px));
+}
+.whats-new-search {
+  flex: none;
+  margin-bottom: 10px;
+}
+.whats-new-search .icon-btn {
+  flex: none;
+}
+.whats-new-history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -6px;
+  padding: 0 6px 4px;
+}
+.whats-new-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 10px 2px 6px;
+  background: var(--bg-main);
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+}
+.whats-new-release {
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.whats-new-release-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.whats-new-release-head:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.whats-new-release-head:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+.whats-new-release-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.whats-new-release-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+.whats-new-release-title em {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.whats-new-release-head small {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.whats-new-release-head svg {
+  flex: none;
+  color: var(--text-3);
+}
+.whats-new-release.open .whats-new-release-head svg {
+  transform: rotate(180deg);
+}
+.whats-new-release .whats-new-list {
+  max-height: none;
+  padding: 0 8px 8px;
+}
+.whats-new-none {
+  padding: 24px 8px;
+  text-align: center;
+}
+.rail-item.news svg {
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion]) .whats-new-release-head svg {
+    transition: transform 0.18s ease;
+  }
+  :root:not([data-reduce-motion]) .whats-new-release.open .whats-new-list {
+    animation: whats-new-open 0.2s ease-out;
+  }
+}
+@keyframes whats-new-open {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}

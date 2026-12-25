@@ -29,6 +29,7 @@ import { ActivitiesModal } from './Activities';
 import { TvLinkModal } from './TvLink';
 import { SignupInvitesModal } from './SignupInvites';
 import { AddGameModal, GameInviteModal } from './MyGames';
+import { TeamCallModal } from './TeamCall';
 import { IdeasModal } from './Ideas';
 import { NatalGiftModal } from './NatalGift';
 import { Turbo67Modal } from './Turbo67';
@@ -76,7 +77,7 @@ export function ModalHost() {
     case 'turbo67':
       return <Turbo67Modal until={modal.until} added={modal.added} />;
     case 'whatsNew':
-      return <WhatsNewModal />;
+      return <WhatsNewModal all={modal.all} />;
     case 'ideas':
       return <IdeasModal />;
     case 'appearance':
@@ -119,6 +120,8 @@ export function ModalHost() {
       return <AddGameModal />;
     case 'gameInvite':
       return <GameInviteModal game={modal.game} preselect={modal.preselect} />;
+    case 'teamCall':
+      return <TeamCallModal serverId={modal.serverId} channelId={modal.channelId} />;
     case 'officeAvatar':
       return <OfficeAvatarModal />;
   }

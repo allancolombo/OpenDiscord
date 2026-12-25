@@ -5,6 +5,7 @@
  *   - amigo entrou numa call de um servidor em comum: para os amigos que veem o canal.
  * Quem está olhando o Concord agora (isWatching) não recebe push: o próprio app avisa.
  */
+import { teamCallText } from './teamCall.js';
 import { canView, loadSnapshot, type PermSnapshot } from './channel-perms.js';
 import { q } from './db.js';
 import { isBot } from './bots.js';
@@ -151,8 +152,8 @@ function inviteText(content: string): string | null {
 
 async function onMessage(serverId: string | null, channelId: string, raw: unknown) {
   const m = raw as MessageView;
-  // Avisos automáticos não viram push, menos o convite "Chamar pra jogar".
-  const invite = m?.type === 'game_invite' ? inviteText(m.content) : null;
+  // Avisos automáticos não viram push, menos os convites "Chamar pra jogar" e "Chamar pro time".
+  const invite = m?.type === 'game_invite' ? inviteText(m.content) : m?.type === 'team_call' ? teamCallText(m.content) : null;
   if (!m || typeof m !== 'object' || ((m.type ?? 'default') !== 'default' && !invite)) return;
   const channel = await getChannel(channelId);
   if (!channel) return;

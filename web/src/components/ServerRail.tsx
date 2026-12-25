@@ -2,7 +2,7 @@ import { Roll } from './Roll';
 import { APP_VERSION } from '../version';
 import { openWhatsNew } from './WhatsNew';
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { Folder, Plus, Star, Volume2 } from 'lucide-react';
+import { Folder, Plus, Sparkles, Star, Volume2 } from 'lucide-react';
 import { hasTitleBar } from './TitleBar';
 import { goHome, saveServerLayout, selectServer } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
@@ -304,11 +304,18 @@ export function ServerRail() {
             </span>
           </button>
         )}
+        {!hasTitleBar() && (
+          <button className="rail-item add news" onClick={() => openWhatsNew(true)} title="Novidades do Concord" aria-label="Novidades do Concord">
+            <span className="rail-icon">
+              <Sparkles size={20} />
+            </span>
+          </button>
+        )}
       </div>
       <button
         type="button"
         className="rail-version"
-        onClick={openWhatsNew}
+        onClick={() => openWhatsNew(true)}
         aria-label={`Concord ${APP_VERSION.version}: ver as novidades`}
         title={`Concord ${APP_VERSION.version} · clique para ver as novidades
 commit ${APP_VERSION.commit}${APP_VERSION.dirty ? ' (com alterações locais)' : ''}
