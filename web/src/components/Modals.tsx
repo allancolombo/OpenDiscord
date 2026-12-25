@@ -31,6 +31,7 @@ import { SignupInvitesModal } from './SignupInvites';
 import { AddGameModal, GameInviteModal } from './MyGames';
 import { IdeasModal } from './Ideas';
 import { NatalGiftModal } from './NatalGift';
+import { Turbo67Modal } from './Turbo67';
 import { WhatsNewModal } from './WhatsNew';
 import { OfficeLogoPicker, OfficeOptions, ServerKindPicker, TableOptions, type ServerKind } from './OfficeCreate';
 import { OfficeAvatarModal } from './OfficeAvatar';
@@ -72,6 +73,8 @@ export function ModalHost() {
       return <ShortcutsModal />;
     case 'natal':
       return <NatalGiftModal />;
+    case 'turbo67':
+      return <Turbo67Modal until={modal.until} added={modal.added} />;
     case 'whatsNew':
       return <WhatsNewModal />;
     case 'ideas':

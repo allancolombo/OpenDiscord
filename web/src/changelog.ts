@@ -25,6 +25,28 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-24-animacoes',
+    date: '2026-12-24',
+    title: 'O Concord ganhou movimento',
+    items: [
+      { emoji: '🎁', title: '6, 7! Turbo de presente no Natal', text: 'Abra o Concord no dia 25 de dezembro e ganhe 6+7 dias de Turbo: 13 dias, de graça. Quem já tem Turbo com prazo ganha esses dias a mais.' },
+      { emoji: '✨', title: 'Tudo responde ao toque', text: 'Janelas, menus e avisos abrem e fecham com movimento, os botões afundam ao clicar e a marca do canal escolhido desliza até o próximo. Na chamada, os quadros se arrumam sozinhos quando alguém entra, sai ou ganha destaque.' },
+      { emoji: '⚡', title: 'Sua mensagem aparece na hora', text: 'O texto que você envia já entra na conversa, mais claro até o servidor confirmar. Se o envio falhar, ele volta para a caixa de texto.' },
+      { emoji: '🔥', title: 'Reações que estouram', text: 'Ao reagir, o emoji salta para fora da mensagem. Contagens de reações, menções e pessoas rolam até o número novo.' },
+      { emoji: '🕹️', title: 'O logo ganhou vida', text: 'O “C” do Concord pisca, pula quando chega um aviso no início e, com o mouse em cima, mexe o controle na direção do ponteiro. Na tela de entrada, ele se desenha sozinho.' },
+      { emoji: '🎉', title: 'Mensagens com festa', text: 'Escreva “parabéns” e cai confete na conversa. “Feliz aniversário” traz balões, “feliz natal” faz nevar e “feliz ano novo” acende fogos.' },
+      { emoji: '🏅', title: 'Insígnia nova gira e solta confete', text: 'Ao ganhar uma insígnia, ela gira e brilha. Se subiu de nível, começa no desenho antigo e para no novo.' },
+      { emoji: '🖼️', title: 'Imagem que cresce da miniatura', text: 'Clique numa imagem do chat e ela se abre a partir do lugar onde estava. Ao fechar, volta para lá.' },
+      { emoji: '🎨', title: 'Tema novo em círculo', text: 'Ao trocar o tema ou a cor da interface, o visual novo se abre a partir do seu clique.' },
+      { emoji: '🗣️', title: 'Chamada e pessoas mais vivas', text: 'A chamada se abre a partir do canal clicado, um anel pulsa em volta de quem fala e o logo dança junto. A foto de quem está digitando aparece embaixo da conversa. Na lista de membros, quem fica online desliza até o lugar certo.' },
+      { emoji: '🎚️', title: 'Interruptores nas configurações', text: 'As caixinhas de marcar das opções viraram interruptores. Canais e mensagens também mostram um contorno enquanto carregam.' },
+      { emoji: '↕️', title: 'Arrastar ficou mais claro', text: 'Ao arrastar um canal, os outros abrem espaço e mostram onde ele vai cair. Na barra de servidores também.' },
+      { emoji: '👆', title: 'Celular: puxe com o dedo', text: 'Os canais e a lista de membros acompanham o dedo. Puxe uma mensagem para a esquerda para responder a ela.' },
+      { emoji: '📱', title: 'Conversa abre no fim, no celular', text: 'Ao abrir um canal no celular, a conversa podia começar lá no alto. Agora ela abre na última mensagem.' },
+      { emoji: '♿', title: 'Prefere tudo parado?', text: 'Ligue "Reduzir animações" em Aparência e acessibilidade. Quem já usa essa opção no sistema não precisa mexer em nada.' },
+    ],
+  },
+  {
     id: '2026-12-24-mesa-etapa-3',
     date: '2026-12-24',
     title: 'Mesa de RPG: vozes, live e Sombras do Deserto',

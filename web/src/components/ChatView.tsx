@@ -82,6 +82,10 @@ import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
 import { openProfileWhenReady, profilePrefetchProps } from '../profilePrefetch';
 import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
+import { burst, useAppear } from '../motion';
+import { Roll } from './Roll';
+import { showSending, useSending } from '../sending';
+import { effectOf, playMessageEffect } from '../messageEffects';
 import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
 import { BotTag } from './Bots';
@@ -354,6 +358,18 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const stickToBottom = useRef(true);
   const prependFrom = useRef<number | null>(null);
   const items = data?.items;
+  // Abri a conversa com um "parabéns" ainda não lido: a festa acontece agora.
+  useEffect(() => {
+    if (newMarker === undefined || !items) return;
+    const party = items.findLast((m) => m.id > newMarker && !blockedIds.has(m.author.id) && effectOf(m.content));
+    if (party) playMessageEffect(party);
+  }, [items, newMarker, blockedIds]);
+  useAppear(scrollRef, `${channel.id}:${!!data?.loaded}`);
+  // As que acabei de mandar, até a de verdade chegar (pelo socket ela pode vir antes da resposta do envio).
+  const sendingAll = useSending((s) => s.list);
+  const sending = sendingAll.filter(
+    (x) => x.channelId === channel.id && !items?.some((m) => m.id > x.after && m.author.id === me.id && m.content === x.content),
+  );
 
   useLayoutEffect(() => {
     stickToBottom.current = true;
@@ -370,7 +386,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
     } else if (stickToBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [items]);
+  }, [items, sending.length]);
 
   useEffect(() => {
     // Imagens e vídeos mudam a altura ao carregar: se estava no fim, continua no fim.
@@ -381,7 +397,12 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
     };
     el.addEventListener('load', onLoad, true);
     el.addEventListener('loadedmetadata', onLoad, true);
+    // No celular as mensagens podem chegar com o canal ainda escondido atrás da lista de canais: ao
+    // aparecer, vai para o fim. O mesmo quando a caixa de texto cresce.
+    const ro = new ResizeObserver(onLoad);
+    ro.observe(el);
     return () => {
+      ro.disconnect();
       el.removeEventListener('load', onLoad, true);
       el.removeEventListener('loadedmetadata', onLoad, true);
     };
@@ -448,7 +469,8 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
           )}
         </div>
       )}
-      {(!data?.loaded || data.loading) && (
+      {!data?.loaded && <MessageSkeletons />}
+      {data?.loaded && data.loading && (
         <div className="messages-loading">
           <LoaderCircle size={20} className="spin" />
         </div>
@@ -549,6 +571,29 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
           </Fragment>
         );
       })}
+      {data?.loaded &&
+        sending.map((x, i) => {
+          const last = i ? null : items?.at(-1);
+          const grouped = i > 0 || (!!last && (last.type ?? 'default') === 'default' && last.author.id === me.id && x.at - last.createdAt < 5 * 60_000);
+          return (
+            <div key={`s${x.key}`} className={cls('msg sending', grouped && 'grouped')} aria-hidden>
+              <div className="msg-gutter">{!grouped && <Avatar user={members.get(me.id) ?? me} size={40} />}</div>
+              <div className="msg-body">
+                {!grouped && (
+                  <div className="msg-head">
+                    <span className="msg-author" style={{ color: roleColor(details, members.get(me.id)) }}>
+                      {members.get(me.id)?.displayName ?? me.displayName}
+                    </span>
+                    <span className="msg-time">{formatDateTime(x.at)}</span>
+                  </div>
+                )}
+                <div className="msg-content">
+                  <RichText text={x.content} />
+                </div>
+              </div>
+            </div>
+          );
+        })}
       {reactPicker && (
         <EmojiPicker
           style={reactPicker.style}
@@ -564,6 +609,30 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** O lugar das mensagens enquanto elas não chegam. */
+function MessageSkeletons() {
+  return (
+    <div className="msg-skeletons" role="status" aria-label="Carregando mensagens">
+      {[
+        [18, 62],
+        [14, 40, 27],
+        [22, 74],
+        [16, 33],
+        [20, 58, 45],
+      ].map((widths, i) => (
+        <div key={i} className="msg-skeleton">
+          <i />
+          <div>
+            {widths.map((w, k) => (
+              <i key={k} style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -741,6 +810,7 @@ function MessageRow({
           {canReply && (
             <button
               className="icon-btn xs"
+              data-reply=""
               onClick={() => setReplying(message.channelId, { message, mention: true })}
               title="Responder"
               aria-label="Responder mensagem"
@@ -1002,7 +1072,10 @@ function Reactions({
           <button
             key={r.emoji}
             className={cls('reaction', mine && 'mine')}
-            onClick={() => void toggleReaction(message, r.emoji)}
+            onClick={(e) => {
+              if (!mine) burst(e.currentTarget.querySelector('.reaction-emoji'));
+              void toggleReaction(message, r.emoji);
+            }}
             title={`${who(r)} reagiu com ${label(r.emoji)}`}
             aria-label={`${label(r.emoji)}: ${r.userIds.length} ${r.userIds.length === 1 ? 'reação' : 'reações'}${mine ? ', incluindo a sua' : ''}`}
             aria-pressed={mine}
@@ -1016,7 +1089,9 @@ function Reactions({
                 <span className="custom-emoji-missing">{label(r.emoji)}</span>
               )}
             </span>
-            <span className="reaction-count">{r.userIds.length}</span>
+            <span className="reaction-count">
+              <Roll value={r.userIds.length} />
+            </span>
           </button>
         );
       })}
@@ -1860,6 +1935,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     update('');
     setReplying(channel.id, null);
     lastTypingSent.current = 0;
+    const sent = showSending(channel.id, content, useApp.getState().messages[channel.id]?.items.at(-1)?.id ?? 0);
     try {
       await sendMessage(channel.id, content, replyArg);
       startSlow();
@@ -1869,6 +1945,8 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
       drafts.set(channel.id, raw);
       if (reply) setReplying(channel.id, reply);
       toast(errorMessage(err));
+    } finally {
+      sent();
     }
   }
 
@@ -2183,9 +2261,10 @@ function TypingIndicator({ channelId, details, extra }: { channelId: string; det
   const typing = useApp((s) => s.typing[channelId]);
   const [now, setNow] = useState(() => Date.now());
 
-  const active = Object.entries(typing ?? {})
+  const people = Object.entries(typing ?? {})
     .filter(([, until]) => until > now)
-    .map(([userId]) => details.members.find((m) => m.id === userId)?.displayName ?? 'Alguém');
+    .map(([userId]) => details.members.find((m) => m.id === userId));
+  const active = people.map((m) => m?.displayName ?? 'Alguém');
 
   useEffect(() => {
     if (!typing || Object.keys(typing).length === 0) return;
@@ -2203,14 +2282,15 @@ function TypingIndicator({ channelId, details, extra }: { channelId: string; det
   return (
     <div className="typing" aria-live="polite">
       {label && (
-        <>
+        <span className="typing-line">
+          <span className="typing-who">{people.slice(0, 3).map((m) => m && <Avatar key={m.id} user={m} size={20} />)}</span>
           <span className="typing-dots">
             <i />
             <i />
             <i />
           </span>
-          <span>{label}</span>
-        </>
+          <span className="truncate">{label}</span>
+        </span>
       )}
       {extra && (
         <>

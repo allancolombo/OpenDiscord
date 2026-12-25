@@ -101,9 +101,19 @@ export function updateAppearance(patch: Partial<Appearance>) {
   writeLocal(KEY, JSON.stringify(useAppearance.getState()));
 }
 
+/** Como mostrar a troca de tema ou de cor (motion.ts põe a animação aqui). */
+let reveal = (change: () => void) => change();
+export function setReveal(fn: typeof reveal) {
+  reveal = fn;
+}
+
 export function installAppearance() {
   apply(useAppearance.getState());
-  useAppearance.subscribe(apply);
+  useAppearance.subscribe((a, before) => {
+    const look = !!before && (a.theme !== before.theme || a.palette !== before.palette || a.highContrast !== before.highContrast);
+    if (look) reveal(() => apply(useAppearance.getState()));
+    else apply(a);
+  });
   media?.addEventListener?.('change', () => apply(useAppearance.getState()));
 }
 
