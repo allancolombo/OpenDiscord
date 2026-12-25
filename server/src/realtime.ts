@@ -19,6 +19,7 @@ import { cleanCs2, type Cs2Info } from './cs2Detail.js';
 import { hasTurbo, turboSound } from './turbo.js';
 import { linkTableVoice, registerTableHandlers, tableVoiceJoined } from './table.js';
 import { inOffice, officeOfVoiceChannel, onOfficeLeave, registerOfficeHandlers } from './office.js';
+import { WEB_BUILD } from './webBuild.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -1273,7 +1274,7 @@ async function handleConnection(socket: Socket) {
   // Quem pede algo assim que reconecta (voltar ao escritório, à chamada) espera por isso.
   let roomsReady!: () => void;
   socket.data.roomsReady = new Promise<void>((resolve) => (roomsReady = resolve));
-  socket.emit('features', { nudge: nudgeEnabled });
+  socket.emit('features', { nudge: nudgeEnabled, build: WEB_BUILD });
   // Escritório virtual (office.ts): entrar, andar e bater na porta das salas privadas.
   if (!socket.data.isBot) registerOfficeHandlers(socket, userId);
   // Mesa de RPG (table.ts): mapa, fichinhas, turnos e dados.

@@ -337,6 +337,36 @@
   background: var(--accent-fill);
 }
 
+/* ---------- versão nova do app (UpdateBar.tsx) ---------- */
+
+.update-bar {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  right: 12px;
+  left: 12px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  margin-inline: auto;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--bg-elev);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  font-size: 14px;
+}
+.update-bar > svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.update-bar .btn {
+  flex-shrink: 0;
+  padding: 6px 12px;
+}
+
 /* ---------- festa e insígnias (party.ts) ---------- */
 
 .party {

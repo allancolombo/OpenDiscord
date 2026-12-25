@@ -64,6 +64,7 @@ import { useVoice } from './voice/store';
 import { showPane } from './mobile';
 import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 import { OFFICE_VIEW, wireOfficeSocket } from './office/store';
+import { checkBuild } from './appUpdate';
 import { playMessageEffect } from './messageEffects';
 import { wireTableHearing } from './table/hearing';
 import { TABLE_VIEW, wireTableSocket } from './table/store';
@@ -407,7 +408,10 @@ function wireSocket(socket: Socket) {
   });
 
   socket.on('nudge', receiveNudge);
-  socket.on('features', (f: { nudge?: boolean }) => setNudgeFeature(f.nudge !== false));
+  socket.on('features', (f: { nudge?: boolean; build?: string | null }) => {
+    setNudgeFeature(f.nudge !== false);
+    checkBuild(f.build);
+  });
 
   socket.on('user:email', (e: { email: string | null; emailVerified: boolean }) =>
     useApp.setState((s) => ({ account: { ...s.account, ...e } })),
@@ -587,7 +591,8 @@ async function resync() {
         ? { [activeChannel]: { ...s.messages[activeChannel]!, loaded: false } }
         : {},
     });
-    await Promise.all(Object.keys(useApp.getState().details).map((id) => loadDetails(id)));
+    // As mensagens diretas não são um servidor: loadDms (logo abaixo) cuida delas.
+    await Promise.all(Object.keys(useApp.getState().details).filter((id) => id !== DM_SERVER).map((id) => loadDetails(id)));
     await Promise.all([loadReadStates(), loadNotifPrefs(), loadRelationships(), loadDms()]);
     const { activeServerId, activeChannelByServer } = useApp.getState();
     if (activeServerId === DM_SERVER) {

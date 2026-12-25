@@ -85,6 +85,7 @@ import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, 
 import { burst, useAppear } from '../motion';
 import { Roll } from './Roll';
 import { showSending, useSending } from '../sending';
+import { drafts } from '../drafts';
 import { effectOf, playMessageEffect } from '../messageEffects';
 import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
@@ -1715,8 +1716,6 @@ function shortcodeQuery(el: HTMLTextAreaElement): string | null {
 // ---------------------------------------------------------------------------
 // Caixa de mensagem
 // ---------------------------------------------------------------------------
-
-const drafts = new Map<string, string>();
 
 function autosize(el: HTMLTextAreaElement) {
   el.style.height = 'auto';

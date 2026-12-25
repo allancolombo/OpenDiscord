@@ -14,6 +14,7 @@ import { MemberList } from './components/MemberList';
 import { SearchPanel } from './components/Search';
 import { ModalHost } from './components/Modals';
 import { BadgeNoticeHost } from './components/Badges';
+import { UpdateBar } from './components/UpdateBar';
 import { FriendGameHost } from './components/FriendGame';
 import { ScreenPicker } from './components/ScreenPicker';
 import { ContextMenuHost } from './components/ContextMenu';
@@ -79,6 +80,7 @@ export function App() {
       <ScreenPicker />
       {me && <IncomingCall />}
       {me && <IdeasCoach />}
+      {me && <UpdateBar />}
       <Toast />
       <NudgeLayer />
       <BadgeNoticeHost />

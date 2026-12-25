@@ -25,6 +25,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-24-atualiza-sozinho',
+    date: '2026-12-24',
+    title: 'Presente de Natal e atualização automática',
+    items: [
+      { emoji: '🎁', title: '6, 7! Turbo de presente', text: 'Abra o Concord no dia 25 de dezembro e ganhe 6+7 dias de Turbo: 13 dias, de graça. Quem já tem Turbo com prazo ganha esses dias a mais.' },
+      { emoji: '🔄', title: 'O Concord atualiza sozinho', text: 'Quando sai uma versão nova, o app recarrega no mesmo canal e guarda o que você estava escrevendo. Numa chamada, ele espera você sair.' },
+      { emoji: '✨', title: 'Tudo ganhou movimento', text: 'Janelas, mensagens, reações e chamadas entram e saem com animação, e o logo pisca, pula e dança. Para desligar, use “Reduzir animações” em Aparência e acessibilidade.' },
+      { emoji: '🎉', title: 'Mensagens com festa', text: 'Escreva “parabéns”, “feliz natal”, “feliz ano novo” ou “feliz aniversário” e veja o que acontece na conversa.' },
+      { emoji: '👆', title: 'Celular: puxe com o dedo', text: 'Os canais e a lista de membros acompanham o dedo. Puxe uma mensagem para a esquerda para responder a ela.' },
+      { emoji: '🔧', title: 'Aviso falso ao reconectar', text: 'Quando a conexão voltava, às vezes aparecia “Servidor não encontrado” sem nada estar errado. Corrigido.' },
+    ],
+  },
+  {
     id: '2026-12-24-animacoes',
     date: '2026-12-24',
     title: 'O Concord ganhou movimento',
