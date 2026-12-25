@@ -1,10 +1,10 @@
 /**
  * Turbo: o plano pago do Concord (a assinatura ainda não abriu). Por enquanto só a administração
- * (superadmin) dá e tira, pelo painel ou pelo conector do Claude. Quem tem Turbo usa os itens de
+ * (superadmin) dá e tira, pelo painel ou pelo conector do Claude, fora os presentes (natalTurbo.ts). Quem tem Turbo usa os itens de
  * personalização de nível "turbo"; os outros veem esses itens bloqueados. Superadmin usa tudo.
  * Quem tem Turbo também entra na chamada com som: o espirro do turbo, ou um som próprio de até 2 s.
  */
-import { q, tx } from './db.js';
+import { q, tx, type Queries } from './db.js';
 import { HttpError } from './http.js';
 import { deleteMedia, storeAudio } from './media.js';
 import * as rt from './realtime.js';
@@ -158,6 +158,40 @@ export async function grantTurbo(userId: string, by: string, note: string | null
   // A insígnia Turbo aparece no perfil enquanto o Turbo durar: avisa como insígnia nova.
   if (isNew) rt.emitToUser(userId, 'badge:unlocked', { badge: 'turbo', tier: 1 });
   return isNew;
+}
+
+/**
+ * Soma `days` dias ao Turbo da pessoa: quem não tem começa agora, quem tem prazo ganha dias no fim dele e
+ * quem não tem prazo fica como está. `claim` roda na mesma transação e devolve false para desistir (já
+ * ganhou). Devolve null se desistiu.
+ */
+export async function addTurboDays(
+  userId: string,
+  days: number,
+  note: string,
+  claim: (t: Queries) => Promise<boolean>,
+): Promise<{ isNew: boolean; until: number | null } | null> {
+  const now = Date.now();
+  const isNew = !hasTurbo(userId);
+  const row = await tx(async (t) => {
+    if (!(await claim(t))) return null;
+    return t.one<{ granted_at: number; expires_at: number | null }>(
+      `INSERT INTO turbo_members AS m (user_id, granted_by, note, granted_at, expires_at)
+       VALUES ($1, NULL, $2, $3::bigint, $3::bigint + $4::bigint)
+       ON CONFLICT (user_id) DO UPDATE SET
+         expires_at = CASE WHEN m.expires_at IS NULL THEN NULL ELSE GREATEST(m.expires_at, $3::bigint) + $4::bigint END,
+         note = CASE WHEN m.expires_at <= $3::bigint THEN $2 ELSE m.note END,
+         granted_at = CASE WHEN m.expires_at <= $3::bigint THEN $3::bigint ELSE m.granted_at END
+       RETURNING granted_at, expires_at`,
+      userId, note, now, days * DAY,
+    );
+  });
+  if (!row) return null;
+  const until = row.expires_at === null ? null : Number(row.expires_at);
+  members.set(userId, { since: Number(row.granted_at), until });
+  // Sem o aviso da insígnia Turbo: quem soma dias já mostra a própria janela, e um taparia o outro.
+  rt.emitToUser(userId, 'turbo:changed', await turboStatus(userId));
+  return { isNew, until };
 }
 
 /** Tira o Turbo. O que ela usava de nível turbo sai do perfil (volta ao padrão). */

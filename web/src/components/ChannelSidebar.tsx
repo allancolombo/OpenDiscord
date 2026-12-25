@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   Bell,
@@ -57,6 +57,8 @@ import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
 import { accessOf, can, isPrivateChannel, myAccess, outranks, Perm, useAccess } from '../permissions';
 import { DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Channel, Member, ServerDetails, VoiceParticipant } from '../types';
+import { useAppear } from '../motion';
+import { liftCard, pointerIn, settle } from '../motion';
 import { cls, errorMessage, readLocal, writeLocal } from '../util';
 import { leaveVoice, setPushToTalk, setWatchingYoutube, toggleCamera, toggleDeafen, toggleMute, toggleScreen } from '../voice/engine';
 import { AndroidAudioRouteButton } from './AndroidAudioRoute';
@@ -83,18 +85,47 @@ import { ListeningIcon } from './BotMusic';
 import { liveStatus, markServerRead, moderateVoice } from '../actions';
 import { OFFICE_VIEW, useOffice } from '../office/store';
 import { TABLE_VIEW, useTable } from '../table/store';
+import { Roll } from './Roll';
 
-export function ChannelSidebar({ details, activeChannelId }: { details?: ServerDetails; activeChannelId?: string }) {
+export function ChannelSidebar({
+  details,
+  loadingId,
+  activeChannelId,
+}: {
+  details?: ServerDetails;
+  /** servidor aberto cujos canais ainda não chegaram */
+  loadingId?: string;
+  activeChannelId?: string;
+}) {
   return (
     <aside className="sidebar">
       {details ? (
         <ServerChannels details={details} activeChannelId={activeChannelId} />
+      ) : loadingId ? (
+        <ServerLoading serverId={loadingId} />
       ) : (
         <HomeSidebar />
       )}
       <VoicePanel />
       <UserPanel />
     </aside>
+  );
+}
+
+/** O nome do servidor já aparece; os canais, quando chegarem. */
+function ServerLoading({ serverId }: { serverId: string }) {
+  const name = useApp((s) => s.servers.find((x) => x.id === serverId)?.name);
+  return (
+    <>
+      <header className="sidebar-header static">
+        <span className="truncate">{name}</span>
+      </header>
+      <div className="channel-scroll channel-skeletons" role="status" aria-label="Carregando canais">
+        {[38, 56, 44, 62, 34, 50].map((w, i) => (
+          <i key={i} style={{ width: `${w}%` }} />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -116,6 +147,8 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
   const defaultBots = useDefaultBots((s) => s.bots);
   const missingBots = can(access, Perm.MANAGE_SERVER) ? defaultBots.filter((b) => !members.has(b.id)) : [];
   const [collapsed, toggleCollapsed] = useCollapsedCategories();
+  const listRef = useRef<HTMLDivElement>(null);
+  useAppear(listRef, server.id);
   // No escritório a conversa por voz é no mapa: o canal de voz dele (e qualquer outro) não aparece na lista.
   const listed = details.server.kind === 'office' ? details.channels.filter((c) => c.type !== 'voice') : details.channels;
   const categories = listed.filter((c) => c.type === 'category').sort((a, b) => a.position - b.position);
@@ -232,7 +265,7 @@ function ServerChannels({ details, activeChannelId }: { details: ServerDetails; 
         </>
       )}
 
-      <div className="channel-scroll">
+      <div className="channel-scroll" ref={listRef} {...dnd.area}>
         {server.kind === 'office' && (
           <section className="channel-group loose">
             <OfficeChannelItem serverId={server.id} active={activeChannelId === OFFICE_VIEW} />
@@ -288,6 +321,8 @@ export interface DndProps {
   onDragLeave?: (e: DragEvent) => void;
   onDrop?: (e: DragEvent) => void;
   'data-drop'?: DropWhere;
+  'data-dnd'?: string;
+  'data-lifted'?: '';
 }
 
 /**
@@ -295,17 +330,27 @@ export interface DndProps {
  * - canal sobre canal: vai para antes/depois dele, na mesma categoria;
  * - canal sobre o título de uma categoria: entra no fim dela;
  * - categoria sobre categoria: troca a ordem das categorias.
+ * O alvo abre um espaço (motion.css, `data-drop`) que faz parte dele: com o ponteiro no espaço, o alvo
+ * continua o mesmo, e a lista não treme. `area` cobre os vãos entre um item e outro.
  */
 function useChannelDnd(details: ServerDetails, enabled: boolean) {
   const [dragId, setDragId] = useState<string | null>(null);
+  const [lifted, setLifted] = useState(false);
   const [over, setOver] = useState<{ id: string; where: DropWhere } | null>(null);
+  const leaving = useRef(0);
   const byId = new Map(details.channels.map((c) => [c.id, c]));
+
+  function end() {
+    window.clearTimeout(leaving.current);
+    setDragId(null);
+    setLifted(false);
+    setOver(null);
+  }
 
   function whereFor(e: DragEvent, target: Channel): DropWhere | null {
     const dragged = dragId ? byId.get(dragId) : undefined;
     if (!dragged || dragged.id === target.id) return null;
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const upper = e.clientY < rect.top + rect.height / 2;
+    const upper = pointerIn(e) < 0.5;
     if (dragged.type === 'category') return target.type === 'category' ? (upper ? 'before' : 'after') : null;
     if (target.type === 'category') return 'into';
     return upper ? 'before' : 'after';
@@ -326,14 +371,15 @@ function useChannelDnd(details: ServerDetails, enabled: boolean) {
       );
       return;
     }
-    const parentId = where === 'into' ? target.id : target.parentId && byId.has(target.parentId) ? target.parentId : null;
-    const siblings = sortChannels(
-      details.channels.filter(
-        (c) => c.type !== 'category' && c.id !== dragged.id && (c.parentId && byId.has(c.parentId) ? c.parentId : null) === parentId,
-      ),
-    );
+    const parentOf = (c: Channel) => (c.parentId && byId.has(c.parentId) ? c.parentId : null);
+    const parentId = where === 'into' ? target.id : parentOf(target);
+    const siblings = sortChannels(details.channels.filter((c) => c.type !== 'category' && c.id !== dragged.id && parentOf(c) === parentId));
     const at = where === 'into' ? siblings.length : siblings.findIndex((c) => c.id === target.id) + (where === 'after' ? 1 : 0);
     siblings.splice(at, 0, { ...dragged, parentId });
+    settle(`[data-dnd="${dragged.id}"]`);
+    // Solto onde já estava: nada a salvar.
+    const order = (list: Channel[]) => list.map((c) => c.id).join();
+    if (order(sortChannels(details.channels.filter((c) => c.type !== 'category' && parentOf(c) === parentId))) === order(siblings)) return;
     void reorderChannels(
       details.server.id,
       siblings.map((c, position) => ({ id: c.id, position, parentId })),
@@ -344,17 +390,20 @@ function useChannelDnd(details: ServerDetails, enabled: boolean) {
     if (!enabled) return {};
     return {
       draggable: true,
+      'data-dnd': channel.id,
+      'data-lifted': lifted && dragId === channel.id ? '' : undefined,
       onDragStart: (e) => {
         e.stopPropagation();
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', channel.name);
+        liftCard(e, e.currentTarget as HTMLElement);
         setDragId(channel.id);
+        // Mexer no item dentro deste evento cancelaria o arrasto no Chromium.
+        window.setTimeout(() => setLifted(true), 0);
       },
-      onDragEnd: () => {
-        setDragId(null);
-        setOver(null);
-      },
+      onDragEnd: end,
       onDragOver: (e) => {
+        window.clearTimeout(leaving.current);
         const where = whereFor(e, channel);
         if (!where) return;
         e.preventDefault();
@@ -364,7 +413,8 @@ function useChannelDnd(details: ServerDetails, enabled: boolean) {
       },
       onDragLeave: (e) => {
         if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) {
-          setOver((o) => (o?.id === channel.id ? null : o));
+          window.clearTimeout(leaving.current);
+          leaving.current = window.setTimeout(() => setOver((o) => (o?.id === channel.id ? null : o)), 240);
         }
       },
       onDrop: (e) => {
@@ -373,15 +423,46 @@ function useChannelDnd(details: ServerDetails, enabled: boolean) {
         const where = whereFor(e, channel);
         e.preventDefault();
         e.stopPropagation();
-        setOver(null);
-        setDragId(null);
+        end();
         if (where) drop(channel, where);
       },
       'data-drop': over?.id === channel.id ? over.where : undefined,
     };
   }
 
-  return { bind };
+  const area = {
+    'data-dragging': dragId ? '' : undefined,
+    onDragOver: (e: DragEvent) => {
+      const dragged = dragId ? byId.get(dragId) : undefined;
+      if (!dragged) return;
+      if (over) {
+        window.clearTimeout(leaving.current);
+        e.preventDefault();
+        return;
+      }
+      if (dragged.type === 'category') return;
+      // O lugar do canal na mão fechou e a lista subiu: o ponteiro ficou no vão. Vale o canal mais perto.
+      let near: { id: string; where: DropWhere; far: number } | null = null;
+      for (const el of (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.channel[data-dnd]:not([data-lifted])')) {
+        const r = el.getBoundingClientRect();
+        const far = Math.max(r.top - e.clientY, e.clientY - r.bottom, 0);
+        const target = byId.get(el.dataset.dnd!);
+        if (target && far < (near?.far ?? 40)) near = { id: target.id, where: pointerIn({ clientY: e.clientY, currentTarget: el }) < 0.5 ? 'before' : 'after', far };
+      }
+      if (!near) return;
+      e.preventDefault();
+      setOver({ id: near.id, where: near.where });
+    },
+    onDrop: (e: DragEvent) => {
+      const target = over && byId.get(over.id);
+      if (!dragId || !target) return;
+      e.preventDefault();
+      end();
+      drop(target, over.where);
+    },
+  };
+
+  return { bind, area };
 }
 
 const TYPE_ORDER: Record<Channel['type'], number> = { text: 0, voice: 1, category: 2, dm: 3 };
@@ -554,7 +635,7 @@ function TextChannelItem({
       <span className="channel-name">{channel.name}</span>
       {mentions > 0 && (
         <span className="mention-badge" aria-label={`${mentions} menções`}>
-          {mentions > 99 ? '99+' : mentions}
+          <Roll value={mentions > 99 ? '99+' : mentions} />
         </span>
       )}
       {canManage && (
@@ -671,16 +752,20 @@ function VoiceChannelItem({
         <span className="channel-name">{channel.name}</span>
         {mentions > 0 && (
           <span className="mention-badge" aria-label={`${mentions} menções`}>
-            {mentions > 99 ? '99+' : mentions}
+            <Roll value={mentions > 99 ? '99+' : mentions} />
           </span>
         )}
         {channelSince !== null && <VoiceClock since={channelSince} className="channel-timer" label="Canal com gente há" />}
         {channel.userLimit ? (
           <span className={cls('channel-count', 'limit', participants.length >= channel.userLimit && 'full')} title={`Limite de ${channel.userLimit} pessoas`}>
-            {String(participants.length).padStart(2, '0')}/{String(channel.userLimit).padStart(2, '0')}
+            <Roll value={String(participants.length).padStart(2, '0')} />/{String(channel.userLimit).padStart(2, '0')}
           </span>
         ) : (
-          participants.length > 0 && <span className="channel-count">{participants.length}</span>
+          participants.length > 0 && (
+            <span className="channel-count">
+              <Roll value={participants.length} />
+            </span>
+          )
         )}
         {canManage && (
           <button

@@ -77,6 +77,8 @@ export type ModalState =
   | { type: 'whatsNew' }
   /** Presente de Natal: ficar ou não com o tema */
   | { type: 'natal' }
+  /** Presente do dia 25/12: ganhou 6+7 dias de Turbo */
+  | { type: 'turbo67'; until: number | null; added: boolean }
   | { type: 'ideas' }
   /** I4/I5 */
   | { type: 'appearance' }

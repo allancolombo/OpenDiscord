@@ -1,0 +1,184 @@
+/* Presente de 25/12: o logo pesando um 6 e um 7 (Turbo67.tsx). */
+.turbo67 {
+  text-align: center;
+}
+.turbo67 h2 {
+  text-align: left;
+}
+.t67-stage {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 380 / 224;
+  margin: 10px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: #190a2b;
+  cursor: pointer;
+}
+.t67-stage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.t67-rays {
+  position: absolute;
+  inset: -60%;
+  background: repeating-conic-gradient(#2c1148 0 12deg, #190a2b 12deg 24deg);
+}
+.t67-stage > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.t67-stage path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.t67-stage .t67-ink {
+  stroke: #0b0413;
+}
+.t67-stage .t67-sleeve {
+  stroke: #ff2f76;
+}
+.t67-stage .t67-glove {
+  fill: #fff;
+  stroke: #0b0413;
+  stroke-width: 5;
+}
+.t67-stage .t67-crease {
+  stroke: #0b0413;
+  stroke-width: 2.4;
+  opacity: 0.55;
+}
+.t67-6 .t67-fill {
+  stroke: #c6ff2e;
+}
+.t67-7 .t67-fill {
+  stroke: #ff3d7f;
+}
+.t67-stage .t67-shine {
+  stroke: rgba(255, 255, 255, 0.55);
+  translate: -3px -3px;
+}
+.t67-logo {
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  width: 29%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+}
+.t67-logo .logo-live {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.t67-sum {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 16px 0 6px;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+}
+.t67-sum i {
+  font-style: normal;
+  color: var(--text-3);
+}
+.t67-sum .six {
+  color: #86b800;
+}
+.t67-sum .seven {
+  color: #ff3d7f;
+}
+:root:not([data-theme='light']) .t67-sum .six {
+  color: #c6ff2e;
+}
+.t67-text {
+  margin: 0;
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .t67-rays {
+    animation: t67-rays 40s linear infinite;
+  }
+  .t67-side {
+    animation: t67-in 0.55s cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+  }
+  .t67-6 {
+    --from: -190px;
+    animation-delay: 0.1s;
+  }
+  .t67-7 {
+    --from: 190px;
+    animation-delay: 0.45s;
+  }
+  /* O gesto: um lado sobe enquanto o outro desce. O ombro é a origem de cada grupo (0, 0). */
+  .t67-arm {
+    animation: t67-weigh 0.86s ease-in-out 1.05s infinite alternate;
+  }
+  .t67-digit {
+    animation: t67-upright 0.86s ease-in-out 1.05s infinite alternate;
+  }
+  .t67-sum > * {
+    animation: t67-pop 0.36s cubic-bezier(0.2, 1.6, 0.4, 1) backwards;
+  }
+  .t67-sum > :nth-child(1) {
+    animation-delay: 0.35s;
+  }
+  .t67-sum > :nth-child(2) {
+    animation-delay: 0.6s;
+  }
+  .t67-sum > :nth-child(3) {
+    animation-delay: 0.75s;
+  }
+  .t67-sum > :nth-child(4) {
+    animation-delay: 1.8s;
+  }
+  .t67-sum > :nth-child(5) {
+    animation-delay: 2.05s;
+  }
+}
+@keyframes t67-rays {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes t67-in {
+  from {
+    translate: var(--from) 40px;
+  }
+}
+@keyframes t67-weigh {
+  from {
+    rotate: -13deg;
+  }
+  to {
+    rotate: 13deg;
+  }
+}
+@keyframes t67-upright {
+  from {
+    rotate: 13deg;
+    scale: 1.04 0.96;
+  }
+  50% {
+    scale: 1;
+  }
+  to {
+    rotate: -13deg;
+    scale: 1.04 0.96;
+  }
+}
+@keyframes t67-pop {
+  from {
+    scale: 0;
+  }
+}

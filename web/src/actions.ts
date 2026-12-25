@@ -64,6 +64,7 @@ import { useVoice } from './voice/store';
 import { showPane } from './mobile';
 import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 import { OFFICE_VIEW, wireOfficeSocket } from './office/store';
+import { playMessageEffect } from './messageEffects';
 import { wireTableHearing } from './table/hearing';
 import { TABLE_VIEW, wireTableSocket } from './table/store';
 import { startOfficeHearing } from './office/hearing';
@@ -1169,6 +1170,8 @@ function applyMessage(m: Message) {
     }
     return next;
   });
+  const s = useApp.getState();
+  if (s.activeServerId && s.activeChannelByServer[s.activeServerId] === m.channelId && chatVisible(s, m.channelId) && !isBlocked(m.author.id)) playMessageEffect(m);
 }
 
 function applyMessageUpdate(m: Message) {

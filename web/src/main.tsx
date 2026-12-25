@@ -4,10 +4,13 @@ import { App } from './App';
 import { registerServiceWorker } from './mobile';
 import { installProtection } from './protect';
 import './styles.css';
+import './motion.css';
 import './deadlockSkin.css';
 import './natalSkin.css';
 import { installAppearance } from './appearance';
+import { installMotion } from './motion';
 import { installNatalTheme } from './natalTheme';
+import { installTurboGift } from './turboGift';
 import { installTurboPalette } from './turboPalette';
 import { preferDesktopAppOnWindows } from './components/DesktopApp';
 import { isTvMode } from './tv/detect';
@@ -27,6 +30,10 @@ if (!overlay) preferDesktopAppOnWindows();
 installAppearance();
 installTurboPalette();
 installNatalTheme();
+if (!overlay && !tvMode) {
+  installTurboGift();
+  installMotion();
+}
 
 // Só no build de produção: em desenvolvimento o DevTools continua liberado.
 if (import.meta.env.PROD) installProtection();

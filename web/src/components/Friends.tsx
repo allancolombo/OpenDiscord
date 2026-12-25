@@ -2,6 +2,7 @@
  * Início e amigos (D2): a área fora dos servidores. Lista de amigos com abas
  * (online, todos, pendentes) e um campo para mandar pedido pelo nome de usuário.
  */
+import { Roll } from './Roll';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Ban, Check, Gamepad2, MessageCircle, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { acceptFriend, blockUser, closeDm, dmTitle, goHome, openDm, removeRelationship, sendFriendRequest, startDm } from '../actions';
@@ -44,7 +45,7 @@ export function HomeSidebar() {
           <span className="channel-name">Amigos</span>
           {pending > 0 && (
             <span className="mention-badge" aria-label={`${pending} pedidos de amizade`}>
-              {pending}
+              <Roll value={pending} />
             </span>
           )}
         </button>
@@ -117,7 +118,7 @@ export function HomeSidebar() {
               </span>
               {count > 0 && activeDm !== d.id ? (
                 <span className="mention-badge" aria-label={`${count} mensagens novas`}>
-                  {Math.min(count, 99)}
+                  <Roll value={Math.min(count, 99)} />
                 </span>
               ) : (
                 <button

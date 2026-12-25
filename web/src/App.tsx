@@ -19,7 +19,7 @@ import { ScreenPicker } from './components/ScreenPicker';
 import { ContextMenuHost } from './components/ContextMenu';
 import { ServerRail } from './components/ServerRail';
 import { VoiceView } from './components/VoiceView';
-import { Logo } from './components/Logo';
+import { LiveLogo } from './components/LiveLogo';
 import { FriendsView } from './components/Friends';
 import { IncomingCall } from './components/IncomingCall';
 import { showPane, useMobileNavigation } from './mobile';
@@ -55,7 +55,7 @@ export function App() {
       <TitleBar />
       <div className="splash">
         <span className="splash-logo">
-          <Logo size={56} />
+          <LiveLogo mode="busy" />
         </span>
         <LoaderCircle size={22} className="spin dim" />
         {bootError && <p className="dim small">{bootError}</p>}
@@ -121,7 +121,7 @@ function Shell() {
   if (!activeServerId) main = <FriendsView />;
   else if (!details)
     main = (
-      <div className="center-fill">
+      <div className="center-fill late">
         <LoaderCircle size={24} className="spin dim" />
       </div>
     );
@@ -146,7 +146,11 @@ function Shell() {
   return (
     <div className="app" data-pane={pane} onClick={onNavigate}>
       <ServerRail />
-      <ChannelSidebar details={activeServerId === DM_SERVER ? undefined : details} activeChannelId={channelId} />
+      <ChannelSidebar
+        details={activeServerId === DM_SERVER ? undefined : details}
+        loadingId={activeServerId && activeServerId !== DM_SERVER && !details ? activeServerId : undefined}
+        activeChannelId={channelId}
+      />
       <main className="main">
         {!connected && (
           <div className="offline-bar">
@@ -183,7 +187,8 @@ function Toast() {
   const toast = useApp((s) => s.toast);
   if (!toast) return null;
   return (
-    <div className="toast" role="status" onClick={() => useApp.setState({ toast: null })}>
+    // A chave faz o aviso novo entrar enquanto o anterior sai.
+    <div key={toast} className="toast" role="status" onClick={() => useApp.setState({ toast: null })}>
       {toast}
     </div>
   );
