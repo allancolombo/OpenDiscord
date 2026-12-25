@@ -3,7 +3,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifyToken } from './auth.js';
 import { botTokenOf, isBot, verifyBotToken } from './bots.js';
-import { isSuperadmin } from './superadmin.js';
+import { hasPanel, isSuperadmin } from './superadmin.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
 import { companionIdentity, companionToken, removeFromVoice, updateVoiceGrants, voiceToken, type VoiceGrants } from './livekit.js';
 import { voiceMode } from './voiceMode.js';
@@ -1666,7 +1666,7 @@ async function handleConnection(socket: Socket) {
   });
   // Sensor de pinto mole (brincadeira, só o superadmin liga/desliga): coroa no quadro + alarme para todos.
   socket.on('voice:soft', (payload: unknown) => {
-    if (!isSuperadmin(userId)) return;
+    if (!hasPanel(userId)) return;
     const target = field(payload, 'userId');
     if (typeof target !== 'string' || target.length > 64) return;
     const on = !softUsers.has(target);

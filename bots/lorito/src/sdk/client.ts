@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { io, type Socket } from 'socket.io-client';
 import { ALL_PERMISSIONS, Perm } from './perms.js';
-import type { Channel, Member, Message, Role, Server, ServerDetails, User } from './types.js';
+import type { Card, Channel, Member, Message, Role, Server, ServerDetails, User } from './types.js';
 
 export class ApiError extends Error {
   constructor(
@@ -30,6 +30,8 @@ export interface SendOptions {
   replyTo?: number;
   /** a resposta menciona (notifica) o autor da original */
   mention?: boolean;
+  /** o visual da mensagem; `content` continua sendo o texto dela */
+  card?: Card;
 }
 
 /** O que o bot consegue fazer num servidor (igual à regra do servidor). */
@@ -97,15 +99,24 @@ export class Client extends EventEmitter<ClientEvents> {
     }
   }
 
-  send(channelId: string, content: string, opts: SendOptions = {}) {
-    return this.api<Message>('POST', `/channels/${channelId}/messages`, {
+  async send(channelId: string, content: string, opts: SendOptions = {}): Promise<Message> {
+    const body = {
       content: content.length > 2000 ? `${content.slice(0, 1997)}…` : content,
       ...(opts.replyTo ? { replyTo: opts.replyTo, replyMention: opts.mention ?? false } : {}),
-    });
+    };
+    const path = `/channels/${channelId}/messages`;
+    if (!opts.card) return this.api<Message>('POST', path, body);
+    try {
+      return await this.api<Message>('POST', path, { ...body, card: opts.card });
+    } catch (err) {
+      // Cartão recusado (um nome comprido demais, por exemplo): a resposta sai só com o texto.
+      if (err instanceof ApiError && err.status === 400) return this.api<Message>('POST', path, body);
+      throw err;
+    }
   }
 
-  reply(message: Message, content: string, mention = false) {
-    return this.send(message.channelId, content, { replyTo: message.id, mention });
+  reply(message: Message, content: string, card?: Card) {
+    return this.send(message.channelId, content, { replyTo: message.id, card });
   }
 
   react(messageId: number, emoji: string) {

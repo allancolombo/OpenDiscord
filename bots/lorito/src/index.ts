@@ -7,7 +7,7 @@
 import { resolve } from 'node:path';
 import { ApiError, Client } from './sdk/client.js';
 import { PERM_NAMES } from './sdk/perms.js';
-import type { Message } from './sdk/types.js';
+import type { Card, Message } from './sdk/types.js';
 import { fileStorage, serverStorage, Store } from './store.js';
 import { CATEGORIES, type Command, type Ctx, norm, plain, randomInt, UserError } from './framework.js';
 import { levelOf, XP_COOLDOWN_MS, XP_MAX, XP_MIN } from './levels.js';
@@ -71,15 +71,29 @@ const helpCommand: Command = {
         cmd.aliases?.length ? `**Também:** ${cmd.aliases.map((a) => `\`${a}\``).join(' ')}` : '',
         cmd.perm ? `**Precisa de:** ${PERM_NAMES[cmd.perm] ?? 'permissão especial'}` : '',
       ];
-      return ctx.reply(lines.filter(Boolean).join('\n'));
+      return ctx.reply(lines.filter(Boolean).join('\n'), {
+        anime: 'pisca',
+        title: `${ctx.prefix}${cmd.name}`,
+        subtitle: cmd.description,
+        fields: [
+          { name: 'Como usar', value: `\`${ctx.prefix}${cmd.name}${cmd.usage ? ` ${cmd.usage}` : ''}\``, wide: true },
+          ...(cmd.aliases?.length ? [{ name: 'Também funciona', value: cmd.aliases.map((a) => `\`${a}\``).join(' ') }] : []),
+          ...(cmd.perm ? [{ name: 'Precisa de', value: `🔒 ${PERM_NAMES[cmd.perm] ?? 'permissão especial'}` }] : []),
+        ],
+      });
     }
     const category = CATEGORIES.find((c) => norm(c.name) === query);
     if (category) {
-      const lines = commands
-        .filter((c) => c.category === category.name)
-        .map((c) => `${c.perm ? '🔒 ' : ''}\`${ctx.prefix}${c.name}${c.usage ? ` ${c.usage}` : ''}\` · ${c.description}`);
-      const locked = commands.some((c) => c.category === category.name && c.perm);
-      return ctx.reply(`## ${category.emoji} ${category.name}\n${lines.join('\n')}${locked ? `\n${LOCK_NOTE}` : ''}`);
+      const inside = commands.filter((c) => c.category === category.name);
+      const lines = inside.map((c) => `${c.perm ? '🔒 ' : ''}\`${ctx.prefix}${c.name}${c.usage ? ` ${c.usage}` : ''}\` · ${c.description}`);
+      const locked = inside.some((c) => c.perm);
+      return ctx.reply(`## ${category.emoji} ${category.name}\n${lines.join('\n')}${locked ? `\n${LOCK_NOTE}` : ''}`, {
+        anime: 'pisca',
+        title: category.name,
+        subtitle: `${inside.length} comandos`,
+        fields: inside.map((c) => ({ name: `${c.perm ? '🔒 ' : ''}${ctx.prefix}${c.name}${c.usage ? ` ${c.usage}` : ''}`, value: c.description, wide: true })),
+        ...(locked ? { footer: LOCK_NOTE } : {}),
+      });
     }
     const lines = CATEGORIES.map((c) => {
       const names = commands.filter((x) => x.category === c.name).map((x) => `\`${x.name}\``);
@@ -92,6 +106,20 @@ const helpCommand: Command = {
         ...lines,
         LOCK_NOTE,
       ].join('\n'),
+      {
+        anime: 'brilho',
+        title: 'Comandos do Lorito',
+        subtitle: `Escreva ${ctx.prefix} antes do comando, ou me mencione`,
+        fields: CATEGORIES.map((c) => ({
+          name: `${c.emoji} ${c.name}`,
+          value: commands
+            .filter((x) => x.category === c.name)
+            .map((x) => `\`${x.name}\``)
+            .join(' '),
+        })),
+        text: `Quer saber mais de um? \`${ctx.prefix}ajuda nivel\``,
+        footer: LOCK_NOTE,
+      },
     );
   },
 };
@@ -127,13 +155,19 @@ async function runCommand(message: Message, serverId: string, body: string, pref
   const details = client.servers.get(serverId);
   const author = client.member(serverId, message.author.id);
   if (!details || !author) return;
-  const reply = async (text: string, mention = false) => {
-    await client.reply(message, text, mention);
+  const reply = async (text: string, card?: Card) => {
+    // "✅ Feito" sem visual próprio também ganha um.
+    const done = text.startsWith('✅ ') ? ({ anime: 'pisca', title: 'Prontinho!', text: text.slice(2).trim() } satisfies Card) : undefined;
+    await client.reply(message, text, card ?? done);
   };
 
   // Só a menção, sem comando: apresenta-se.
   if (!body) {
-    await reply(`🦜 Oi, ${plain(author.displayName)}! Meu prefixo aqui é \`${prefix}\`. Veja tudo com \`${prefix}ajuda\`.`);
+    await reply(`🦜 Oi, ${plain(author.displayName)}! Meu prefixo aqui é \`${prefix}\`. Veja tudo com \`${prefix}ajuda\`.`, {
+      anime: 'feliz',
+      title: `Oi, ${author.displayName}!`,
+      text: `Meu prefixo aqui é \`${prefix}\`. Veja tudo com \`${prefix}ajuda\`.`,
+    });
     return;
   }
   const [rawName = '', ...args] = body.split(/\s+/);
@@ -173,13 +207,13 @@ async function runCommand(message: Message, serverId: string, body: string, pref
     await command.run(ctx);
   } catch (err) {
     if (err instanceof UserError) {
-      await reply(`⚠️ ${err.message}`).catch(() => {});
+      await reply(`⚠️ ${err.message}`, { anime: 'susto', title: 'Opa!', text: err.message }).catch(() => {});
     } else if (err instanceof ApiError) {
       console.warn(`[lorito] ${command.name}: API ${err.status} ${err.message}`);
-      await reply(`⚠️ ${err.message}`).catch(() => {});
+      await reply(`⚠️ ${err.message}`, { anime: 'susto', title: 'Opa!', text: err.message }).catch(() => {});
     } else {
       console.error(`[lorito] erro em ${command.name}`, err);
-      await reply('🪶 Ops, algo deu errado aqui. Tente de novo daqui a pouco.').catch(() => {});
+      await reply('🪶 Ops, algo deu errado aqui. Tente de novo daqui a pouco.', { anime: 'choro', title: 'Deu ruim...', text: 'Algo deu errado aqui. Tente de novo daqui a pouco.' }).catch(() => {});
     }
   }
 }
@@ -196,7 +230,9 @@ async function giveXp(message: Message, serverId: string) {
   const after = levelOf(entry.xp).level;
   if (after > before && store.config(serverId).levelUps !== false) {
     await client
-      .send(message.channelId, `🎉 <@${message.author.id}> subiu para o **nível ${after}**! 🦜`)
+      .send(message.channelId, `🎉 <@${message.author.id}> subiu para o **nível ${after}**! 🦜`, {
+        card: { anime: 'poder', user: message.author.id, title: `Nível ${after}!`, text: `<@${message.author.id}> subiu de nível 🦜`, badge: '⭐ Subiu', tone: 'party' },
+      })
       .catch((err: Error) => console.warn('[lorito] aviso de nível', err.message));
   }
 }
@@ -224,7 +260,17 @@ client.on('memberJoin', (serverId, member) => {
     server: details.server.name,
     members: details.members.length,
   });
-  void client.send(config.welcomeChannelId, text).catch((err: Error) => console.warn('[lorito] boas-vindas', err.message));
+  const card: Card = {
+    anime: 'feliz',
+    user: member.id,
+    big: true,
+    badge: 'Novo personagem!',
+    title: member.displayName,
+    subtitle: `Chegou em ${details.server.name}`,
+    text,
+    tone: 'party',
+  };
+  void client.send(config.welcomeChannelId, text, { card }).catch((err: Error) => console.warn('[lorito] boas-vindas', err.message));
 });
 
 client.on('serverJoin', (details) => {
@@ -233,7 +279,14 @@ client.on('serverJoin', (details) => {
   const channelId = details.server.systemChannelId ?? details.channels.find((c) => c.type === 'text')?.id;
   if (channelId) {
     void client
-      .send(channelId, `🦜 Oi, pessoal! Eu sou o **Lorito**. Digite \`${DEFAULT_PREFIX}ajuda\` para ver o que eu sei fazer.`)
+      .send(channelId, `🦜 Oi, pessoal! Eu sou o **Lorito**. Digite \`${DEFAULT_PREFIX}ajuda\` para ver o que eu sei fazer.`, {
+        card: {
+          anime: 'feliz',
+          title: 'Oi, pessoal! Eu sou o Lorito',
+          text: `Brincadeiras, sementes, níveis, boas-vindas e moderação. Digite \`${DEFAULT_PREFIX}ajuda\` para ver o que eu sei fazer.`,
+          tone: 'party',
+        },
+      })
       .catch(() => {});
   }
 });

@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
 import { ideasApproved } from './badges.js';
-import { PUBLIC_URL, SERVER_ROOT } from './config.js';
+import { PANEL_USERNAMES, PUBLIC_URL, SERVER_ROOT } from './config.js';
 import { newId, q } from './db.js';
 import { HttpError } from './http.js';
 import { detectImage } from './media.js';
@@ -123,14 +123,16 @@ export async function revokeToken(userId: string, id: string): Promise<boolean> 
   return done;
 }
 
-/** Confere o token: não revogado, dono ativo e ainda superadmin. Devolve o id do token e do dono. */
+/** Confere o token: não revogado, dono ativo e ainda com acesso ao painel. Devolve o id do token e do dono. */
 export async function verifyClaudeToken(token: string): Promise<{ tokenId: string; userId: string } | null> {
   if (!/^odc_[\w-]{20,80}$/.test(token)) return null;
   const hashed = hash(token);
   const row = await q.one<{ id: string; user_id: string; token_hash: string; last_used_at: number | null }>(
     `SELECT t.id, t.user_id, t.token_hash, t.last_used_at FROM claude_tokens t JOIN users u ON u.id = t.user_id
-      WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND u.is_superadmin AND u.deleted_at IS NULL`,
+      WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND u.deleted_at IS NULL
+        AND (u.is_superadmin OR lower(u.username) = ANY($2))`,
     hashed,
+    [...PANEL_USERNAMES],
   );
   if (!row || !timingSafeEqual(Buffer.from(row.token_hash, 'hex'), Buffer.from(hashed, 'hex'))) return null;
   // "Último uso" com precisão de um minuto (o script pergunta a cada poucos segundos).

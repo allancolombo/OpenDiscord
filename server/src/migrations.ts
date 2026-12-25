@@ -1601,4 +1601,12 @@ CREATE TABLE notification_prefs (
       ALTER TABLE attachments ADD COLUMN IF NOT EXISTS media_id TEXT REFERENCES media(id) ON DELETE SET NULL;
     `,
   },
+  {
+    version: 88,
+    name: 'cartão das mensagens dos bots',
+    sql: `
+      -- Visual da resposta de um bot (messageCard.ts); o texto continua em content.
+      ALTER TABLE messages ADD COLUMN IF NOT EXISTS card JSONB;
+    `,
+  },
 ];

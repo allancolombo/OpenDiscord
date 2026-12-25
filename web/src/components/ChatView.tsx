@@ -81,7 +81,7 @@ import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentio
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
 import { openProfileWhenReady, profilePrefetchProps } from '../profilePrefetch';
-import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
+import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, MessageReply, Reaction, ServerDetails, User } from '../types';
 import { burst, useAppear } from '../motion';
 import { Roll } from './Roll';
 import { showSending, useSending } from '../sending';
@@ -90,6 +90,7 @@ import { effectOf, playMessageEffect } from '../messageEffects';
 import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
 import { BotTag } from './Bots';
+import { BotBubble, BotCard } from './BotCard';
 import { CustomEmoji, MentionContext, RichText } from './Markdown';
 import { InboxButton } from './Inbox';
 import { hasTitleBar } from './TitleBar';
@@ -779,9 +780,7 @@ function MessageRow({
         {editing ? (
           <EditBox message={message} onDone={() => setEditing(false)} />
         ) : (
-          <div className="msg-content">
-            <RichText text={message.content} suffix={message.editedAt ? <span className="msg-edited">(editado)</span> : undefined} />
-          </div>
+          <MessageContent message={message} author={author} />
         )}
         {message.attachments.length > 0 && !editing && (
           <Attachments items={message.attachments} onRemove={canDelete && !selecting ? (a) => confirmRemoveAttachment(message, a) : undefined} />
@@ -1365,6 +1364,16 @@ function MessageRequestBanner({ channelId }: { channelId: string }) {
 /** A conversa com o perfil oficial do Concord: só avisos, sem resposta nem chamada. */
 const useOfficialDm = (channel: Channel) =>
   useApp((s) => channel.type === 'dm' && !!s.dms.find((d) => d.id === channel.id && !d.group)?.recipient.official);
+
+/** O texto da mensagem; de um bot, no cartão ou no balão dele (o Concord oficial escreve como gente). */
+function MessageContent({ message, author }: { message: Message; author: User }) {
+  const suffix = message.editedAt ? <span className="msg-edited">(editado)</span> : undefined;
+  const bot = message.author.bot && !message.author.official;
+  if (bot && message.card) return <BotCard bot={author} card={message.card} suffix={suffix} />;
+  const text = <RichText text={message.content} suffix={suffix} />;
+  if (bot && message.content) return <BotBubble bot={author} text={message.content}>{text}</BotBubble>;
+  return <div className="msg-content">{text}</div>;
+}
 
 /** D7: estado da amizade com a outra pessoa da conversa a dois (null = não mostrar nada). */
 function useDmFriendship(channelId: string) {

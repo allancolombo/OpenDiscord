@@ -23,6 +23,8 @@ import { pickAutoplay, songKey } from './autoplay.js';
 import { bold, code, formatDuration } from './format.js';
 import { Queue } from './queue.js';
 import type { Client } from './sdk/client.js';
+import { moodCard } from './moods.js';
+import type { Card } from './sdk/types.js';
 import type { Settings } from './store.js';
 import type { Sources, Stream, Track, TrackInfo } from './sources.js';
 import { CHANNELS, FRAME_SAMPLES, SAMPLE_RATE, VoiceConnection } from './voice.js';
@@ -433,7 +435,12 @@ export class Player {
       this.votes.clear();
       this.remember(track);
       if (this.deps.settings.get(this.serverId).announce !== false) {
-        this.say(`${track.auto ? '📻 **Autoplay** · ' : ''}🎶 **Tocando** ${code(track.title)} — agora!`);
+        this.say(`${track.auto ? '📻 **Autoplay** · ' : ''}🎶 **Tocando** ${code(track.title)} — agora!`, {
+          ...trackCard(track),
+          ...(track.auto ? { anime: 'groove-amor' as const } : {}),
+          playing: true,
+          footer: track.auto ? '📻 Autoplay: no mesmo estilo da anterior' : `Pedida por ${track.requester.name}`,
+        });
       }
     }
     this.prefetch();
@@ -749,9 +756,20 @@ export class Player {
     }, ms);
   }
 
-  say(content: string): void {
-    this.deps.client.send(this.textChannelId, content).catch((err: Error) => console.error(`[groove] mensagem: ${err.message}`));
+  say(content: string, card?: Card): void {
+    this.deps.client.send(this.textChannelId, content, { card: card ?? moodCard(content) }).catch((err: Error) => console.error(`[groove] mensagem: ${err.message}`));
   }
+}
+
+/** O começo do cartão de uma música: capa, título, canal e duração. */
+export function trackCard(track: TrackInfo): Card {
+  return {
+    anime: 'groove-toca',
+    title: track.title.slice(0, 200).trim() || 'Música',
+    ...(track.uploader?.trim() ? { subtitle: track.uploader.replace(/ - Topic$/, '').slice(0, 200).trim() } : {}),
+    ...(track.videoId ? { video: track.videoId } : { icon: '🎵' }),
+    badge: track.live ? 'AO VIVO' : formatDuration(track.duration),
+  };
 }
 
 /** Texto da música para listas: título, duração e quem pediu. */

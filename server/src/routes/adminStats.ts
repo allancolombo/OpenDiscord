@@ -16,7 +16,7 @@ import { q } from '../db.js';
 import { currentUserId, HttpError, parse } from '../http.js';
 import { mediaUrl, toPublicUser, type UserRow } from '../repo.js';
 import * as rt from '../realtime.js';
-import { isSuperadmin } from '../superadmin.js';
+import { hasPanel } from '../superadmin.js';
 import { livekitEnabled } from '../livekit.js';
 import { saveVoiceMode, voiceMode, voiceModeChoice } from '../voiceMode.js';
 
@@ -107,7 +107,7 @@ async function summary(from: number, to: number, now: number) {
 }
 
 adminStatsRouter.get('/admin/stats', async (req, res) => {
-  if (!isSuperadmin(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
+  if (!hasPanel(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
   const { from, to: rawTo, prevFrom, prevTo, tz } = parse(statsQuery, req.query);
   const now = Date.now();
   const to = Math.min(rawTo, now);
@@ -239,12 +239,12 @@ adminStatsRouter.get('/admin/stats', async (req, res) => {
 const voiceModeView = () => ({ mode: voiceMode(), choice: voiceModeChoice(), livekitAvailable: livekitEnabled() });
 
 adminStatsRouter.get('/admin/voice-mode', (req, res) => {
-  if (!isSuperadmin(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
+  if (!hasPanel(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
   res.json(voiceModeView());
 });
 
 adminStatsRouter.put('/admin/voice-mode', async (req, res) => {
-  if (!isSuperadmin(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
+  if (!hasPanel(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
   const { mode } = parse(z.object({ mode: z.enum(['livekit', 'p2p']) }), req.body);
   if (mode === 'livekit' && !livekitEnabled()) throw new HttpError(400, 'O LiveKit não está configurado neste servidor.');
   const before = voiceMode();

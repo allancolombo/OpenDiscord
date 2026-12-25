@@ -25,7 +25,18 @@ export const levelCommands: Command[] = [
         `${progressBar(into, need)} ${fmt(into)}/${fmt(need)} XP`,
         `🌻 ${fmt(ctx.store.wallet(who.id).seeds)} sementes`,
       ];
-      await ctx.reply(lines.join('\n'));
+      await ctx.reply(lines.join('\n'), {
+        anime: pos === 0 ? 'campeao' : 'pisca',
+        user: who.id,
+        title: who.displayName,
+        subtitle: pos >= 0 ? `${pos + 1}º lugar em ${ctx.details.server.name}` : 'Ainda sem posição no ranking',
+        badge: `Nível ${level}`,
+        progress: { value: into / need, label: `${fmt(into)} de ${fmt(need)} XP para o nível ${level + 1}` },
+        fields: [
+          { name: 'XP total', value: `⭐ **${fmt(entry.xp)}**` },
+          { name: 'Sementes', value: `🌻 **${fmt(ctx.store.wallet(who.id).seeds)}**` },
+        ],
+      });
     },
   },
   {
@@ -46,7 +57,13 @@ export const levelCommands: Command[] = [
         const { level } = levelOf(e.xp);
         return `${medals[i] ?? `**${i + 1}.**`} **${plain(here.get(id)!.displayName)}** · nível ${level} (${fmt(e.xp)} XP)`;
       });
-      await ctx.reply(`## ⭐ Ranking de ${plain(ctx.details.server.name)}\n${lines.join('\n')}`);
+      const best = top[0]![1].xp;
+      await ctx.reply(`## ⭐ Ranking de ${plain(ctx.details.server.name)}\n${lines.join('\n')}`, {
+        anime: 'campeao',
+        title: 'Quem mais conversa',
+        subtitle: ctx.details.server.name,
+        rows: top.map(([id, e]) => ({ user: id, name: here.get(id)!.displayName, value: `Nível ${levelOf(e.xp).level} · ${fmt(e.xp)} XP`, ratio: e.xp / best })),
+      });
     },
   },
 ];
