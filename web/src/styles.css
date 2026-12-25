@@ -9032,7 +9032,8 @@ img.emoji-footer-big.custom {
   background: rgba(4, 6, 10, 0.6);
   animation: fade 0.12s ease-out;
 }
-:root[data-theme='light'] .member-profile {
+/* Com tema próprio, quem manda na cor do texto é o tema do perfil (.themed), não o claro do app. */
+:root[data-theme='light'] .member-profile:not(.themed) {
   --bg-main: #ffffff;
   --bg-input: #ececf1;
   --text: #24242b;
@@ -11220,6 +11221,7 @@ button.fg-body {
   --bg-input: rgba(0, 0, 0, 0.26);
   --text: #f6f7f9;
   --text-2: #d6d9e1;
+  --text-3: #bcc0cc;
   --border: rgba(255, 255, 255, 0.16);
   border-color: color-mix(in srgb, var(--pf-primary) 60%, #fff 15%);
   background:
@@ -11232,6 +11234,7 @@ button.fg-body {
   --bg-input: rgba(255, 255, 255, 0.4);
   --text: #15171c;
   --text-2: #3d424d;
+  --text-3: #535966;
   --border: rgba(0, 0, 0, 0.14);
   background:
     linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.3)),

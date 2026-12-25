@@ -1,5 +1,6 @@
 import { toAttachment } from './attachments.js';
 import { isBot, isOfficial } from './bots.js';
+import type { MessageCard } from './messageCard.js';
 import type { Overwrite } from './channel-perms.js';
 import { q } from './db.js';
 
@@ -127,6 +128,7 @@ interface MessageRow {
   attachments: { id: string; filename: string; mime: string; size: number }[];
   embeds: unknown[];
   embeds_suppressed: boolean;
+  card: MessageCard | null;
   type: string;
   pinned_at: string | null;
 }
@@ -305,6 +307,7 @@ const toMessage = (m: MessageRow) => ({
   pinnedAt: m.pinned_at === null ? null : Number(m.pinned_at),
   embeds: m.embeds_suppressed ? [] : m.embeds,
   embedsSuppressed: m.embeds_suppressed,
+  ...(m.card ? { card: m.card } : {}),
 });
 
 export const getUser = (id: string) => q.one<UserRow>('SELECT * FROM users WHERE id = $1', id);
@@ -387,7 +390,7 @@ const MESSAGE_SELECT = `
          m.webhook_id, m.webhook_name, m.webhook_avatar_url, r.webhook_avatar_url AS r_webhook_avatar_url,
          u.username, u.display_name, u.avatar_color, u.avatar_id, u.deleted_at,
          m.reply_to_id, m.reply_mention, m.mention_users, m.mention_roles, m.mention_everyone,
-         m.embeds, m.embeds_suppressed, m.type, m.pinned_at,
+         m.embeds, m.embeds_suppressed, m.card, m.type, m.pinned_at,
          COALESCE(r.author_id, 'webhook:' || r.webhook_id) AS r_author_id, left(r.content, ${REPLY_SNIPPET_LENGTH}) AS r_content,
          COALESCE(ru.username, 'webhook') AS r_username, COALESCE(r.webhook_name, ru.display_name) AS r_display_name,
          ru.avatar_color AS r_avatar_color, ru.avatar_id AS r_avatar_id,

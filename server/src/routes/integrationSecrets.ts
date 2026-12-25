@@ -6,14 +6,15 @@ import { q, tx } from '../db.js';
 import { fetchGameDeals } from '../dealProvider.js';
 import { currentUserId, HttpError, parse } from '../http.js';
 import { integrationKeySnapshot, integrationStatus, secretEvent, secretVaultReady, storeIntegrationSecret } from '../integrationSecrets.js';
+import { PANEL_USERNAMES } from '../config.js';
 
 export const integrationSecretsRouter = Router();
 integrationSecretsRouter.use('/admin/integrations', async (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   const me = currentUserId(req);
-  // Relê a autorização para que revogação de superadmin seja imediata nesta área.
-  const user = await q.one<{ is_superadmin: boolean }>('SELECT is_superadmin FROM users WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL', me);
-  if (req.isBot || !req.sessionId || !user?.is_superadmin) throw new HttpError(403, 'Só para superadmins com uma sessão de pessoa ativa.');
+  // Relê a autorização para que tirar o acesso de alguém seja imediato nesta área.
+  const user = await q.one<{ is_superadmin: boolean; username: string }>('SELECT is_superadmin, username FROM users WHERE id = $1 AND deleted_at IS NULL AND disabled_at IS NULL', me);
+  if (req.isBot || !req.sessionId || !user || !(user.is_superadmin || PANEL_USERNAMES.has(user.username.toLowerCase()))) throw new HttpError(403, 'Só para administradores com uma sessão de pessoa ativa.');
   next();
 });
 

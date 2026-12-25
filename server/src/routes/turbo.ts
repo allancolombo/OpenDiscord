@@ -8,7 +8,7 @@ import { currentUserId, HttpError, param, parse } from '../http.js';
 import { decideNatal, natalStatus } from '../natalTheme.js';
 import { claimTurboGift } from '../natalTurbo.js';
 import { clearLockedStyle } from '../profileStyle.js';
-import { isSuperadmin } from '../superadmin.js';
+import { hasPanel } from '../superadmin.js';
 import { clearTurboSound, findPerson, grantTurbo, listTurbo, MAX_TURBO_DAYS, MAX_TURBO_SOUND_BYTES, revokeTurbo, setTurboSound, turboStatus } from '../turbo.js';
 
 export const turboRouter = Router();
@@ -41,7 +41,7 @@ turboRouter.delete('/turbo/sound', async (req, res) => {
 });
 
 function onlySuperadmin(userId: string) {
-  if (!isSuperadmin(userId)) throw new HttpError(403, 'Só para a administração.');
+  if (!hasPanel(userId)) throw new HttpError(403, 'Só para a administração.');
 }
 
 turboRouter.get('/admin/turbo', async (req, res) => {

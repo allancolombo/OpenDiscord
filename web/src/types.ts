@@ -1,3 +1,5 @@
+import type { AnimePose } from './components/BotAnime';
+
 export interface User {
   id: string;
   username: string;
@@ -146,10 +148,35 @@ export interface Message {
   attachments: Attachment[];
   /** prévias de links (M7) */
   embeds?: Embed[];
+  card?: MessageCard;
   /** 'default' = mensagem comum; 'pin' e outros = avisos automáticos (M8, M12) */
   type?: string;
   pinned?: boolean;
   pinnedAt?: number | null;
+}
+
+/** Expressões do Lorito nos cartões em estilo anime (servidor: messageCard.ts). */
+
+/** Cartão de uma resposta de bot (servidor: messageCard.ts; desenho: components/BotCard.tsx). */
+export interface MessageCard {
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  /** foto desta pessoa no lugar do emoji */
+  user?: string;
+  big?: boolean;
+  /** id do vídeo no YouTube, para a capa */
+  video?: string;
+  playing?: boolean;
+  badge?: string;
+  tone?: 'ok' | 'bad' | 'party';
+  /** estilo anime, com o Lorito ou o Groove nesta expressão */
+  anime?: AnimePose;
+  text?: string;
+  progress?: { value: number; label?: string };
+  fields?: { name: string; value: string; wide?: boolean }[];
+  rows?: { name: string; value?: string; icon?: string; user?: string; video?: string; ratio?: number }[];
+  footer?: string;
 }
 
 export interface Embed {

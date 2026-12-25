@@ -31,19 +31,20 @@ export const lorito = new BuiltinBot({
   color: '#e86fb0',
   permissions: LORITO_PERMISSIONS,
   enabled: LORITO_ENABLED,
-  // Periquito animado, pôr do sol retrô e papagaios de todas as cores (desenhos em botArt/loritoArt.ts).
+  // Estilo anime, como os cartões dele: foto que acena e pisca, abertura do anime e página de mangá
+  // (desenhos em botArt/loritoArt.ts e loritoAnime.ts).
   profile: {
-    version: '3',
+    version: '4',
     avatar: () => svgFramesToGif(loritoAvatarFrames(), 320, LORITO_FRAME_MS),
     banner: () => svgToWebp(loritoBanner()),
     background: () => svgToWebp(loritoBackground()),
-    bio: '🦜 O papagaio do Concord: brincadeiras, sementes, níveis, boas-vindas e moderação. Digite l!ajuda para ver tudo o que eu sei fazer.',
+    bio: '🦜 O protagonista do Concord! Jogo dados, faço ship, conto seu nível, guardo suas sementes e recebo quem chega. Se alguém aprontar, eu resolvo. Comece com l!ajuda ✨',
     style: {
-      theme: { primary: '#b8407c', accent: '#1b1446' },
-      decoration: 'aurora',
+      theme: { primary: '#c93a94', accent: '#2a1060' },
+      decoration: 'prisma',
       effect: 'petalas',
-      nameFont: 'arredondada',
-      nameColor: { from: '#ff9ad5', to: '#7ee8fa' },
+      nameFont: 'impacto',
+      nameColor: { from: '#ffe14a', to: '#ff7ac8' },
     },
   },
   hideEnv: /^LORITO_/,

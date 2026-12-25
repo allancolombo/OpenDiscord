@@ -6,8 +6,8 @@
  * O programa precisa do ffmpeg e do yt-dlp (o Dockerfile da raiz instala os dois). Sem o LiveKit
  * ligado ele responde, mas não entra em chamada.
  */
-import { grooveAvatar, grooveBackground, grooveBanner } from './botArt/grooveArt.js';
-import { svgToPng, svgToWebp } from './botProfile.js';
+import { GROOVE_FRAME_MS, grooveAvatarFrames, grooveBackground, grooveBanner } from './botArt/grooveArt.js';
+import { svgFramesToGif, svgToWebp } from './botProfile.js';
 import { BuiltinBot } from './builtinBots.js';
 import { GROOVE_ENABLED, PORT, PUBLIC_URL } from './config.js';
 import { Perm } from './perm-flags.js';
@@ -25,15 +25,16 @@ export const groove = new BuiltinBot({
   color: '#22c55e',
   permissions: GROOVE_PERMISSIONS,
   enabled: GROOVE_ENABLED,
-  // Gibi e videogame antigo em fundo verde (desenhos em botArt/grooveArt.ts).
+  // Estilo anime, como os cartões dele: a foto curtindo o som, a banda e o pôster de show (desenhos em
+  // botArt/grooveArt.ts e grooveAnime.ts).
   profile: {
-    version: '3',
-    avatar: () => svgToPng(grooveAvatar(), 512),
+    version: '5',
+    avatar: () => svgFramesToGif(grooveAvatarFrames(), 320, GROOVE_FRAME_MS),
     banner: () => svgToWebp(grooveBanner()),
     background: () => svgToWebp(grooveBackground()),
-    bio: '🎧 Toco música na sua chamada, cada um no próprio app: fila, autoplay no mesmo estilo e transição entre as músicas. Digite !ajuda ou clique em mim na chamada.',
+    bio: '🎧 DJ oficial do Concord! Pede que eu toco: monto a fila, emendo uma música na outra e, se acabar, sigo no mesmo estilo. Digite !ajuda ou clique em mim na chamada 🤘',
     style: {
-      theme: { primary: '#178a46', accent: '#06281f' },
+      theme: { primary: '#0c3a2b', accent: '#051a16' },
       decoration: 'neon',
       effect: 'faiscas',
       nameFont: 'gibi',

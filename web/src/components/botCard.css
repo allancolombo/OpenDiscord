@@ -1,0 +1,368 @@
+/* Respostas dos bots: balão das curtas e cartão das completas. --bot é a cor do bot. */
+.bot-bubble,
+.bot-card {
+  --tone: var(--bot, var(--accent));
+  --tint: color-mix(in srgb, var(--tone) 13%, var(--bg-side));
+  --line: color-mix(in srgb, var(--tone) 38%, var(--border));
+}
+:is(.bot-bubble, .bot-card)[data-tone='bad'] {
+  --tone: var(--red);
+}
+:is(.bot-bubble, .bot-card)[data-tone='ok'] {
+  --tone: var(--green);
+}
+
+.bot-bubble {
+  width: fit-content;
+  max-width: min(520px, 100%);
+  margin-top: 3px;
+  padding: 7px 13px;
+  background: linear-gradient(100deg, var(--tint), var(--bg-side));
+  border: 1px solid var(--line);
+  border-radius: 4px 14px 14px 14px;
+}
+
+.bot-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(460px, 100%);
+  margin-top: 4px;
+  padding: 14px;
+  overflow: hidden;
+  color: var(--text);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--tone) 24%, var(--bg-side)), var(--bg-side) 62%);
+  border: 1px solid var(--line);
+  border-radius: 4px 18px 18px 18px;
+}
+/* Retícula no canto, a assinatura dos bots da casa. */
+.bot-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto auto;
+  z-index: -1;
+  width: 190px;
+  height: 150px;
+  background: radial-gradient(circle, var(--tone) 1.6px, transparent 2px) 0 0 / 11px 11px;
+  -webkit-mask-image: radial-gradient(circle at 100% 0, #000, transparent 72%);
+  mask-image: radial-gradient(circle at 100% 0, #000, transparent 72%);
+  opacity: 0.5;
+}
+
+.bot-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.bot-card-art {
+  position: relative;
+  flex: none;
+  display: grid;
+}
+.bot-card-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  font-size: 26px;
+  line-height: 1;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--tone) 62%, var(--bg-elev)), color-mix(in srgb, var(--tone) 24%, var(--bg-elev)));
+  border-radius: 15px;
+}
+.bot-card-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bot-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.bot-card-sub,
+.bot-card-label,
+.bot-card-footer {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.bot-card-badge {
+  flex: none;
+  align-self: flex-start;
+  padding: 3px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--tone) 34%, var(--bg-elev));
+  border-radius: 99px;
+}
+.bot-card-text .msg-text {
+  font-size: 14.5px;
+}
+
+/* Comandos viram etiquetas: numa lista deles, dá para ver onde um acaba. */
+.bot-card code {
+  padding: 2px 6px;
+  display: inline-block;
+  max-width: 100%;
+  font-size: 0.86em;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--tone) 17%, var(--bg-elev));
+  border-radius: 6px;
+}
+
+/* Foto grande: boas-vindas, foto de perfil, apresentação. */
+.bot-card.big {
+  align-items: center;
+  padding-top: 20px;
+  text-align: center;
+}
+.bot-card.big .bot-card-head {
+  flex-direction: column;
+}
+.bot-card.big .bot-card-icon {
+  width: 88px;
+  height: 88px;
+  font-size: 48px;
+  border-radius: 28px;
+}
+.bot-card.big .bot-card-title {
+  font-size: 20px;
+}
+.bot-card.big .bot-card-badge {
+  align-self: center;
+}
+.bot-card.big .bot-card-fields {
+  align-self: stretch;
+}
+
+/* Música: a capa manda, e ela mesma pinta o fundo. */
+.bot-card.music .bot-card-head {
+  align-items: flex-start;
+}
+.bot-card.music .bot-card-art {
+  width: 116px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.bot-card.music .bot-card-art > img,
+.bot-card-thumb img,
+.bot-card-backdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* A capa do YouTube (hqdefault) vem com tarjas em cima e embaixo. */
+.bot-card.music .bot-card-art > img,
+.bot-card-thumb img {
+  scale: 1.35;
+}
+.bot-card.music .bot-card-names {
+  padding-top: 2px;
+}
+.bot-card.music .bot-card-head {
+  flex-wrap: wrap;
+}
+.bot-card.music .bot-card-names {
+  flex-basis: 150px;
+}
+.bot-card.music .bot-card-badge {
+  order: 3;
+}
+.bot-card-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  opacity: 0.3;
+}
+.bot-card-backdrop img {
+  filter: blur(26px) saturate(1.5);
+  scale: 1.3;
+}
+.bot-card-bars {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 24px;
+  padding: 5px 6px;
+  background: rgba(0, 0, 0, 0.66);
+  border-radius: 7px;
+}
+.bot-card-bars i {
+  width: 3px;
+  height: 100%;
+  background: var(--tone);
+  border-radius: 2px;
+  transform-origin: bottom;
+  scale: 1 0.45;
+}
+.bot-card-bars i:nth-child(2) {
+  scale: 1 0.9;
+}
+.bot-card-bars i:nth-child(3) {
+  scale: 1 0.65;
+}
+
+.bot-card-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bot-card-track {
+  height: 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  border-radius: 99px;
+}
+.bot-card-track i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 70%, var(--bg-elev)), var(--tone));
+  border-radius: inherit;
+  transform-origin: left;
+}
+
+.bot-card-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bot-card-field {
+  flex: 1 1 calc(50% - 3px);
+  min-width: 0;
+  padding: 8px 11px;
+  background: color-mix(in srgb, var(--bg-main) 62%, transparent);
+  border-radius: 11px;
+}
+.bot-card-field.wide {
+  flex-basis: 100%;
+}
+.bot-card-field-name {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--tone) 58%, var(--text));
+  overflow-wrap: anywhere;
+}
+.bot-card-field .msg-text {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.bot-card-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.bot-card-rows li {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 5px 11px 5px 8px;
+  overflow: hidden;
+  font-size: 14px;
+  background: color-mix(in srgb, var(--bg-main) 62%, transparent);
+  border-radius: 11px;
+}
+.bot-card-rows.ranking li::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: calc(var(--ratio) * 100%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 12%, transparent), color-mix(in srgb, var(--tone) 36%, transparent));
+  transform-origin: left;
+}
+.bot-card-place {
+  width: 22px;
+  font-weight: 800;
+  text-align: center;
+}
+.bot-card-row-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.bot-card-row-value {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.bot-card-thumb {
+  flex: none;
+  width: 46px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+@media (max-width: 480px) {
+  .bot-card.music .bot-card-art {
+    width: 84px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion]) .bot-card-track i,
+  :root:not([data-reduce-motion]) .bot-card-rows.ranking li::before {
+    animation: bot-card-fill 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  :root:not([data-reduce-motion]) .bot-card-bars i {
+    animation: bot-card-bar 0.52s ease-in-out 16 alternate;
+  }
+  :root:not([data-reduce-motion]) .bot-card-bars i:nth-child(2) {
+    animation-duration: 0.38s;
+  }
+  :root:not([data-reduce-motion]) .bot-card-bars i:nth-child(3) {
+    animation-duration: 0.64s;
+  }
+  :root:not([data-reduce-motion]) .bot-card[data-tone='party'] .bot-card-icon {
+    animation: bot-card-hop 0.7s cubic-bezier(0.3, 1.6, 0.5, 1) 0.1s backwards;
+  }
+}
+@keyframes bot-card-fill {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes bot-card-bar {
+  from {
+    scale: 1 0.25;
+  }
+  to {
+    scale: 1 1;
+  }
+}
+@keyframes bot-card-hop {
+  from {
+    scale: 0.4;
+    rotate: -24deg;
+  }
+}

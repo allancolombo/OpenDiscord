@@ -1,4 +1,4 @@
-import { ensureMemberships, isSuperadmin } from '../superadmin.js';
+import { ensureMemberships, hasPanel } from '../superadmin.js';
 import { defaultOfficeMap, getOfficeMap, insertOfficeMap, OFFICE_TEMPLATES, officeMapSchema, officePeople, saveOfficeMap } from '../office.js';
 import { forgetTable, insertTable, TABLE_PRESETS, tableMedia } from '../table.js';
 import { groove } from '../groove.js';
@@ -121,10 +121,10 @@ serversRouter.post('/servers', async (req, res) => {
     req.body,
   );
   const me = currentUserId(req);
-  if (kind === 'office' && !isSuperadmin(me)) {
+  if (kind === 'office' && !hasPanel(me)) {
     throw new HttpError(403, 'O escritório virtual ainda está em teste. Em breve todo mundo vai poder criar.');
   }
-  if (kind === 'table' && !isSuperadmin(me)) {
+  if (kind === 'table' && !hasPanel(me)) {
     throw new HttpError(403, 'A mesa de RPG ainda está em teste. Em breve todo mundo vai poder criar.');
   }
   const id = randomUUID();

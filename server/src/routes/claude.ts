@@ -33,7 +33,7 @@ import { q } from '../db.js';
 import { DEFAULT_SKILL } from '../claudeSkill.js';
 import { mcpNotAllowed, mcpPost } from '../claudeTools.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
-import { isSuperadmin } from '../superadmin.js';
+import { hasPanel } from '../superadmin.js';
 
 const rawFile = express.raw({ type: () => true, limit: MAX_CLAUDE_FILE_BYTES });
 const fileName = (req: Request) => {
@@ -50,7 +50,7 @@ const fileName = (req: Request) => {
 export const claudeAdminRouter = Router();
 
 function requireSuperadmin(req: Request, _res: Response, next: NextFunction) {
-  if (!isSuperadmin(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
+  if (!hasPanel(currentUserId(req))) throw new HttpError(403, 'Só para a administração do Concord.');
   next();
 }
 

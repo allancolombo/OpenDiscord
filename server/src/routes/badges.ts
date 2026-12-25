@@ -5,7 +5,7 @@ import { eventNow } from '../badgeEvents.js';
 import { announce, badgeDef, badgeHolders, catalogBadges, evaluateBadges, grantBadge, revokeBadge, TIERS } from '../badges.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { getUser } from '../repo.js';
-import { isSuperadmin } from '../superadmin.js';
+import { hasPanel } from '../superadmin.js';
 
 export const badgesRouter = Router();
 
@@ -19,7 +19,7 @@ badgesRouter.get('/badges', async (_req, res) => {
 
 function grantable(req: Parameters<typeof param>[0]) {
   const me = currentUserId(req);
-  if (!isSuperadmin(me)) throw new HttpError(403, 'Só a administração do Concord pode dar ou tirar esta insígnia.');
+  if (!hasPanel(me)) throw new HttpError(403, 'Só a administração do Concord pode dar ou tirar esta insígnia.');
   const def = badgeDef(param(req, 'badge'));
   if (!def) throw new HttpError(404, 'Insígnia não encontrada.');
   if (!def.grantable) {

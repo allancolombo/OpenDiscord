@@ -13,7 +13,7 @@ import { currentUserId, HttpError, param, parse } from '../http.js';
 import { toPublicUser } from '../repo.js';
 import { ideasApproved } from '../badges.js';
 import { createJob, ideasPrompt } from '../claudeLink.js';
-import { isSuperadmin } from '../superadmin.js';
+import { hasPanel } from '../superadmin.js';
 import { deleteMedia, storeImage } from '../media.js';
 import { rawImage } from './profile.js';
 
@@ -124,7 +124,7 @@ ideasRouter.post('/ideas', async (req, res) => {
 ideasRouter.delete('/ideas/:id', async (req, res) => {
   const me = currentUserId(req);
   const id = param(req, 'id');
-  const gone = isSuperadmin(me)
+  const gone = hasPanel(me)
     ? await q.all<{ image_ids: string[] | null }>(`DELETE FROM ideas WHERE id = $1 RETURNING image_ids`, id)
     : await q.all<{ image_ids: string[] | null }>(`DELETE FROM ideas WHERE id = $1 AND user_id = $2 AND done_at IS NULL RETURNING image_ids`, id, me);
   if (!gone.length) throw new HttpError(404, 'Ideia não encontrada.');
@@ -138,7 +138,7 @@ const doneSchema = z.object({ done: z.boolean() });
 /** Administração: marca (ou desmarca) como feita. */
 ideasRouter.patch('/admin/ideas/:id', async (req, res) => {
   const me = currentUserId(req);
-  if (!isSuperadmin(me)) throw new HttpError(403, 'Só para a administração.');
+  if (!hasPanel(me)) throw new HttpError(403, 'Só para a administração.');
   const { done } = parse(doneSchema, req.body ?? {});
   const id = param(req, 'id');
   const n = await q.run(
@@ -160,7 +160,7 @@ const implementSchema = z.object({ ideaIds: z.array(z.string().regex(/^[0-9a-f]{
  */
 ideasRouter.post('/admin/ideas/implement', async (req, res) => {
   const me = currentUserId(req);
-  if (!isSuperadmin(me)) throw new HttpError(403, 'Só para a administração.');
+  if (!hasPanel(me)) throw new HttpError(403, 'Só para a administração.');
   const { ideaIds } = parse(implementSchema, req.body ?? {});
   const rows = await q.all<{ id: string; text: string; anonymous: boolean; username: string; image_ids: string[] | null }>(
     `SELECT i.id, i.text, i.anonymous, i.image_ids, u.username FROM ideas i JOIN users u ON u.id = i.user_id

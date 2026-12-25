@@ -12,7 +12,14 @@ export const utilCommands: Command[] = [
       await ctx.client.api('GET', '/limits');
       const api = Math.round(performance.now() - t0);
       const gateway = Math.max(0, Date.now() - Number(ctx.message.createdAt));
-      await ctx.reply(`🏓 Pong! API: **${api} ms** · mensagem chegou em **${gateway} ms**`);
+      await ctx.reply(`🏓 Pong! API: **${api} ms** · mensagem chegou em **${gateway} ms**`, {
+        anime: 'poder',
+        title: 'Pong!',
+        fields: [
+          { name: 'Resposta do servidor', value: `**${api} ms**` },
+          { name: 'Sua mensagem chegou em', value: `**${gateway} ms**` },
+        ],
+      });
     },
   },
   {
@@ -25,7 +32,14 @@ export const utilCommands: Command[] = [
       const who = findMember(ctx, ctx.args[0], ctx.author);
       if (!who) return ctx.reply('Não achei essa pessoa por aqui. 🦜');
       const url = ctx.client.url(who.avatarUrl);
-      await ctx.reply(url ? `🖼️ Foto de **${plain(who.displayName)}**: ${url}` : `**${plain(who.displayName)}** ainda não tem foto de perfil.`);
+      await ctx.reply(url ? `🖼️ Foto de **${plain(who.displayName)}**: ${url}` : `**${plain(who.displayName)}** ainda não tem foto de perfil.`, {
+        anime: 'brilho',
+        user: who.id,
+        big: true,
+        title: who.displayName,
+        subtitle: `@${who.username}`,
+        ...(url ? { text: `[Abrir a foto](${url})` } : { footer: 'Ainda sem foto de perfil' }),
+      });
     },
   },
   {
@@ -49,7 +63,18 @@ export const utilCommands: Command[] = [
         `**Cargos:** ${roles.length ? roles.join(' ') : 'nenhum'}`,
         `**Id:** \`${who.id}\``,
       ];
-      await ctx.reply(lines.join('\n'));
+      await ctx.reply(lines.join('\n'), {
+        anime: 'pisca',
+        user: who.id,
+        title: who.displayName,
+        subtitle: `@${who.username}`,
+        ...(owner ? { badge: '👑 Dono' } : who.bot ? { badge: '🤖 Bot' } : {}),
+        fields: [
+          { name: 'Entrou no servidor', value: `${when(Number(who.joinedAt), 'D')} (${when(Number(who.joinedAt))})`, wide: true },
+          { name: 'Cargos', value: roles.length ? roles.slice(0, 15).join(' ') : 'nenhum', wide: true },
+        ],
+        footer: `Id: ${who.id}`,
+      });
     },
   },
   {
@@ -71,7 +96,19 @@ export const utilCommands: Command[] = [
         `**Canais:** ${text} de texto · ${voice} de voz`,
         `**Cargos:** ${d.roles.filter((r) => !r.isDefault).length}`,
       ];
-      await ctx.reply(lines.join('\n'));
+      await ctx.reply(lines.join('\n'), {
+        anime: 'brilho',
+        title: d.server.name,
+        subtitle: `Dono: ${owner ? owner.displayName : 'desconhecido'}`,
+        fields: [
+          { name: 'Pessoas', value: `**${fmt(d.members.length - bots)}**` },
+          { name: 'Bots', value: `**${fmt(bots)}**` },
+          { name: 'Canais de texto', value: `**${text}**` },
+          { name: 'Canais de voz', value: `**${voice}**` },
+          { name: 'Cargos', value: `**${d.roles.filter((r) => !r.isDefault).length}**` },
+          { name: 'Criado', value: when(Number(d.server.createdAt), 'D') },
+        ],
+      });
     },
   },
   {
@@ -86,7 +123,15 @@ export const utilCommands: Command[] = [
         `Estou em **${ctx.client.servers.size}** ${ctx.client.servers.size === 1 ? 'servidor' : 'servidores'} · acordado ${when(started)}.`,
         `Comece com \`${ctx.prefix}ajuda\`.`,
       ];
-      await ctx.reply(lines.join('\n'));
+      await ctx.reply(lines.join('\n'), {
+        anime: 'brilho',
+        title: 'Oi, eu sou o Lorito!',
+        text: `Um papagaio falante que ajuda a animar e cuidar do seu servidor.\nComece com \`${ctx.prefix}ajuda\`.`,
+        fields: [
+          { name: 'Servidores', value: `**${fmt(ctx.client.servers.size)}**` },
+          { name: 'Acordado', value: when(started) },
+        ],
+      });
     },
   },
 ];

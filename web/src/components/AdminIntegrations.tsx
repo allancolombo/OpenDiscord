@@ -54,7 +54,7 @@ export function AdminIntegrationsPanel() {
 
   return <section className="webhooks-tab">
     <h3><KeyRound size={18} aria-hidden="true" /> Integrações</h3>
-    <p className="modal-text">Gerencie as credenciais usadas pelo Concord. Esta configuração vale para todos os servidores e é exclusiva dos superadmins.</p>
+    <p className="modal-text">Gerencie as credenciais usadas pelo Concord. Esta configuração vale para todos os servidores e só aparece para a administração.</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!status ? <p role="status">{error ? 'Não foi possível carregar a integração.' : 'Carregando integrações…'}</p> : <>

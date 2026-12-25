@@ -25,6 +25,12 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    id: '2026-12-25-correcoes',
+    date: '2026-12-25',
+    title: 'Correção de bugs',
+    items: [{ emoji: '🛠️', title: 'Correção de bugs', text: 'Pequenos ajustes para o Concord funcionar melhor.' }],
+  },
   // Só o nome, de propósito: quem conta as novidades é o próprio Concord, por mensagem (concordLetters.ts).
   {
     id: '2026-12-24-concord',
