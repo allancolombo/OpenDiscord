@@ -67,6 +67,11 @@ export interface VoiceState {
   /** tile em destaque: `${socketId}:user` ou `${socketId}:screen` */
   focus: string | null;
   /**
+   * Modo live: esconde os quadros das pessoas e deixa só os das transmissões. Só vale quando há
+   * mais de duas lives na chamada (VoiceView); volta a desligar ao sair da chamada.
+   */
+  liveMode: boolean;
+  /**
    * socketId -> estou assistindo a transmissão dessa pessoa. Live que ninguém
    * escolheu assistir não é recebida (nem vídeo nem áudio).
    */
@@ -146,6 +151,7 @@ export const idleVoice = {
   net: {},
   buffers: {},
   focus: null,
+  liveMode: false,
   watching: {},
   hideOwnScreen: false,
   tvViewers: {},

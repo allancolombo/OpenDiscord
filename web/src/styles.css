@@ -1956,6 +1956,14 @@ a.menu-item {
   font-weight: 700;
   font-size: 14px;
 }
+/* botão com texto dentro de um grupo da barra (modo live); no celular fica só o ícone */
+.call-btn.labeled {
+  width: auto;
+  padding: 0 14px;
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+}
 .call-btn.accent {
   background: var(--accent-fill);
   color: #fff;
@@ -2162,8 +2170,13 @@ a.menu-item {
     width: 42px;
     height: 42px;
   }
-  .call-btn.wide span {
+  .call-btn.wide span,
+  .call-btn.labeled span {
     display: none;
+  }
+  .call-btn.labeled {
+    width: 48px;
+    padding: 0;
   }
 }
 
@@ -2179,6 +2192,9 @@ a.menu-item {
   }
   .call-btn.caret {
     width: 22px;
+  }
+  .call-btn.labeled {
+    width: 42px;
   }
   .call-btn.hangup {
     width: 52px;

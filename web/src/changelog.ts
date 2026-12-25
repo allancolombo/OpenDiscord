@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-19-modo-live',
+    date: '2026-12-19',
+    title: 'Modo live na chamada',
+    items: [
+      { emoji: '📺', title: 'Modo live', text: 'Quando mais de duas pessoas estão transmitindo na chamada, aparece o botão Modo live na barra de baixo. Ele esconde os quadros das pessoas e deixa só os das lives; clique de novo para ver todo mundo.' },
+      { emoji: '🐛', title: 'Sons de entrar e sair', text: 'Os sons de quando você ou outra pessoa entra ou sai da chamada voltaram a tocar para quem ficou com Entradas e saídas desligado em Configurações > Sons depois do problema da semana passada. Se não quiser ouvir, desligue de novo ali.' },
+    ],
+  },
+  {
     id: '2026-12-18-perfil-jogo-musica',
     date: '2026-12-18',
     title: 'Jogo favorito e música no perfil',

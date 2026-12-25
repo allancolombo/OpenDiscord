@@ -78,12 +78,30 @@ const DEFAULTS: SoundSettings = {
   turboJoin: true,
 };
 
+/**
+ * Versão das preferências salvas (campo `v`). Na 2, "Entradas e saídas" religa uma vez: de 13 a
+ * 16/12 o app não tocava entrar e sair (a chave "Áudios padrão" silenciava tudo) e quem mexeu nas
+ * opções tentando trazer o som de volta ficou com "Entradas e saídas" desligado. Os sons voltaram,
+ * mas essa opção continuava calando tudo. Só vale para o que foi salvo depois de 13/12 (tem
+ * `defaultSounds`); quem desligar de novo a partir daqui fica desligado.
+ */
+const VERSION = 2;
+
+function save(settings: SoundSettings) {
+  writeLocal(KEY, JSON.stringify({ ...settings, v: VERSION }));
+}
+
 function load(): SoundSettings {
   try {
     const raw = readLocal(KEY);
     if (!raw) return DEFAULTS;
-    const parsed = JSON.parse(raw) as Partial<SoundSettings>;
-    return { ...DEFAULTS, ...parsed, defaultSounds: parsed.defaultSounds === true, categories: { ...DEFAULTS.categories, ...parsed.categories } };
+    const { v = 1, ...saved } = JSON.parse(raw) as Partial<SoundSettings> & { v?: number };
+    const settings: SoundSettings = { ...DEFAULTS, ...saved, defaultSounds: saved.defaultSounds === true, categories: { ...DEFAULTS.categories, ...saved.categories } };
+    if (v < 2 && 'defaultSounds' in saved && saved.categories?.calls === false) {
+      settings.categories.calls = true;
+      save(settings);
+    }
+    return settings;
   } catch {
     return DEFAULTS;
   }
@@ -93,7 +111,7 @@ export const useSounds = create<SoundSettings>(() => load());
 
 export function updateSoundSettings(patch: Partial<SoundSettings>) {
   useSounds.setState(patch);
-  writeLocal(KEY, JSON.stringify(useSounds.getState()));
+  save(useSounds.getState());
 }
 
 // ---------------------------------------------------------------------------

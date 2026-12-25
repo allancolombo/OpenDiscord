@@ -9,6 +9,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  MonitorPlay,
   PhoneCall,
   PhoneOff,
   ScreenShare,
@@ -94,6 +95,9 @@ interface TileData {
   camStream?: MediaStream | null;
 }
 
+/** O modo live (só os quadros das transmissões) aparece quando há mais lives do que isto na chamada. */
+const LIVE_MODE_MIN_LIVES = 2;
+
 function pickRemoteStreams(remote: RemoteView | undefined, _p: VoiceParticipant) {
   return { user: remote?.user ?? null, screen: remote?.screen ?? null };
 }
@@ -113,6 +117,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
       remotes: s.remotes,
       speaking: s.speaking,
       focus: s.focus,
+      liveMode: s.liveMode,
       version: s.version,
       youtube: s.youtube,
       activity: s.activity,
@@ -230,7 +235,13 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
   const RANK = { activity: 0, youtube: 1, screen: 2, user: 3 } as const;
   tiles.sort((a, b) => RANK[a.kind] - RANK[b.kind]);
 
-  const focused = tiles.find((t) => t.id === v.focus);
+  // Modo live: com mais de duas lives, quem escolheu vê só as transmissões (e o YouTube/jogo do
+  // canal), sem os quadros das pessoas. O destaque num quadro escondido some até sair do modo.
+  const liveCount = participants.filter((p) => p.screen).length;
+  const liveModeOn = v.liveMode && liveCount > LIVE_MODE_MIN_LIVES;
+  const shown = liveModeOn ? tiles.filter((t) => t.kind !== 'user') : tiles;
+
+  const focused = shown.find((t) => t.id === v.focus);
   const toggleFocus = (id: string) => useVoice.setState({ focus: v.focus === id ? null : id });
   const renderTile = (t: TileData, isFocused = false) =>
     t.kind === 'youtube' ? (
@@ -248,8 +259,8 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
         onClick={() => toggleFocus(t.id)}
       />
     );
-  const cols = Math.max(1, Math.ceil(Math.sqrt(tiles.length)));
-  const rows = Math.max(1, Math.ceil(tiles.length / cols));
+  const cols = Math.max(1, Math.ceil(Math.sqrt(shown.length)));
+  const rows = Math.max(1, Math.ceil(shown.length / cols));
 
   return (
     <section className={cls('voice-view in-call', embedded && 'embedded')}>
@@ -268,19 +279,21 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
         {focused ? (
           <>
             <div className="stage-focus">{renderTile(focused, true)}</div>
-            {tiles.length > 1 && (
-              <div className="stage-strip">{tiles.filter((t) => t.id !== focused.id).map((t) => renderTile(t))}</div>
+            {shown.length > 1 && (
+              <div className="stage-strip">{shown.filter((t) => t.id !== focused.id).map((t) => renderTile(t))}</div>
             )}
           </>
         ) : (
           <div className="stage" style={{ '--cols': cols, '--rows': rows } as CSSProperties}>
-            {tiles.map((t) => renderTile(t))}
+            {shown.map((t) => renderTile(t))}
           </div>
         )}
         <BotPanels participants={participants} members={members} />
       </div>
       <CallPrompts participants={participants} members={members} />
-      <CallControls />
+      <CallControls
+        liveMode={liveCount > LIVE_MODE_MIN_LIVES ? { on: liveModeOn, lives: liveCount, people: participants.length } : null}
+      />
     </section>
   );
 }
@@ -889,7 +902,11 @@ function stopWatchingAll() {
   for (const id of Object.keys(useVoice.getState().watching)) setWatching(id, false);
 }
 
-function CallControls() {
+/**
+ * `liveMode`: há lives suficientes para o modo live (null = não há, e o botão não aparece).
+ * `on` diz se ele está ligado; `lives` e `people` só entram na dica do botão.
+ */
+function CallControls({ liveMode }: { liveMode: { on: boolean; lives: number; people: number } | null }) {
   const v = useVoice(
     useShallow((s) => ({
       status: s.status,
@@ -952,6 +969,22 @@ function CallControls() {
           {v.screen ? <ScreenShareOff size={22} /> : <ScreenShare size={22} />}
         </button>
         <AndroidAudioRouteButton />
+        {liveMode && (
+          <button
+            className={cls('call-btn labeled', liveMode.on && 'on-soft')}
+            onClick={() => useVoice.setState({ liveMode: !liveMode.on })}
+            title={
+              liveMode.on
+                ? `Sair do modo live: mostrar de novo os quadros das ${liveMode.people} pessoas`
+                : `Modo live: esconder os quadros das pessoas e ver só as ${liveMode.lives} transmissões`
+            }
+            aria-label={liveMode.on ? 'Sair do modo live e mostrar as pessoas' : 'Modo live: mostrar só as transmissões'}
+            aria-pressed={liveMode.on}
+          >
+            <MonitorPlay size={22} />
+            <span>Modo live</span>
+          </button>
+        )}
         {watchingOthers > 0 && (
           <button
             className="call-btn"
