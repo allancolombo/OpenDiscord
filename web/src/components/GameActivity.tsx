@@ -4,7 +4,9 @@
  * (tempo no canal de voz e tempo de jogo).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Clock, Gamepad2, Trophy } from 'lucide-react';
+import { uiZoom } from '../appearance';
 import { loadGames, peekGames, type GameHistoryItem } from '../profilePrefetch';
 import { useApp } from '../state';
 import type { User } from '../types';
@@ -289,7 +291,8 @@ export function GameCard({ activity, userId }: { activity: Activity; userId?: st
 
 /**
  * Envolve uma linha (membro, pessoa na chamada) e mostra o cartão do jogo no hover/foco.
- * O cartão fica fixo na tela (as listas rolam e cortariam um cartão posicionado dentro delas):
+ * O cartão fica fixo na tela e na raiz do app: dentro da lista, que é uma camada própria
+ * (isolation em motion.css), a tela da chamada passaria por cima dele, com qualquer z-index.
  * `side` diz de que lado da linha ele abre.
  */
 export function WithGameCard({ activity, userId, side, children }: { activity: Activity | undefined; userId?: string; side: 'left' | 'right'; children: ReactNode }) {
@@ -299,14 +302,15 @@ export function WithGameCard({ activity, userId, side, children }: { activity: A
   useLayoutEffect(() => {
     const el = cardRef.current;
     if (!pos || !el || typeof pos.top !== 'number') return;
-    const fit = Math.max(8, Math.min(pos.top, window.innerHeight - 8 - el.getBoundingClientRect().height));
+    const fit = Math.max(8, Math.min(pos.top, (window.innerHeight - el.getBoundingClientRect().height) / uiZoom() - 8));
     if (fit !== pos.top) setPos({ ...pos, top: fit });
   }, [pos]);
   if (!activity) return <>{children}</>;
   const show = (el: HTMLElement) => {
     const r = el.getBoundingClientRect();
-    const top = Math.min(Math.max(8, r.top), window.innerHeight - 300);
-    setPos(side === 'left' ? { top, right: window.innerWidth - r.left + 8 } : { top, left: r.right + 8 });
+    const z = uiZoom();
+    const top = Math.min(Math.max(8, r.top / z), window.innerHeight / z - 300);
+    setPos(side === 'left' ? { top, right: (window.innerWidth - r.left) / z + 8 } : { top, left: r.right / z + 8 });
   };
   return (
     <span
@@ -317,11 +321,13 @@ export function WithGameCard({ activity, userId, side, children }: { activity: A
       onBlur={() => setPos(null)}
     >
       {children}
-      {pos && (
-        <span ref={cardRef} className="game-card-pos" style={pos}>
-          <GameCard activity={activity} userId={userId} />
-        </span>
-      )}
+      {pos &&
+        createPortal(
+          <span ref={cardRef} className="game-card-pos" style={pos}>
+            <GameCard activity={activity} userId={userId} />
+          </span>,
+          document.getElementById('root') ?? document.body,
+        )}
     </span>
   );
 }
