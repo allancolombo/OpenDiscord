@@ -8717,7 +8717,7 @@ img.emoji-footer-big.custom {
 .game-split .avatar-status { z-index: 2; }
 .member.in-game, .voice-user.in-game { background: linear-gradient(90deg, color-mix(in srgb, var(--game-color) 42%, transparent), transparent 78%); }
 .member.in-game:hover, .voice-user.in-game:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--game-color) 55%, transparent), var(--bg-hover) 85%); }
-.game-card-pos { position: fixed; z-index: 1000; pointer-events: none; animation: game-card-in 0.12s ease-out; }
+.game-card-pos { position: fixed; z-index: 1000; font-size: 14px; color: var(--text-2); pointer-events: none; animation: game-card-in 0.12s ease-out; }
 @keyframes game-card-in { from { opacity: 0; transform: translateY(2px); } }
 
 /* Histórico de jogos no perfil */
