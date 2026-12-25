@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, AtSign, Building2, Dices, CircleHelp, Copy, Download, Hash, Minus, Square, Star, Users, Volume2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, AtSign, Building2, Dices, CircleHelp, Copy, Download, Hash, Minus, Sparkles, Square, Star, Users, Volume2, X } from 'lucide-react';
+import { openWhatsNew } from './WhatsNew';
 import { OFFICE_VIEW } from '../office/store';
 import { TABLE_VIEW } from '../table/store';
 import { dmTitle, goHome, openDm, selectChannel, selectServer } from '../actions';
@@ -282,6 +283,9 @@ function TitleBarInner() {
             <InboxButton compact />
             <button type="button" className="titlebar-btn titlebar-ideas" data-ideas-star onClick={() => openModal({ type: 'ideas' })} title="Ideias da comunidade" aria-label="Ideias da comunidade">
               <Star size={16} />
+            </button>
+            <button type="button" className="titlebar-btn" onClick={() => openWhatsNew(true)} title="Novidades do Concord" aria-label="Novidades do Concord">
+              <Sparkles size={16} />
             </button>
             <button type="button" className="titlebar-btn" onClick={() => openModal({ type: 'shortcuts' })} title="Ajuda e atalhos (Ctrl+/)" aria-label="Ajuda e atalhos">
               <CircleHelp size={16} />

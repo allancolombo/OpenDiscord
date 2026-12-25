@@ -1,0 +1,102 @@
+/* "Chamar pro time": o que falta ao visual do convite (MyGames.css) */
+.composer-btn.team-live {
+  color: var(--green);
+}
+.team-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.team-none {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  color: var(--text-2);
+}
+.gi-list.team-loading {
+  opacity: 0.5;
+}
+.team-modal .gi-section {
+  margin-top: 14px;
+}
+
+.msg.system.team-call .gi-card {
+  position: relative;
+  width: min(480px, 100%);
+}
+.msg.system.team-call.mentions-me {
+  background: rgba(245, 184, 61, 0.08);
+}
+.team-call .gi-card-who {
+  padding-right: 24px;
+}
+.team-called {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+.team-called .link-button {
+  font-size: 13px;
+}
+.team-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.team-row ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-row li {
+  display: flex;
+}
+.team-slot {
+  width: 30px;
+  height: 30px;
+  border: 2px dashed var(--text-3);
+  border-radius: 50%;
+  opacity: 0.55;
+}
+.team-delete {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+}
+.gi-card:hover .team-delete,
+.team-delete:focus-visible {
+  opacity: 1;
+}
+.team-call .gi-card-actions:empty {
+  display: none;
+}
+
+@media (hover: none) {
+  .team-delete {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion]) .team-row li:not(.team-slot) {
+    animation: team-in 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+@keyframes team-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}

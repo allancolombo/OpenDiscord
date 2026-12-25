@@ -51,7 +51,7 @@ inboxRouter.get('/me/mentions', async (req, res) => {
   if (f.everyone !== '0') who.push('m.mention_everyone');
   const where = [
     'm.channel_id = ANY($1::text[])',
-    "m.type = 'default'",
+    "m.type IN ('default', 'team_call')",
     'm.author_id IS DISTINCT FROM $2',
     `(${who.join(' OR ')})`,
     'NOT EXISTS (SELECT 1 FROM mention_dismissals d WHERE d.user_id = $2 AND d.message_id = m.id)',

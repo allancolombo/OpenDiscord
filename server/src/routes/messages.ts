@@ -21,6 +21,7 @@ import { audit, clip, memberTarget } from '../audit.js';
 import { getChannel, getMessage, isMessageChannel, getReactions, listMessages, listPinned, listReplyIds, type ChannelRow } from '../repo.js';
 import { refreshEmbeds } from '../linkPreview.js';
 import { cardSchema, cardText } from '../messageCard.js';
+import { teamCallText } from '../teamCall.js';
 import { checkAutomod } from './automod.js';
 
 export const messagesRouter = Router();
@@ -48,7 +49,7 @@ const sendSchema = z
   .refine((b) => b.content.length > 0 || b.attachments.length > 0, 'Mensagem vazia')
   .refine((b) => new Set(b.attachments).size === b.attachments.length, 'Anexo repetido');
 
-async function requireTextChannel(channelId: string, userId: string): Promise<{ channel: ChannelRow; access: Access }> {
+export async function requireTextChannel(channelId: string, userId: string): Promise<{ channel: ChannelRow; access: Access }> {
   const channel = await getChannel(channelId);
   const access = channel ? await getChannelAccess(channel.server_id, channel.id, userId) : null;
   if (!channel || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
@@ -76,7 +77,7 @@ async function mentionsFor(serverId: string | null, channelId: string, content: 
 // Limite simples em memória: 8 mensagens a cada 5 segundos por usuário. Bots contam canal a canal:
 // um bot fica em muitos servidores (o Lorito, em todos) e responde a muita gente ao mesmo tempo.
 const recentSends = new Map<string, number[]>();
-function rateLimit(userId: string, channelId: string) {
+export function rateLimit(userId: string, channelId: string) {
   const key = isBot(userId) ? `${userId}:${channelId}` : userId;
   const now = Date.now();
   const recent = (recentSends.get(key) ?? []).filter((t) => now - t < 5000);
@@ -119,7 +120,7 @@ messagesRouter.get('/channels/:id/messages', async (req, res) => {
  * MD4: modo lento. Quem pode gerenciar mensagens ou o canal não espera; os outros
  * recebem 429 com `retryAfter` (ms). A vez é reservada antes de gravar a mensagem.
  */
-async function slowmode(channel: ChannelRow, access: Access, me: string) {
+export async function slowmode(channel: ChannelRow, access: Access, me: string) {
   const seconds = channel.slowmode ?? 0;
   if (!seconds || has(access, Perm.MANAGE_MESSAGES) || has(access, Perm.MANAGE_CHANNELS)) return;
   const now = Date.now();
@@ -285,7 +286,7 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
     const channel = await getChannel(message.channelId);
     await audit(message.serverId, me, 'message.delete', await memberTarget(message.serverId, message.author.id), [
       { key: 'channel', new: { id: message.channelId, name: channel?.name ?? null } },
-      { key: 'content', old: clip(message.content) },
+      { key: 'content', old: clip((message.type === 'team_call' && teamCallText(message.content)) || message.content) },
       ...(message.attachments.length ? [{ key: 'files', old: message.attachments.map((a) => a.filename) }] : []),
     ]);
   }
