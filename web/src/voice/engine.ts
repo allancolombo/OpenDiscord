@@ -48,6 +48,7 @@ import { activityAfterJoin, attachActivitySocket, type ActivitySession } from '.
 import { tuneRemoteDescription } from './sdp';
 import * as lk from './lk';
 import * as p2p from './p2p';
+import { reportVoice } from './audit';
 import { readNetStats, type Counters, type NetStat } from './netStats';
 import { readOutboundVideo, type NativeCaptureStats, type OutboundLayer, type OutboundSummary } from './outboundStats';
 import { nextBuffer, sendEncoding, type BufferReading, type BufferState, type StreamBufferMode } from './streamBuffer';
@@ -119,6 +120,10 @@ let gateMeter: { track: MediaStreamTrack; source: MediaStreamAudioSourceNode; no
 let gate = new VoiceGate();
 const levelWorkletLoaded = new WeakSet<BaseAudioContext>();
 let lastGateDb = -100;
+/** Auditoria: leituras ruins seguidas da conexão e da minha live (tickNet). */
+let netTicks = 0;
+let badNetTicks = 0;
+let limitedReads = 0;
 let removeLevelSource: (() => void) | null = null;
 /** O cargo permite falar neste servidor? (o servidor confirma no voice:join) */
 let speakAllowed = true;
@@ -141,7 +146,12 @@ export function setBeforeVoiceJoin(fn: (serverId: string, channelId: string) => 
 export async function joinVoice(serverId: string, channelId: string) {
   if (state().status !== 'idle' && state().channelId === channelId) return;
   cancelVoiceRecovery();
-  await connectVoice(serverId, channelId);
+  try {
+    await connectVoice(serverId, channelId);
+  } catch (err) {
+    reportVoice('join_failed', err);
+    throw err;
+  }
 }
 
 async function connectVoice(serverId: string, channelId: string, recovering = false) {
@@ -152,11 +162,13 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
 
   const socket = getSocket();
   if (!socket?.connected) {
+    reportVoice('join_failed', 'Sem conexão com o servidor.');
     toast('Sem conexão com o servidor.');
     return;
   }
   if (!navigator.mediaDevices) {
     cancelVoiceRecovery();
+    reportVoice('join_failed', 'O navegador bloqueou mídia (página sem HTTPS).');
     toast('Seu navegador bloqueou mídia. Use HTTPS ou http://localhost.');
     return;
   }
@@ -218,6 +230,7 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
 
   if (state().channelId !== channelId || audioCtx !== ctx) return; // saiu/trocou/reconectou durante a espera
   if (!res.ok) {
+    reportVoice(timedOut ? 'join_timeout' : 'join_refused', res.error);
     if (res.error && !timedOut) socket.emit('voice:leave');
     cleanup();
     if (!timedOut) cancelVoiceRecovery(); // Recusa explícita: não insistir contra permissões/moderação.
@@ -253,6 +266,7 @@ async function connectVoice(serverId: string, channelId: string, recovering = fa
     } catch (err) {
       console.warn('[voz] LiveKit', err);
       if (state().channelId !== channelId || audioCtx !== ctx) return;
+      reportVoice('media_connect', err);
       socket.emit('voice:leave');
       cleanup();
       toast('Não foi possível conectar ao servidor de áudio e vídeo. Tente de novo.');
@@ -367,6 +381,7 @@ async function recoverVoice() {
   } catch (err) {
     console.warn('[voice recovery]', err);
     if (recovery !== entry) return;
+    reportVoice('join_failed', err);
     cleanup();
   }
   if (recovery !== entry) return; // Saiu, mudou de canal ou houve outra queda.
@@ -439,6 +454,8 @@ function cleanup() {
   speakTimer = null;
   if (netTimer !== null) window.clearInterval(netTimer);
   netTimer = null;
+  badNetTicks = 0;
+  limitedReads = 0;
   void audioCtx?.close();
   audioCtx = null;
   userContainer = null;
@@ -462,7 +479,8 @@ async function openMic(ctx: AudioContext): Promise<MicPipeline | null> {
     }
     useVoice.setState({ activeNoise: pipe.mode });
     return pipe;
-  } catch {
+  } catch (err) {
+    reportVoice('mic', err);
     toast('Não foi possível acessar o microfone. Você entrou sem áudio.');
     return null;
   }
@@ -547,6 +565,7 @@ async function setupGate(track: MediaStreamTrack) {
     }
   } catch (err) {
     console.warn('[voz] medidor do portão de voz indisponível', err);
+    if (audioCtx === ctx) reportVoice('mic_noise', err);
     return;
   }
   // Trocou de microfone ou saiu enquanto carregava.
@@ -806,7 +825,8 @@ async function startCamera() {
     setSlot('cam', track);
     useVoice.setState({ camera: true, localCam: new MediaStream([track]) });
     sendUpdate();
-  } catch {
+  } catch (err) {
+    reportVoice('camera', err);
     toast('Não foi possível acessar a câmera.');
   }
 }
@@ -863,7 +883,12 @@ export async function toggleScreen() {
       sendUpdate();
       playSound('streamStart');
       toast('Transmitindo a tela do Android. O áudio interno dos aplicativos não é capturado.');
-    } catch (error) { if (!/cancelad|permission|permissão/i.test((error as Error).message)) toast((error as Error).message); }
+    } catch (error) {
+      if (!/cancelad|permission|permissão/i.test((error as Error).message)) {
+        reportVoice('screen_start', error);
+        toast((error as Error).message);
+      }
+    }
     return;
   }
   // App desktop: captura nativa (sem a barra "está compartilhando sua tela"). O teste A/B
@@ -910,7 +935,10 @@ export async function toggleScreen() {
     sendUpdate();
     playSound('streamStart');
   } catch (err) {
-    if ((err as DOMException)?.name !== 'NotAllowedError') toast('Não foi possível iniciar a transmissão.');
+    const denied = (err as DOMException)?.name === 'NotAllowedError';
+    // Desistir da janela de escolha não é erro; o sistema operacional bloquear a captura é.
+    if (!denied || /by system/i.test((err as DOMException).message)) reportVoice('screen_start', err);
+    if (!denied) toast('Não foi possível iniciar a transmissão.');
   }
 }
 
@@ -929,8 +957,11 @@ async function startNative(sources: Awaited<ReturnType<typeof nativeSources>> & 
   const preset = presetById(state().quality);
   try {
     const cap = await startNativeScreen(source, { maxWidth: preset.width, maxHeight: preset.height, fps: preset.fps }, () => {
-      if (native === cap) stopScreen();
-    }, () => {
+      if (native !== cap) return;
+      reportVoice('screen_ended', 'A captura do app terminou sozinha (janela fechada ou falha na captura).');
+      stopScreen();
+    }, (why) => {
+      reportVoice('screen_audio', why);
       toast('O áudio da transmissão não está disponível. Atualize o app e verifique se o Windows está atualizado.');
     });
     if (state().status !== 'connected') {
@@ -948,6 +979,7 @@ async function startNative(sources: Awaited<ReturnType<typeof nativeSources>> & 
     playSound('streamStart');
   } catch (err) {
     console.warn('[voz] captura nativa', err);
+    reportVoice('screen_start', err);
     toast('Não foi possível iniciar a transmissão.');
   }
 }
@@ -1266,6 +1298,7 @@ async function negotiateTv(tv: TvPeer) {
     if (tv.pc.localDescription) signal(tv.id, { description: tv.pc.localDescription.toJSON() });
   } catch (err) {
     console.warn('[voz] negociação com a TV', err);
+    reportVoice('tv', err);
   }
 }
 
@@ -1286,7 +1319,9 @@ function openTvPeer(socketId: string, userId: string) {
   };
   pc.onconnectionstatechange = () => {
     if (tvPeers.get(socketId) !== tv) return;
-    if (pc.connectionState === 'failed') pc.restartIce();
+    if (pc.connectionState !== 'failed') return;
+    reportVoice('tv', 'A conexão direta com a TV falhou.');
+    pc.restartIce();
   };
   addTvSender(tv, 'screenVideo', video);
   if (tracks.screenAudio) addTvSender(tv, 'screenAudio', tracks.screenAudio);
@@ -1306,6 +1341,7 @@ function handleTvSignal(tv: TvPeer, data: SignalData) {
       }
     } catch (err) {
       console.warn('[voz] sinalização com a TV', err);
+      reportVoice('tv', err);
     }
   });
 }
@@ -1545,6 +1581,43 @@ async function tickNet() {
   );
   if (state().status === 'idle') return;
   useVoice.setState({ net, buffers });
+  auditNet(Object.values(net));
+  // A cada 10 s: ler as estatísticas do envio não é de graça.
+  if (++netTicks % 5 === 0) await auditMyLive();
+}
+
+/** Conexão ruim com todo mundo por 20 s seguidos: é a internet daqui. Conta uma vez por episódio. */
+function auditNet(stats: NetStat[]) {
+  if (!stats.length || stats.some((s) => s.level !== 'bad')) {
+    badNetTicks = 0;
+    return;
+  }
+  if (++badNetTicks !== 10) return;
+  const worst = (pick: (s: NetStat) => number) => Math.max(...stats.map(pick));
+  reportVoice('bad_network', `ping ${worst((s) => s.rtt ?? 0)} ms, perda ${worst((s) => s.loss)}%, variação ${worst((s) => s.jitter)} ms`);
+}
+
+/** Minha live com a qualidade reduzida (PC ou internet) por 30 s seguidos. Uma vez por episódio. */
+async function auditMyLive() {
+  const sent = state().screen ? ((await screenDiagnostics(null))?.senders ?? []) : [];
+  const bad = sent.find((s) => s.summary.reason === 'cpu' || s.summary.reason === 'bandwidth')?.summary;
+  if (!bad) {
+    limitedReads = 0;
+    return;
+  }
+  if (++limitedReads !== 3) return;
+  const top = bad.layers.filter((l) => l.active).sort((a, b) => b.height - a.height)[0];
+  reportVoice(
+    'live_limited',
+    [
+      bad.reason === 'cpu' ? 'Limitada pelo PC (CPU)' : 'Limitada pela internet (upload)',
+      top ? `${top.width}×${top.height} a ${top.fps} fps` : '',
+      bad.encoder,
+      `qualidade ${state().quality}`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1931,6 +2004,8 @@ export function attachVoiceSocket(socket: Socket) {
   socket.on('disconnect', (reason) => {
     if (state().status === 'idle') return;
     const { serverId, channelId, muted, deafened } = state();
+    // Já reconectando: a queda foi contada na primeira vez.
+    if (!state().reconnecting && reason !== 'io client disconnect' && reason !== 'io server disconnect') reportVoice('socket_lost', reason);
     cancelVoiceRecovery();
     cleanup();
     // Desconexão explícita não é uma interrupção de rede recuperável.

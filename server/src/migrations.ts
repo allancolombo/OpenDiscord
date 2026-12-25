@@ -1609,4 +1609,29 @@ CREATE TABLE notification_prefs (
       ALTER TABLE messages ADD COLUMN IF NOT EXISTS card JSONB;
     `,
   },
+  {
+    version: 89,
+    name: 'auditoria de erros das chamadas',
+    sql: `
+      -- O que falhou em chamadas e lives, contado pelo app de cada pessoa (voiceErrors.ts). 30 dias.
+      -- client_id: o mesmo aviso reenviado pelo app não repete. count: vezes seguidas do mesmo erro.
+      CREATE TABLE IF NOT EXISTS voice_errors (
+        id         TEXT PRIMARY KEY,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        client_id  TEXT NOT NULL,
+        at         BIGINT NOT NULL,
+        kind       TEXT NOT NULL,
+        level      TEXT NOT NULL,
+        channel_id TEXT,
+        server_id  TEXT,
+        message    TEXT NOT NULL,
+        transport  TEXT,
+        platform   TEXT NOT NULL,
+        version    TEXT NOT NULL,
+        count      INTEGER NOT NULL DEFAULT 1,
+        UNIQUE (user_id, client_id)
+      );
+      CREATE INDEX IF NOT EXISTS voice_errors_at ON voice_errors (at DESC, id DESC);
+    `,
+  },
 ];

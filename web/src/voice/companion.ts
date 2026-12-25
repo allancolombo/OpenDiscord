@@ -11,6 +11,7 @@ import { Room, RoomEvent, Track, type LocalTrackPublication } from 'livekit-clie
 import type { Socket } from 'socket.io-client';
 import { getSocket } from '../socket';
 import { toast } from '../state';
+import { reportVoice } from './audit';
 
 type Facing = 'user' | 'environment';
 
@@ -59,7 +60,8 @@ export async function startCompanion() {
   const facing = useCompanion.getState().facing;
   try {
     track = await openCamera(facing);
-  } catch {
+  } catch (err) {
+    reportVoice('companion', err);
     useCompanion.setState({ starting: false });
     socket.emit('voice:companion', { action: 'leave' });
     toast('Não foi possível abrir a câmera deste aparelho.');
@@ -68,7 +70,9 @@ export async function startCompanion() {
   const r = new Room({ adaptiveStream: false, dynacast: true, disconnectOnPageLeave: true });
   room = r;
   r.on(RoomEvent.Disconnected, () => {
-    if (room === r) void stopCompanion('A conexão da câmera caiu.');
+    if (room !== r) return;
+    reportVoice('companion', 'A conexão da câmera do celular caiu.');
+    void stopCompanion('A conexão da câmera caiu.');
   });
   try {
     await r.connect(res.livekit.url, res.livekit.token, { autoSubscribe: false });
@@ -81,6 +85,7 @@ export async function startCompanion() {
     });
   } catch (err) {
     console.warn('[câmera do celular]', err);
+    if (room === r) reportVoice('companion', err);
     await stopCompanion('Não foi possível mandar a câmera para a chamada.');
     return;
   }

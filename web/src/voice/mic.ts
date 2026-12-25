@@ -16,6 +16,7 @@ import { loadRnnoise, RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppresso
 import rnnoiseWorkletUrl from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url';
 import rnnoiseWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url';
 import rnnoiseSimdWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url';
+import { reportVoice } from './audit';
 import type { NoiseMode } from './settings';
 import { createFxChain, fxActive, NO_FX, type VoiceFx, type VoiceFxChain } from './voiceFx';
 
@@ -138,6 +139,7 @@ export async function createMic(ctx: AudioContext, mode: NoiseMode, deviceId = '
     };
   } catch (err) {
     console.warn('[voz] RNNoise indisponível, usando o filtro do navegador', err);
+    if (ctx.state !== 'closed') reportVoice('mic_noise', err);
     wasmBinary = null;
     raw.stop();
     const fallback = await captureRaw(true, deviceId);

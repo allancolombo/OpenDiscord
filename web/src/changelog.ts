@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-25-erros-de-chamada',
+    date: '2026-12-25',
+    title: 'Erros de chamada e de live',
+    items: [
+      { emoji: '🩺', title: 'Aviso automático de erros', text: 'Quando uma chamada cai, o microfone não abre ou uma live falha, o Concord avisa a administração sozinho, com o erro, o canal, o app e a versão que você usa. Nada do que você fala ou transmite é gravado.' },
+      { emoji: '📋', title: 'Erros de chamada', text: 'Só para a administração: em Início > Comunidades, a aba Erros de chamada mostra o que falhou nas chamadas e lives, com quem e quando. Clique num tipo de erro para ver só ele.' },
+    ],
+  },
+  {
     id: '2026-12-25-cartao-do-jogo',
     date: '2026-12-25',
     title: 'Cartão do jogo na chamada',
