@@ -5,6 +5,7 @@
 import { useEffect } from 'react';
 import { Sparkles } from 'lucide-react';
 import { LATEST_RELEASE, RELEASES } from '../changelog';
+import { LiveLogo } from './LiveLogo';
 import { closeModal, openModal, useApp } from '../state';
 import { readLocal, writeLocal } from '../util';
 import { APP_VERSION } from '../version';
@@ -41,6 +42,19 @@ export function useWhatsNewOnce() {
 
 export function WhatsNewModal() {
   const r = RELEASES[0]!;
+  // Versão sem lista: só o nome, para deixar no ar.
+  if (!r.items.length) {
+    return (
+      <Modal title={r.title} className="whats-new mystery">
+        <LiveLogo dance />
+        <div className="modal-actions whats-new-actions">
+          <button type="button" className="btn primary" onClick={closeModal} autoFocus>
+            ?
+          </button>
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal title="Novidades do Concord" className="whats-new">
       <div className="whats-new-head">

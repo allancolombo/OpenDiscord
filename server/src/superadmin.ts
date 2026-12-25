@@ -16,7 +16,11 @@ export const superadminIds = () => [...ids];
 
 export const isDeveloperUsername = (username: string) => DEVELOPER_USERNAMES.has(username.trim().toLowerCase());
 /** Nomes do dono e de quem faz o Concord (o nome dá a insígnia de desenvolvedor: ninguém mais pode pegar). */
-export const isReservedUsername = (username: string) => RESERVED_USERNAMES.has(username.trim().toLowerCase()) || isDeveloperUsername(username);
+/** Ninguém se passa pelo próprio Concord (o perfil oficial, concordAccount.ts). */
+const looksOfficial = (username: string) => /^concord([_.]?(oficial|official|app|suporte))?$/i.test(username.trim());
+
+export const isReservedUsername = (username: string) =>
+  RESERVED_USERNAMES.has(username.trim().toLowerCase()) || isDeveloperUsername(username) || looksOfficial(username);
 
 /** Coloca os superadmins como membros de todos os servidores (ou só de `serverId`). */
 export async function ensureMemberships(serverId?: string) {

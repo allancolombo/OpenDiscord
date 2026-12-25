@@ -1586,4 +1586,19 @@ CREATE TABLE notification_prefs (
       CREATE INDEX IF NOT EXISTS table_notes_server ON table_notes (server_id, created_at);
     `,
   },
+  {
+    version: 87,
+    name: 'cartas do Concord',
+    sql: `
+      -- Quem já recebeu cada carta do perfil oficial (concordLetters.ts).
+      CREATE TABLE IF NOT EXISTS concord_letters (
+        letter  TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        sent_at BIGINT NOT NULL,
+        PRIMARY KEY (letter, user_id)
+      );
+      -- Anexo cujo conteúdo está em media (o mesmo arquivo em muitas conversas), e não em attachment_data.
+      ALTER TABLE attachments ADD COLUMN IF NOT EXISTS media_id TEXT REFERENCES media(id) ON DELETE SET NULL;
+    `,
+  },
 ];

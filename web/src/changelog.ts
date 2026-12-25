@@ -20,10 +20,18 @@ export interface Release {
   /** dia da versão (AAAA-MM-DD) */
   date: string;
   title: string;
+  /** vazio: a janela mostra só o nome */
   items: ReleaseItem[];
 }
 
 export const RELEASES: Release[] = [
+  // Só o nome, de propósito: quem conta as novidades é o próprio Concord, por mensagem (concordLetters.ts).
+  {
+    id: '2026-12-24-concord',
+    date: '2026-12-24',
+    title: 'CONCORD?',
+    items: [],
+  },
   {
     id: '2026-12-24-atualiza-sozinho',
     date: '2026-12-24',

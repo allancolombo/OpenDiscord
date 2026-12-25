@@ -50,6 +50,8 @@ COPY --from=build /app/bots/groove/dist bots/groove/dist
 COPY server/activities server/activities
 # Conector do Claude: o script que o superadmin baixa no painel e roda na própria máquina.
 COPY server/claude server/claude
+# Arquivos das cartas do perfil oficial do Concord (server/src/concordLetters.ts).
+COPY server/cartas server/cartas
 # Instalador do app desktop (npm run release:desktop): download no site e atualização automática.
 COPY releases releases
 

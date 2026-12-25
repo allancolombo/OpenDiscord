@@ -1,5 +1,5 @@
 import { toAttachment } from './attachments.js';
-import { isBot } from './bots.js';
+import { isBot, isOfficial } from './bots.js';
 import type { Overwrite } from './channel-perms.js';
 import { q } from './db.js';
 
@@ -143,6 +143,8 @@ export interface PublicUser {
   deleted?: boolean;
   /** B2: usuário-bot de uma aplicação */
   bot?: boolean;
+  /** o perfil do próprio Concord */
+  official?: boolean;
 }
 
 export interface CustomStatus {
@@ -177,6 +179,7 @@ export const toPublicUser = (
   ...(u.deleted_at ? { deleted: true } : {}),
   // B2: usuário-bot (o app mostra o selo BOT).
   ...(isBot(u.id) ? { bot: true } : {}),
+  ...(isOfficial(u.id) ? { official: true } : {}),
 });
 
 /**
