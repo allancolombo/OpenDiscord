@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-25-cartao-do-jogo',
+    date: '2026-12-25',
+    title: 'Cartão do jogo na chamada',
+    items: [
+      { emoji: '🐛', title: 'Cartão do jogo na frente', text: 'Passe o mouse em quem está jogando, na lista do canal de voz: o cartão da partida aparece inteiro, na frente da tela da chamada.' },
+    ],
+  },
+  {
     id: '2026-12-19-modo-live',
     date: '2026-12-19',
     title: 'Modo live na chamada',
