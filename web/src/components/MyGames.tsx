@@ -74,7 +74,7 @@ function agoText(ms: number, now = Date.now()): string {
 }
 
 /** Capa do jogo: a larga da Steam, senão o ícone sobre a cor do jogo. */
-function GameCover({ game, size = 'wide' }: { game: InviteGame; size?: 'wide' | 'square' }) {
+export function GameCover({ game, size = 'wide' }: { game: InviteGame; size?: 'wide' | 'square' }) {
   const [step, setStep] = useState(0);
   const color = game.color ?? '#5865f2';
   // Steam: capa fixa da loja; se não existir, a do servidor (jogos novos); depois o ícone.

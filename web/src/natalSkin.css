@@ -1,0 +1,189 @@
+/*
+ * Tema de Natal do app inteiro (presente de 2026, natalTheme.ts). As cores vêm de interfaceColors.ts;
+ * aqui fica só o desenho: neve, luzinhas, fitas e bengala doce. Não vale no alto contraste
+ * (appearance.ts tira o data-skin).
+ */
+:root[data-skin='natal'],
+.ap-skin.natal {
+  --nt-red: #b8292f;
+  --nt-gold: #f2c14e;
+  --nt-snow: #f4f8f6;
+  --nt-pine: #14372a;
+  --nt-candy: repeating-linear-gradient(135deg, var(--nt-snow) 0 7px, var(--nt-red) 7px 14px);
+}
+:root[data-skin='natal'] {
+  --radius: 12px;
+  --nt-near: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520' fill='white'%3E%3Ccircle cx='171' cy='491' r='2.4'/%3E%3Ccircle cx='208' cy='339' r='2'/%3E%3Ccircle cx='43' cy='426' r='2'/%3E%3Ccircle cx='193' cy='304' r='2'/%3E%3Ccircle cx='471' cy='265' r='2.4'/%3E%3Ccircle cx='25' cy='50' r='3.4'/%3E%3Ccircle cx='220' cy='41' r='2.4'/%3E%3Ccircle cx='52' cy='288' r='3.4'/%3E%3Ccircle cx='36' cy='429' r='2'/%3E%3Ccircle cx='491' cy='120' r='2'/%3E%3Ccircle cx='301' cy='305' r='3.4'/%3E%3Ccircle cx='31' cy='505' r='2.4'/%3E%3Ccircle cx='29' cy='291' r='2.4'/%3E%3Ccircle cx='154' cy='220' r='2.4'/%3E%3Ccircle cx='282' cy='66' r='3'/%3E%3Ccircle cx='292' cy='423' r='2.4'/%3E%3Ccircle cx='58' cy='303' r='2.4'/%3E%3Ccircle cx='196' cy='55' r='2'/%3E%3Ccircle cx='294' cy='36' r='2.4'/%3E%3Ccircle cx='260' cy='354' r='3.4'/%3E%3C/svg%3E");
+  --nt-far: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='390' height='390' fill='white'%3E%3Ccircle cx='151' cy='372' r='1.3'/%3E%3Ccircle cx='348' cy='183' r='1'/%3E%3Ccircle cx='242' cy='187' r='1'/%3E%3Ccircle cx='318' cy='65' r='1.3'/%3E%3Ccircle cx='36' cy='117' r='1.3'/%3E%3Ccircle cx='72' cy='384' r='1'/%3E%3Ccircle cx='209' cy='206' r='1.3'/%3E%3Ccircle cx='47' cy='91' r='1.3'/%3E%3Ccircle cx='211' cy='287' r='1.3'/%3E%3Ccircle cx='76' cy='226' r='1.6'/%3E%3Ccircle cx='148' cy='367' r='1.3'/%3E%3Ccircle cx='189' cy='355' r='1.3'/%3E%3Ccircle cx='124' cy='83' r='1'/%3E%3Ccircle cx='96' cy='83' r='1'/%3E%3Ccircle cx='343' cy='125' r='1'/%3E%3Ccircle cx='254' cy='307' r='1'/%3E%3Ccircle cx='140' cy='150' r='1'/%3E%3Ccircle cx='80' cy='220' r='1.6'/%3E%3Ccircle cx='195' cy='318' r='1.6'/%3E%3Ccircle cx='169' cy='70' r='1.6'/%3E%3Ccircle cx='269' cy='322' r='1.6'/%3E%3Ccircle cx='352' cy='384' r='1'/%3E%3Ccircle cx='239' cy='354' r='1.6'/%3E%3Ccircle cx='206' cy='209' r='1.3'/%3E%3Ccircle cx='207' cy='59' r='1.3'/%3E%3Ccircle cx='330' cy='211' r='1'/%3E%3C/svg%3E");
+  --nt-tree: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Cg fill='%232f8a5e'%3E%3Cpath d='M200 0L260 74Q236 62 227 76 209 64 200 78 188 64 173 76 161 62 140 74Z'/%3E%3Cpath d='M200 46L292 126Q255 114 241 128 214 116 200 130 182 116 159 128 140 114 108 126Z'/%3E%3Cpath d='M200 96L324 182Q274 170 256 184 219 172 200 186 175 172 144 184 119 170 76 182Z'/%3E%3Cpath d='M200 150L358 242Q295 230 271 244 224 232 200 246 168 232 129 244 97 230 42 242Z'/%3E%3Cpath fill='%237a5236' d='M186 240h28v50h-28Z'/%3E%3C/g%3E%3Ccircle cx='180' cy='66' r='7' fill='%23f2c14e'/%3E%3Ccircle cx='222' cy='92' r='7' fill='%23d23b3f'/%3E%3Ccircle cx='160' cy='122' r='7' fill='%23d23b3f'/%3E%3Ccircle cx='205' cy='140' r='7' fill='%23f2c14e'/%3E%3Ccircle cx='255' cy='160' r='7' fill='%235fb8e8'/%3E%3Ccircle cx='140' cy='184' r='7' fill='%235fb8e8'/%3E%3Ccircle cx='190' cy='200' r='7' fill='%23d23b3f'/%3E%3Ccircle cx='240' cy='214' r='7' fill='%23f2c14e'/%3E%3Ccircle cx='290' cy='226' r='7' fill='%23d23b3f'/%3E%3Ccircle cx='110' cy='228' r='7' fill='%23f2c14e'/%3E%3Cpath fill='%23f2c14e' d='m200-22 7 15 16 2-12 11 3 16-14-8-14 8 3-16-12-11 16-2Z' transform='translate(0 22)'/%3E%3C/svg%3E");
+  --nt-tree-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Cg fill='%232f8a5e'%3E%3Cpath d='M200 0L260 74Q236 62 227 76 209 64 200 78 188 64 173 76 161 62 140 74Z'/%3E%3Cpath d='M200 46L292 126Q255 114 241 128 214 116 200 130 182 116 159 128 140 114 108 126Z'/%3E%3Cpath d='M200 96L324 182Q274 170 256 184 219 172 200 186 175 172 144 184 119 170 76 182Z'/%3E%3Cpath d='M200 150L358 242Q295 230 271 244 224 232 200 246 168 232 129 244 97 230 42 242Z'/%3E%3Cpath fill='%237a5236' d='M186 240h28v50h-28Z'/%3E%3C/g%3E%3Ccircle cx='180' cy='66' r='7' fill='%23d23b3f'/%3E%3Ccircle cx='222' cy='92' r='7' fill='%235fb8e8'/%3E%3Ccircle cx='160' cy='122' r='7' fill='%235fb8e8'/%3E%3Ccircle cx='205' cy='140' r='7' fill='%23d23b3f'/%3E%3Ccircle cx='255' cy='160' r='7' fill='%23f2c14e'/%3E%3Ccircle cx='140' cy='184' r='7' fill='%23f2c14e'/%3E%3Ccircle cx='190' cy='200' r='7' fill='%235fb8e8'/%3E%3Ccircle cx='240' cy='214' r='7' fill='%23d23b3f'/%3E%3Ccircle cx='290' cy='226' r='7' fill='%235fb8e8'/%3E%3Ccircle cx='110' cy='228' r='7' fill='%23d23b3f'/%3E%3Cpath fill='%23f2c14e' d='m200-22 7 15 16 2-12 11 3 16-14-8-14 8 3-16-12-11 16-2Z' transform='translate(0 22)'/%3E%3C/svg%3E");
+  --nt-lights-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='22'%3E%3Cpath fill='none' stroke='%232c6b4c' stroke-width='2' d='M0 1Q32 13 64 1Q96 13 128 1'/%3E%3Cpath fill='%232c6b4c' d='M13 5h6v4h-6Z'/%3E%3Cpath fill='%23ff5a5f' d='M13 9h6Q22 15 16 20 10 15 13 9Z'/%3E%3Cpath fill='%232c6b4c' d='M45 5h6v4h-6Z'/%3E%3Cpath fill-opacity='.28' fill='%23f2c14e' d='M45 9h6Q54 15 48 20 42 15 45 9Z'/%3E%3Cpath fill='%232c6b4c' d='M77 5h6v4h-6Z'/%3E%3Cpath fill='%2358d68d' d='M77 9h6Q86 15 80 20 74 15 77 9Z'/%3E%3Cpath fill='%232c6b4c' d='M109 5h6v4h-6Z'/%3E%3Cpath fill-opacity='.28' fill='%235fb8e8' d='M109 9h6Q118 15 112 20 106 15 109 9Z'/%3E%3C/svg%3E");
+  --nt-lights-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='22'%3E%3Cpath fill='none' stroke='%232c6b4c' stroke-width='2' d='M0 1Q32 13 64 1Q96 13 128 1'/%3E%3Cpath fill='%232c6b4c' d='M13 5h6v4h-6Z'/%3E%3Cpath fill-opacity='.28' fill='%23ff5a5f' d='M13 9h6Q22 15 16 20 10 15 13 9Z'/%3E%3Cpath fill='%232c6b4c' d='M45 5h6v4h-6Z'/%3E%3Cpath fill='%23f2c14e' d='M45 9h6Q54 15 48 20 42 15 45 9Z'/%3E%3Cpath fill='%232c6b4c' d='M77 5h6v4h-6Z'/%3E%3Cpath fill-opacity='.28' fill='%2358d68d' d='M77 9h6Q86 15 80 20 74 15 77 9Z'/%3E%3Cpath fill='%232c6b4c' d='M109 5h6v4h-6Z'/%3E%3Cpath fill='%235fb8e8' d='M109 9h6Q118 15 112 20 106 15 109 9Z'/%3E%3C/svg%3E");
+  --nt-sleigh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 380 104' fill='%23f4f8f6'%3E%3Cpath fill='%23f2c14e' d='M22 46Q14 22 34 18 54 24 46 60L34 56Z'/%3E%3Cpath fill='%23e2484d' d='M52 62Q50 36 68 34 86 36 84 62Z M60 32A9 9 0 1 1 78 32 9 9 0 0 1 60 32Z M59 28Q62 10 82 18L88 24 78 24Q76 20 74 24L79 28Z'/%3E%3Ccircle cx='69' cy='34' r='6.5'/%3E%3Ccircle cx='89' cy='25' r='4'/%3E%3Cpath d='M8 60Q6 92 34 92H112Q128 92 128 74L122 70Q120 82 108 82H40Q20 82 20 60Z M26 78 20 44Q38 50 44 62H92Q96 50 108 50L104 78Z M34 96H118V100H34Z M46 92h5v6h-5Z M98 92h5v6h-5Z'/%3E%3Cpath fill='none' stroke='%23f2c14e' stroke-width='2' d='M122 72Q170 66 222 48T340 44'/%3E%3Cg transform='translate(210 30)'%3E%3Cpath d='M4 24Q4 14 14 14H40L50 0Q60-4 66 6L58 10 52 26Q50 32 42 31L58 44 54 48 34 34H18L4 50 0 46 8 32Z'/%3E%3Cpath fill='none' stroke='%23f4f8f6' stroke-width='2.6' stroke-linecap='round' d='M53 0Q46-8 50-18M49-9L41-13M56-1Q58-10 66-16M60-9L68-7'/%3E%3C/g%3E%3Cg transform='translate(300 30)'%3E%3Cpath d='M4 24Q4 14 14 14H40L50 0Q60-4 66 6L58 10 52 26Q50 32 42 31L58 44 54 48 34 34H18L4 50 0 46 8 32Z'/%3E%3Cpath fill='none' stroke='%23f4f8f6' stroke-width='2.6' stroke-linecap='round' d='M53 0Q46-8 50-18M49-9L41-13M56-1Q58-10 66-16M60-9L68-7'/%3E%3C/g%3E%3Ccircle cx='367' cy='36' r='4.5' fill='%23ff4d4d'/%3E%3C/svg%3E");
+  --nt-cap: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='18' fill='%23f4f8f6'%3E%3Cpath d='M0 0H96V8Q90 16 82 8 76 3 70 10 62 21 53 10 47 4 41 9 33 15 26 8 19 3 13 9 6 15 0 8Z'/%3E%3C/svg%3E");
+}
+
+/*
+ * Neve e pinheiro atrás das mensagens. Ficam numa camada própria abaixo do conteúdo (por isso o fundo
+ * de .main e .app é transparente): a neve se redesenha 10 vezes por segundo sem tocar no texto.
+ */
+:root[data-skin='natal'] body { background: var(--bg-main); }
+:root[data-skin='natal'] .app { background: transparent; }
+:root[data-skin='natal'] .main { background: transparent; }
+:root[data-skin='natal'] .main::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    var(--nt-near) 0 0,
+    var(--nt-far) 0 0,
+    linear-gradient(color-mix(in srgb, var(--bg-main) 70%, transparent) 0 0) right -30px bottom 40px / 360px 270px no-repeat,
+    var(--nt-tree) right -30px bottom 40px / 360px 270px no-repeat,
+    var(--bg-main);
+  opacity: 0.55;
+  animation: nt-snow 40s steps(400) infinite, nt-tree 2.6s step-end infinite;
+}
+@keyframes nt-snow {
+  to { background-position: 0 520px, 0 390px, right -30px bottom 40px, right -30px bottom 40px, 0 0; }
+}
+@keyframes nt-tree {
+  50% {
+    background-image: var(--nt-near), var(--nt-far),
+      linear-gradient(color-mix(in srgb, var(--bg-main) 70%, transparent) 0 0), var(--nt-tree-b), none;
+  }
+}
+@keyframes nt-lights {
+  50% { background-image: var(--nt-lights-b); }
+}
+/* O trenó cruza o céu atrás das mensagens em 14 s e volta um minuto e meio depois. */
+:root[data-skin='natal'] .main::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 13%;
+  left: 0;
+  width: 250px;
+  height: 69px;
+  pointer-events: none;
+  background: var(--nt-sleigh) center / contain no-repeat;
+  opacity: 0;
+  animation: nt-sleigh 90s linear 5s infinite;
+}
+@keyframes nt-sleigh {
+  0% { opacity: 0.6; transform: translate(-260px, 70px) rotate(-3deg); }
+  5% { transform: translate(26vw, 20px) rotate(2deg); }
+  10% { transform: translate(64vw, 44px) rotate(-4deg); }
+  15.5% { opacity: 0.6; transform: translate(100vw, -30px) rotate(-6deg); }
+  15.6%, 100% { opacity: 0; transform: translate(100vw, -30px); }
+}
+/* No claro, floco branco não aparece: vira azul-gelo. O trenó fica marrom. */
+:root[data-skin='natal'][data-theme='light'] {
+  --nt-sleigh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 380 104' fill='%237a5236'%3E%3Cpath fill='%23f2c14e' d='M22 46Q14 22 34 18 54 24 46 60L34 56Z'/%3E%3Cpath fill='%23e2484d' d='M52 62Q50 36 68 34 86 36 84 62Z M60 32A9 9 0 1 1 78 32 9 9 0 0 1 60 32Z M59 28Q62 10 82 18L88 24 78 24Q76 20 74 24L79 28Z'/%3E%3Ccircle cx='69' cy='34' r='6.5'/%3E%3Ccircle cx='89' cy='25' r='4'/%3E%3Cpath d='M8 60Q6 92 34 92H112Q128 92 128 74L122 70Q120 82 108 82H40Q20 82 20 60Z M26 78 20 44Q38 50 44 62H92Q96 50 108 50L104 78Z M34 96H118V100H34Z M46 92h5v6h-5Z M98 92h5v6h-5Z'/%3E%3Cpath fill='none' stroke='%23f2c14e' stroke-width='2' d='M122 72Q170 66 222 48T340 44'/%3E%3Cg transform='translate(210 30)'%3E%3Cpath d='M4 24Q4 14 14 14H40L50 0Q60-4 66 6L58 10 52 26Q50 32 42 31L58 44 54 48 34 34H18L4 50 0 46 8 32Z'/%3E%3Cpath fill='none' stroke='%237a5236' stroke-width='2.6' stroke-linecap='round' d='M53 0Q46-8 50-18M49-9L41-13M56-1Q58-10 66-16M60-9L68-7'/%3E%3C/g%3E%3Cg transform='translate(300 30)'%3E%3Cpath d='M4 24Q4 14 14 14H40L50 0Q60-4 66 6L58 10 52 26Q50 32 42 31L58 44 54 48 34 34H18L4 50 0 46 8 32Z'/%3E%3Cpath fill='none' stroke='%237a5236' stroke-width='2.6' stroke-linecap='round' d='M53 0Q46-8 50-18M49-9L41-13M56-1Q58-10 66-16M60-9L68-7'/%3E%3C/g%3E%3Ccircle cx='367' cy='36' r='4.5' fill='%23ff4d4d'/%3E%3C/svg%3E");
+  --nt-near: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520' fill='%239cc3d6'%3E%3Ccircle cx='403' cy='166' r='3.4'/%3E%3Ccircle cx='305' cy='478' r='3.4'/%3E%3Ccircle cx='191' cy='159' r='2.4'/%3E%3Ccircle cx='412' cy='98' r='2.4'/%3E%3Ccircle cx='47' cy='300' r='3'/%3E%3Ccircle cx='274' cy='259' r='3'/%3E%3Ccircle cx='379' cy='235' r='3'/%3E%3Ccircle cx='317' cy='507' r='2'/%3E%3Ccircle cx='66' cy='268' r='3.4'/%3E%3Ccircle cx='90' cy='393' r='3'/%3E%3Ccircle cx='83' cy='483' r='3.4'/%3E%3Ccircle cx='221' cy='26' r='2'/%3E%3Ccircle cx='397' cy='291' r='3'/%3E%3Ccircle cx='180' cy='361' r='3'/%3E%3Ccircle cx='310' cy='260' r='3.4'/%3E%3Ccircle cx='41' cy='436' r='2'/%3E%3Ccircle cx='489' cy='144' r='3.4'/%3E%3Ccircle cx='362' cy='346' r='2'/%3E%3Ccircle cx='37' cy='380' r='3'/%3E%3Ccircle cx='337' cy='301' r='3.4'/%3E%3C/svg%3E");
+  --nt-far: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='390' height='390' fill='%239cc3d6'%3E%3Ccircle cx='103' cy='40' r='1'/%3E%3Ccircle cx='231' cy='89' r='1'/%3E%3Ccircle cx='180' cy='313' r='1'/%3E%3Ccircle cx='58' cy='6' r='1.6'/%3E%3Ccircle cx='83' cy='280' r='1'/%3E%3Ccircle cx='192' cy='320' r='1'/%3E%3Ccircle cx='42' cy='112' r='1.6'/%3E%3Ccircle cx='198' cy='82' r='1.6'/%3E%3Ccircle cx='135' cy='183' r='1.6'/%3E%3Ccircle cx='192' cy='248' r='1'/%3E%3Ccircle cx='65' cy='255' r='1.3'/%3E%3Ccircle cx='251' cy='253' r='1.3'/%3E%3Ccircle cx='49' cy='79' r='1'/%3E%3Ccircle cx='181' cy='141' r='1.3'/%3E%3Ccircle cx='360' cy='88' r='1.6'/%3E%3Ccircle cx='17' cy='111' r='1.6'/%3E%3Ccircle cx='191' cy='81' r='1.6'/%3E%3Ccircle cx='284' cy='19' r='1.6'/%3E%3Ccircle cx='158' cy='335' r='1'/%3E%3Ccircle cx='362' cy='139' r='1.6'/%3E%3Ccircle cx='193' cy='91' r='1.3'/%3E%3Ccircle cx='120' cy='278' r='1.6'/%3E%3Ccircle cx='263' cy='174' r='1.6'/%3E%3Ccircle cx='120' cy='319' r='1'/%3E%3Ccircle cx='128' cy='211' r='1.6'/%3E%3Ccircle cx='122' cy='108' r='1.6'/%3E%3C/svg%3E");
+}
+/* Mouse no ícone do início (HomeLogo.tsx): as luzes piscam no ritmo da música e saem notas do logo. */
+:root[data-natal-party][data-skin='natal'] .main-header::after { animation-duration: 0.652s; }
+:root[data-natal-party][data-skin='natal'] .rail-item.home { z-index: 6; }
+.natal-notes { position: absolute; left: 58px; top: 22px; pointer-events: none; }
+.natal-notes i {
+  position: absolute;
+  font: 700 19px/1 var(--font, sans-serif);
+  color: var(--nt-gold);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  animation: nt-note 2.608s linear infinite;
+}
+.natal-notes i:nth-child(2) { color: #ff6a6e; animation-delay: 0.652s; }
+.natal-notes i:nth-child(3) { color: #58d68d; animation-delay: 1.304s; }
+.natal-notes i:nth-child(4) { color: #7cc8f0; animation-delay: 1.956s; }
+@keyframes nt-note {
+  0% { opacity: 0; transform: translate(-8px, 6px) scale(0.6); }
+  15% { opacity: 1; }
+  50% { transform: translate(26px, -8px) rotate(14deg); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(64px, 8px) rotate(-12deg) scale(1.15); }
+}
+
+/* Bengala doce na borda dos servidores. */
+:root[data-skin='natal'] .rail {
+  border-right: 4px solid;
+  border-image: var(--nt-candy) 4;
+}
+
+/* Neve acumulada embaixo do nome do servidor e luzinhas embaixo do título do canal. */
+:root[data-skin='natal'] :is(.sidebar-header, .main-header) { position: relative; }
+:root[data-skin='natal'] :is(.sidebar-header, .main-header)::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  top: 100%;
+  pointer-events: none;
+}
+:root[data-skin='natal'] .sidebar-header::after { height: 18px; background: var(--nt-cap) 0 0 repeat-x; }
+:root[data-skin='natal'][data-theme='light'] .sidebar-header::after { filter: drop-shadow(0 1px 1px rgba(30, 70, 90, 0.45)); }
+:root[data-skin='natal'] .main-header::after {
+  height: 22px;
+  background: var(--nt-lights-a) 0 0 repeat-x;
+  animation: nt-lights 2.6s step-end infinite;
+}
+
+/* Canal aberto: uma fita vermelha com a ponta cortada. */
+:root[data-skin='natal'] .channel.active {
+  --text: #ffffff;
+  --text-2: #ffe9e6;
+  --text-3: #ffd9d5;
+  background: linear-gradient(90deg, var(--nt-gold) 0 4px, var(--nt-red) 4px);
+  color: #ffffff;
+  border-radius: 4px 0 0 4px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 50%, 100% 100%, 0 100%);
+}
+:root[data-skin='natal'] .channel.active .channel-count { background: transparent; }
+
+:root[data-skin='natal'] .modal { border: 2px solid var(--nt-gold); }
+:root[data-skin='natal'] .settings-tab.active { box-shadow: inset 4px 0 0 var(--nt-gold); }
+:root[data-skin='natal'] :is(.day-divider::before, .day-divider::after) {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--nt-candy);
+  opacity: 0.7;
+}
+
+/* Peças com cor fixa no visual padrão: aqui acompanham o tema. */
+:root[data-skin='natal'] :is(.voice-panel, .user-panel) { background: var(--bg-rail); }
+:root[data-skin='natal'] :is(.tile:not(.screen), .call-group) { background: var(--bg-elev); }
+:root[data-skin='natal'] .tile-avatar {
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--tile-color) 30%, transparent), transparent 70%), var(--bg-elev);
+}
+:root[data-skin='natal'] .msg-text a { color: var(--accent); }
+:root[data-skin='natal'] .auth {
+  background: var(--nt-near), var(--nt-far), var(--nt-tree) right 4% bottom -20px / 520px 390px no-repeat, var(--bg-rail);
+}
+
+/* Cartão da escolha, em Aparência e acessibilidade: mostra o tema mesmo com outro em uso. */
+.ap-skin.natal {
+  background: linear-gradient(90deg, transparent calc(100% - 118px), var(--nt-red) 0 calc(100% - 92px), transparent 0), var(--nt-pine);
+  background-origin: border-box;
+  color: var(--nt-snow);
+}
+.ap-skin.natal > strong { font-size: 24px; }
+.ap-skin.natal > small { max-width: calc(100% - 124px); color: #d5e5dc; }
+
+/* Janela do presente. */
+.natal-gift-head { display: flex; align-items: center; gap: 16px; margin: 4px 0 14px; }
+.natal-gift p { margin: 0; }
+.natal-gift-head .logo-img { flex-shrink: 0; }
+.natal-gift .modal-actions { flex-wrap: wrap; }
+
+/* No fim do arquivo para valer sobre as animações acima. */
+:root[data-reduce-motion][data-skin='natal'] :is(.main, .main-header)::before,
+:root[data-reduce-motion][data-skin='natal'] :is(.main, .main-header)::after { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin='natal'] :is(.main, .main-header)::before,
+  :root[data-skin='natal'] :is(.main, .main-header)::after { animation: none; }
+  .natal-notes { display: none; }
+}

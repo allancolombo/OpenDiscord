@@ -5,14 +5,30 @@
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { currentUserId, HttpError, param, parse } from '../http.js';
+import { decideNatal, natalStatus } from '../natalTheme.js';
+import { claimTurboGift } from '../natalTurbo.js';
 import { clearLockedStyle } from '../profileStyle.js';
-import { isSuperadmin } from '../superadmin.js';
+import { hasPanel } from '../superadmin.js';
 import { clearTurboSound, findPerson, grantTurbo, listTurbo, MAX_TURBO_DAYS, MAX_TURBO_SOUND_BYTES, revokeTurbo, setTurboSound, turboStatus } from '../turbo.js';
 
 export const turboRouter = Router();
 
 turboRouter.get('/turbo/me', async (req, res) => {
   res.json(await turboStatus(currentUserId(req)));
+});
+
+/** Tema de Natal: presente para todos, com ou sem Turbo (natalTheme.ts). */
+turboRouter.get('/themes/natal', async (req, res) => {
+  res.json(await natalStatus(currentUserId(req)));
+});
+turboRouter.put('/themes/natal', async (req, res) => {
+  const { keep } = parse(z.object({ keep: z.boolean() }), req.body ?? {});
+  res.json(await decideNatal(currentUserId(req), keep));
+});
+
+/** Presente do dia 25/12: o app pede ao abrir, e só a primeira vez dá os dias (natalTurbo.ts). */
+turboRouter.post('/turbo/gift', async (req, res) => {
+  res.json(await claimTurboGift(currentUserId(req)));
 });
 
 /** Som de entrada na chamada (Turbo): WAV de até 2 s, em bytes crus, recortado pelo app. */
@@ -25,7 +41,7 @@ turboRouter.delete('/turbo/sound', async (req, res) => {
 });
 
 function onlySuperadmin(userId: string) {
-  if (!isSuperadmin(userId)) throw new HttpError(403, 'Só para a administração.');
+  if (!hasPanel(userId)) throw new HttpError(403, 'Só para a administração.');
 }
 
 turboRouter.get('/admin/turbo', async (req, res) => {

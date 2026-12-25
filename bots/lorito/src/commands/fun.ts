@@ -33,7 +33,10 @@ export const funCommands: Command[] = [
     aliases: ['caraoucoroa', 'coinflip'],
     category: 'Diversão',
     description: 'Joga uma moeda: cara ou coroa.',
-    run: (ctx) => ctx.reply(`🪙 Deu **${Math.random() < 0.5 ? 'cara' : 'coroa'}**!`),
+    run: (ctx) => {
+      const side = Math.random() < 0.5 ? 'cara' : 'coroa';
+      return ctx.reply(`🪙 Deu **${side}**!`, { anime: 'brilho', title: `Deu ${side}!`, subtitle: 'A moeda girou, girou e caiu' });
+    },
   },
   {
     name: 'dado',
@@ -49,7 +52,13 @@ export const funCommands: Command[] = [
       if (count < 1 || count > 20 || sides < 2 || sides > 1000) throw new UserError('Até 20 dados, de 2 a 1000 lados.');
       const rolls = Array.from({ length: count }, () => randomInt(1, sides));
       const total = rolls.reduce((a, b) => a + b, 0);
-      await ctx.reply(count === 1 ? `🎲 Caiu **${total}** (d${sides})` : `🎲 ${rolls.join(' + ')} = **${total}** (${count}d${sides})`);
+      await ctx.reply(count === 1 ? `🎲 Caiu **${total}** (d${sides})` : `🎲 ${rolls.join(' + ')} = **${total}** (${count}d${sides})`, {
+        anime: rolls.every((r) => r === sides) ? 'poder' : rolls.every((r) => r === 1) ? 'choro' : 'brilho',
+        title: String(total),
+        subtitle: count === 1 ? `Um dado de ${sides} lados` : rolls.join(' + '),
+        badge: `${count}d${sides}`,
+        ...(count === 1 && rolls[0] === sides ? { tone: 'party' as const } : {}),
+      });
     },
   },
   {
@@ -64,7 +73,8 @@ export const funCommands: Command[] = [
         .map((s) => s.trim())
         .filter(Boolean);
       if (options.length < 2) throw new UserError('Me dê pelo menos duas opções separadas por vírgula. Ex.: `pizza, lasanha, sushi`');
-      await ctx.reply(`🦜 Eu escolho… **${plain(pick(options))}**!`);
+      const choice = pick(options);
+      await ctx.reply(`🦜 Eu escolho… **${plain(choice)}**!`, { anime: 'pisca', title: choice, subtitle: `Escolhi entre ${options.length} opções` });
     },
   },
   {
@@ -75,7 +85,8 @@ export const funCommands: Command[] = [
     description: 'Faça uma pergunta de sim ou não para o papagaio vidente.',
     async run(ctx) {
       if (!ctx.rest.trim()) throw new UserError('Faça uma pergunta! Ex.: `vai chover amanhã?`');
-      await ctx.reply(`🔮 ${pick(ANSWERS)}`);
+      const answer = pick(ANSWERS);
+      await ctx.reply(`🔮 ${answer}`, { anime: 'mistico', title: answer, subtitle: ctx.rest.trim().slice(0, 200) });
     },
   },
   {
@@ -96,7 +107,15 @@ export const funCommands: Command[] = [
         `${progressBar(score, 100)} **${score}%**`,
         verdict,
       ];
-      await ctx.reply(lines.join('\n'));
+      await ctx.reply(lines.join('\n'), {
+        anime: score >= 45 ? 'amor' : 'pisca',
+        title: shipName(a.displayName, b.displayName),
+        subtitle: verdict,
+        badge: `${score}%`,
+        progress: { value: score / 100 },
+        rows: [a, b].map((m) => ({ user: m.id, name: m.displayName })),
+        ...(score >= 90 ? { tone: 'party' as const } : {}),
+      });
     },
   },
   {
@@ -130,7 +149,12 @@ export const funCommands: Command[] = [
     async run(ctx) {
       const who = requireMember(ctx, ctx.args[0], 'quem você quer abraçar');
       if (who.id === ctx.author.id) return ctx.reply('🫂 O Lorito te dá um abraço de asas abertas!');
-      await ctx.reply(`🫂 **${plain(ctx.author.displayName)}** deu um abraço apertado em **${plain(who.displayName)}**!`);
+      await ctx.reply(`🫂 **${plain(ctx.author.displayName)}** deu um abraço apertado em **${plain(who.displayName)}**!`, {
+        anime: 'amor',
+        title: 'Abraço apertado!',
+        rows: [ctx.author, who].map((m) => ({ user: m.id, name: m.displayName })),
+        tone: 'party',
+      });
     },
   },
 ];

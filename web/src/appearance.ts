@@ -4,7 +4,7 @@
  */
 import { create } from 'zustand';
 import { readLocal, writeLocal } from './util';
-import { interfaceColors, INTERFACE_PALETTES, isHexColor, type InterfacePalette } from './interfaceColors';
+import { interfaceColors, INTERFACE_PALETTES, isHexColor, isSkinPalette, type InterfacePalette } from './interfaceColors';
 
 export type Theme = 'dark' | 'light' | 'system';
 export type Density = 'cozy' | 'compact';
@@ -84,6 +84,8 @@ function apply(a: Appearance) {
     appliedColors = Object.keys(colors.tokens);
   }
   root.dataset.theme = light ? 'light' : 'dark';
+  if (isSkinPalette(a.palette) && !a.highContrast) root.dataset.skin = a.palette;
+  else delete root.dataset.skin;
   root.dataset.density = a.density;
   root.style.setProperty('--chat-font', `${a.chatFont}px`);
   root.toggleAttribute('data-zoomed', a.zoom !== 100);
@@ -99,9 +101,19 @@ export function updateAppearance(patch: Partial<Appearance>) {
   writeLocal(KEY, JSON.stringify(useAppearance.getState()));
 }
 
+/** Como mostrar a troca de tema ou de cor (motion.ts põe a animação aqui). */
+let reveal = (change: () => void) => change();
+export function setReveal(fn: typeof reveal) {
+  reveal = fn;
+}
+
 export function installAppearance() {
   apply(useAppearance.getState());
-  useAppearance.subscribe(apply);
+  useAppearance.subscribe((a, before) => {
+    const look = !!before && (a.theme !== before.theme || a.palette !== before.palette || a.highContrast !== before.highContrast);
+    if (look) reveal(() => apply(useAppearance.getState()));
+    else apply(a);
+  });
   media?.addEventListener?.('change', () => apply(useAppearance.getState()));
 }
 

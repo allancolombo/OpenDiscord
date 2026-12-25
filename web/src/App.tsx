@@ -14,12 +14,13 @@ import { MemberList } from './components/MemberList';
 import { SearchPanel } from './components/Search';
 import { ModalHost } from './components/Modals';
 import { BadgeNoticeHost } from './components/Badges';
+import { UpdateBar } from './components/UpdateBar';
 import { FriendGameHost } from './components/FriendGame';
 import { ScreenPicker } from './components/ScreenPicker';
 import { ContextMenuHost } from './components/ContextMenu';
 import { ServerRail } from './components/ServerRail';
 import { VoiceView } from './components/VoiceView';
-import { Logo } from './components/Logo';
+import { LiveLogo } from './components/LiveLogo';
 import { FriendsView } from './components/Friends';
 import { IncomingCall } from './components/IncomingCall';
 import { showPane, useMobileNavigation } from './mobile';
@@ -34,7 +35,9 @@ import { TitleBar } from './components/TitleBar';
 import { syncGlobalKeys } from './voice/globalKeys';
 import { ActivityFrame } from './components/Activities';
 import { OfficeView } from './components/OfficeView';
+import { TableView } from './components/TableView';
 import { OFFICE_VIEW } from './office/store';
+import { TABLE_VIEW } from './table/store';
 
 export function App() {
   const booting = useApp((s) => s.booting);
@@ -53,7 +56,7 @@ export function App() {
       <TitleBar />
       <div className="splash">
         <span className="splash-logo">
-          <Logo size={56} />
+          <LiveLogo mode="busy" />
         </span>
         <LoaderCircle size={22} className="spin dim" />
         {bootError && <p className="dim small">{bootError}</p>}
@@ -77,6 +80,7 @@ export function App() {
       <ScreenPicker />
       {me && <IncomingCall />}
       {me && <IdeasCoach />}
+      {me && <UpdateBar />}
       <Toast />
       <NudgeLayer />
       <BadgeNoticeHost />
@@ -119,12 +123,13 @@ function Shell() {
   if (!activeServerId) main = <FriendsView />;
   else if (!details)
     main = (
-      <div className="center-fill">
+      <div className="center-fill late">
         <LoaderCircle size={24} className="spin dim" />
       </div>
     );
   // No escritório, o canal de voz (escondido) também abre o mapa: a voz é nele.
   else if ((channelId === OFFICE_VIEW || channel?.type === 'voice') && details.server.kind === 'office') main = <OfficeView key={details.server.id} details={details} />;
+  else if (channelId === TABLE_VIEW && details.server.kind === 'table') main = <TableView key={details.server.id} details={details} />;
   else if (channel?.type === 'voice')
     main = (
       <div className={cls('voice-split', voiceChat && 'with-chat')}>
@@ -143,7 +148,11 @@ function Shell() {
   return (
     <div className="app" data-pane={pane} onClick={onNavigate}>
       <ServerRail />
-      <ChannelSidebar details={activeServerId === DM_SERVER ? undefined : details} activeChannelId={channelId} />
+      <ChannelSidebar
+        details={activeServerId === DM_SERVER ? undefined : details}
+        loadingId={activeServerId && activeServerId !== DM_SERVER && !details ? activeServerId : undefined}
+        activeChannelId={channelId}
+      />
       <main className="main">
         {!connected && (
           <div className="offline-bar">
@@ -180,7 +189,8 @@ function Toast() {
   const toast = useApp((s) => s.toast);
   if (!toast) return null;
   return (
-    <div className="toast" role="status" onClick={() => useApp.setState({ toast: null })}>
+    // A chave faz o aviso novo entrar enquanto o anterior sai.
+    <div key={toast} className="toast" role="status" onClick={() => useApp.setState({ toast: null })}>
       {toast}
     </div>
   );

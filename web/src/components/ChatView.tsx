@@ -81,10 +81,17 @@ import { decodeForEdit, encodeMentions, mentionQuery, mentionsUser, searchMentio
 import { can, Perm, roleColor, useAccess } from '../permissions';
 import { openModal, setReplying, toast, useApp } from '../state';
 import { openProfileWhenReady, profilePrefetchProps } from '../profilePrefetch';
-import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, MessageReply, Reaction, ServerDetails } from '../types';
+import type { Attachment, Channel, CustomEmoji as ServerEmoji, Member, Message, MessageReply, Reaction, ServerDetails, User } from '../types';
+import { burst, useAppear } from '../motion';
+import { Roll } from './Roll';
+import { showSending, useSending } from '../sending';
+import { drafts } from '../drafts';
+import { effectOf, playMessageEffect } from '../messageEffects';
 import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate, formatTime, formatUntil } from '../util';
 import { Avatar } from './Avatar';
 import { BotTag } from './Bots';
+import { BotBubble, BotCard } from './BotCard';
+import { TeamCallButton, TeamCallCard } from './TeamCall';
 import { CustomEmoji, MentionContext, RichText } from './Markdown';
 import { InboxButton } from './Inbox';
 import { hasTitleBar } from './TitleBar';
@@ -126,6 +133,7 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
   // Chamada privada (D5): alguém na chamada desta conversa, ou eu.
   const dmCallActive = channel.type === 'dm' && (details.voice[channel.id]?.length ?? 0) > 0;
   const inThisCall = useVoice((v) => v.status !== 'idle' && v.channelId === channel.id);
+  const officialDm = useOfficialDm(channel);
   const dmGroup = useApp((s) => (channel.type === 'dm' ? s.dms.find((d) => d.id === channel.id && d.group) : undefined));
 
   return (
@@ -194,7 +202,7 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
           )
         )}
         <div className="spacer" />
-        {channel.type === 'dm' && !inThisCall && (
+        {channel.type === 'dm' && !inThisCall && !officialDm && (
           <button
             className="icon-btn"
             onClick={() => void startDmCall(channel.id).catch((err) => toast(errorMessage(err)))}
@@ -354,6 +362,18 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   const stickToBottom = useRef(true);
   const prependFrom = useRef<number | null>(null);
   const items = data?.items;
+  // Abri a conversa com um "parabéns" ainda não lido: a festa acontece agora.
+  useEffect(() => {
+    if (newMarker === undefined || !items) return;
+    const party = items.findLast((m) => m.id > newMarker && !blockedIds.has(m.author.id) && effectOf(m.content));
+    if (party) playMessageEffect(party);
+  }, [items, newMarker, blockedIds]);
+  useAppear(scrollRef, `${channel.id}:${!!data?.loaded}`);
+  // As que acabei de mandar, até a de verdade chegar (pelo socket ela pode vir antes da resposta do envio).
+  const sendingAll = useSending((s) => s.list);
+  const sending = sendingAll.filter(
+    (x) => x.channelId === channel.id && !items?.some((m) => m.id > x.after && m.author.id === me.id && m.content === x.content),
+  );
 
   useLayoutEffect(() => {
     stickToBottom.current = true;
@@ -370,7 +390,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
     } else if (stickToBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [items]);
+  }, [items, sending.length]);
 
   useEffect(() => {
     // Imagens e vídeos mudam a altura ao carregar: se estava no fim, continua no fim.
@@ -381,7 +401,12 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
     };
     el.addEventListener('load', onLoad, true);
     el.addEventListener('loadedmetadata', onLoad, true);
+    // No celular as mensagens podem chegar com o canal ainda escondido atrás da lista de canais: ao
+    // aparecer, vai para o fim. O mesmo quando a caixa de texto cresce.
+    const ro = new ResizeObserver(onLoad);
+    ro.observe(el);
     return () => {
+      ro.disconnect();
       el.removeEventListener('load', onLoad, true);
       el.removeEventListener('loadedmetadata', onLoad, true);
     };
@@ -448,7 +473,8 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
           )}
         </div>
       )}
-      {(!data?.loaded || data.loading) && (
+      {!data?.loaded && <MessageSkeletons />}
+      {data?.loaded && data.loading && (
         <div className="messages-loading">
           <LoaderCircle size={20} className="spin" />
         </div>
@@ -549,6 +575,29 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
           </Fragment>
         );
       })}
+      {data?.loaded &&
+        sending.map((x, i) => {
+          const last = i ? null : items?.at(-1);
+          const grouped = i > 0 || (!!last && (last.type ?? 'default') === 'default' && last.author.id === me.id && x.at - last.createdAt < 5 * 60_000);
+          return (
+            <div key={`s${x.key}`} className={cls('msg sending', grouped && 'grouped')} aria-hidden>
+              <div className="msg-gutter">{!grouped && <Avatar user={members.get(me.id) ?? me} size={40} />}</div>
+              <div className="msg-body">
+                {!grouped && (
+                  <div className="msg-head">
+                    <span className="msg-author" style={{ color: roleColor(details, members.get(me.id)) }}>
+                      {members.get(me.id)?.displayName ?? me.displayName}
+                    </span>
+                    <span className="msg-time">{formatDateTime(x.at)}</span>
+                  </div>
+                )}
+                <div className="msg-content">
+                  <RichText text={x.content} />
+                </div>
+              </div>
+            </div>
+          );
+        })}
       {reactPicker && (
         <EmojiPicker
           style={reactPicker.style}
@@ -564,6 +613,30 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** O lugar das mensagens enquanto elas não chegam. */
+function MessageSkeletons() {
+  return (
+    <div className="msg-skeletons" role="status" aria-label="Carregando mensagens">
+      {[
+        [18, 62],
+        [14, 40, 27],
+        [22, 74],
+        [16, 33],
+        [20, 58, 45],
+      ].map((widths, i) => (
+        <div key={i} className="msg-skeleton">
+          <i />
+          <div>
+            {widths.map((w, k) => (
+              <i key={k} style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -708,9 +781,7 @@ function MessageRow({
         {editing ? (
           <EditBox message={message} onDone={() => setEditing(false)} />
         ) : (
-          <div className="msg-content">
-            <RichText text={message.content} suffix={message.editedAt ? <span className="msg-edited">(editado)</span> : undefined} />
-          </div>
+          <MessageContent message={message} author={author} />
         )}
         {message.attachments.length > 0 && !editing && (
           <Attachments items={message.attachments} onRemove={canDelete && !selecting ? (a) => confirmRemoveAttachment(message, a) : undefined} />
@@ -741,6 +812,7 @@ function MessageRow({
           {canReply && (
             <button
               className="icon-btn xs"
+              data-reply=""
               onClick={() => setReplying(message.channelId, { message, mention: true })}
               title="Responder"
               aria-label="Responder mensagem"
@@ -1002,7 +1074,10 @@ function Reactions({
           <button
             key={r.emoji}
             className={cls('reaction', mine && 'mine')}
-            onClick={() => void toggleReaction(message, r.emoji)}
+            onClick={(e) => {
+              if (!mine) burst(e.currentTarget.querySelector('.reaction-emoji'));
+              void toggleReaction(message, r.emoji);
+            }}
             title={`${who(r)} reagiu com ${label(r.emoji)}`}
             aria-label={`${label(r.emoji)}: ${r.userIds.length} ${r.userIds.length === 1 ? 'reação' : 'reações'}${mine ? ', incluindo a sua' : ''}`}
             aria-pressed={mine}
@@ -1016,7 +1091,9 @@ function Reactions({
                 <span className="custom-emoji-missing">{label(r.emoji)}</span>
               )}
             </span>
-            <span className="reaction-count">{r.userIds.length}</span>
+            <span className="reaction-count">
+              <Roll value={r.userIds.length} />
+            </span>
           </button>
         );
       })}
@@ -1076,6 +1153,7 @@ function SystemMessage({ message, author, canDelete }: { message: Message; autho
   }
   if (message.type === 'call') return <CallNotice message={message} author={author} />;
   if (message.type === 'game_invite') return <GameInviteCard message={message} author={author} />;
+  if (message.type === 'team_call') return <TeamCallCard message={message} author={author} canDelete={canDelete} />;
   if (message.type === 'automod') return <AutomodNotice message={message} author={author} canDelete={canDelete} />;
   if (message.type?.startsWith('group_')) return <GroupNotice message={message} author={author} />;
   if (message.type === 'pin') {
@@ -1285,11 +1363,25 @@ function MessageRequestBanner({ channelId }: { channelId: string }) {
   );
 }
 
+/** A conversa com o perfil oficial do Concord: só avisos, sem resposta nem chamada. */
+const useOfficialDm = (channel: Channel) =>
+  useApp((s) => channel.type === 'dm' && !!s.dms.find((d) => d.id === channel.id && !d.group)?.recipient.official);
+
+/** O texto da mensagem; de um bot, no cartão ou no balão dele (o Concord oficial escreve como gente). */
+function MessageContent({ message, author }: { message: Message; author: User }) {
+  const suffix = message.editedAt ? <span className="msg-edited">(editado)</span> : undefined;
+  const bot = message.author.bot && !message.author.official;
+  if (bot && message.card) return <BotCard bot={author} card={message.card} suffix={suffix} />;
+  const text = <RichText text={message.content} suffix={suffix} />;
+  if (bot && message.content) return <BotBubble bot={author} text={message.content}>{text}</BotBubble>;
+  return <div className="msg-content">{text}</div>;
+}
+
 /** D7: estado da amizade com a outra pessoa da conversa a dois (null = não mostrar nada). */
 function useDmFriendship(channelId: string) {
   const dm = useApp((s) => s.dms.find((d) => d.id === channelId));
   const kind = useApp((s) => (dm ? s.relationships[dm.recipient.id]?.kind : undefined));
-  if (!dm || dm.group || dm.recipient.deleted) return null;
+  if (!dm || dm.group || dm.recipient.deleted || dm.recipient.bot) return null;
   return { dm, other: dm.recipient, kind: kind ?? null };
 }
 
@@ -1641,8 +1733,6 @@ function shortcodeQuery(el: HTMLTextAreaElement): string | null {
 // Caixa de mensagem
 // ---------------------------------------------------------------------------
 
-const drafts = new Map<string, string>();
-
 function autosize(el: HTMLTextAreaElement) {
   el.style.height = 'auto';
   // Escondida (no celular, o chat fica oculto enquanto a lista de canais aparece) a medida é 0:
@@ -1686,7 +1776,9 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     const other = dm?.recipient.id;
     return !!other && s.relationships[other]?.kind === 'blocked';
   });
-  const canSend = can(useAccess(details.server.id, channel.id), Perm.SEND_MESSAGES) && !blockedDm;
+  // O Concord só avisa: ele não lê respostas.
+  const officialDm = useOfficialDm(channel);
+  const canSend = can(useAccess(details.server.id, channel.id), Perm.SEND_MESSAGES) && !blockedDm && !officialDm;
   const myTimeout = useMyTimeout(details);
   const replying = useApp((s) => s.replying[channel.id]);
   const me = useApp((s) => s.me);
@@ -1860,6 +1952,7 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
     update('');
     setReplying(channel.id, null);
     lastTypingSent.current = 0;
+    const sent = showSending(channel.id, content, useApp.getState().messages[channel.id]?.items.at(-1)?.id ?? 0);
     try {
       await sendMessage(channel.id, content, replyArg);
       startSlow();
@@ -1869,6 +1962,8 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
       drafts.set(channel.id, raw);
       if (reply) setReplying(channel.id, reply);
       toast(errorMessage(err));
+    } finally {
+      sent();
     }
   }
 
@@ -2024,6 +2119,8 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
                   ? `Mensagem para ${channel.name}`
                   : `Mensagem para @${channel.name}`
                 : `Conversar em #${channel.name}`
+              : officialDm
+                ? 'O Concord só manda avisos por aqui.'
               : blockedDm
                 ? 'Você bloqueou esta pessoa. Desbloqueie pelo cartão dela para conversar.'
                 : myTimeout
@@ -2053,6 +2150,8 @@ function Composer({ channel, details }: { channel: Channel; details: ServerDetai
         />
         {canAttach && <VoiceRecorder key={channel.id} disabled={sending || slowWait > 0} onSend={sendVoice} />}
         {canSend && channel.type === 'dm' && <NudgeButton channelId={channel.id} />}
+        {/* No celular o espaço é pouco: o botão dá lugar ao texto. */}
+        {canSend && channel.type !== 'dm' && !(mobile && text) && <TeamCallButton serverId={channel.serverId} channelId={channel.id} />}
         {canSend && (
           <button
             className={cls('composer-btn', pickerOpen && 'active')}
@@ -2183,9 +2282,10 @@ function TypingIndicator({ channelId, details, extra }: { channelId: string; det
   const typing = useApp((s) => s.typing[channelId]);
   const [now, setNow] = useState(() => Date.now());
 
-  const active = Object.entries(typing ?? {})
+  const people = Object.entries(typing ?? {})
     .filter(([, until]) => until > now)
-    .map(([userId]) => details.members.find((m) => m.id === userId)?.displayName ?? 'Alguém');
+    .map(([userId]) => details.members.find((m) => m.id === userId));
+  const active = people.map((m) => m?.displayName ?? 'Alguém');
 
   useEffect(() => {
     if (!typing || Object.keys(typing).length === 0) return;
@@ -2203,14 +2303,15 @@ function TypingIndicator({ channelId, details, extra }: { channelId: string; det
   return (
     <div className="typing" aria-live="polite">
       {label && (
-        <>
+        <span className="typing-line">
+          <span className="typing-who">{people.slice(0, 3).map((m) => m && <Avatar key={m.id} user={m} size={20} />)}</span>
           <span className="typing-dots">
             <i />
             <i />
             <i />
           </span>
-          <span>{label}</span>
-        </>
+          <span className="truncate">{label}</span>
+        </span>
       )}
       {extra && (
         <>

@@ -1,7 +1,8 @@
+import { Roll } from './Roll';
 import { APP_VERSION } from '../version';
 import { openWhatsNew } from './WhatsNew';
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
-import { Folder, Plus, Star, Volume2 } from 'lucide-react';
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { Folder, Plus, Sparkles, Star, Volume2 } from 'lucide-react';
 import { hasTitleBar } from './TitleBar';
 import { goHome, saveServerLayout, selectServer } from '../actions';
 import { isChannelMuted, useNotifPrefs } from '../notifPrefs';
@@ -20,8 +21,9 @@ import {
 import type { ServerFolder, ServerSummary } from '../types';
 import { contextMenuProps } from './ContextMenu';
 import { serverMenu } from './menus';
+import { liftCard, pointerIn, settle } from '../motion';
 import { cls, initials, readLocal, writeLocal } from '../util';
-import { Logo } from './Logo';
+import { HomeLogo } from './HomeLogo';
 import { usePendingCount } from './Friends';
 import { useServerPeek } from './ServerPeek';
 
@@ -76,10 +78,11 @@ export function ServerRail() {
 
   // Arrastar: reordenar, soltar um servidor em cima de outro cria uma pasta (S7).
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [lifted, setLifted] = useState(false);
   const [over, setOver] = useState<{ key: string; where: Where } | null>(null);
+  const leaving = useRef(0);
   const whereFor = (e: DragEvent, allowInto: boolean): Where => {
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const y = (e.clientY - rect.top) / rect.height;
+    const y = pointerIn(e);
     if (allowInto && y > 0.25 && y < 0.75) return 'into';
     return y < 0.5 ? 'before' : 'after';
   };
@@ -87,39 +90,61 @@ export function ServerRail() {
     const layout = fromBlocks(next);
     void saveServerLayout(layout.serverIds, layout.folders);
   }
+  function startDrag(e: DragEvent, item: Drag) {
+    liftCard(e, e.currentTarget as HTMLElement);
+    setDrag(item);
+    // Mexer no item dentro deste evento cancelaria o arrasto no Chromium.
+    window.setTimeout(() => setLifted(true), 0);
+  }
   function endDrag() {
+    window.clearTimeout(leaving.current);
+    setLifted(false);
     setDrag(null);
     setOver(null);
   }
+
+  /** Soltar no vão entre dois itens vale para o que está com o espaço aberto. */
+  let dropHere: (() => void) | undefined;
 
   /** Alvo de arrastar: um servidor (solto ou dentro de pasta) ou uma pasta. */
   function dropProps(target: { serverId?: string; folderId?: string }, key: string) {
     const isSelf = (d: Drag) => (d.kind === 'server' ? d.id === target.serverId : d.id === target.folderId);
     const canInto = (d: Drag) => d.kind === 'server' && !isSelf(d);
+    const drop = (where: Where) => {
+      if (!drag) return;
+      let next = blocks;
+      if (drag.kind === 'server') {
+        if (target.serverId) next = where === 'into' ? mergeServers(blocks, drag.id, target.serverId) : placeServer(blocks, drag.id, target.serverId, where);
+        else if (target.folderId) next = where === 'into' ? addToFolder(blocks, drag.id, target.folderId) : placeServerByFolder(blocks, drag.id, target.folderId, where);
+      } else {
+        next = placeFolder(blocks, drag.id, target, where === 'into' ? 'after' : where);
+      }
+      settle(`[data-dnd="${where === 'into' ? key : `${drag.kind === 'server' ? 's' : 'f'}:${drag.id}`}"]`);
+      endDrag();
+      if (next !== blocks) commit(next);
+    };
+    if (over?.key === key) dropHere = () => drop(over.where);
     return {
+      'data-dnd': key,
+      'data-lifted': lifted && drag && isSelf(drag) ? '' : undefined,
       'data-drop': over?.key === key ? over.where : undefined,
       onDragOver: (e: DragEvent) => {
+        window.clearTimeout(leaving.current);
         if (!drag || isSelf(drag)) return;
         e.preventDefault();
         e.stopPropagation();
         const where = whereFor(e, canInto(drag));
         if (over?.key !== key || over.where !== where) setOver({ key, where });
       },
-      onDragLeave: () => setOver((o) => (o?.key === key ? null : o)),
+      onDragLeave: () => {
+        window.clearTimeout(leaving.current);
+        leaving.current = window.setTimeout(() => setOver((o) => (o?.key === key ? null : o)), 240);
+      },
       onDrop: (e: DragEvent) => {
         e.preventDefault();
         e.stopPropagation();
         if (!drag || isSelf(drag)) return endDrag();
-        const where = whereFor(e, canInto(drag));
-        let next = blocks;
-        if (drag.kind === 'server') {
-          if (target.serverId) next = where === 'into' ? mergeServers(blocks, drag.id, target.serverId) : placeServer(blocks, drag.id, target.serverId, where);
-          else if (target.folderId) next = where === 'into' ? addToFolder(blocks, drag.id, target.folderId) : placeServerByFolder(blocks, drag.id, target.folderId, where);
-        } else {
-          next = placeFolder(blocks, drag.id, target, where === 'into' ? 'after' : where);
-        }
-        endDrag();
-        if (next !== blocks) commit(next);
+        drop(whereFor(e, canInto(drag)));
       },
     };
   }
@@ -151,7 +176,7 @@ export function ServerRail() {
           e.stopPropagation();
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', s.name);
-          setDrag({ kind: 'server', id: s.id });
+          startDrag(e, { kind: 'server', id: s.id });
         }}
         onDragEnd={endDrag}
         {...dropProps({ serverId: s.id }, `s:${s.id}`)}
@@ -193,7 +218,7 @@ export function ServerRail() {
           e.stopPropagation();
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', name);
-          setDrag({ kind: 'folder', id: folder.id });
+          startDrag(e, { kind: 'folder', id: folder.id });
         }}
         onDragEnd={endDrag}
         {...dropProps({ folderId: folder.id }, `f:${folder.id}`)}
@@ -237,13 +262,25 @@ export function ServerRail() {
         aria-label="Início"
       >
         <span className={cls('rail-pill', home && 'active')} />
-        <span className="rail-logo">
-          <Logo size={30} />
-        </span>
+        <HomeLogo alerts={homeCount} />
         {homeCount > 0 && <MentionBadge count={homeCount} label={`${homeCount} avisos no início`} />}
       </button>
       <div className="rail-sep" />
-      <div className="rail-list" onScroll={closePeek}>
+      <div
+        className="rail-list"
+        onScroll={closePeek}
+        data-dragging={drag ? '' : undefined}
+        onDragOver={(e) => {
+          if (!drag || !over) return;
+          window.clearTimeout(leaving.current);
+          e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (!drag || !dropHere) return;
+          e.preventDefault();
+          dropHere();
+        }}
+      >
         {blocks.map((b) => {
           if (b.kind === 'folder') return folderView(b.folder);
           const s = byId.get(b.id);
@@ -267,11 +304,18 @@ export function ServerRail() {
             </span>
           </button>
         )}
+        {!hasTitleBar() && (
+          <button className="rail-item add news" onClick={() => openWhatsNew(true)} title="Novidades do Concord" aria-label="Novidades do Concord">
+            <span className="rail-icon">
+              <Sparkles size={20} />
+            </span>
+          </button>
+        )}
       </div>
       <button
         type="button"
         className="rail-version"
-        onClick={openWhatsNew}
+        onClick={() => openWhatsNew(true)}
         aria-label={`Concord ${APP_VERSION.version}: ver as novidades`}
         title={`Concord ${APP_VERSION.version} · clique para ver as novidades
 commit ${APP_VERSION.commit}${APP_VERSION.dirty ? ' (com alterações locais)' : ''}
@@ -289,8 +333,7 @@ function MentionBadge({ count, label }: { count: number; label: string }): React
   if (count <= 0) return null;
   return (
     <span className="rail-mentions" aria-label={label}>
-      {Math.min(count, 99)}
-      {count > 99 ? '+' : ''}
+      <Roll value={count > 99 ? '99+' : count} />
     </span>
   );
 }

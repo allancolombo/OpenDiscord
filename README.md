@@ -185,7 +185,9 @@ Copie `server/.env.example` para `server/.env`:
 | `PUBLIC_URL` | `http://localhost:PORT` | Endereço público do app, usado nos links dos e-mails |
 | `SMTP_URL` | vazio | Servidor de e-mail, ex.: `smtp://usuario:senha@smtp.exemplo.com:587`. Vazio: os e-mails (confirmação e "esqueci a senha") só aparecem no log do servidor |
 | `LINK_PREVIEWS` | ligado | `off` desliga a prévia de links (o servidor deixa de acessar as páginas citadas) |
+| `PANEL_USERNAMES` | `foxobr,allan,gatomaconha` | Contas que usam o painel de administração sem ser superadmin: não ganham poder nos servidores dos outros. Os nomes ficam reservados |
 | `LORITO` | ligado | `off` desliga o Lorito, o bot que vem em todo servidor (veja **Bots**) |
+| `CONCORD_LETTERS` | ligado | `off` não manda as cartas do perfil oficial do Concord (mensagens privadas de aviso, em `server/src/concordLetters.ts`) |
 | `LORITO_PREFIX` | `l!` | Prefixo padrão dos comandos do Lorito |
 | `MAIL_FROM` | `Concord <no-reply@localhost>` | Remetente dos e-mails |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o Google** (veja abaixo) |

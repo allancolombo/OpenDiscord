@@ -1519,4 +1519,94 @@ CREATE TABLE notification_prefs (
       ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_music JSONB;
     `,
   },
+  {
+    version: 84,
+    name: 'temas de presente (Natal de 2026)',
+    sql: `
+      -- A resposta da pessoa ao tema que ganhou: ficou (é dela) ou não (natalTheme.ts).
+      CREATE TABLE IF NOT EXISTS theme_claims (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        theme TEXT NOT NULL,
+        kept BOOLEAN NOT NULL,
+        decided_at BIGINT NOT NULL,
+        PRIMARY KEY (user_id, theme)
+      );
+    `,
+  },
+  {
+    version: 85,
+    name: 'mesa de RPG',
+    sql: `
+      -- Servidor do tipo 'table' (table.ts): mapa, grade, fichinhas e turnos, tudo num JSON.
+      CREATE TABLE IF NOT EXISTS table_rooms (
+        server_id  TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+        data       JSONB NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      -- Chat da mesa e dados rolados. secret: só o mestre vê o resultado.
+      CREATE TABLE IF NOT EXISTS table_log (
+        id        TEXT PRIMARY KEY,
+        server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        user_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+        at        BIGINT NOT NULL,
+        text      TEXT,
+        roll      JSONB,
+        secret    BOOLEAN NOT NULL DEFAULT FALSE
+      );
+      CREATE INDEX IF NOT EXISTS table_log_server ON table_log (server_id, at DESC);
+    `,
+  },
+  {
+    version: 86,
+    name: 'mesa de RPG: cenas e notas',
+    sql: `
+      -- Cada cena é um mapa inteiro (fichinhas, névoa, clima, música). table_rooms.data passa a guardar só
+      -- qual cena está aberta para os jogadores.
+      CREATE TABLE IF NOT EXISTS table_scenes (
+        id         TEXT PRIMARY KEY,
+        server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        created_at BIGINT NOT NULL,
+        data       JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS table_scenes_server ON table_scenes (server_id, created_at);
+      INSERT INTO table_scenes (id, server_id, created_at, data)
+        SELECT md5('cena:' || server_id), server_id, updated_at, data FROM table_rooms WHERE data->'map' IS NOT NULL
+        ON CONFLICT DO NOTHING;
+      UPDATE table_rooms SET data = jsonb_build_object('active', md5('cena:' || server_id)) WHERE data->'map' IS NOT NULL;
+      -- Notas do mestre. shared: "none" (só o mestre), "all" (a mesa toda) ou a lista de quem recebeu.
+      CREATE TABLE IF NOT EXISTS table_notes (
+        id         TEXT PRIMARY KEY,
+        server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        title      TEXT NOT NULL,
+        body       TEXT NOT NULL,
+        image_id   TEXT,
+        shared     JSONB NOT NULL DEFAULT '"none"',
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS table_notes_server ON table_notes (server_id, created_at);
+    `,
+  },
+  {
+    version: 87,
+    name: 'cartas do Concord',
+    sql: `
+      -- Quem já recebeu cada carta do perfil oficial (concordLetters.ts).
+      CREATE TABLE IF NOT EXISTS concord_letters (
+        letter  TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        sent_at BIGINT NOT NULL,
+        PRIMARY KEY (letter, user_id)
+      );
+      -- Anexo cujo conteúdo está em media (o mesmo arquivo em muitas conversas), e não em attachment_data.
+      ALTER TABLE attachments ADD COLUMN IF NOT EXISTS media_id TEXT REFERENCES media(id) ON DELETE SET NULL;
+    `,
+  },
+  {
+    version: 88,
+    name: 'cartão das mensagens dos bots',
+    sql: `
+      -- Visual da resposta de um bot (messageCard.ts); o texto continua em content.
+      ALTER TABLE messages ADD COLUMN IF NOT EXISTS card JSONB;
+    `,
+  },
 ];

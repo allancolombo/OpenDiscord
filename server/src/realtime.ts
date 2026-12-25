@@ -3,7 +3,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifyToken } from './auth.js';
 import { botTokenOf, isBot, verifyBotToken } from './bots.js';
-import { isSuperadmin } from './superadmin.js';
+import { hasPanel, isSuperadmin } from './superadmin.js';
 import { ICE_SERVERS, MAX_VOICE_PARTICIPANTS } from './config.js';
 import { companionIdentity, companionToken, removeFromVoice, updateVoiceGrants, voiceToken, type VoiceGrants } from './livekit.js';
 import { voiceMode } from './voiceMode.js';
@@ -17,7 +17,9 @@ import { getGame } from './activities.js';
 import { cleanDeadlock, type DeadlockInfo } from './deadlockDetail.js';
 import { cleanCs2, type Cs2Info } from './cs2Detail.js';
 import { hasTurbo, turboSound } from './turbo.js';
+import { linkTableVoice, registerTableHandlers, tableVoiceJoined } from './table.js';
 import { inOffice, officeOfVoiceChannel, onOfficeLeave, registerOfficeHandlers } from './office.js';
+import { WEB_BUILD } from './webBuild.js';
 
 /**
  * Estado de quem está em cada canal de voz. Fica só em memória: se o servidor
@@ -896,6 +898,14 @@ onOfficeLeave((socketId, serverId) => {
   });
 });
 
+// Mesa de RPG (table.ts): voz por distância entre as fichinhas de quem está na chamada.
+linkTableVoice((serverId) =>
+  [...voice.values()].flatMap((p) => {
+    const socket = p.serverId === serverId ? io?.sockets.sockets.get(p.socketId) : undefined;
+    return socket ? [{ socket, userId: p.userId, channelId: p.channelId }] : [];
+  }),
+);
+
 function leaveVoice(socketId: string, reason?: string) {
   const p = voice.get(socketId);
   if (!p || !io) return;
@@ -1264,9 +1274,11 @@ async function handleConnection(socket: Socket) {
   // Quem pede algo assim que reconecta (voltar ao escritório, à chamada) espera por isso.
   let roomsReady!: () => void;
   socket.data.roomsReady = new Promise<void>((resolve) => (roomsReady = resolve));
-  socket.emit('features', { nudge: nudgeEnabled });
+  socket.emit('features', { nudge: nudgeEnabled, build: WEB_BUILD });
   // Escritório virtual (office.ts): entrar, andar e bater na porta das salas privadas.
   if (!socket.data.isBot) registerOfficeHandlers(socket, userId);
+  // Mesa de RPG (table.ts): mapa, fichinhas, turnos e dados.
+  if (!socket.data.isBot) registerTableHandlers(socket, userId);
   markOnline(userId);
   if (!chosenStatus.has(userId)) chosenStatus.set(userId, (socket.data.status as ChosenStatus | undefined) ?? 'online');
 
@@ -1574,6 +1586,7 @@ async function handleConnection(socket: Socket) {
       });
       socket.to(voiceRoom(channel.id)).emit('voice:peer-joined', { socketId: socket.id, userId });
       broadcastVoice(scope, channel.id);
+      if (!isDm) void tableVoiceJoined(scope, socket.id).catch((err) => console.error('[mesa] voz', err));
       // Canal de ausentes não conta como "entrou na call"; bot também não (sem aviso de "entrou na call").
       if (!isDm && !socket.data.isBot && !(afk && afk.afk_channel_id === channel.id)) {
         for (const hook of voiceJoinHooks) hook(userId, scope, channel.id);
@@ -1653,7 +1666,7 @@ async function handleConnection(socket: Socket) {
   });
   // Sensor de pinto mole (brincadeira, só o superadmin liga/desliga): coroa no quadro + alarme para todos.
   socket.on('voice:soft', (payload: unknown) => {
-    if (!isSuperadmin(userId)) return;
+    if (!hasPanel(userId)) return;
     const target = field(payload, 'userId');
     if (typeof target !== 'string' || target.length > 64) return;
     const on = !softUsers.has(target);

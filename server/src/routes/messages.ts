@@ -20,6 +20,8 @@ import { reopenDm, requireCanDm, applyMessageRequests } from './dms.js';
 import { audit, clip, memberTarget } from '../audit.js';
 import { getChannel, getMessage, isMessageChannel, getReactions, listMessages, listPinned, listReplyIds, type ChannelRow } from '../repo.js';
 import { refreshEmbeds } from '../linkPreview.js';
+import { cardSchema, cardText } from '../messageCard.js';
+import { teamCallText } from '../teamCall.js';
 import { checkAutomod } from './automod.js';
 
 export const messagesRouter = Router();
@@ -30,7 +32,7 @@ const content = z
   .min(1, 'Mensagem vazia')
   .max(2000, 'A mensagem pode ter no máximo 2000 caracteres');
 
-const contentSchema = z.object({ content });
+const contentSchema = z.object({ content, card: cardSchema.nullish() });
 
 const sendSchema = z
   .object({
@@ -41,11 +43,13 @@ const sendSchema = z
       .array(z.string().regex(ATTACHMENT_ID, 'Anexo inválido'))
       .max(MAX_ATTACHMENTS_PER_MESSAGE, `No máximo ${MAX_ATTACHMENTS_PER_MESSAGE} anexos por mensagem`)
       .default([]),
+    card: cardSchema.nullish(),
   })
+  .refine((b) => b.content.length > 0 || !b.card, 'O cartão precisa vir com o texto da mensagem.')
   .refine((b) => b.content.length > 0 || b.attachments.length > 0, 'Mensagem vazia')
   .refine((b) => new Set(b.attachments).size === b.attachments.length, 'Anexo repetido');
 
-async function requireTextChannel(channelId: string, userId: string): Promise<{ channel: ChannelRow; access: Access }> {
+export async function requireTextChannel(channelId: string, userId: string): Promise<{ channel: ChannelRow; access: Access }> {
   const channel = await getChannel(channelId);
   const access = channel ? await getChannelAccess(channel.server_id, channel.id, userId) : null;
   if (!channel || !has(access, Perm.VIEW_CHANNEL)) throw new HttpError(404, 'Canal não encontrado');
@@ -73,7 +77,7 @@ async function mentionsFor(serverId: string | null, channelId: string, content: 
 // Limite simples em memória: 8 mensagens a cada 5 segundos por usuário. Bots contam canal a canal:
 // um bot fica em muitos servidores (o Lorito, em todos) e responde a muita gente ao mesmo tempo.
 const recentSends = new Map<string, number[]>();
-function rateLimit(userId: string, channelId: string) {
+export function rateLimit(userId: string, channelId: string) {
   const key = isBot(userId) ? `${userId}:${channelId}` : userId;
   const now = Date.now();
   const recent = (recentSends.get(key) ?? []).filter((t) => now - t < 5000);
@@ -116,7 +120,7 @@ messagesRouter.get('/channels/:id/messages', async (req, res) => {
  * MD4: modo lento. Quem pode gerenciar mensagens ou o canal não espera; os outros
  * recebem 429 com `retryAfter` (ms). A vez é reservada antes de gravar a mensagem.
  */
-async function slowmode(channel: ChannelRow, access: Access, me: string) {
+export async function slowmode(channel: ChannelRow, access: Access, me: string) {
   const seconds = channel.slowmode ?? 0;
   if (!seconds || has(access, Perm.MANAGE_MESSAGES) || has(access, Perm.MANAGE_CHANNELS)) return;
   const now = Date.now();
@@ -141,6 +145,7 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
   const { channel, access } = await requireTextChannel(param(req, 'id'), me);
   if (!has(access, Perm.SEND_MESSAGES)) throw new HttpError(403, 'Você não tem permissão para enviar mensagens aqui.');
   const body = parse(sendSchema, req.body);
+  if (body.card && !isBot(me)) throw new HttpError(403, 'Só bots mandam cartões.');
   let replyTo: number | null = null;
   if (body.replyTo) {
     const original = await getMessage(body.replyTo);
@@ -163,15 +168,15 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
     throw new HttpError(403, 'Você não tem permissão para anexar arquivos aqui.');
   }
   rateLimit(me, channel.id);
-  await checkAutomod(channel, access, me, body.content);
+  await checkAutomod(channel, access, me, body.card ? `${body.content}\n${cardText(body.card)}` : body.content);
   await slowmode(channel, access, me);
   const pending = channel.type === 'dm' && !channel.dm_group ? await applyMessageRequests(channel.id, me) : undefined;
   const mentions = await mentionsFor(channel.server_id, channel.id, body.content, me, pending);
   const row = await tx(async (t) => {
     const inserted = await t.one<{ id: number }>(
       `INSERT INTO messages (channel_id, author_id, content, created_at, reply_to_id, reply_mention,
-                             mention_users, mention_roles, mention_everyone)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+                             mention_users, mention_roles, mention_everyone, card)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
       channel.id,
       me,
       body.content,
@@ -181,6 +186,7 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
       mentions.users,
       mentions.roles,
       mentions.everyone,
+      body.card ? JSON.stringify(body.card) : null,
     );
     await claimAttachments(t, body.attachments, me, channel.id, inserted!.id);
     // A própria mensagem já conta como lida para quem escreveu.
@@ -197,6 +203,8 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
   if (channel.type === 'dm') await reopenDm(channel.id);
   await rt.emitToChannel(channel.server_id, channel.id, 'message:new', message);
   res.status(201).json(message);
+  // O cartão já é a prévia.
+  if (body.card) return;
   void refreshEmbeds(message.id, message.content, () => emitMessageUpdate(message.id)).catch((err) =>
     console.error('[prévia] falhou:', err),
   );
@@ -230,15 +238,17 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
   }
   if (message.author.id !== me) throw new HttpError(403, 'Você só pode editar suas próprias mensagens');
   if (message.type !== 'default') throw new HttpError(400, 'Avisos automáticos não podem ser editados.');
-  const { content } = parse(contentSchema, req.body);
+  const { content, card } = parse(contentSchema, req.body);
+  if (card && !isBot(me)) throw new HttpError(403, 'Só bots mandam cartões.');
   // MD6: a edição também passa pelo filtro automático (menos o de spam repetido).
   if (message.serverId) {
     const ch = await getChannel(message.channelId);
-    if (ch) await checkAutomod(ch, editAccess!, me, content, true);
+    if (ch) await checkAutomod(ch, editAccess!, me, card ? `${content}\n${cardText(card)}` : content, true);
   }
   const mentions = await mentionsFor(message.serverId, message.channelId, content, me);
   await q.run(
-    `UPDATE messages SET content = $2, edited_at = $3, mention_users = $4, mention_roles = $5, mention_everyone = $6
+    `UPDATE messages SET content = $2, edited_at = $3, mention_users = $4, mention_roles = $5, mention_everyone = $6,
+            card = $7
       WHERE id = $1`,
     message.id,
     content,
@@ -246,6 +256,7 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
     mentions.users,
     mentions.roles,
     mentions.everyone,
+    card ? JSON.stringify(card) : null,
   );
   if (message.serverId && message.content !== content) {
     const ch = await getChannel(message.channelId);
@@ -258,6 +269,7 @@ messagesRouter.patch('/messages/:id', async (req, res) => {
   await rt.emitToChannel(message.serverId, message.channelId, 'message:update', updated);
   await emitReplyUpdates(message.serverId, message.id);
   res.json(updated);
+  if (card) return;
   void refreshEmbeds(message.id, content, () => emitMessageUpdate(message.id)).catch((err) => console.error('[prévia] falhou:', err));
 });
 
@@ -274,7 +286,7 @@ messagesRouter.delete('/messages/:id', async (req, res) => {
     const channel = await getChannel(message.channelId);
     await audit(message.serverId, me, 'message.delete', await memberTarget(message.serverId, message.author.id), [
       { key: 'channel', new: { id: message.channelId, name: channel?.name ?? null } },
-      { key: 'content', old: clip(message.content) },
+      { key: 'content', old: clip((message.type === 'team_call' && teamCallText(message.content)) || message.content) },
       ...(message.attachments.length ? [{ key: 'files', old: message.attachments.map((a) => a.filename) }] : []),
     ]);
   }

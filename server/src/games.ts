@@ -6,7 +6,7 @@
 import { newId, q, tx } from './db.js';
 import { deleteMedia, detectImage, storeImage } from './media.js';
 import { mediaUrl } from './repo.js';
-import { isSuperadmin } from './superadmin.js';
+import { hasPanel } from './superadmin.js';
 import { queueLookup, type Candidate } from './gameLookup.js';
 
 export type GameStatus = 'pending' | 'approved' | 'rejected';
@@ -201,9 +201,9 @@ export async function deleteGame(exe: string): Promise<boolean> {
   return (await q.run('DELETE FROM games WHERE exe = $1', exe)) > 0;
 }
 
-/** Painel de admin: só os superadmins (users.is_superadmin). */
+/** Painel de admin: superadmins e as contas de PANEL_USERNAMES (superadmin.ts). */
 export async function isAdmin(userId: string): Promise<boolean> {
-  return isSuperadmin(userId);
+  return hasPanel(userId);
 }
 
 /** Executável válido: só o nome do arquivo (sem pasta), em minúsculas. */

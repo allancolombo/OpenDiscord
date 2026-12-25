@@ -16,7 +16,7 @@ import { isAdmin } from '../games.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import * as rt from '../realtime.js';
 import { toPublicUser, type UserRow } from '../repo.js';
-import { isSuperadmin, superadminIds } from '../superadmin.js';
+import { hasPanel, panelUserIds } from '../superadmin.js';
 
 export const botAccessRouter = Router();
 
@@ -44,14 +44,14 @@ const accessRow = (userId: string) => q.one<AccessRow>('SELECT * FROM bot_access
 
 /** A pessoa pode criar bots? */
 export async function canCreateBots(userId: string): Promise<boolean> {
-  if (isSuperadmin(userId)) return true;
+  if (hasPanel(userId)) return true;
   return (await accessRow(userId))?.status === 'approved';
 }
 
 /** Avisa a pessoa (Meus bots libera ou trava na hora) e atualiza o painel de quem administra. */
 function accessChanged(userId: string, row: AccessRow | null | undefined) {
-  rt.emitToUser(userId, 'bots:access', view(row, isSuperadmin(userId)));
-  for (const admin of superadminIds()) rt.emitToUser(admin, 'admin:botRequests', { userId, kind: 'decided' });
+  rt.emitToUser(userId, 'bots:access', view(row, hasPanel(userId)));
+  for (const admin of panelUserIds()) rt.emitToUser(admin, 'admin:botRequests', { userId, kind: 'decided' });
 }
 
 /**
@@ -82,7 +82,7 @@ export async function dropBotsViaGithub(userId: string): Promise<void> {
 
 botAccessRouter.get('/bots/access', async (req, res) => {
   const me = currentUserId(req);
-  res.json(view(await accessRow(me), isSuperadmin(me)));
+  res.json(view(await accessRow(me), hasPanel(me)));
 });
 
 botAccessRouter.post('/bots/access', async (req, res) => {
@@ -98,7 +98,7 @@ botAccessRouter.post('/bots/access', async (req, res) => {
     req.body,
   );
   const current = await accessRow(me);
-  if (isSuperadmin(me) || current?.status === 'approved') throw new HttpError(409, 'Você já pode criar bots.');
+  if (hasPanel(me) || current?.status === 'approved') throw new HttpError(409, 'Você já pode criar bots.');
   if (current?.status === 'pending') throw new HttpError(409, 'Seu pedido já está esperando a administração.');
   // Primeiro pedido, ou um novo depois de recusado.
   const row = await q.one<AccessRow>(
@@ -111,7 +111,7 @@ botAccessRouter.post('/bots/access', async (req, res) => {
     Date.now(),
   );
   // Quem está com o painel aberto vê o pedido chegar.
-  for (const admin of superadminIds()) rt.emitToUser(admin, 'admin:botRequests', { userId: me, kind: 'new' });
+  for (const admin of panelUserIds()) rt.emitToUser(admin, 'admin:botRequests', { userId: me, kind: 'new' });
   res.status(201).json(view(row));
 });
 

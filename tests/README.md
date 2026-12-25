@@ -43,6 +43,16 @@ da busca no YouTube (primeiro os de duração parecida, sem transmissões ao viv
 30 s (nunca depois do fim da música). Também confere qual jogo favorito ganha o visual do Concord (CS2,
 Valorant, LoL e Deadlock, pelo appid da Steam, pelo exe ou pelo nome do jogo).
 
+## Insígnias — regras que não precisam de banco
+
+```powershell
+node --import tsx --test tests/badge-catalog.mjs
+```
+
+Sem rede nem banco: confere que toda insígnia fixa pode ser escondida do perfil, os níveis da Mente
+Brilhante (ideias aprovadas) e os nomes reservados de quem faz o Concord (`DEVELOPER_USERNAMES`), que
+ganham a insígnia Desenvolvedor do Concord. A gravação no banco está no teste U8/U9 (`api-u8.mjs`).
+
 ## Triunfo e Resiliência — quais partidas contam
 
 ```powershell

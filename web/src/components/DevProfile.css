@@ -1,0 +1,280 @@
+/*
+ * Perfil de desenvolvedor do Concord (DevProfile.tsx). `devp` é o cartão torto; `devp-fix`, o mesmo
+ * cartão voltando ao normal com transição. Usa `rotate` e `translate` (e não `transform`) para não
+ * brigar com o que já anima por transform, como a abertura do balão e as decorações da foto.
+ */
+.member-profile.devp {
+  rotate: -3.2deg;
+  translate: -5px 3px;
+  --devp-a: #22e0ff;
+  --devp-b: #ff4f9d;
+}
+/* O balão da chamada fica encostado na borda da tela: entorta menos. */
+.profile-popout.member-profile.devp {
+  rotate: -1.6deg;
+  translate: none;
+}
+.devp .member-profile-scroll {
+  overflow-x: hidden;
+}
+/* Letra de código só no cabeçalho: o jogo favorito e os outros cartões têm letra própria. */
+.devp :is(.member-card, .profile-mutual-summary, .card-status, .profile-biography),
+.devp .member-card-name * {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, Menlo, monospace;
+}
+.devp .profile-banner {
+  rotate: 1.8deg;
+  translate: 12px -5px;
+}
+.devp .member-card > :first-child {
+  rotate: 12deg;
+  translate: 34px 12px;
+  outline: 1.5px dashed var(--devp-a);
+  outline-offset: 5px;
+}
+.devp .member-card-name {
+  rotate: -4deg;
+  translate: -6px 3px;
+  transform-origin: 0 50%;
+  width: fit-content;
+  outline: 1.5px dashed var(--devp-b);
+  outline-offset: 2px;
+  filter: drop-shadow(1.6px 0 0 var(--devp-b)) drop-shadow(-1.6px 0 0 var(--devp-a));
+  animation: devp-jitter 1.3s steps(1) infinite;
+}
+.devp .member-card-info > .dim {
+  translate: 22px 2px;
+}
+.devp .badge-row {
+  rotate: 2.6deg;
+  translate: 12px 3px;
+  outline: 1.5px dashed var(--devp-a);
+  outline-offset: 2px;
+}
+.devp .member-profile-body > :not(.member-card) {
+  rotate: 1.3deg;
+  translate: 9px 2px;
+  outline: 1px dashed color-mix(in srgb, var(--devp-a) 65%, transparent);
+  outline-offset: 2px;
+}
+.devp .member-profile-body > :nth-child(odd):not(.member-card) {
+  rotate: -1.7deg;
+  translate: -7px 0;
+  outline-color: color-mix(in srgb, var(--devp-b) 65%, transparent);
+}
+
+/* Voltando para o lugar: a foto primeiro (o cursor leva), depois o resto, e por fim o cartão. */
+.member-profile.devp-fix,
+.devp-fix :is(.profile-banner, .member-card > :first-child, .member-card-name, .member-card-info > .dim, .badge-row, .member-profile-body > *) {
+  transition:
+    rotate 0.6s cubic-bezier(0.3, 1.5, 0.5, 1),
+    translate 0.6s cubic-bezier(0.3, 1.5, 0.5, 1),
+    outline-color 0.4s;
+}
+.devp-fix .member-profile-scroll {
+  overflow-x: hidden;
+}
+.devp-fix .member-card-name {
+  transition-delay: 0.22s;
+}
+.devp-fix .member-card-info > .dim {
+  transition-delay: 0.3s;
+}
+.devp-fix .badge-row {
+  transition-delay: 0.38s;
+}
+.devp-fix .member-profile-body > :not(.member-card) {
+  transition-delay: 0.5s;
+}
+.devp-fix .profile-banner {
+  transition-delay: 0.62s;
+}
+.member-profile.devp-fix {
+  transition-delay: 0.8s;
+}
+
+.devp-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, Menlo, monospace;
+}
+.devp-grid {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(rgba(79, 216, 255, 0.13) 1px, transparent 1px) 0 0 / 100% 16px,
+    linear-gradient(90deg, rgba(79, 216, 255, 0.13) 1px, transparent 1px) 0 0 / 16px 100%;
+  transition: opacity 0.6s 0.7s;
+}
+.devp-term {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  gap: 1px;
+  width: 192px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(79, 216, 255, 0.5);
+  background: rgba(13, 10, 24, 0.9);
+  color: #e9e6ff;
+  font-size: 10.5px;
+  line-height: 1.35;
+  transition: opacity 0.4s 1.2s;
+}
+.devp-term > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  animation: devp-line 0.01s 0.25s both;
+}
+.devp-term > .warn {
+  color: #ffd21f;
+  animation-delay: 0.9s;
+}
+.devp-term > .warn + .warn {
+  animation-delay: 1.5s;
+}
+.devp-term > .ok {
+  display: none;
+  color: #57f2a0;
+}
+.devp-overlay.fixing .devp-term > .warn {
+  color: #8f8aa8;
+  text-decoration: line-through;
+  animation: none;
+}
+/* A linha do fim entra no lugar do comando: o terminal não muda de tamanho. */
+.devp-overlay.fixing .devp-term > span:first-child {
+  display: none;
+}
+.devp-overlay.fixing .devp-term > .ok {
+  display: block;
+  animation-delay: 0.8s;
+}
+.devp-tape {
+  position: absolute;
+  top: 82px;
+  left: -14px;
+  right: -14px;
+  height: 19px;
+  rotate: 3.4deg;
+  overflow: hidden;
+  border-block: 3px solid transparent;
+  border-image: repeating-linear-gradient(115deg, #14101f 0 7px, #ffd21f 7px 14px) 3;
+  background: #ffd21f;
+  color: #14101f;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 13px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+}
+.devp-tape > span {
+  display: inline-block;
+  animation: devp-tape 9s linear infinite;
+}
+.devp-overlay.fixing .devp-tape {
+  animation: devp-drop 0.9s 0.35s cubic-bezier(0.5, 0, 0.9, 0.5) both;
+}
+.devp-cursor {
+  position: absolute;
+  top: 142px;
+  left: 112px;
+  display: flex;
+  align-items: start;
+  color: #fff;
+  animation: devp-wander 4.6s ease-in-out both;
+}
+.devp-cursor > b {
+  max-width: 130px;
+  margin: 14px 0 0 -3px;
+  padding: 1px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 3px 8px 8px 8px;
+  background: #ff4f9d;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.devp-overlay.fixing .devp-cursor {
+  animation: devp-drag 1.5s cubic-bezier(0.3, 1.2, 0.5, 1) both;
+}
+
+@keyframes devp-jitter {
+  0%,
+  100% {
+    translate: -6px 3px;
+  }
+  62% {
+    translate: -2px 1px;
+  }
+  70% {
+    translate: -8px 4px;
+  }
+  78% {
+    translate: -6px 3px;
+  }
+}
+@keyframes devp-line {
+  from {
+    visibility: hidden;
+  }
+}
+@keyframes devp-tape {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes devp-drop {
+  30% {
+    rotate: 16deg;
+  }
+  to {
+    rotate: 24deg;
+    translate: 20px 680px;
+  }
+}
+@keyframes devp-wander {
+  0% {
+    translate: 190px 260px;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  34% {
+    translate: 120px 60px;
+  }
+  52% {
+    translate: 128px 96px;
+  }
+  78%,
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes devp-drag {
+  0% {
+    translate: 0 0;
+  }
+  40%,
+  70% {
+    translate: -34px -12px;
+    opacity: 1;
+  }
+  100% {
+    translate: -14px 24px;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .devp-overlay {
+    display: none;
+  }
+}

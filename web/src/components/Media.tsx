@@ -3,6 +3,7 @@ import { findParticipant } from '../state';
 import { applySink } from '../voice/devices';
 import { useStreamAudio, useUserAudio, userAudioOf } from '../voice/userAudio';
 import { officeGainOf, useOfficeHearing } from '../office/hearing';
+import { tableGainOf, useTableHearing } from '../table/hearing';
 import { useVoice } from '../voice/store';
 import { cls } from '../util';
 
@@ -126,6 +127,8 @@ export function VoiceAudioLayer() {
   const streamAudio = useStreamAudio();
   // Voz no escritório: cada voz no volume da distância (quem está longe nem chega).
   const hearing = useOfficeHearing();
+  // Na mesa de RPG, a distância entre as fichinhas (quando o mestre liga).
+  const tableGains = useTableHearing((s) => s.gains);
   useVoice((s) => s.version);
   useCtxSink(sinkId);
   return (
@@ -145,7 +148,7 @@ export function VoiceAudioLayer() {
               key={`${socketId}:${stream.id}`}
               stream={stream}
               muted={deafened || ua.muted || closedLive}
-              volume={isScreen ? ua.volume : ua.volume * officeGainOf(hearing, p?.userId)}
+              volume={isScreen ? ua.volume : ua.volume * officeGainOf(hearing, p?.userId) * tableGainOf(tableGains, p?.userId)}
               sinkId={sinkId}
             />
           );

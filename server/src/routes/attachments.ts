@@ -81,8 +81,8 @@ export const attachmentsPublicRouter = Router();
 attachmentsPublicRouter.get('/:id/:filename', async (req, res) => {
   const id = param(req, 'id');
   const row = ATTACHMENT_ID.test(id)
-    ? await q.one<{ filename: string; mime: string; size: number }>(
-        'SELECT filename, mime, size FROM attachments WHERE id = $1',
+    ? await q.one<{ filename: string; mime: string; size: number; media_id: string | null }>(
+        'SELECT filename, mime, size, media_id FROM attachments WHERE id = $1',
         id,
       )
     : undefined;
@@ -119,8 +119,9 @@ attachmentsPublicRouter.get('/:id/:filename', async (req, res) => {
     res.status(206).set('Content-Range', `bytes ${start}-${end}/${row.size}`);
   }
   const part = await q.one<{ data: Buffer }>(
-    'SELECT substring(data FROM $2 FOR $3) AS data FROM attachment_data WHERE id = $1',
-    id,
+    // media_id: anexo igual em muitas conversas (as cartas do Concord), guardado uma vez só.
+    `SELECT substring(data FROM $2 FOR $3) AS data FROM ${row.media_id ? 'media' : 'attachment_data'} WHERE id = $1`,
+    row.media_id ?? id,
     start + 1,
     end - start + 1,
   );

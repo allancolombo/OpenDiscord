@@ -4,7 +4,7 @@ import { cancelOAuthWait, clearResetParam, forgotPassword, loadOAuthProviders, l
 import { OAUTH_NAMES, toast, useOAuth } from '../state';
 import type { OAuthProvider } from '../types';
 import { cls, errorMessage } from '../util';
-import { Logo } from './Logo';
+import { LiveLogo } from './LiveLogo';
 import { DesktopAppCard } from './DesktopApp';
 import { OAuthIcon } from './OAuthIcon';
 import { api } from '../api';
@@ -101,7 +101,7 @@ export function AuthScreen() {
       <form className="auth-card" onSubmit={submit}>
         <div className="auth-brand">
           <span className="auth-logo">
-            <Logo size={40} />
+            <LiveLogo mode="enter" />
           </span>
           <div>
             <h1>Concord</h1>
@@ -369,7 +369,7 @@ export function ResetPasswordScreen({ token, onDone }: { token: string; onDone: 
       <form className="auth-card" onSubmit={(e) => void submit(e)}>
         <div className="auth-brand">
           <span className="auth-logo">
-            <Logo size={40} />
+            <LiveLogo mode="enter" />
           </span>
           <div>
             <h1>Nova senha</h1>

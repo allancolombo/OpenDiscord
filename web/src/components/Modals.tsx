@@ -29,9 +29,12 @@ import { ActivitiesModal } from './Activities';
 import { TvLinkModal } from './TvLink';
 import { SignupInvitesModal } from './SignupInvites';
 import { AddGameModal, GameInviteModal } from './MyGames';
+import { TeamCallModal } from './TeamCall';
 import { IdeasModal } from './Ideas';
+import { NatalGiftModal } from './NatalGift';
+import { Turbo67Modal } from './Turbo67';
 import { WhatsNewModal } from './WhatsNew';
-import { OfficeLogoPicker, OfficeOptions, ServerKindPicker, type ServerKind } from './OfficeCreate';
+import { OfficeLogoPicker, OfficeOptions, ServerKindPicker, TableOptions, type ServerKind } from './OfficeCreate';
 import { OfficeAvatarModal } from './OfficeAvatar';
 
 export function ModalHost() {
@@ -69,8 +72,12 @@ export function ModalHost() {
       return <QuickSwitcher />;
     case 'shortcuts':
       return <ShortcutsModal />;
+    case 'natal':
+      return <NatalGiftModal />;
+    case 'turbo67':
+      return <Turbo67Modal until={modal.until} added={modal.added} />;
     case 'whatsNew':
-      return <WhatsNewModal />;
+      return <WhatsNewModal all={modal.all} />;
     case 'ideas':
       return <IdeasModal />;
     case 'appearance':
@@ -113,6 +120,8 @@ export function ModalHost() {
       return <AddGameModal />;
     case 'gameInvite':
       return <GameInviteModal game={modal.game} preselect={modal.preselect} />;
+    case 'teamCall':
+      return <TeamCallModal serverId={modal.serverId} channelId={modal.channelId} />;
     case 'officeAvatar':
       return <OfficeAvatarModal />;
   }
@@ -375,13 +384,15 @@ function CreateServerModal({ initialTab }: { initialTab: 'create' | 'join' }) {
   const [kind, setKind] = useState<ServerKind>('voice');
   const [template, setTemplate] = useState('escritorio');
   const [size, setSize] = useState('p');
+  const [preset, setPreset] = useState('ruinas');
   const [logo, setLogo] = useState<Blob | null>(null);
-  const defaultName = (k: ServerKind) => (me ? `${k === 'office' ? 'Escritório' : 'Servidor'} de ${me.displayName}` : '');
+  const defaultName = (k: ServerKind) => (me ? `${k === 'office' ? 'Escritório' : k === 'table' ? 'Mesa' : 'Servidor'} de ${me.displayName}` : '');
   const [name, setName] = useState(defaultName('voice'));
   const [code, setCode] = useState('');
   const office = tab === 'create' && kind === 'office';
+  const table = tab === 'create' && kind === 'table';
   const { busy, error, submit } = useSubmit(() =>
-    tab === 'create' ? createServer(name, office ? { template, size, logo } : undefined) : joinServer(code),
+    tab === 'create' ? createServer(name, office ? { template, size, logo } : undefined, table ? { preset } : undefined) : joinServer(code),
   );
   function pickKind(k: ServerKind) {
     // O nome sugerido acompanha o tipo, enquanto a pessoa não escreveu outro.
@@ -408,8 +419,9 @@ function CreateServerModal({ initialTab }: { initialTab: 'create' | 'join' }) {
           <>
             <ServerKindPicker kind={kind} onChange={pickKind} officeOpen={officeOpen} />
             {office && <OfficeOptions template={template} size={size} onTemplate={setTemplate} onSize={setSize} />}
+            {table && <TableOptions preset={preset} onChange={setPreset} />}
             <label className="field">
-              <span>{office ? 'Nome do escritório' : 'Nome do servidor'}</span>
+              <span>{office ? 'Nome do escritório' : table ? 'Nome da mesa' : 'Nome do servidor'}</span>
               <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
             </label>
             {office && <OfficeLogoPicker logo={logo} onChange={setLogo} />}

@@ -112,6 +112,13 @@ insígnias.
   o bot padrão"). Fica para apps antigos; os novos usam `/defaults`.
 - Só bot: `GET /api/bots/@me/storage` → `{ data }` (`null` se nada foi guardado);
   `PUT /api/bots/@me/storage { data }` → 204. Acima de 5 MB: 413.
+- Só bot: `POST /api/channels/:id/messages` e `PATCH /api/messages/:id` aceitam `card`, o visual da
+  mensagem (`server/src/messageCard.ts`): `title` e, se quiser, `subtitle`, `icon` (emoji), `user` (id de
+  quem aparece na foto), `big`, `video` (id do YouTube, para a capa), `playing`, `badge`, `tone` (`ok`,
+  `bad`, `party`), `anime` (o estilo do Lorito ou do Groove, com a expressão do bot), `text`, `progress { value de 0 a 1, label? }`, `fields [{ name, value, wide? }]`,
+  `rows [{ name, value?, icon?, user?, video?, ratio? }]` e `footer`. Com `ratio`, as `rows` viram ranking.
+  O `content` continua obrigatório: é o que vai na notificação e aparece em apps antigos. Imagens por
+  endereço não são aceitas. Pessoa mandando `card`: 403. Fora das regras: 400.
 
 Aplicações de outra pessoa respondem 404 nas rotas de gestão. Token de bot inválido: 401.
 

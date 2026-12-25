@@ -2,9 +2,11 @@
  * Início e amigos (D2): a área fora dos servidores. Lista de amigos com abas
  * (online, todos, pendentes) e um campo para mandar pedido pelo nome de usuário.
  */
+import { Roll } from './Roll';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Ban, Check, Gamepad2, MessageCircle, Plus, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { acceptFriend, blockUser, closeDm, dmTitle, goHome, openDm, removeRelationship, sendFriendRequest, startDm } from '../actions';
+import { BotTag } from './Bots';
 import { DmAvatar } from './Groups';
 import { closeModal, DM_SERVER, openModal, toast, useApp } from '../state';
 import type { Relationship } from '../types';
@@ -44,7 +46,7 @@ export function HomeSidebar() {
           <span className="channel-name">Amigos</span>
           {pending > 0 && (
             <span className="mention-badge" aria-label={`${pending} pedidos de amizade`}>
-              {pending}
+              <Roll value={pending} />
             </span>
           )}
         </button>
@@ -108,7 +110,10 @@ export function HomeSidebar() {
             >
               <DmAvatar dm={d} size={28} />
               <span className="dm-names">
-                <span className="channel-name truncate">{dmTitle(d)}</span>
+                <span className="channel-name truncate">
+                  {dmTitle(d)}
+                  {!d.group && <BotTag user={d.recipient} />}
+                </span>
                 {d.group && (
                   <span className="dm-sub dim truncate">
                     {d.group.recipients.length + 1} {d.group.recipients.length ? 'membros' : 'membro'}
@@ -117,7 +122,7 @@ export function HomeSidebar() {
               </span>
               {count > 0 && activeDm !== d.id ? (
                 <span className="mention-badge" aria-label={`${count} mensagens novas`}>
-                  {Math.min(count, 99)}
+                  <Roll value={Math.min(count, 99)} />
                 </span>
               ) : (
                 <button

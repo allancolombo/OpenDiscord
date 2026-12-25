@@ -1,12 +1,15 @@
 /** I4/I5: janela "Aparência e acessibilidade" (vale só neste aparelho). */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Accessibility, Check, Palette } from 'lucide-react';
+import { Accessibility, Check, Lock, Palette, Zap } from 'lucide-react';
 import { CHAT_FONTS, DEFAULT_APPEARANCE, updateAppearance, useAppearance, ZOOMS, type Density, type Theme } from '../appearance';
-import { DM_SERVER, useApp } from '../state';
-import { cls } from '../util';
+import { DM_SERVER, toast, useApp } from '../state';
+import { cls, errorMessage } from '../util';
 import { closeModal } from '../state';
 import { Modal } from './Modals';
 import { INTERFACE_PALETTES } from '../interfaceColors';
+import { decideNatal, useNatal } from '../natalTheme';
+import { canUseItem, loadTurbo, useTurbo } from '../turbo';
+import { Ransom } from './DeadlockPunk';
 
 const THEMES: { id: Theme; label: string; detail: string }[] = [
   { id: 'dark', label: 'Escuro', detail: 'O padrão.' },
@@ -98,6 +101,13 @@ export function AppearanceModal() {
 function AppearanceTab() {
   const a = useAppearance();
   const ids = useId();
+  const hasTurbo = canUseItem({ tier: 'turbo' }, useTurbo((s) => s.status));
+  const natal = useNatal((s) => s.status);
+  const pickNatal = () => {
+    if (natal?.owned) updateAppearance({ palette: 'natal' });
+    else void decideNatal(true).then(() => toast('Tema de Natal resgatado. Agora ele é seu!'), (err) => toast(errorMessage(err)));
+  };
+  useEffect(() => void loadTurbo(true), []);
   const fontIndex = CHAT_FONTS.indexOf(a.chatFont);
   const selectedPalette = INTERFACE_PALETTES.find(p => p.id === a.palette);
   const background = selectedPalette ? (document.documentElement.dataset.theme === 'light' ? selectedPalette.light : selectedPalette.dark) : a.background;
@@ -132,7 +142,7 @@ function AppearanceTab() {
 
       <Section title="Cores da interface" description="Personalize o chat, as barras laterais, os campos e os menus.">
         <div className="ap-palettes" role="radiogroup" aria-label="Paleta da interface">
-          {INTERFACE_PALETTES.map(p => <label key={p.id} className={cls('ap-card ap-palette', a.palette === p.id && 'active')}>
+          {INTERFACE_PALETTES.filter(p => !p.turbo && !p.gift).map(p => <label key={p.id} className={cls('ap-card ap-palette', a.palette === p.id && 'active')}>
             <input type="radio" className="sr-only" name={`${ids}-palette`} checked={a.palette === p.id} onChange={() => updateAppearance({ palette: p.id })} />
             <span className="ap-palette-colors" aria-hidden><i style={{ background: p.dark }} /><i style={{ background: p.light }} /><i style={{ background: p.accent }} /></span>
             <strong>{p.label}</strong><span className="ap-card-check" aria-hidden><Check size={14} /></span>
@@ -141,6 +151,20 @@ function AppearanceTab() {
             <input type="radio" className="sr-only" name={`${ids}-palette`} checked={a.palette === 'custom'} onChange={() => updateAppearance({ palette: 'custom' })} />
             <Palette size={20} aria-hidden /><strong>Personalizada</strong><span className="ap-card-check" aria-hidden><Check size={14} /></span>
           </label>
+          {natal && (natal.owned || natal.open) && <label className={cls('ap-card ap-skin natal', a.palette === 'natal' && 'active')}>
+            <input type="radio" className="sr-only" name={`${ids}-palette`} checked={a.palette === 'natal'} aria-label="Natal" aria-describedby={`${ids}-skin-natal`} onChange={pickNatal} />
+            <strong>Natal</strong>
+            <small id={`${ids}-skin-natal`}>{natal.owned ? 'Neve, trenó, luzinhas e música no ícone do Concord. Você resgatou: é seu.' : 'Neve, trenó, luzinhas e música no ícone do Concord. Presente para todos, com resgate até 31 de dezembro.'}</small>
+            {!natal.owned && a.palette === 'natal' && <button type="button" className="btn primary" onClick={pickNatal}>Ficar com o tema</button>}
+            <span className="ap-card-check" aria-hidden><Check size={14} /></span>
+          </label>}
+          {INTERFACE_PALETTES.filter(p => p.turbo).map(p => <label key={p.id} className={cls('ap-card ap-skin', p.id, a.palette === p.id && 'active', !hasTurbo && 'locked')}>
+            <input type="radio" className="sr-only" name={`${ids}-palette`} checked={a.palette === p.id} disabled={!hasTurbo} aria-label={`${p.label}, exclusiva do Turbo`} aria-describedby={`${ids}-skin-${p.id}`} onChange={() => updateAppearance({ palette: p.id })} />
+            <Ransom text={p.label} />
+            <small id={`${ids}-skin-${p.id}`}>{hasTurbo ? 'Colagem punk: papel rasgado, tinta e vermelho-sangue no app inteiro.' : 'Só para quem tem Turbo. Veja em Configurações > Turbo.'}</small>
+            <span className="ap-skin-tier" aria-hidden>{hasTurbo ? <Zap size={12} /> : <Lock size={12} />} Turbo</span>
+            <span className="ap-card-check" aria-hidden><Check size={14} /></span>
+          </label>)}
         </div>
         <div className="ap-custom-colors">
           <label className="field"><span>Cor de fundo</span><input type="color" value={background} onChange={e => updateAppearance({ palette: 'custom', background: e.target.value, accent })} /></label>

@@ -22,7 +22,12 @@ export const economyCommands: Command[] = [
       const now = Date.now();
       const next = wallet.lastDaily + DAY;
       if (now < next) {
-        return ctx.reply(`⏳ Você já pegou suas sementes hoje. Volte ${when(next)} (em ${duration(next - now)}).`);
+        return ctx.reply(`⏳ Você já pegou suas sementes hoje. Volte ${when(next)} (em ${duration(next - now)}).`, {
+          anime: 'sono',
+          title: 'Você já pegou as de hoje',
+          text: `Volte ${when(next)}.`,
+          progress: { value: Math.min(1, (now - wallet.lastDaily) / DAY), label: `Faltam ${duration(next - now)}` },
+        });
       }
       // Até 48h depois do último ainda conta como "seguido".
       wallet.streak = now - wallet.lastDaily < 2 * DAY ? Math.min(wallet.streak + 1, 7) : 1;
@@ -31,7 +36,16 @@ export const economyCommands: Command[] = [
       wallet.lastDaily = now;
       ctx.store.save();
       const streak = wallet.streak > 1 ? ` 🔥 ${wallet.streak} dias seguidos (+${fmt((wallet.streak - 1) * STREAK_BONUS)})` : '';
-      await ctx.reply(`🌻 Você ganhou **${fmt(amount)} sementes**!${streak}\nAgora você tem **${fmt(wallet.seeds)}**.`);
+      await ctx.reply(`🌻 Você ganhou **${fmt(amount)} sementes**!${streak}\nAgora você tem **${fmt(wallet.seeds)}**.`, {
+        anime: 'feliz',
+        title: `+${fmt(amount)} sementes`,
+        subtitle: `Agora você tem ${fmt(wallet.seeds)}`,
+        progress: {
+          value: wallet.streak / 7,
+          label: wallet.streak > 1 ? `🔥 ${wallet.streak} dias seguidos: +${fmt((wallet.streak - 1) * STREAK_BONUS)} de bônus` : 'Volte amanhã para ganhar bônus',
+        },
+        tone: 'party',
+      });
     },
   },
   {
@@ -45,7 +59,12 @@ export const economyCommands: Command[] = [
       if (!who) throw new UserError('Não achei essa pessoa por aqui.');
       const seeds = ctx.store.wallet(who.id).seeds;
       const me = who.id === ctx.author.id;
-      await ctx.reply(`🌻 ${me ? 'Você tem' : `**${plain(who.displayName)}** tem`} **${fmt(seeds)} sementes**.`);
+      await ctx.reply(`🌻 ${me ? 'Você tem' : `**${plain(who.displayName)}** tem`} **${fmt(seeds)} sementes**.`, {
+        anime: 'pisca',
+        user: who.id,
+        title: `${fmt(seeds)} sementes`,
+        subtitle: who.displayName,
+      });
     },
   },
   {
@@ -66,7 +85,8 @@ export const economyCommands: Command[] = [
       from.seeds -= amount;
       ctx.store.wallet(to.id).seeds += amount;
       ctx.store.save();
-      await ctx.reply(`💸 ${mention(ctx.author.id)} deu **${fmt(amount)} sementes** para ${mention(to.id)}!`);
+      const text = `${mention(ctx.author.id)} deu **${fmt(amount)} sementes** para ${mention(to.id)}!`;
+      await ctx.reply(`💸 ${text}`, { anime: 'feliz', title: `${fmt(amount)} sementes`, text, tone: 'party' });
     },
   },
   {
@@ -89,6 +109,12 @@ export const economyCommands: Command[] = [
         won
           ? `🪙 Deu bom! Você ganhou **${fmt(amount)}** e agora tem **${fmt(wallet.seeds)}** sementes. 🎉`
           : `🪙 Não foi dessa vez… perdeu **${fmt(amount)}**. Sobraram **${fmt(wallet.seeds)}** sementes.`,
+        {
+          anime: won ? 'feliz' : 'choro',
+          title: won ? `Deu bom! +${fmt(amount)}` : `Não foi dessa vez: −${fmt(amount)}`,
+          subtitle: `${won ? 'Agora você tem' : 'Sobraram'} ${fmt(wallet.seeds)} sementes`,
+          tone: won ? 'party' : 'bad',
+        },
       );
     },
   },
@@ -109,7 +135,18 @@ export const economyCommands: Command[] = [
       // Nomes em vez de menções: o ranking não notifica ninguém.
       const name = (id: string) => plain(ctx.details.members.find((m) => m.id === id)?.displayName ?? 'alguém');
       const lines = top.map(([id, w], i) => `${medals[i] ?? `**${i + 1}.**`} **${name(id)}** · ${fmt(w.seeds)} 🌻`);
-      await ctx.reply(`## 🌻 Mais ricos de ${plain(ctx.details.server.name)}\n${lines.join('\n')}`);
+      const best = top[0]![1].seeds;
+      await ctx.reply(`## 🌻 Mais ricos de ${plain(ctx.details.server.name)}\n${lines.join('\n')}`, {
+        anime: 'campeao',
+        title: 'Quem tem mais sementes',
+        subtitle: ctx.details.server.name,
+        rows: top.map(([id, w]) => ({
+          user: id,
+          name: ctx.details.members.find((m) => m.id === id)?.displayName ?? 'alguém',
+          value: `${fmt(w.seeds)} 🌻`,
+          ratio: w.seeds / best,
+        })),
+      });
     },
   },
 ];

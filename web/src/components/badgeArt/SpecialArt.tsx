@@ -1,8 +1,9 @@
 /**
- * Arte das 5 insígnias especiais do Concord, cada uma num estilo artístico próprio:
- * beta (planta técnica), honor (heráldica com hachuras), star (aquarela),
- * turbo (synthwave anos 80) e dev (terminal CRT).
+ * Arte das 6 insígnias especiais do Concord, cada uma num estilo artístico próprio:
+ * beta (planta técnica), honor (heráldica com hachuras), star (aquarela), turbo (synthwave anos 80),
+ * dev (terminal CRT) e creator (glitch de editor de desenho, em CreatorArt.tsx).
  */
+import { CreatorArt } from './CreatorArt';
 import { useUid, type Art } from './kit';
 
 /** Estrela regular de N pontas para compor a estrela cadente. */
@@ -720,4 +721,5 @@ export const SPECIAL_ART: Record<string, Art> = {
   star: StarArt,
   turbo: TurboArt,
   dev: DevArt,
+  creator: CreatorArt,
 };

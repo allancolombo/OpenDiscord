@@ -11,7 +11,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
-import { PUBLIC_URL, SERVER_ROOT } from './config.js';
+import { ideasApproved } from './badges.js';
+import { PANEL_USERNAMES, PUBLIC_URL, SERVER_ROOT } from './config.js';
 import { newId, q } from './db.js';
 import { HttpError } from './http.js';
 import { detectImage } from './media.js';
@@ -122,14 +123,16 @@ export async function revokeToken(userId: string, id: string): Promise<boolean> 
   return done;
 }
 
-/** Confere o token: não revogado, dono ativo e ainda superadmin. Devolve o id do token e do dono. */
+/** Confere o token: não revogado, dono ativo e ainda com acesso ao painel. Devolve o id do token e do dono. */
 export async function verifyClaudeToken(token: string): Promise<{ tokenId: string; userId: string } | null> {
   if (!/^odc_[\w-]{20,80}$/.test(token)) return null;
   const hashed = hash(token);
   const row = await q.one<{ id: string; user_id: string; token_hash: string; last_used_at: number | null }>(
     `SELECT t.id, t.user_id, t.token_hash, t.last_used_at FROM claude_tokens t JOIN users u ON u.id = t.user_id
-      WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND u.is_superadmin AND u.deleted_at IS NULL`,
+      WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND u.deleted_at IS NULL
+        AND (u.is_superadmin OR lower(u.username) = ANY($2))`,
     hashed,
+    [...PANEL_USERNAMES],
   );
   if (!row || !timingSafeEqual(Buffer.from(row.token_hash, 'hex'), Buffer.from(hashed, 'hex'))) return null;
   // "Último uso" com precisão de um minuto (o script pergunta a cada poucos segundos).
@@ -538,7 +541,10 @@ export async function finishJob(
   // Versão publicada: as ideias do pedido ganham o check e a branch fica marcada como publicada.
   if (ok && row.kind === 'publish') {
     const ideaIds = (row.meta.ideaIds ?? []).filter((x) => typeof x === 'string');
-    if (ideaIds.length) await q.run(`UPDATE ideas SET done_at = $2, done_by = $3 WHERE id = ANY($1) AND done_at IS NULL`, ideaIds, Date.now(), userId);
+    if (ideaIds.length) {
+      await q.run(`UPDATE ideas SET done_at = $2, done_by = $3 WHERE id = ANY($1) AND done_at IS NULL`, ideaIds, Date.now(), userId);
+      void ideasApproved(ideaIds).catch((err) => console.error('[insígnias] ideias publicadas', err));
+    }
     if (row.meta.codeJobId) await q.run(`UPDATE claude_jobs SET meta = meta || '{"published": true}'::jsonb WHERE id = $1 AND user_id = $2`, row.meta.codeJobId, userId);
   }
   const job = await q.one<JobRow>('SELECT * FROM claude_jobs WHERE id = $1', id);

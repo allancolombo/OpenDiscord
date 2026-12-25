@@ -1,6 +1,6 @@
 /** Peças comuns aos comandos do Lorito: contexto, erros amigáveis e utilitários de texto. */
 import type { Client } from './sdk/client.js';
-import type { Member, Message, ServerDetails } from './sdk/types.js';
+import type { Card, Member, Message, ServerDetails } from './sdk/types.js';
 import type { Store } from './store.js';
 
 export type Category = 'Utilidades' | 'Diversão' | 'Economia' | 'Níveis' | 'Moderação' | 'Configuração';
@@ -29,7 +29,8 @@ export interface Ctx {
   prefix: string;
   /** como o comando foi chamado (nome ou apelido) */
   used: string;
-  reply(text: string, mention?: boolean): Promise<void>;
+  /** `card`: o visual da resposta; `text` vale na notificação e em quem está com o app antigo */
+  reply(text: string, card?: Card): Promise<void>;
 }
 
 export interface Command {

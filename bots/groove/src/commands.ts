@@ -10,10 +10,11 @@
 import { classify } from './links.js';
 import { bold, code, formatDuration, parseTime, plural, progressBar, votesNeeded } from './format.js';
 import { Panel, type PanelReply } from './panel.js';
-import { DEFAULT_CROSSFADE, describe, MAX_CROSSFADE, MAX_VOLUME, Player, type AudioMode, type PlayerDeps } from './player.js';
+import { moodCard } from './moods.js';
+import { DEFAULT_CROSSFADE, describe, MAX_CROSSFADE, MAX_VOLUME, Player, trackCard, type AudioMode, type PlayerDeps } from './player.js';
 import { Perm } from './sdk/perms.js';
 import type { Client } from './sdk/client.js';
-import type { Message } from './sdk/types.js';
+import type { Card, Message } from './sdk/types.js';
 import type { Settings } from './store.js';
 import { SourceError, type Sources, type Track, type TrackInfo } from './sources.js';
 
@@ -317,13 +318,23 @@ export class Commands {
       await this.reply(
         message,
         `✅ **${plural(added, 'música', 'músicas')}** da playlist ${bold(playlistTitle)} entraram na fila.${rest ? ` (${rest} não couberam)` : ''}`,
+        {
+          ...trackCard(tracks[0]!),
+          title: playlistTitle.trim().slice(0, 200) || 'Playlist',
+          subtitle: `${plural(added, 'música entrou', 'músicas entraram')} na fila`,
+          badge: '📃 Playlist',
+          anime: 'groove-danca',
+          footer: `Pedida por ${requester.name}${rest ? ` · ${rest} não couberam` : ''}`,
+        },
       );
       return;
     }
     const track = tracks[0]!;
     if (startedNow) {
       // O player já anuncia "Tocando"; com os avisos desligados, a confirmação vem aqui.
-      if (this.deps.settings.get(ctx.serverId).announce === false) await this.reply(message, `🎶 **Tocando** ${code(track.title)} — agora!`);
+      if (this.deps.settings.get(ctx.serverId).announce === false) {
+        await this.reply(message, `🎶 **Tocando** ${code(track.title)} — agora!`, { ...trackCard(track), playing: true, footer: `Pedida por ${requester.name}` });
+      }
       return;
     }
     const position = mode === 'top' ? 1 : player.queue.length;
@@ -331,6 +342,15 @@ export class Commands {
     await this.reply(
       message,
       `✅ **Adicionada à fila:** ${code(track.title)} · \`${formatDuration(track.duration)}\` · posição **#${position}**${eta != null ? ` · toca em ~\`${formatDuration(eta)}\`` : ''}`,
+      {
+        ...trackCard(track),
+        anime: 'groove-danca',
+        fields: [
+          { name: 'Na fila', value: `**#${position}**` },
+          ...(eta != null ? [{ name: 'Toca em', value: `**~${formatDuration(eta)}**` }] : []),
+          { name: 'Pedida por', value: bold(requester.name, 32) },
+        ],
+      },
     );
   }
 
@@ -364,7 +384,13 @@ export class Commands {
     const timer = setTimeout(() => this.searches.delete(key), SEARCH_TIMEOUT_MS);
     this.searches.set(key, { results, timer });
     const lines = results.map((t, i) => `\`${i + 1}.\` ${code(t.title, 70)} · \`${formatDuration(t.duration)}\``);
-    await this.reply(message, `🎵 **Escolha uma música** (responda com o número, ou \`cancelar\`):\n${lines.join('\n')}`);
+    await this.reply(message, `🎵 **Escolha uma música** (responda com o número, ou \`cancelar\`):\n${lines.join('\n')}`, {
+      anime: 'groove-busca',
+      title: 'Qual delas?',
+      subtitle: args.slice(0, 200),
+      rows: results.map((t, i) => ({ name: `${i + 1}. ${t.title}`.slice(0, 200), value: formatDuration(t.duration), ...(t.videoId ? { video: t.videoId } : { icon: '🎵' }) })),
+      footer: 'Responda com o número, ou "cancelar"',
+    });
   }
 
   /** Resposta ao !search: um número de 1 a 5 (ou "cancelar"). true = era isso. */
@@ -477,7 +503,22 @@ export class Commands {
       // Link com prévia: a capa da música aparece embaixo, como no cartão dos bots de música.
       track.videoId ? `https://youtu.be/${track.videoId}` : track.url,
     ];
-    await this.reply(ctx.message, lines.join('\n'));
+    const total = track.live ? null : track.duration;
+    await this.reply(ctx.message, lines.join('\n'), {
+      ...trackCard(track),
+      ...(player.paused ? { anime: 'groove-dorme' as const } : {}),
+      playing: !player.paused,
+      badge: player.paused ? '⏸ Pausada' : '🎶 Tocando',
+      ...(total ? { progress: { value: Math.min(1, Math.max(0, pos / total)), label: `${formatDuration(pos)} / ${formatDuration(total)}` } } : {}),
+      fields: [
+        { name: 'Pedida por', value: track.auto ? '📻 Autoplay' : bold(track.requester.name, 32) },
+        player.app ? { name: 'Ouvindo', value: `🎧 ${plural(player.audienceHere().length, 'pessoa', 'pessoas')}` } : { name: 'Volume', value: `🔊 ${player.volume}%` },
+        { name: 'Repetição', value: loopLabel(player.queue.loop) },
+        { name: 'Autoplay', value: player.autoplay ? '📻 ligado' : '📻 desligado' },
+        ...(player.app ? [{ name: 'Fim da música', value: crossfadeLabel(player.crossfade) }] : []),
+      ],
+      text: `[Abrir a música](${track.videoId ? `https://youtu.be/${track.videoId}` : track.url})`,
+    });
   }
 
   private async queue(ctx: Ctx) {
@@ -505,7 +546,24 @@ export class Commands {
       `**${plural(up.length, 'música', 'músicas')} na fila**${known ? ` · \`${formatDuration(total)}\` no total` : ''} · ${loopLabel(player.queue.loop)} · 📻 autoplay ${player.autoplay ? 'ligado' : 'desligado'}`,
     );
     if (pages > 1) lines.push(`Página ${page}/${pages} · ${code(`${ctx.prefix}fila ${Math.min(pages, page + 1)}`)}`);
-    await this.reply(ctx.message, lines.join('\n'));
+    const row = (t: Track, name: string) => ({ name: name.slice(0, 200), value: formatDuration(t.duration), ...(t.videoId ? { video: t.videoId } : { icon: '🎵' }) });
+    await this.reply(ctx.message, lines.join('\n'), {
+      ...trackCard(cur),
+      ...(player.paused ? { anime: 'groove-dorme' as const } : {}),
+      playing: !player.paused,
+      badge: player.paused ? '⏸ Pausada' : '🎶 Tocando',
+      ...(up.length
+        ? { rows: up.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((t, i) => row(t, `${(page - 1) * PAGE_SIZE + i + 1}. ${t.title}`)) }
+        : player.autoNext
+          ? { rows: [row({ ...player.autoNext, requester: cur.requester }, `📻 Depois desta: ${player.autoNext.title}`)] }
+          : {}),
+      footer: [
+        `${plural(up.length, 'música', 'músicas')} na fila`,
+        ...(known ? [`${formatDuration(total)} no total`] : []),
+        loopLabel(player.queue.loop),
+        ...(pages > 1 ? [`página ${page} de ${pages}: ${ctx.prefix}fila ${Math.min(pages, page + 1)}`] : []),
+      ].join(' · '),
+    });
   }
 
   // --- Controle ----------------------------------------------------------------------------
@@ -834,6 +892,25 @@ export class Commands {
         `Em português também: ${c('tocar')}, ${c('pular')}, ${c('pausar')}, ${c('continuar')}, ${c('fila')}, ${c('repetir')}, ${c('embaralhar')}, ${c('sair')}…`,
         'Com um cargo chamado **DJ** no servidor, só ele (e quem gerencia canais) controla a música.',
       ].join('\n'),
+      {
+        anime: 'groove-mestre',
+        title: 'Comandos do Groove',
+        subtitle: `Escreva ${p} antes do comando`,
+        text: `Comece com ${c('play <música ou link>')}: nome da música, YouTube${this.deps.audio === 'app' ? '' : ', SoundCloud'} ou Spotify.`,
+        fields: [
+          { name: '▶️ Tocar', value: ['play', 'playtop', 'playskip', 'search', 'join'].map(c).join(' ') },
+          { name: '🎛️ Controle', value: ['pause', 'resume', 'skip', 'forceskip', 'back', 'seek 1:30', 'replay', 'volume 80', 'stop', 'leave'].map(c).join(' ') },
+          { name: '📃 Fila', value: ['queue', 'np', 'skipto 3', 'move 4 1', 'remove 2', 'shuffle', 'loop', 'loopqueue', 'clear'].map(c).join(' ') },
+          { name: '⚙️ Servidor', value: ['prefix <novo>', 'announce', 'ping'].map(c).join(' ') },
+          {
+            name: '📻 Autoplay',
+            value: `${c('autoplay')} continua com músicas no mesmo estilo quando a fila acaba.${this.deps.audio === 'app' ? ` ${c('crossfade 6')} mistura o fim de uma com o começo da outra.` : ''}`,
+            wide: true,
+          },
+          ...(this.deps.audio === 'app' ? [{ name: '🎧 Ouvir', value: 'Quem pede música já ouve. Quem está na chamada clica em **Ouvir junto**.', wide: true }] : []),
+        ],
+        footer: 'Também em português: tocar, pular, pausar, fila, repetir, sair. Com um cargo "DJ" no servidor, só ele controla a música.',
+      },
     );
   }
 
@@ -847,13 +924,14 @@ export class Commands {
     return this.client.member(serverId, userId)?.displayName ?? 'alguém';
   }
 
-  private reply(message: Message, content: string) {
+  /** `card`: o visual no chat; no painel, a resposta é só o texto. */
+  private reply(message: Message, content: string, card?: Card) {
     const sink = this.sinks.get(message);
     if (sink) {
       sink.push(content);
       return Promise.resolve(null);
     }
-    return this.client.send(message.channelId, content).catch((err: Error) => {
+    return this.client.send(message.channelId, content, { card: card ?? moodCard(content) }).catch((err: Error) => {
       console.error(`[groove] não consegui responder: ${err.message}`);
       return null;
     });

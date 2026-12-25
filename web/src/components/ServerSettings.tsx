@@ -75,6 +75,7 @@ import { BadgeRow } from './Badges';
 import { bannerBackground, bannerSeeThrough, DecoratedAvatar, FadeImg, ProfileEffect, StyledName, themeProps, TurboChip } from './ProfileCard';
 import { BotTag } from './Bots';
 import { PlatinumPill, SteamProfileSection } from './Steam';
+import { DevIntroOverlay, devIntroClass, useDevIntro } from './DevProfile';
 import { FavoriteGameCard, ProfileMusicPlayer, useProfileMusicAutoplay } from './ProfileFavorites';
 
 const ROLE_COLORS = [
@@ -1186,6 +1187,7 @@ export function MemberProfile({
   const musicAutoplayPref = useProfileMusicAutoplay();
   const profile = useProfile(userId);
   const { ready, late } = useProfileReady(userId);
+  const devIntro = useDevIntro(userId, profile, ready);
 
   if (!details) return null;
   if (!member) {
@@ -1206,6 +1208,7 @@ export function MemberProfile({
   const body = (
     <>
       <ProfileEffect effect={style?.effect} />
+      <DevIntroOverlay phase={devIntro} username={member.username} />
       <div className="profile-tools">
         {!isMe && !blocked && (
           relationKind === 'friend' || relationKind === 'outgoing'
@@ -1322,7 +1325,7 @@ export function MemberProfile({
   return frame({
     title: member.displayName,
     hideTitle: true,
-    className: cls('member-profile', theme.className, profile?.turbo && 'turbo', late && 'pf-late'),
+    className: cls('member-profile', theme.className, profile?.turbo && 'turbo', late && 'pf-late', devIntroClass(devIntro)),
     style: theme.style,
     children: body,
     pending: !ready,

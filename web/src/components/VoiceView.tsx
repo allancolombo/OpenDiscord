@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -32,6 +32,7 @@ import { can, Perm, useAccess } from '../permissions';
 import { openModal, useApp } from '../state';
 import { loadProfile, setVoiceChat } from '../actions';
 import type { Channel, LiveCam, Member, ServerDetails, VoiceParticipant } from '../types';
+import { useFlip } from '../motion';
 import { cls } from '../util';
 import { uiZoom, useAppearance } from '../appearance';
 import { DecoratedAvatar } from './ProfileCard';
@@ -265,7 +266,7 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
   return (
     <section className={cls('voice-view in-call', embedded && 'embedded')}>
       {header}
-      <div className="stage-wrap">
+      <StageWrap layout={`${focused?.id ?? ''}|${tiles.map((t) => t.id).join(',')}`}>
         {v.status === 'connecting' && (
           <div className="stage-overlay">
             <LoaderCircle size={22} className="spin" /> {v.reconnecting ? 'Reconectando à chamada…' : 'Conectando à chamada…'}
@@ -289,12 +290,23 @@ export function VoiceView({ details, channel, embedded }: { details: ServerDetai
           </div>
         )}
         <BotPanels participants={participants} members={members} />
-      </div>
+      </StageWrap>
       <CallPrompts participants={participants} members={members} />
       <CallControls
         liveMode={liveCount > LIVE_MODE_MIN_LIVES ? { on: liveModeOn, lives: liveCount, people: participants.length } : null}
       />
     </section>
+  );
+}
+
+/** Os quadros da chamada: quem entra, sai ou vai para o destaque faz os outros deslizarem para o lugar novo. */
+function StageWrap({ layout, children }: { layout: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFlip(ref, layout);
+  return (
+    <div className="stage-wrap" ref={ref}>
+      {children}
+    </div>
   );
 }
 
@@ -463,6 +475,7 @@ function Tile({
   return (
     <div
       ref={ref}
+      data-flip={tile.id}
       // Botão direito no quadro: o mesmo menu da lista do canal (o meu tem silenciar e desativar áudio).
       {...(member ? contextMenuProps(() => voiceMemberMenu(member, p), name, { hideTitle: true }) : {})}
       className={cls('tile', kind, speaking && kind === 'user' && 'speaking', focused && 'focused', pseudo && 'pseudo-fs')}

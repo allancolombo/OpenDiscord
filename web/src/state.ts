@@ -74,7 +74,11 @@ export type ModalState =
   /** I3: troca rápida (Ctrl+K) e lista de atalhos (Ctrl+/) */
   | { type: 'quickSwitcher' }
   | { type: 'shortcuts' }
-  | { type: 'whatsNew' }
+  | { type: 'whatsNew'; all?: boolean }
+  /** Presente de Natal: ficar ou não com o tema */
+  | { type: 'natal' }
+  /** Presente do dia 25/12: ganhou 6+7 dias de Turbo */
+  | { type: 'turbo67'; until: number | null; added: boolean }
   | { type: 'ideas' }
   /** I4/I5 */
   | { type: 'appearance' }
@@ -82,6 +86,7 @@ export type ModalState =
   | { type: 'addGame' }
   /** "Chamar pra jogar": amigos (os que também jogam primeiro), com dia/hora e lugar opcionais */
   | { type: 'gameInvite'; game: InviteGame; preselect?: string[] }
+  | { type: 'teamCall'; serverId: string; channelId: string }
   /** Visualizador de anexos (imagem, texto, PDF): os da mensagem, abrindo no `index`. */
   | { type: 'attachment'; items: Attachment[]; index: number }
   | {

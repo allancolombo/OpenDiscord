@@ -1,3 +1,4 @@
+import { readTeamCall, teamCallText } from './teamCall';
 import { clearSignupInvite, readSignupInvite } from './signupInvite';
 import { captureServerInvite, consumeServerInvite } from './serverInvite';
 import { bindSoft } from './softSensor';
@@ -64,6 +65,10 @@ import { useVoice } from './voice/store';
 import { showPane } from './mobile';
 import { isDoNotDisturb, stopIdleWatch, watchIdle } from './presence';
 import { OFFICE_VIEW, wireOfficeSocket } from './office/store';
+import { checkBuild } from './appUpdate';
+import { playMessageEffect } from './messageEffects';
+import { wireTableHearing } from './table/hearing';
+import { TABLE_VIEW, wireTableSocket } from './table/store';
 import { startOfficeHearing } from './office/hearing';
 
 const LAST_SERVER_KEY = 'opendiscord.lastServer';
@@ -173,6 +178,8 @@ async function startSession(full: SelfUser, token: string) {
   const socket = connectSocket(token);
   wireSocket(socket);
   wireOfficeSocket(socket);
+  wireTableSocket(socket);
+  wireTableHearing(socket);
   startOfficeHearing();
   watchIdle(socket);
   attachVoiceSocket(socket);
@@ -320,13 +327,15 @@ function wireSocket(socket: Socket) {
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     // "Chamar pra jogar": o convite avisa como uma mensagem comum (os outros avisos automáticos não).
     const invite = m.type === 'game_invite' && m.author.id !== s.me?.id ? readInvite(m) : null;
-    const notifiable = (m.type ?? 'default') === 'default' || !!invite;
+    const team = m.author.id !== s.me?.id ? readTeamCall(m) : null;
+    const notifiable = (m.type ?? 'default') === 'default' || !!invite || !!team;
     // Som conforme as preferências de notificação; menção toca mesmo no canal aberto.
     if (notifiable && !isDoNotDisturb() && shouldNotify(m) && (mentionsUser(m, s.me, s.details[m.serverId]) || activeChannel !== m.channelId || document.hidden)) {
       playSound('message');
     }
     applyMessage(m);
     if (invite) notifyMessage(m, `🎮 Te chamou pra jogar ${invite.game.name}${invite.place ? ` no servidor ${invite.place.serverName}` : ''}`);
+    else if (team) notifyMessage(m, teamCallText(team));
     else if (notifiable) notifyMessage(m, plainText(m.content, useApp.getState().details[m.serverId]));
     const st = useApp.getState();
     const active = st.activeServerId ? st.activeChannelByServer[st.activeServerId] : undefined;
@@ -338,6 +347,12 @@ function wireSocket(socket: Socket) {
     if (e.status !== 'accepted' && e.status !== 'declined') return;
     if (e.status === 'accepted' && !isDoNotDisturb()) playSound('message');
     toast(e.status === 'accepted' ? `${e.user.displayName} aceitou jogar ${e.game}! 🎮` : `${e.user.displayName} recusou o convite pra jogar ${e.game}.`);
+  });
+  // Alguém entrou no time que eu chamei.
+  socket.on('team-call:join', (e: { serverId: string; game: string; user: User; left: number | null }) => {
+    const name = useApp.getState().details[e.serverId]?.members.find((x) => x.id === e.user.id)?.displayName ?? e.user.displayName;
+    if (!isDoNotDisturb()) playSound('message');
+    toast(`${name} entrou no time de ${e.game}! ${e.left === 0 ? 'Time completo 🎉' : '🎮'}`);
   });
   socket.on('dm:open', (dm: DirectMessage) => upsertDm(dm));
   // Amigo entrou numa call de um servidor em comum.
@@ -402,7 +417,10 @@ function wireSocket(socket: Socket) {
   });
 
   socket.on('nudge', receiveNudge);
-  socket.on('features', (f: { nudge?: boolean }) => setNudgeFeature(f.nudge !== false));
+  socket.on('features', (f: { nudge?: boolean; build?: string | null }) => {
+    setNudgeFeature(f.nudge !== false);
+    checkBuild(f.build);
+  });
 
   socket.on('user:email', (e: { email: string | null; emailVerified: boolean }) =>
     useApp.setState((s) => ({ account: { ...s.account, ...e } })),
@@ -582,7 +600,8 @@ async function resync() {
         ? { [activeChannel]: { ...s.messages[activeChannel]!, loaded: false } }
         : {},
     });
-    await Promise.all(Object.keys(useApp.getState().details).map((id) => loadDetails(id)));
+    // As mensagens diretas não são um servidor: loadDms (logo abaixo) cuida delas.
+    await Promise.all(Object.keys(useApp.getState().details).filter((id) => id !== DM_SERVER).map((id) => loadDetails(id)));
     await Promise.all([loadReadStates(), loadNotifPrefs(), loadRelationships(), loadDms()]);
     const { activeServerId, activeChannelByServer } = useApp.getState();
     if (activeServerId === DM_SERVER) {
@@ -638,6 +657,11 @@ export async function selectServer(serverId: string) {
   // Escritório virtual: abre no mapa (ou fica nele, se era onde a pessoa estava).
   if (d.server.kind === 'office' && (current === OFFICE_VIEW || !current)) {
     selectChannel(serverId, OFFICE_VIEW);
+    return;
+  }
+  // Mesa de RPG: igual, abre no mapa.
+  if (d.server.kind === 'table' && (current === TABLE_VIEW || !current)) {
+    selectChannel(serverId, TABLE_VIEW);
     return;
   }
   const channel = d.channels.find((c) => c.id === current);
@@ -877,9 +901,10 @@ function applyChannelDelete(channelId: string, serverId: string) {
 /**
  * `office`: escritório virtual, com o modelo e o tamanho do mapa (por enquanto só superadmin) e a
  * logo, que vira o ícone do servidor e vai para a parede do mapa.
+ * `table`: mesa de RPG, com o cenário do começo.
  */
-export async function createServer(name: string, office?: { template: string; size: string; logo?: Blob | null }) {
-  const body = office ? { name, kind: 'office', template: office.template, size: office.size } : { name };
+export async function createServer(name: string, office?: { template: string; size: string; logo?: Blob | null }, table?: { preset: string }) {
+  const body = office ? { name, kind: 'office', template: office.template, size: office.size } : table ? { name, kind: 'table', preset: table.preset } : { name };
   const server = await api<ServerSummary>('/servers', { method: 'POST', body });
   addServerLocal(server);
   if (office?.logo) {
@@ -1159,6 +1184,8 @@ function applyMessage(m: Message) {
     }
     return next;
   });
+  const s = useApp.getState();
+  if (s.activeServerId && s.activeChannelByServer[s.activeServerId] === m.channelId && chatVisible(s, m.channelId) && !isBlocked(m.author.id)) playMessageEffect(m);
 }
 
 function applyMessageUpdate(m: Message) {

@@ -20,7 +20,7 @@ import { findParticipant, toast, useApp } from '../state';
 import { getSocket } from '../socket';
 import { createMic, setMicFallbackHandler, type MicPipeline } from './mic';
 import { fxActive, saveVoiceFx, type VoiceFx } from './voiceFx';
-import { canUseVoiceFx, effectiveFx, ensureFxAccessLoaded } from './fxAccess';
+import { canUseVoiceFx, effectiveFx, ensureFxAccessLoaded, overrideFx } from './fxAccess';
 import { useTurbo } from '../turbo';
 import {
   CAMERA_ENCODING,
@@ -712,6 +712,12 @@ export async function setVoiceFx(fx: VoiceFx) {
   }
   saveVoiceFx(fx);
   useVoice.setState({ voiceFx: fx });
+  await applyVoiceFx();
+}
+
+/** Efeito temporário por cima da escolha da pessoa; null = volta ao dela. Não mexe na preferência salva. */
+export async function setFxOverride(fx: VoiceFx | null) {
+  overrideFx(fx);
   await applyVoiceFx();
 }
 

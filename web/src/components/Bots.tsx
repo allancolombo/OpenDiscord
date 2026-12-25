@@ -3,7 +3,7 @@
  * "Adicionar bot" que o link abre, onde quem gerencia um servidor escolhe o servidor e as permissões.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Copy, ImagePlus, KeyRound, Link2, LoaderCircle, Trash2 } from 'lucide-react';
+import { Bot, Check, Copy, ImagePlus, KeyRound, Link2, LoaderCircle, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import { selectServer } from '../actions';
 import { botInviteLink, DEFAULT_BOT_PERMISSIONS, loadBotAccess, useBotAccess } from '../botLinks';
@@ -31,9 +31,16 @@ interface AuthorizeInfo {
   servers: (ServerSummary & { botIsMember: boolean; myPermissions: number })[];
 }
 
-/** Marquinha "BOT" ao lado do nome. */
-export function BotTag({ user }: { user: Pick<User, 'bot'> | null | undefined }) {
+/** Marquinha "BOT" ao lado do nome ("OFICIAL" no perfil do próprio Concord). */
+export function BotTag({ user }: { user: Pick<User, 'bot' | 'official'> | null | undefined }) {
   if (!user?.bot) return null;
+  if (user.official) {
+    return (
+      <span className="bot-badge official" title="Perfil oficial do Concord">
+        <Check size={9} strokeWidth={4} aria-hidden /> OFICIAL
+      </span>
+    );
+  }
   return (
     <span className="bot-badge" title="Bot: conta automática de uma aplicação">
       BOT

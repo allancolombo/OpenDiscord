@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { isBot } from '../bots.js';
+import { isBot, isOfficial } from '../bots.js';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import * as rt from '../realtime.js';
@@ -49,7 +49,11 @@ async function participantsOf(channelIds: string[]) {
   return by;
 }
 
-const live = (u: UserRow) => ({ ...toPublicUser(u), online: rt.isOnline(u.id), status: rt.presenceOf(u.id) });
+const live = (u: UserRow) => ({
+  ...toPublicUser(u),
+  // O Concord não tem conexão própria, mas está sempre por aqui.
+  ...(isOfficial(u.id) ? { online: true, status: 'online' as const } : { online: rt.isOnline(u.id), status: rt.presenceOf(u.id) }),
+});
 
 async function toDms(me: string, rows: DmRow[]) {
   const people = await participantsOf(rows.map((r) => r.channel_id));
@@ -98,6 +102,7 @@ async function requireCanDm(me: string, other: string) {
     other,
   );
   if (gone?.deleted_at || gone?.disabled_at) throw new HttpError(403, 'Esta conta não está mais ativa.');
+  if (isOfficial(other)) throw new HttpError(403, 'Esta conversa é só para avisos do Concord.');
   // B2: bots conversam só nos canais dos servidores.
   if (isBot(other) || isBot(me)) throw new HttpError(403, 'Bots não recebem mensagens diretas.');
   const [mine, theirs] = await Promise.all([relationshipOf(me, other), relationshipOf(other, me)]);

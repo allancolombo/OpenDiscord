@@ -37,9 +37,11 @@ import { auditRouter } from './routes/audit.js';
 import { friendsRouter } from './routes/friends.js';
 import { dmsRouter } from './routes/dms.js';
 import { myGamesRouter } from './routes/myGames.js';
+import { teamCallRouter } from './routes/teamCall.js';
 import { searchRouter } from './routes/search.js';
 import { serversRouter } from './routes/servers.js';
 import { officeLookRouter } from './routes/officeLook.js';
+import { tableOverlayRouter, tableRouter } from './routes/table.js';
 import { webhooksRouter, webhookPublicRouter } from './routes/webhooks.js';
 import { downloadRouter } from './routes/download.js';
 import { adminRouter } from './routes/admin.js';
@@ -53,6 +55,8 @@ import { flushTimes, startBadges } from './badges.js';
 import { closeStaleSessions, loadGames } from './games.js';
 import { lookupPending, onGameLookupChange } from './gameLookup.js';
 import { refreshSuperadmins, startSuperadmins } from './superadmin.js';
+import { ensureConcord } from './concordAccount.js';
+import { startLetters } from './concordLetters.js';
 import { groove } from './groove.js';
 import { ensureLorito, startLorito, stopLorito } from './lorito.js';
 import { botAccessRouter } from './routes/botAccess.js';
@@ -79,6 +83,8 @@ await loadBots();
 // Os bots que vêm em todo servidor: Lorito e Groove (os programas ligam depois que o servidor estiver ouvindo).
 await ensureLorito();
 await groove.ensure();
+// O perfil oficial do Concord, que manda as cartas (depois de o servidor estar ouvindo).
+await ensureConcord();
 await loadGames();
 await loadProfileItems();
 await loadCustomBadges();
@@ -130,8 +136,10 @@ app.use('/api', downloadRouter);
 app.use('/api/claude-link', claudeLinkRouter);
 // Modo TV: pedir código e buscar o token (sem login) e as rotas da própria TV.
 app.use('/api', tvPublicRouter);
+// Overlay da mesa de RPG para o OBS: o segredo está no link.
+app.use('/api', tableOverlayRouter);
 app.use('/api/mcp', mcpRouter);
-app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, myGamesRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter, ideasRouter, officeLookRouter, signupInvitesRouter);
+app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, tableRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, myGamesRouter, teamCallRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter, ideasRouter, officeLookRouter, signupInvitesRouter);
 app.use('/api', requireAuth, gameDealsRouter);
 app.use('/api', requireAuth, integrationSecretsRouter);
 app.use('/api', (_req, res) => {
@@ -162,6 +170,7 @@ httpServer.listen(PORT, () => {
   startLorito();
   groove.start();
   startGameDeals();
+  startLetters();
 });
 
 // Encerramento limpo (docker stop, Ctrl+C).

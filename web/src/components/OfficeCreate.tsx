@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Check, Hash, Headphones, ImagePlus, Volume2 } from 'lucide-react';
+import { Building2, Check, Dices, Hash, Headphones, ImagePlus, Volume2 } from 'lucide-react';
 import { openImage } from '../image';
 import { OFFICE_SIZES, OFFICE_TEMPLATES, shade } from '../office/catalog';
 import { cls, errorMessage } from '../util';
 
-export type ServerKind = 'voice' | 'office';
+export type ServerKind = 'voice' | 'office' | 'table';
 
 /**
- * Adicionar servidor › Criar: o tipo do servidor. O escritório virtual, por enquanto, só a
- * administração do Concord cria; para as outras pessoas o cartão aparece com "Em breve".
+ * Adicionar servidor › Criar: o tipo do servidor. O escritório virtual e a mesa de RPG, por
+ * enquanto, só a administração do Concord cria; para as outras pessoas o cartão aparece com "Em breve".
  */
 export function ServerKindPicker({ kind, onChange, officeOpen }: { kind: ServerKind; onChange: (k: ServerKind) => void; officeOpen: boolean }) {
   return (
@@ -66,6 +66,80 @@ export function ServerKindPicker({ kind, onChange, officeOpen }: { kind: ServerK
             <span className="soon-badge">Em breve</span>
           )}
         </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={kind === 'table'}
+          aria-disabled={!officeOpen}
+          aria-label={officeOpen ? 'Mesa de RPG' : 'Mesa de RPG (em breve)'}
+          title={officeOpen ? undefined : 'Em breve'}
+          className={cls('server-kind', kind === 'table' && 'active', !officeOpen && 'soon')}
+          onClick={() => officeOpen && onChange('table')}
+        >
+          <span className="server-kind-art" aria-hidden>
+            <MiniTable />
+          </span>
+          <span className="server-kind-body">
+            <b>
+              <Dices size={16} /> Mesa de RPG
+            </b>
+            <small>Mapa com fichinhas, dados e turnos, com canais de texto e de voz.</small>
+          </span>
+          {officeOpen ? (
+            kind === 'table' && <Check size={16} className="server-kind-check" aria-hidden />
+          ) : (
+            <span className="soon-badge">Em breve</span>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Amostra da mesa: chão de pedra com grade e três fichinhas. */
+function MiniTable() {
+  return (
+    <svg viewBox="0 0 240 92" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+      <rect width="240" height="92" fill="#b98549" />
+      <rect x="34" y="-8" width="172" height="108" fill="#806d5b" stroke="#3b2c22" strokeWidth="8" />
+      <circle cx="120" cy="46" r="25" fill="#0a2742" stroke="#a58d73" strokeWidth="7" />
+      <circle cx="120" cy="46" r="11" fill="#59e6ff" opacity=".75" />
+      <path d="M0 23H240M0 46H240M0 69H240M28 0V92M51 0V92M74 0V92M97 0V92M120 0V92M143 0V92M166 0V92M189 0V92M212 0V92" stroke="#140a05" strokeOpacity=".3" />
+      <circle cx="62" cy="57" r="10" fill="#e5c08a" stroke="#3a9be8" strokeWidth="4" />
+      <circle cx="85" cy="80" r="10" fill="#e5c08a" stroke="#a855f7" strokeWidth="4" />
+      <circle cx="172" cy="32" r="16" fill="#8e2036" stroke="#e2413f" strokeWidth="5" />
+      <circle cx="172" cy="32" r="6" fill="#ffd04a" />
+      <circle cx="172" cy="32" r="2.5" fill="#120a0a" />
+    </svg>
+  );
+}
+
+const TABLE_PRESETS = [
+  { id: 'ruinas', name: 'Ruínas', desc: 'Um salão antigo no deserto.' },
+  { id: 'pergaminho', name: 'Em branco', desc: 'Papel com grade.' },
+];
+
+/** Com que cenário a mesa nova começa. */
+export function TableOptions({ preset, onChange }: { preset: string; onChange: (p: string) => void }) {
+  return (
+    <div className="field" role="radiogroup" aria-label="Cenário">
+      <span>
+        Cenário <em>(dá para enviar o seu mapa depois)</em>
+      </span>
+      <div className="office-sizes">
+        {TABLE_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="radio"
+            aria-checked={preset === p.id}
+            className={cls('office-size', preset === p.id && 'active')}
+            onClick={() => onChange(p.id)}
+          >
+            <b>{p.name}</b>
+            <small>{p.desc}</small>
+          </button>
+        ))}
       </div>
     </div>
   );

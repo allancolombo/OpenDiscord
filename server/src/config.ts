@@ -186,6 +186,28 @@ export const RESERVED_USERNAMES = new Set(
 );
 
 /**
+ * Quem usa o painel de administração sem ser superadmin: vê e muda o que está no painel, mas não
+ * ganha poder dentro dos servidores dos outros. Os nomes também ficam reservados.
+ */
+export const PANEL_USERNAMES = new Set(
+  (process.env.PANEL_USERNAMES ?? 'foxobr,allan,gatomaconha')
+    .split(',')
+    .map((u) => u.trim().toLowerCase())
+    .filter(Boolean),
+);
+
+/**
+ * Quem faz o Concord: estas contas ganham sozinhas a insígnia Desenvolvedor do Concord (badges.ts).
+ * Os nomes também ficam reservados: quem já usa continua com o seu, e ninguém mais pega um deles.
+ */
+export const DEVELOPER_USERNAMES = new Set(
+  (process.env.DEVELOPER_USERNAMES ?? 'foxobr,allan,gatomaconha')
+    .split(',')
+    .map((u) => u.trim().toLowerCase())
+    .filter(Boolean),
+);
+
+/**
  * U8 (insígnias): fim do beta. Contas criadas até esta data (ISO, ex. 2027-03-01) ganham a insígnia
  * do beta; sem a variável, o beta continua aberto e toda conta ganha.
  */

@@ -4,7 +4,7 @@
  * comemorativas (medalha redonda; a primeira edição tem aro dourado), as seções "Acontecendo
  * agora" e "Próximas datas" e o aviso de que uma data com regra começou.
  */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Anchor,
   Award,
@@ -54,6 +54,7 @@ import {
   Joystick,
   Key,
   Leaf,
+  Lightbulb,
   LoaderCircle,
   Lock,
   Medal,
@@ -111,6 +112,7 @@ import {
 import { forgetProfile, loadProfile, saveProfileStyle } from '../actions';
 import { openModal, toast, useApp, type ModalState } from '../state';
 import type { BadgeCatalog, BadgeDef, BadgeId, ResultGame, UserBadge, UserProfile } from '../types';
+import { confetti } from '../party';
 import { cls, errorMessage } from '../util';
 import { Modal } from './Modals';
 import { isRockBadge, RockBadgeArt, ROCK_COLORS } from './RockBadge';
@@ -127,12 +129,14 @@ const GLYPHS: Record<string, typeof Award> = {
   online: Wifi,
   voice: Headphones,
   age: Sprout,
+  ideas: Lightbulb,
   collector: CalendarHeart,
   beta: FlaskConical,
   honor: Award,
   star: Sparkles,
   turbo: Zap,
   dev: Code,
+  creator: Hammer,
 };
 
 const RESULT_GAMES: [ResultGame, string][] = [
@@ -160,6 +164,7 @@ const SPECIAL_COLORS: Record<string, [string, string]> = {
   star: ['#c4d0ff', '#2b1d6b'],
   turbo: ['#fff1a8', '#c2410c'],
   dev: ['#d7dde6', '#24292f'],
+  creator: ['#ff74b4', '#6d35f2'],
 };
 
 /** U10: símbolo e cores de cada data comemorativa (a chave vem antes do ano no id). */
@@ -864,6 +869,13 @@ export function BadgeNoticeHost() {
   const me = useApp((s) => s.me);
   useEventHints(me?.id);
   const n = notices[0];
+  const icon = useRef<HTMLDivElement>(null);
+  const earned = n && !n.hint ? n.key : undefined;
+  // Ganhou: a insígnia gira e o confete sai dela.
+  useEffect(() => {
+    const r = earned === undefined ? undefined : icon.current?.getBoundingClientRect();
+    if (r) confetti(r.left + r.width / 2, r.top + r.height / 2, { count: 90, aim: -105, spread: 110, wait: 0.45 });
+  }, [earned]);
   useEffect(() => {
     if (!n) return;
     const t = window.setTimeout(() => dismissBadgeNotice(n.key), n.hint ? 14_000 : 9000);
@@ -873,13 +885,22 @@ export function BadgeNoticeHost() {
   const def = badgeDef(catalog, n.badge);
   const tiered = def?.kind === 'tiered';
   const end = def?.event?.end;
+  const leveled = tiered && !n.hint && n.tier > 1;
   return (
     <div className={cls('badge-notice', n.hint && 'hint')} role="status" key={n.key}>
-      <div className="badge-notice-icon">
-        <BadgeIcon id={n.badge} tier={n.tier} size={52} />
+      <div className="badge-notice-icon" ref={icon}>
+        {/* Subiu de nível: a moeda começa mostrando o nível de antes e para no novo. */}
+        <div className={cls('badge-coin', leveled && 'two-sided')}>
+          {leveled && (
+            <span className="badge-before" aria-hidden>
+              <BadgeIcon id={n.badge} tier={n.tier - 1} size={52} />
+            </span>
+          )}
+          <BadgeIcon id={n.badge} tier={n.tier} size={52} />
+        </div>
       </div>
       <div className="badge-notice-text">
-        <span className="badge-notice-kicker">{n.hint ? 'Data comemorativa!' : tiered && n.tier > 1 ? 'Subiu de nível!' : 'Insígnia nova!'}</span>
+        <span className="badge-notice-kicker">{n.hint ? 'Data comemorativa!' : leveled ? 'Subiu de nível!' : 'Insígnia nova!'}</span>
         <strong>{def ? (tiered ? `${def.name} · ${tierName(catalog, def, n.tier)}` : def.name) : 'Insígnia'}</strong>
         {n.hint && def && (
           <span className="badge-notice-sub">
