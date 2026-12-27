@@ -148,12 +148,22 @@ function inviteText(content: string): string | null {
   }
 }
 
+/** Texto do convite direto para um servidor (routes/serverInvites.ts). */
+function serverInviteText(content: string): string | null {
+  try {
+    const d = JSON.parse(content) as { server?: { name?: string } };
+    return d?.server?.name ? `📨 Te convidou para o servidor ${d.server.name}` : null;
+  } catch {
+    return null;
+  }
+}
+
 // --- Mensagens ---------------------------------------------------------------------------
 
 async function onMessage(serverId: string | null, channelId: string, raw: unknown) {
   const m = raw as MessageView;
-  // Avisos automáticos não viram push, menos os convites "Chamar pra jogar" e "Chamar pro time".
-  const invite = m?.type === 'game_invite' ? inviteText(m.content) : m?.type === 'team_call' ? teamCallText(m.content) : null;
+  // Avisos automáticos não viram push, menos os convites ("Chamar pra jogar", "Chamar pro time" e para um servidor).
+  const invite = m?.type === 'game_invite' ? inviteText(m.content) : m?.type === 'team_call' ? teamCallText(m.content) : m?.type === 'server_invite' ? serverInviteText(m.content) : null;
   if (!m || typeof m !== 'object' || ((m.type ?? 'default') !== 'default' && !invite)) return;
   const channel = await getChannel(channelId);
   if (!channel) return;

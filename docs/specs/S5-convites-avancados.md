@@ -30,3 +30,14 @@
 
 ## Ajuste junto
 - A exclusão de regra do filtro automático (MD6) também passou a confirmar na própria linha, porque a janela de confirmação fechava as configurações.
+
+## Convite direto
+
+- Na janela **Convidar pessoas**, quem tem a permissão escolhe um amigo ou digita um **@usuário**. A pessoa recebe
+  um cartão na conversa e um pop-up na tela, e só entra no servidor quando aceita.
+- Se estava fora, o pop-up aparece quando ela abrir o app. O **X** deixa para depois: o cartão continua na conversa.
+- Quem não é amigo nem divide um servidor só recebe se aceita pedidos de amizade de quem convida (D6). Bloqueios valem.
+- Quem convidou pode cancelar. O convite perde a validade se quem convidou não puder mais convidar.
+- Limites: um pendente por pessoa, 3 por dia para a mesma pessoa, 24 h depois de uma recusa e 30 a cada 10 min.
+- API: `GET/POST /api/servers/:id/direct-invites`, `GET /api/me/server-invites`, `POST /api/messages/:id/server-invite`.
+- Migração 90: tabela `server_invites`. Mensagem do tipo `server_invite`. Teste: `tests/api-convite-direto.mjs`.

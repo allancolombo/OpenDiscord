@@ -548,3 +548,7 @@ Na validação manual, conferir gravação e prévia em celular Android, iPhone 
 `node --experimental-vm-modules --test tests/voice-audit.mjs` testa a fila de erros do app sem rede: rajada do mesmo erro com contagem, espera sem internet, recarregar a página, aviso recusado ou velho e troca de conta.
 
 `tests/api-erros-chamada.mjs` exige um servidor local isolado e `DATABASE_URL` terminado em `_test` (instruções no começo do arquivo). Confere quem pode mandar e ver, o reenvio sem repetir, a retirada de tokens do texto, a chamada privada sem nome, os filtros, as páginas, o limite por pessoa e a exclusão da conta. Espera até um minuto pela lista de superadmins.
+
+## Convite direto para servidor
+
+`tests/api-convite-direto.mjs` exige um servidor local isolado, com o cadastro aberto, e `DATABASE_URL` terminado em `_test` (instruções no começo do arquivo). Confere o convite para amigo e para @usuário, aceitar, recusar e cancelar, dois cliques ao mesmo tempo, limites, privacidade, bloqueio, banimento e quem perdeu a permissão de convidar.

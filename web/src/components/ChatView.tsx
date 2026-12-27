@@ -115,6 +115,7 @@ import { contextMenuProps } from './ContextMenu';
 import { memberMenu } from './menus';
 import { MobileMenuButton } from './MobileMenuButton';
 import { GameInviteCard } from './MyGames';
+import { ServerInviteCard } from './ServerInvites';
 import { SearchBox } from './Search';
 import { GalleryButton } from './Gallery';
 import { isMobile, showPane, useIsMobile } from '../mobile';
@@ -1153,6 +1154,7 @@ function SystemMessage({ message, author, canDelete }: { message: Message; autho
   }
   if (message.type === 'call') return <CallNotice message={message} author={author} />;
   if (message.type === 'game_invite') return <GameInviteCard message={message} author={author} />;
+  if (message.type === 'server_invite') return <ServerInviteCard message={message} author={author} />;
   if (message.type === 'team_call') return <TeamCallCard message={message} author={author} canDelete={canDelete} />;
   if (message.type === 'automod') return <AutomodNotice message={message} author={author} canDelete={canDelete} />;
   if (message.type?.startsWith('group_')) return <GroupNotice message={message} author={author} />;

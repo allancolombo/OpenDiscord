@@ -4,6 +4,7 @@ import { Check, Copy, Hash, LoaderCircle, RefreshCw, Volume2, X } from 'lucide-r
 import { createChannel, createServer, fetchInvite, inviteLink, joinServer, regenerateInvite, updateChannel } from '../actions';
 import { ChannelPermissions } from './ChannelPermissions';
 import { CustomInviteForm } from './Invites';
+import { DirectInvite } from './ServerInvites';
 import { FolderModal } from './FolderModal';
 import { NotificationSettingsModal } from './NotificationSettings';
 import { MentionContext, RichText } from './ChatView';
@@ -604,7 +605,8 @@ function InviteModal({ serverId }: { serverId: string }) {
   }
 
   return (
-    <Modal title={`Convidar para ${server.name}`} subtitle="Envie o link ou o código para quem você quer chamar.">
+    <Modal title={`Convidar para ${server.name}`} subtitle="Convide um amigo ou um @usuário direto, ou envie o link.">
+      <DirectInvite serverId={serverId} />
       {error && <div className="form-error">{error}</div>}
       {!code && !error && (
         <div className="center-row">

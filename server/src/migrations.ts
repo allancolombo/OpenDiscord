@@ -1634,4 +1634,24 @@ CREATE TABLE notification_prefs (
       CREATE INDEX IF NOT EXISTS voice_errors_at ON voice_errors (at DESC, id DESC);
     `,
   },
+  {
+    version: 90,
+    name: 'convite direto para servidor',
+    sql: `
+      -- Convite mandado a uma pessoa (routes/serverInvites.ts); ela entra só quando aceita.
+      -- message_id: o cartão na conversa. Mensagem apagada = convite sem efeito, mas ainda conta nos limites.
+      CREATE TABLE IF NOT EXISTS server_invites (
+        id          BIGSERIAL PRIMARY KEY,
+        message_id  BIGINT UNIQUE REFERENCES messages(id) ON DELETE SET NULL,
+        server_id   TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        from_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        to_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status      TEXT NOT NULL,
+        created_at  BIGINT NOT NULL,
+        answered_at BIGINT
+      );
+      CREATE INDEX IF NOT EXISTS server_invites_from ON server_invites (from_id, server_id);
+      CREATE INDEX IF NOT EXISTS server_invites_to ON server_invites (to_id) WHERE status = 'pending';
+    `,
+  },
 ];

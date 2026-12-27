@@ -1,5 +1,6 @@
 import { readTeamCall, teamCallText } from './teamCall';
 import { clearSignupInvite, readSignupInvite } from './signupInvite';
+import { answerServerInvite, dropServerInvite, loadServerInvites, pushServerInvite, readServerInvite as readDirectInvite, useServerInvites } from './serverInvites';
 import { captureServerInvite, consumeServerInvite } from './serverInvite';
 import { bindSoft } from './softSensor';
 import type { Socket } from 'socket.io-client';
@@ -163,6 +164,7 @@ export function logout(opts: { remote?: boolean } = {}) {
   disconnectSocket();
   setToken(null);
   useApp.setState(initialAppState());
+  useServerInvites.setState({ pending: [] });
   useOAuth.setState({ linked: null, waiting: null });
 }
 
@@ -197,6 +199,7 @@ async function startSession(full: SelfUser, token: string) {
   void loadNotifPrefs();
   void loadRelationships();
   void loadDms();
+  void loadServerInvites();
   void resumeVoiceAfterReload();
 
   // B2: link "/?bot=ID&permissoes=N" abre a tela de adicionar o bot.
@@ -328,7 +331,10 @@ function wireSocket(socket: Socket) {
     // "Chamar pra jogar": o convite avisa como uma mensagem comum (os outros avisos automáticos não).
     const invite = m.type === 'game_invite' && m.author.id !== s.me?.id ? readInvite(m) : null;
     const team = m.author.id !== s.me?.id ? readTeamCall(m) : null;
-    const notifiable = (m.type ?? 'default') === 'default' || !!invite || !!team;
+    // Convite para um servidor: além do cartão na conversa, um pop-up na tela.
+    const direct = m.author.id !== s.me?.id ? readDirectInvite(m) : null;
+    if (direct) pushServerInvite(m);
+    const notifiable = (m.type ?? 'default') === 'default' || !!invite || !!team || !!direct;
     // Som conforme as preferências de notificação; menção toca mesmo no canal aberto.
     if (notifiable && !isDoNotDisturb() && shouldNotify(m) && (mentionsUser(m, s.me, s.details[m.serverId]) || activeChannel !== m.channelId || document.hidden)) {
       playSound('message');
@@ -336,12 +342,22 @@ function wireSocket(socket: Socket) {
     applyMessage(m);
     if (invite) notifyMessage(m, `🎮 Te chamou pra jogar ${invite.game.name}${invite.place ? ` no servidor ${invite.place.serverName}` : ''}`);
     else if (team) notifyMessage(m, teamCallText(team));
+    else if (direct) notifyMessage(m, `📨 Te convidou para o servidor ${direct.server.name}`);
     else if (notifiable) notifyMessage(m, plainText(m.content, useApp.getState().details[m.serverId]));
     const st = useApp.getState();
     const active = st.activeServerId ? st.activeChannelByServer[st.activeServerId] : undefined;
     if (active === m.channelId && m.author.id !== st.me?.id) markRead(m.channelId);
   });
-  socket.on('message:update', (m: Message) => applyMessageUpdate(normalizeMessage(m)));
+  socket.on('message:update', (m: Message) => {
+    // Respondido em outra aba ou cancelado: o pop-up sai.
+    if (m.type === 'server_invite' && readDirectInvite(m)?.status !== 'pending') dropServerInvite(m.id);
+    applyMessageUpdate(normalizeMessage(m));
+  });
+  // Resposta a um convite para servidor que eu mandei.
+  socket.on('server-invite:answer', (e: { status: string; server: string; user: User }) => {
+    if (e.status === 'accepted' && !isDoNotDisturb()) playSound('message');
+    toast(e.status === 'accepted' ? `${e.user.displayName} aceitou o convite e entrou em ${e.server}! 🎉` : `${e.user.displayName} recusou o convite para ${e.server}.`);
+  });
   // Resposta a um convite "Chamar pra jogar" que eu mandei.
   socket.on('game-invite:answer', (e: { channelId: string; status: string; game: string; user: User }) => {
     if (e.status !== 'accepted' && e.status !== 'declined') return;
@@ -402,9 +418,10 @@ function wireSocket(socket: Socket) {
   socket.on('message:reactions', ({ id, channelId, reactions }: { id: number; channelId: string; reactions: Reaction[] }) =>
     applyReactions(channelId, id, reactions),
   );
-  socket.on('message:delete', ({ id, channelId }: { id: number; channelId: string }) =>
-    applyMessageDelete(id, channelId),
-  );
+  socket.on('message:delete', ({ id, channelId }: { id: number; channelId: string }) => {
+    dropServerInvite(id);
+    applyMessageDelete(id, channelId);
+  });
   // MD5: várias de uma vez (lote ou limpeza ao banir).
   socket.on('message:bulk-delete', ({ ids, channelId }: { ids: number[]; channelId: string }) =>
     applyBulkDelete(ids, channelId),
@@ -602,7 +619,7 @@ async function resync() {
     });
     // As mensagens diretas não são um servidor: loadDms (logo abaixo) cuida delas.
     await Promise.all(Object.keys(useApp.getState().details).filter((id) => id !== DM_SERVER).map((id) => loadDetails(id)));
-    await Promise.all([loadReadStates(), loadNotifPrefs(), loadRelationships(), loadDms()]);
+    await Promise.all([loadReadStates(), loadNotifPrefs(), loadRelationships(), loadDms(), loadServerInvites()]);
     const { activeServerId, activeChannelByServer } = useApp.getState();
     if (activeServerId === DM_SERVER) {
       const dm = activeChannelByServer[DM_SERVER];
@@ -922,6 +939,23 @@ export async function joinServer(inviteCode: string) {
   const server = await api<ServerSummary>('/servers/join', { method: 'POST', body: { inviteCode } });
   addServerLocal(server);
   await selectServer(server.id);
+}
+
+/** Responde (ou cancela) um convite direto para um servidor; ao aceitar, abre o servidor. */
+export async function replyServerInvite(messageId: number, answer: 'accepted' | 'declined' | 'canceled') {
+  try {
+    const { message, server } = await answerServerInvite(messageId, answer);
+    dropServerInvite(messageId);
+    applyMessageUpdate(normalizeMessage(message));
+    if (server) {
+      addServerLocal(server);
+      await selectServer(server.id);
+    }
+  } catch (err) {
+    // Já respondido, cancelado ou sem validade: não adianta manter o pop-up.
+    if (err instanceof ApiError && [403, 404, 409, 410].includes(err.status)) dropServerInvite(messageId);
+    throw err;
+  }
 }
 
 export async function renameServer(serverId: string, name: string) {

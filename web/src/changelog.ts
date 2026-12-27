@@ -27,8 +27,10 @@ export const RELEASES: Release[] = [
   {
     id: '2026-12-25-erros-de-chamada',
     date: '2026-12-25',
-    title: 'Erros de chamada e de live',
+    title: 'Convites diretos e erros de chamada',
     items: [
+      { emoji: '📨', title: 'Convidar para o servidor', text: 'Clique com o botão direito no servidor e em Convidar pessoas: agora dá para escolher um amigo ou digitar o @usuário e mandar o convite direto, sem copiar o link.' },
+      { emoji: '🙋', title: 'Aceitar o convite', text: 'Quando alguém convida você para um servidor, aparece um aviso na tela e um cartão na conversa com a pessoa. Clique em Aceitar para entrar ou em Recusar; se fechar o aviso, dá para responder depois pela conversa.' },
       { emoji: '🩺', title: 'Aviso automático de erros', text: 'Quando uma chamada cai, o microfone não abre ou uma live falha, o Concord avisa a administração sozinho, com o erro, o canal, o app e a versão que você usa. Nada do que você fala ou transmite é gravado.' },
       { emoji: '📋', title: 'Erros de chamada', text: 'Só para a administração: em Início > Comunidades, a aba Erros de chamada mostra o que falhou nas chamadas e lives, com quem e quando. Clique num tipo de erro para ver só ele.' },
     ],

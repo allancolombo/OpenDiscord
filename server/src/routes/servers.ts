@@ -6,7 +6,7 @@ import { addLoritoTx, loritoJoined } from '../lorito.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { newId, q, tx } from '../db.js';
+import { newId, q, tx, type Queries } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import { deleteMedia, storeImage } from '../media.js';
 import { removeMember } from '../membership.js';
@@ -230,33 +230,38 @@ serversRouter.post('/servers/join', async (req, res) => {
   const already = await q.one('SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2', server.id, me);
   if (!already && (!invite.usable || !(await consumeInvite(invite.code)))) throw new HttpError(404, 'Convite inválido ou expirado');
   const now = Date.now();
-  const inserted = already
-    ? 0
-    : await q.run(
-        'INSERT INTO members (server_id, user_id, joined_at, temporary) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
-        server.id,
-        me,
-        now,
-        invite.temporary,
-      );
-  if (inserted) {
-    await audit(server.id, me, 'member.join', await memberTarget(server.id, me), [{ key: 'invite', new: invite.code }]);
-    await markServerRead(server.id, me);
-    rt.addUserToServerRoom(me, server.id);
-    rt.emitToServer(server.id, 'member:join', {
-      serverId: server.id,
-      member: { ...toMember(toPublicUser((await getUser(me))!), null), joinedAt: now, roleIds: [], online: rt.isOnline(me), status: rt.presenceOf(me) },
-    });
-    rt.emitToUser(me, 'server:added', toServer(server));
-    // M12: "fulano entrou no servidor" no canal de avisos, se ligado.
-    if (server.system_join && server.system_channel_id) {
-      const id = await insertSystemMessage(server.system_channel_id, me, 'join');
-      const message = await getMessage(id);
-      if (message) await rt.emitToChannel(server.id, server.system_channel_id, 'message:new', message);
-    }
-  }
+  if (!already && (await insertMember(q, server.id, me, now, invite.temporary))) await announceJoin(server, me, now, invite.code);
   res.json(toServer(server));
 });
+
+/** Grava a pessoa como membro; false se ela já era. */
+export async function insertMember(t: Queries, serverId: string, userId: string, now: number, temporary: boolean): Promise<boolean> {
+  return !!(await t.run(
+    'INSERT INTO members (server_id, user_id, joined_at, temporary) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+    serverId,
+    userId,
+    now,
+    temporary,
+  ));
+}
+
+/** Depois de insertMember: auditoria, lidas, avisos em tempo real e a mensagem de boas-vindas. `via`: código do convite ou @ de quem convidou. */
+export async function announceJoin(server: ServerRow, userId: string, now: number, via: string) {
+  await audit(server.id, userId, 'member.join', await memberTarget(server.id, userId), [{ key: 'invite', new: via }]);
+  await markServerRead(server.id, userId);
+  rt.addUserToServerRoom(userId, server.id);
+  rt.emitToServer(server.id, 'member:join', {
+    serverId: server.id,
+    member: { ...toMember(toPublicUser((await getUser(userId))!), null), joinedAt: now, roleIds: [], online: rt.isOnline(userId), status: rt.presenceOf(userId) },
+  });
+  rt.emitToUser(userId, 'server:added', toServer(server));
+  // M12: "fulano entrou no servidor" no canal de avisos, se ligado.
+  if (server.system_join && server.system_channel_id) {
+    const id = await insertSystemMessage(server.system_channel_id, userId, 'join');
+    const message = await getMessage(id);
+    if (message) await rt.emitToChannel(server.id, server.system_channel_id, 'message:new', message);
+  }
+}
 
 serversRouter.get('/servers/:id', async (req, res) => {
   const serverId = param(req, 'id');

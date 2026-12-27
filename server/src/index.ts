@@ -21,6 +21,7 @@ import { emojisRouter } from './routes/emojis.js';
 import { soundsRouter } from './routes/sounds.js';
 import { automodRouter } from './routes/automod.js';
 import { invitesRouter } from './routes/invites.js';
+import { serverInvitesRouter } from './routes/serverInvites.js';
 import { inboxRouter } from './routes/inbox.js';
 import { profileRouter } from './routes/profile.js';
 import { steamPublicRouter, steamRouter } from './routes/steam.js';
@@ -142,7 +143,7 @@ app.use('/api', tvPublicRouter);
 // Overlay da mesa de RPG para o OBS: o segredo está no link.
 app.use('/api', tableOverlayRouter);
 app.use('/api/mcp', mcpRouter);
-app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, tableRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, myGamesRouter, teamCallRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, webhooksRouter, adminRouter, adminStatsRouter, voiceErrorsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter, ideasRouter, officeLookRouter, signupInvitesRouter);
+app.use('/api', requireAuth, profileRouter, steamRouter, serversRouter, tableRouter, rolesRouter, messagesRouter, attachmentsRouter, readsRouter, auditRouter, friendsRouter, dmsRouter, myGamesRouter, teamCallRouter, searchRouter, emojisRouter, soundsRouter, inboxRouter, automodRouter, invitesRouter, serverInvitesRouter, webhooksRouter, adminRouter, adminStatsRouter, voiceErrorsRouter, badgesRouter, applicationsRouter, botAccessRouter, botStorageRouter, activitiesRouter, claudeAdminRouter, turboRouter, pushRouter, tvLinkRouter, ideasRouter, officeLookRouter, signupInvitesRouter);
 app.use('/api', requireAuth, gameDealsRouter);
 app.use('/api', requireAuth, integrationSecretsRouter);
 app.use('/api', (_req, res) => {
