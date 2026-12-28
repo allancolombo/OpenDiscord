@@ -10,6 +10,7 @@
 import { desktopInvoke, isDesktopApp } from '../components/DesktopApp';
 import { openScreenPicker, type CaptureSource } from '../components/ScreenPicker';
 import { startNativeAudio, type NativeAudio } from './nativeAudio';
+import { errorText, reportVoice } from './audit';
 import type { NativeCaptureStats } from './outboundStats';
 
 type Source = CaptureSource;
@@ -60,7 +61,7 @@ export async function startNativeScreen(
   source: Source,
   opts: { maxWidth: number; maxHeight: number; fps: number },
   onEnded: () => void,
-  onAudioError: () => void,
+  onAudioError: (why: string) => void,
 ): Promise<NativeScreen> {
   // Chrome/Edge (o app usa o motor do Edge): gerador de trilha; senão, um canvas.
   const Gen = (window as unknown as { MediaStreamTrackGenerator?: GeneratorCtor }).MediaStreamTrackGenerator;
@@ -174,6 +175,7 @@ export async function startNativeScreen(
       : null;
 
   // Decodifica um quadro por vez; se chegar outro enquanto isso, fica só o mais novo.
+  let frameFailed = false;
   let busy = false;
   let pending: ArrayBuffer | null = null;
   const pump = async (data: ArrayBuffer) => {
@@ -194,6 +196,9 @@ export async function startNativeScreen(
       }
     } catch (err) {
       console.warn('[tela] quadro', err);
+      // Um aviso por transmissão: a falha costuma se repetir em todos os quadros.
+      if (!ended && !frameFailed) reportVoice('screen_frame', err);
+      frameFailed = true;
     }
     busy = false;
     if (pending && !ended) {
@@ -234,15 +239,15 @@ export async function startNativeScreen(
   };
   if (started.audio_url) {
     try {
-      audio = await startNativeAudio(started.audio_url, onAudioError);
+      audio = await startNativeAudio(started.audio_url, () => onAudioError('O áudio da tela parou no meio da transmissão.'));
       if (ended) audio.stop();
     } catch (error) {
       console.warn('[tela] áudio', error);
-      if (!ended) onAudioError();
+      if (!ended) onAudioError(errorText(error));
     }
   } else {
     console.warn('[tela] áudio indisponível', started.audio_error ?? 'Atualize o aplicativo desktop.');
-    onAudioError();
+    onAudioError(started.audio_error ?? 'O app não ofereceu o áudio da tela (versão antiga).');
   }
   if (ended) throw new Error('A captura foi encerrada durante a inicialização.');
   ready = true;

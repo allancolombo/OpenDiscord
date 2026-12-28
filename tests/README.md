@@ -542,3 +542,13 @@ some dos aparelhos e não mexe no app. Pare o servidor e o contêiner ao termina
 `tests/api-voice-messages.mjs` exige um servidor local isolado, `DATABASE_URL` terminado em `_test` e a conta `ci_root` preparada conforme o teste de convites. Valida envio e histórico de áudio, reprodução inline de MP4, pedidos de trechos do arquivo, ausência de acesso de quem não pertence ao servidor e modo lento. O teste usa bytes fictícios para validar o transporte, sem gravar o microfone.
 
 Na validação manual, conferir gravação e prévia em celular Android, iPhone e desktop, com permissão negada, troca de canal, app em segundo plano e falha de conexão ao enviar. Confirmar que o rascunho de texto permanece e que não há envio antes de tocar em Enviar áudio.
+
+## Erros de chamada
+
+`node --experimental-vm-modules --test tests/voice-audit.mjs` testa a fila de erros do app sem rede: rajada do mesmo erro com contagem, espera sem internet, recarregar a página, aviso recusado ou velho e troca de conta.
+
+`tests/api-erros-chamada.mjs` exige um servidor local isolado e `DATABASE_URL` terminado em `_test` (instruções no começo do arquivo). Confere quem pode mandar e ver, o reenvio sem repetir, a retirada de tokens do texto, a chamada privada sem nome, os filtros, as páginas, o limite por pessoa e a exclusão da conta. Espera até um minuto pela lista de superadmins.
+
+## Convite direto para servidor
+
+`tests/api-convite-direto.mjs` exige um servidor local isolado, com o cadastro aberto, e `DATABASE_URL` terminado em `_test` (instruções no começo do arquivo). Confere o convite para amigo e para @usuário, aceitar, recusar e cancelar, dois cliques ao mesmo tempo, limites, privacidade, bloqueio, banimento e quem perdeu a permissão de convidar.

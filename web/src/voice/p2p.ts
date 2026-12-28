@@ -7,6 +7,7 @@
  *
  * O motor (engine.ts) continua dono das faixas, dos medidores e do estado; aqui ficam só as conexões.
  */
+import { reportVoice } from './audit';
 import { tuneRemoteDescription } from './sdp';
 
 export type Slot = 'mic' | 'cam' | 'screenVideo' | 'screenAudio';
@@ -135,8 +136,10 @@ export function addPeer(remoteId: string) {
     if (st === 'connected') {
       window.clearTimeout(peer.iceTimer);
       applyEncodings(peer);
-    } else if (st === 'failed') pc.restartIce();
-    else if (st === 'disconnected') armIceWatchdog(peer, 5_000);
+    } else if (st === 'failed') {
+      reportVoice('peer_failed', 'A conexão direta com outra pessoa da chamada falhou.');
+      pc.restartIce();
+    } else if (st === 'disconnected') armIceWatchdog(peer, 5_000);
   };
 
   for (const slot of SLOTS) {
@@ -164,6 +167,7 @@ async function negotiate(peer: Peer) {
     if (peer.pc.localDescription) deps?.signal(peer.id, { description: peer.pc.localDescription.toJSON() });
   } catch (err) {
     console.warn('[voz p2p] negociação', err);
+    if (peers.get(peer.id) === peer) reportVoice('negotiation', err);
   } finally {
     peer.makingOffer = false;
   }
@@ -212,6 +216,7 @@ export function handleSignal(from: string, data: SignalData) {
       }
     } catch (err) {
       console.warn('[voz p2p] sinalização', err);
+      if (peers.get(peer.id) === peer) reportVoice('negotiation', err);
     }
   });
 }

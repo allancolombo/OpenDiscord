@@ -292,6 +292,7 @@ authRouter.post('/account/delete', requireAuth, async (req, res) => {
     await deleteMedia(t, user.profile_bg_id ?? null);
     // A6: o Google/GitHub fica livre para criar ou conectar outra conta.
     await t.run('DELETE FROM oauth_accounts WHERE user_id = $1', me);
+    await t.run('DELETE FROM voice_errors WHERE user_id = $1', me);
   });
   // Todos que ainda me veem passam a ver "Conta excluída".
   await broadcastUserUpdate((await getUser(me))!);

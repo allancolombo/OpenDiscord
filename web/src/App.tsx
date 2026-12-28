@@ -23,6 +23,7 @@ import { VoiceView } from './components/VoiceView';
 import { LiveLogo } from './components/LiveLogo';
 import { FriendsView } from './components/Friends';
 import { IncomingCall } from './components/IncomingCall';
+import { ServerInvitePopup } from './components/ServerInvites';
 import { showPane, useMobileNavigation } from './mobile';
 import { cls } from './util';
 import { installShortcuts } from './shortcuts';
@@ -79,6 +80,7 @@ export function App() {
       <ContextMenuHost />
       <ScreenPicker />
       {me && <IncomingCall />}
+      {me && <ServerInvitePopup />}
       {me && <IdeasCoach />}
       {me && <UpdateBar />}
       <Toast />

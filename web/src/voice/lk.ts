@@ -25,6 +25,7 @@ import {
   type TrackPublishOptions,
 } from 'livekit-client';
 import type { StreamPreset } from './settings';
+import { errorText, reportVoice } from './audit';
 
 export type Slot = 'mic' | 'cam' | 'screenVideo' | 'screenAudio';
 
@@ -67,6 +68,15 @@ const remotes = new Map<string, RemoteStreams>();
 const watched = new Set<string>();
 /** por quem saiu de propósito (leaveVoice): não é queda */
 let leaving = false;
+
+/** Falha ao publicar uma faixa; sem permissão do cargo ou da moderação não é erro. */
+function publishFailed(r: Room, slot: Slot, track: MediaStreamTrack, err: unknown) {
+  if (room !== r || track.readyState === 'ended') return;
+  const p = r.localParticipant.permissions;
+  const source = Track.sourceToProto(SOURCE[slot]);
+  if (p && (!p.canPublish || (p.canPublishSources.length > 0 && !p.canPublishSources.includes(source)))) return;
+  reportVoice('publish', `${slot}: ${errorText(err)}`);
+}
 
 const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
   const next = queue.then(fn, fn);
@@ -168,12 +178,22 @@ export async function connect(url: string, token: string, h: LkHooks): Promise<v
         refreshWhisper();
         hooks?.connection('connected');
       }
-      else if (st === ConnectionState.Reconnecting || st === ConnectionState.SignalReconnecting) hooks?.connection('reconnecting');
+      else if (st === ConnectionState.Reconnecting || st === ConnectionState.SignalReconnecting) {
+        // Só o sinal (SignalReconnecting) volta sem ninguém perceber; aqui a mídia parou.
+        if (st === ConnectionState.Reconnecting) reportVoice('media_reconnecting');
+        hooks?.connection('reconnecting');
+      }
       else if (st === ConnectionState.Connecting) hooks?.connection('connecting');
       else hooks?.connection('disconnected');
     })
+    .on(RoomEvent.TrackSubscriptionFailed, (_sid, _participant, reason) => {
+      if (room === r) reportVoice('subscribe', `Não foi possível receber o áudio ou vídeo de alguém (motivo ${reason ?? 'desconhecido'}).`);
+    })
     .on(RoomEvent.Disconnected, (reason) => {
       if (room !== r || leaving) return;
+      if (reason !== DisconnectReason.PARTICIPANT_REMOVED && reason !== DisconnectReason.DUPLICATE_IDENTITY) {
+        reportVoice('media_lost', reason === undefined ? 'sem motivo informado' : DisconnectReason[reason]);
+      }
       const why =
         reason === DisconnectReason.PARTICIPANT_REMOVED
           ? 'Você saiu da chamada.'
@@ -262,7 +282,13 @@ export function setTrack(slot: Slot, track: MediaStreamTrack | null, o: PublishO
     const cur = published.get(slot);
     if (cur && cur.track === track) return;
     if (cur && track && slot === 'mic' && cur.pub.track) {
-      await cur.pub.track.replaceTrack(track, true);
+      try {
+        await cur.pub.track.replaceTrack(track, true);
+      } catch (err) {
+        console.warn('[voz] troca do microfone', err);
+        publishFailed(r, slot, track, err);
+        return;
+      }
       published.set(slot, { track, pub: cur.pub });
       return;
     }
@@ -279,6 +305,7 @@ export function setTrack(slot: Slot, track: MediaStreamTrack | null, o: PublishO
     } catch (err) {
       // Sem permissão (moderação/cargo) ou faixa encerrada no meio: fica fora até poder.
       console.warn('[voz] publish', slot, err);
+      publishFailed(r, slot, track, err);
     }
   });
 }
@@ -300,6 +327,7 @@ export function republish(slot: Slot, o: PublishOpts): Promise<void> {
       if (room === r) published.set(slot, { track, pub });
     } catch (err) {
       console.warn('[voz] republish', slot, err);
+      publishFailed(r, slot, track, err);
     }
   });
 }

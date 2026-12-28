@@ -10,7 +10,7 @@ import { isBot, isOfficial } from '../bots.js';
 import { q, tx } from '../db.js';
 import { currentUserId, HttpError, param, parse } from '../http.js';
 import * as rt from '../realtime.js';
-import { privacyOf, privacyOut, relationshipOf } from '../relationships.js';
+import { canSendFriendRequest, privacyOf, privacyOut, relationshipOf } from '../relationships.js';
 import { getMessage, getUser, insertSystemMessage, mediaUrl, toPublicUser, type UserRow, type ChannelRow } from '../repo.js';
 import { deleteMedia, storeImage } from '../media.js';
 import { rawImage } from './profile.js';
@@ -94,8 +94,11 @@ dmsRouter.get('/me/dms', async (req, res) => {
   res.json((await toDms(me, rows)).sort((a, b) => b.lastActivityAt - a.lastActivityAt));
 });
 
-/** Pode mandar mensagem direta: amigos ou quem divide um servidor (sem bloqueio de nenhum lado). */
-async function requireCanDm(me: string, other: string) {
+/**
+ * Pode mandar mensagem direta: amigos ou quem divide um servidor (sem bloqueio de nenhum lado).
+ * `invite` (convite para um servidor): vale também para quem aceita pedido de amizade de `me`.
+ */
+async function requireCanDm(me: string, other: string, { invite = false } = {}) {
   // A5: conta excluída ou desativada não recebe mensagens.
   const gone = await q.one<{ deleted_at: string | null; disabled_at: string | null }>(
     'SELECT deleted_at, disabled_at FROM users WHERE id = $1',
@@ -117,7 +120,12 @@ async function requireCanDm(me: string, other: string) {
     me,
     other,
   );
-  if (!shared) throw new HttpError(403, 'Vocês precisam ser amigos ou estar num mesmo servidor para conversar.');
+  if (shared) return;
+  if (invite) {
+    if (await canSendFriendRequest(me, other)) return;
+    throw new HttpError(403, 'Essa pessoa só recebe convites de amigos. Mande o link do servidor para ela.');
+  }
+  throw new HttpError(403, 'Vocês precisam ser amigos ou estar num mesmo servidor para conversar.');
 }
 
 /** Chamadas em andamento nas minhas conversas (D5), no mesmo formato dos canais de voz. */
