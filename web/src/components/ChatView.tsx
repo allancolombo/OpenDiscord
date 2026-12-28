@@ -13,6 +13,7 @@ import {
   FileCode,
   FileText,
   Hash,
+  Tag,
   LoaderCircle,
   Paperclip,
   ListChecks,
@@ -118,6 +119,7 @@ import { GameInviteCard } from './MyGames';
 import { ServerInviteCard } from './ServerInvites';
 import { SearchBox } from './Search';
 import { GalleryButton } from './Gallery';
+import { GameDealsList } from './GameDeals';
 import { isMobile, showPane, useIsMobile } from '../mobile';
 
 export function ChatView({ details, channel, side }: { details: ServerDetails; channel: Channel; side?: boolean }) {
@@ -125,7 +127,9 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
   const prefs = useNotifPrefs();
   const channelMuted = isChannelMuted(details.server.id, channel.id, prefs);
   const access = useAccess(details.server.id, channel.id);
-  const canAttach = can(access, Perm.SEND_MESSAGES) && can(access, Perm.ATTACH_FILES);
+  // Canal de promoções: as ofertas no lugar da conversa, sem caixa de texto.
+  const deals = !!channel.gameDeals;
+  const canAttach = !deals && can(access, Perm.SEND_MESSAGES) && can(access, Perm.ATTACH_FILES);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
 
@@ -182,7 +186,7 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
       ) : (
       <header className="main-header">
         <MobileMenuButton />
-        {channel.type === 'dm' ? <DmHeaderAvatar channelId={channel.id} /> : <Hash size={22} className="dim" />}
+        {channel.type === 'dm' ? <DmHeaderAvatar channelId={channel.id} /> : deals ? <Tag size={22} className="dim" /> : <Hash size={22} className="dim" />}
         {dmGroup ? <GroupTitle dm={dmGroup} /> : <h1 className="truncate channel-title">{channel.name}</h1>}
         {channel.type === 'dm' ? null : channel.topic ? (
           <button
@@ -215,18 +219,20 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
         )}
         {dmGroup && <GroupHeaderButtons dm={dmGroup} />}
         {channel.type !== 'dm' && <SearchBox details={details} />}
-        <PinsButton channel={channel} />
-        <GalleryButton channel={channel} />
+        {!deals && <PinsButton channel={channel} />}
+        {!deals && <GalleryButton channel={channel} />}
         {channel.type !== 'dm' && (
           <>
-            <button
-              className={cls('icon-btn', channelMuted && 'active')}
-              onClick={() => openModal({ type: 'notifications', serverId: details.server.id, channelId: channel.id })}
-              title={channelMuted ? 'Canal silenciado: configurações de notificação' : 'Configurações de notificação do canal'}
-              aria-label="Configurações de notificação do canal"
-            >
-              {channelMuted ? <BellOff size={20} /> : <Bell size={20} />}
-            </button>
+            {!deals && (
+              <button
+                className={cls('icon-btn', channelMuted && 'active')}
+                onClick={() => openModal({ type: 'notifications', serverId: details.server.id, channelId: channel.id })}
+                title={channelMuted ? 'Canal silenciado: configurações de notificação' : 'Configurações de notificação do canal'}
+                aria-label="Configurações de notificação do canal"
+              >
+                {channelMuted ? <BellOff size={20} /> : <Bell size={20} />}
+              </button>
+            )}
             <button
               className={cls('icon-btn', showMembers && 'active')}
               onClick={() => (isMobile() ? showPane('members') : useApp.setState({ showMembers: !showMembers }))}
@@ -244,11 +250,17 @@ export function ChatView({ details, channel, side }: { details: ServerDetails; c
       {channel.type === 'dm' && (dmCallActive || inThisCall) && <VoiceView details={details} channel={channel} embedded />}
       {channel.type === 'dm' && <MessageRequestBanner channelId={channel.id} />}
       {channel.type === 'dm' && !side && <DmFriendBar channelId={channel.id} />}
-      <MentionContext.Provider value={details}>
-        <MessageList details={details} channel={channel} />
-      </MentionContext.Provider>
-      <BulkBar channel={channel} />
-      <Composer channel={channel} details={details} />
+      {deals ? (
+        <GameDealsList key={channel.id} channelId={channel.id} />
+      ) : (
+        <>
+          <MentionContext.Provider value={details}>
+            <MessageList details={details} channel={channel} />
+          </MentionContext.Provider>
+          <BulkBar channel={channel} />
+          <Composer channel={channel} details={details} />
+        </>
+      )}
     </section>
   );
 }

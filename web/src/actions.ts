@@ -813,6 +813,7 @@ function applyChannelsSync(serverId: string, channels: Channel[]) {
   const before = useApp.getState().details[serverId]?.channels ?? [];
   const keep = new Set(channels.map((c) => c.id));
   updateDetails(serverId, (d) => ({ ...d, channels: sortChannels(channels) }));
+  for (const c of channels) if (c.gameDeals) clearChannelBadges(c.id);
   for (const c of before) if (!keep.has(c.id)) applyChannelDelete(c.id, serverId);
 }
 
@@ -1203,7 +1204,9 @@ function applyMessage(m: Message) {
     const activeChannel = s.activeServerId ? s.activeChannelByServer[s.activeServerId] : undefined;
     // Com a aba escondida, a mensagem fica como não lida até a pessoa voltar.
     const seen = activeChannel === m.channelId && !document.hidden && chatVisible(s, m.channelId);
-    if (m.author.id !== s.me?.id && !seen) {
+    // O canal de promoções não mostra mensagens (um aviso automático pode cair nele): nada de não lido.
+    const deals = !!s.details[m.serverId]?.channels.find((c) => c.id === m.channelId)?.gameDeals;
+    if (m.author.id !== s.me?.id && !seen && !deals) {
       next.unread = { ...s.unread, [m.channelId]: m.serverId };
       if (mentionsUser(m, s.me, s.details[m.serverId])) {
         const cur = s.mentions[m.channelId]?.count ?? 0;

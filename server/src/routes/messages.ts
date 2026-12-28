@@ -116,6 +116,11 @@ messagesRouter.get('/channels/:id/messages', async (req, res) => {
   res.json({ messages: rows.slice(0, limit).reverse(), hasMore: rows.length > limit });
 });
 
+/** O canal de promoções só mostra as ofertas: uma mensagem ali ficaria escondida. */
+export function requireNotDeals(channel: Pick<ChannelRow, 'game_deals'>) {
+  if (channel.game_deals) throw new HttpError(403, 'Este canal só mostra promoções e não recebe mensagens.');
+}
+
 /**
  * MD4: modo lento. Quem pode gerenciar mensagens ou o canal não espera; os outros
  * recebem 429 com `retryAfter` (ms). A vez é reservada antes de gravar a mensagem.
@@ -144,6 +149,7 @@ messagesRouter.post('/channels/:id/messages', async (req, res) => {
   const me = currentUserId(req);
   const { channel, access } = await requireTextChannel(param(req, 'id'), me);
   if (!has(access, Perm.SEND_MESSAGES)) throw new HttpError(403, 'Você não tem permissão para enviar mensagens aqui.');
+  requireNotDeals(channel);
   const body = parse(sendSchema, req.body);
   if (body.card && !isBot(me)) throw new HttpError(403, 'Só bots mandam cartões.');
   let replyTo: number | null = null;

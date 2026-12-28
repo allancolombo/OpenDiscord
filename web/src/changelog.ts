@@ -25,6 +25,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-28-canal-de-promocoes',
+    date: '2026-12-28',
+    title: 'Canal de promoções sem avisos',
+    items: [
+      { emoji: '🏷️', title: 'Canal de promoções', text: 'O canal de promoções de jogos agora é uma lista com as ofertas do momento: capa, preço e desconto. Clique numa oferta para abrir a loja. Ele não notifica mais nem aparece como não lido.' },
+      { emoji: '🌐', title: 'Promoções no seu servidor', text: 'Para quem gerencia o servidor: em Configurações do servidor > Promoções de jogos, escolha o canal e ligue Mostrar promoções neste canal. As ofertas são as mesmas em todos os servidores, e enquanto estiver ligado o canal não recebe mensagens.' },
+    ],
+  },
+  {
     id: '2026-12-25-erros-de-chamada',
     date: '2026-12-25',
     title: 'Convites diretos e erros de chamada',

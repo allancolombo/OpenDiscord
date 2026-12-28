@@ -10,7 +10,7 @@ import { has, Perm } from '../permissions.js';
 import * as rt from '../realtime.js';
 import { getChannel, getMessage, getUser, toPublicUser } from '../repo.js';
 import { applyTeamAction, readTeamCall, TEAM_SLOTS_MAX, type TeamCall } from '../teamCall.js';
-import { rateLimit, requireTextChannel, slowmode } from './messages.js';
+import { rateLimit, requireNotDeals, requireTextChannel, slowmode } from './messages.js';
 
 export const teamCallRouter = Router();
 
@@ -38,6 +38,7 @@ interface Person {
 async function requireTeamChannel(channelId: string, me: string) {
   const { channel, access } = await requireTextChannel(channelId, me);
   if (!channel.server_id) throw new HttpError(400, 'Só dá para chamar pro time num servidor.');
+  requireNotDeals(channel);
   if (!has(access, Perm.SEND_MESSAGES)) throw new HttpError(403, 'Você não tem permissão para enviar mensagens aqui.');
   return { channel, access, serverId: channel.server_id };
 }

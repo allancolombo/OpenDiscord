@@ -93,6 +93,8 @@ export interface Channel {
   topic: string | null;
   /** MD4: segundos entre mensagens de cada pessoa (0 = desligado) */
   slowmode?: number;
+  /** mostra as promoções de jogos no lugar das mensagens; nunca fica como não lido */
+  gameDeals?: boolean;
   /** S6 (só canais de voz): limite de pessoas (0 = sem limite próprio) e qualidade do áudio em bits/s */
   userLimit?: number;
   bitrate?: number;

@@ -5358,6 +5358,68 @@ kbd,
   color: #7cc4ff;
 }
 
+/* ---------- canal de promoções ---------- */
+
+.deals {
+  padding: 16px;
+}
+.deals > p {
+  margin: 0 0 14px;
+}
+.deals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.deal-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-side);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+.deal-card:hover,
+.deal-card:focus-visible {
+  border-color: var(--accent);
+}
+.deal-art {
+  position: relative;
+  aspect-ratio: 600 / 344;
+  background: var(--bg-elev);
+}
+.deal-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.deal-cut {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--accent-fill);
+  color: #fff;
+  font-weight: 700;
+}
+.deal-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+.deal-title {
+  overflow-wrap: anywhere;
+}
+
 /* ---------- prévia de links (M7) ---------- */
 
 .embeds {

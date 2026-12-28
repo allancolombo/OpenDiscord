@@ -8,6 +8,7 @@ import { currentUserId, HttpError, param, parse } from '../http.js';
 import { has, Perm, requirePerm } from '../permissions.js';
 import { getChannel, getMessage } from '../repo.js';
 import { emitToChannel } from '../realtime.js';
+import { requireNotDeals } from './messages.js';
 
 export const webhooksRouter = Router();
 export const webhookPublicRouter = Router();
@@ -24,7 +25,7 @@ const delivery = z.object({ content: z.string().trim().min(1).max(2000), usernam
 
 interface WebhookRow {
   id: string; channel_id: string; server_id: string; name: string; avatar_url: string | null;
-  token_hash: string; created_at: number; window_at: number; window_count: number;
+  token_hash: string; created_at: number; window_at: number; window_count: number; game_deals?: boolean;
 }
 const metadata = (row: WebhookRow) => ({
   id: row.id, channelId: row.channel_id, name: row.name, avatarUrl: row.avatar_url, createdAt: Number(row.created_at),
@@ -103,11 +104,12 @@ webhookPublicRouter.post('/webhooks/:id/:token', async (req, res) => {
   const result = await tx(async (t) => {
     // A trava também ordena envios em relação à renovação/revogação do token.
     const row = await t.one<WebhookRow>(
-      'SELECT w.*, c.server_id FROM webhooks w JOIN channels c ON c.id = w.channel_id WHERE w.id = $1 FOR UPDATE OF w', param(req, 'id'),
+      'SELECT w.*, c.server_id, c.game_deals FROM webhooks w JOIN channels c ON c.id = w.channel_id WHERE w.id = $1 FOR UPDATE OF w', param(req, 'id'),
     );
     if (!row || !timingSafeEqual(Buffer.from(row.token_hash, 'hex'), Buffer.from(hash(token), 'hex'))) {
       throw new HttpError(404, 'Webhook não encontrado.');
     }
+    requireNotDeals(row);
     const body = parse(delivery, req.body);
     const now = Date.now();
     const freshWindow = now - Number(row.window_at) >= 5000;

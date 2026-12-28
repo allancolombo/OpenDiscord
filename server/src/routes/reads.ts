@@ -50,7 +50,7 @@ readsRouter.get('/me/read-states', async (req, res) => {
        FROM channels c
        JOIN members m ON m.server_id = c.server_id AND m.user_id = $1
        LEFT JOIN read_states rs ON rs.channel_id = c.id AND rs.user_id = $1
-      WHERE c.type IN ('text', 'voice')
+      WHERE c.type IN ('text', 'voice') AND NOT c.game_deals
      UNION ALL
      SELECT c.id, NULL,
             (SELECT max(id) FROM messages x WHERE x.channel_id = c.id),

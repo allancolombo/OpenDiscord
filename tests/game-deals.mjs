@@ -1,7 +1,7 @@
 // node --import tsx --test tests/game-deals.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fetchGameDeals, dealFingerprint, formatGameDeal, gameDealImage, gameDealEmbeds } from '../server/src/dealProvider.ts';
+import { fetchGameDeals, dealFingerprint, gameDealImage } from '../server/src/dealProvider.ts';
 
 export const fixture = (shop = 61, changes = {}) => ({
   id: '018d937e-e9ec-7103-97a0-732d4301eb72', title: 'Jogo de teste',
@@ -44,7 +44,7 @@ test('aceita preço zero somente como desconto real', async () => {
     fixture(JSON.parse(options.body).shops[0], { price: { amount: 0, currency: 'BRL' }, cut: 100 }),
   ]));
   assert.equal(deals.length, 3);
-  assert.match(formatGameDeal(deals[0]), /GRÁTIS/);
+  assert.equal(deals[0].deal.price.amount, 0);
 });
 
 test('falhas não expõem a chave e não retornam um lote parcial', async () => {
@@ -64,18 +64,6 @@ test('deduplicação reconhece preço/cupom/loja e ignora mudanças de título/v
   assert.notEqual(dealFingerprint(game), dealFingerprint(fixture(61, { voucher: 'PROMO' })));
 });
 
-test('formata reais, cupom, validade e atribuição, neutralizando menções externas', () => {
-  const game = fixture(50, { voucher: '@everyone **DESCONTO**', expiry: '2030-01-01T00:00:00Z' });
-  game.title = '**Jogo** <@123> @everyone\n# título';
-  const content = formatGameDeal(game);
-  assert.match(content, /Nuuvem/);
-  assert.match(content, /19,90/);
-  assert.match(content, /Cupom:/);
-  assert.match(content, /Até <t:1893456000:f>/);
-  assert.match(content, /Fonte: \[IsThereAnyDeal\]/);
-  assert.doesNotMatch(content, /@everyone|<@123>/);
-});
-
 const artwork = (name = 'banner600.jpg') => `https://assets.isthereanydeal.com/018d937e-e9ec-7103-97a0-732d4301eb72/${name}?t=123`;
 test('preserva assets da API e prefere banner grande, com fallback para capa', async () => {
   const deals = await fetchGameDeals('teste', 50, async (_url, options) => response([
@@ -85,10 +73,6 @@ test('preserva assets da API e prefere banner grande, com fallback para capa', a
   const game = { ...fixture(), assets: { banner600: 'não é URL', banner400: artwork('banner400.png') } };
   assert.equal(gameDealImage(game), artwork('banner400.png'));
   assert.equal(gameDealImage({ ...fixture(), assets: { boxart: artwork('boxart.jpg') } }), artwork('boxart.jpg'));
-  const embed = gameDealEmbeds(game)[0];
-  assert.equal(embed.largeImage, true);
-  assert.equal(embed.url, game.deal.url);
-  assert.equal(embed.siteName, 'Steam');
 });
 
 test('recusa URLs externas/internas, credenciais e imagens de outro jogo', () => {
@@ -101,13 +85,13 @@ test('recusa URLs externas/internas, credenciais e imagens de outro jogo', () =>
     artwork().replace('banner600.jpg', 'arquivo.svg'),
     artwork().replace('assets.isthereanydeal.com', 'assets.isthereanydeal.com:8443'),
   ]) assert.equal(gameDealImage({ ...fixture(), assets: { banner600: url } }), null);
-  assert.deepEqual(gameDealEmbeds(fixture()), []);
+  assert.equal(gameDealImage(fixture()), null);
 });
 
 test('assets ausentes ou malformados não impedem a publicação da oferta', async () => {
   for (const assets of [undefined, null, 'inválido', { banner600: 123 }, { banner600: {} }]) {
     const deals = await fetchGameDeals('teste', 50, async (_url, options) => response([{ ...fixture(JSON.parse(options.body).shops[0]), assets }]));
     assert.equal(deals.length, 3);
-    assert.deepEqual(gameDealEmbeds(deals[0]), []);
+    assert.equal(gameDealImage(deals[0]), null);
   }
 });

@@ -99,8 +99,8 @@ node --import tsx --test tests/api-game-deals.mjs
 Crie o banco terminado em `_test` antes de executar o teste de integração. Ele aplica
 as migrações e remove os próprios dados ao terminar. Usa PostgreSQL real e respostas
 simuladas da IsThereAnyDeal; não precisa de chave e não consulta lojas reais. Cobre
-filtros, moeda, expiração, permissões, publicação concorrente, retomada após reinício,
-deduplicação, pausa, erros externos e exclusão do canal.
+filtros, moeda, expiração, permissões, uma consulta só para vários servidores, consulta concorrente,
+deduplicação, canal sem mensagens nem não lidas, pausa, erros externos e exclusão do canal.
 
 ## Áudio da transmissão desktop
 

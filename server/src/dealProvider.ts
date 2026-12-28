@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { Embed } from './linkPreview.js';
 
 // IDs publicados por /service/shops/v1?country=BR.
 export const DEAL_SHOPS = [{ id: 61, name: 'Steam' }, { id: 50, name: 'Nuuvem' }, { id: 16, name: 'Epic Games' }] as const;
@@ -38,13 +37,6 @@ export function gameDealImage(game: GameDeal): string | null {
   return null;
 }
 
-export function gameDealEmbeds(game: GameDeal): Embed[] {
-  const image = gameDealImage(game);
-  if (!image) return [];
-  return [{ url: game.deal.url, siteName: DEAL_SHOPS.find((s) => s.id === game.deal.shop.id)!.name,
-    title: game.title, description: null, image, largeImage: true, color: null }];
-}
-
 export async function fetchGameDeals(key: string, minCut: number, fetcher: typeof fetch = fetch, now = Date.now()): Promise<GameDeal[]> {
   const deals: GameDeal[] = [];
   // Uma consulta por loja evita que os descontos de uma delas escondam as outras.
@@ -77,20 +69,4 @@ export async function fetchGameDeals(key: string, minCut: number, fetcher: typeo
 
 export function dealFingerprint(game: GameDeal): string {
   return createHash('sha256').update(JSON.stringify([game.id, game.deal.shop.id, game.deal.price.amount, game.deal.voucher ?? null])).digest('hex');
-}
-
-// Conteúdo externo não pode produzir menções ou formatação nas mensagens do bot.
-const plain = (s: string) => s.replace(/[\\`*_~|<>#[\]()@\r\n]/g, ' ').replace(/\s+/g, ' ').trim();
-const brl = (n: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
-export function formatGameDeal(game: GameDeal): string {
-  const d = game.deal;
-  const shop = DEAL_SHOPS.find((s) => s.id === d.shop.id)!.name;
-  return [
-    `**${plain(game.title)}** · ${shop}`,
-    `~~${brl(d.regular.amount)}~~ → **${d.price.amount === 0 ? 'GRÁTIS' : brl(d.price.amount)}** (−${d.cut}%)`,
-    ...(d.voucher ? [`Cupom: **${plain(d.voucher)}**`] : []),
-    ...(d.expiry ? [`Até <t:${Math.floor(Date.parse(d.expiry) / 1000)}:f>`] : []),
-    `[Ver oferta](${new URL(d.url).href.replace(/[()[\]<>]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)})`,
-    'Fonte: [IsThereAnyDeal](https://isthereanydeal.com/) · Confira o preço e a ativação na loja.',
-  ].join('\n');
 }

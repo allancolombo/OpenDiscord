@@ -1654,4 +1654,44 @@ CREATE TABLE notification_prefs (
       CREATE INDEX IF NOT EXISTS server_invites_to ON server_invites (to_id) WHERE status = 'pending';
     `,
   },
+  {
+    version: 91,
+    name: 'promoções numa tabela central',
+    sql: `
+      -- Uma consulta para o app todo (gameDeals.ts). Cada servidor ligado lê daqui, sem virar mensagem.
+      -- provider + shop_id: de onde veio a oferta.
+      CREATE TABLE IF NOT EXISTS game_deals (
+        id            BIGSERIAL PRIMARY KEY,
+        fingerprint   TEXT NOT NULL UNIQUE,
+        provider      TEXT NOT NULL,
+        shop_id       INTEGER NOT NULL,
+        game_id       TEXT NOT NULL,
+        title         TEXT NOT NULL,
+        price_cents   INTEGER NOT NULL,
+        regular_cents INTEGER NOT NULL,
+        cut           INTEGER NOT NULL,
+        voucher       TEXT,
+        expires_at    BIGINT,
+        url           TEXT NOT NULL,
+        image         TEXT,
+        first_seen_at BIGINT NOT NULL,
+        last_seen_at  BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS game_deals_seen ON game_deals (provider, last_seen_at);
+      -- O andamento da consulta, que antes era de cada servidor (colunas antigas de game_deal_feeds e
+      -- a tabela game_deal_posts não são mais usadas).
+      CREATE TABLE IF NOT EXISTS game_deal_sources (
+        provider        TEXT PRIMARY KEY,
+        next_check_at   BIGINT NOT NULL DEFAULT 0,
+        last_attempt_at BIGINT,
+        last_check_at   BIGINT,
+        last_min_cut    INTEGER,
+        last_error      TEXT
+      );
+      INSERT INTO game_deal_sources (provider) VALUES ('itad') ON CONFLICT DO NOTHING;
+      -- Canal que mostra as promoções no lugar das mensagens. Acompanha game_deal_feeds.
+      ALTER TABLE channels ADD COLUMN IF NOT EXISTS game_deals BOOLEAN NOT NULL DEFAULT FALSE;
+      UPDATE channels SET game_deals = TRUE WHERE id IN (SELECT channel_id FROM game_deal_feeds WHERE enabled);
+    `,
+  },
 ];

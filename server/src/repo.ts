@@ -76,6 +76,8 @@ export interface ChannelRow {
   /** S6: limite de pessoas (0 = só o geral) e qualidade do áudio */
   user_limit?: number;
   bitrate?: number;
+  /** mostra as promoções de jogos no lugar das mensagens (gameDeals.ts) */
+  game_deals?: boolean;
   created_at: number;
   /** grupo privado (D4) */
   dm_group?: boolean;
@@ -218,6 +220,7 @@ export const toChannel = (c: ChannelRow, overwrites: Overwrite[] = []) => ({
   topic: c.topic,
   parentId: c.parent_id,
   slowmode: c.slowmode ?? 0,
+  ...(c.game_deals ? { gameDeals: true } : {}),
   ...(c.type === 'voice' ? { userLimit: c.user_limit ?? 0, bitrate: c.bitrate ?? 64000 } : {}),
   overwrites,
 });

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   FolderPlus,
   Hash,
+  Tag,
   HeadphoneOff,
   Headphones,
   Lock,
@@ -629,7 +630,7 @@ function TextChannelItem({
       onKeyDown={(e) => e.key === 'Enter' && selectChannel(channel.serverId, channel.id)}
     >
       <span className="channel-icon-wrap" title={isPrivate ? 'Canal privado' : undefined}>
-        <Hash size={18} className="channel-icon" />
+        {channel.gameDeals ? <Tag size={18} className="channel-icon" /> : <Hash size={18} className="channel-icon" />}
         {isPrivate && <Lock size={9} className="channel-lock" aria-label="Canal privado" />}
       </span>
       <span className="channel-name">{channel.name}</span>
