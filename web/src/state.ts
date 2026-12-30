@@ -29,6 +29,7 @@ export type VoiceSettingsTab =
   | 'adminBots'
   | 'adminTurbo'
   | 'adminClaude'
+  | 'adminConcord'
   | 'adminItems'
   | 'adminIdeas'
   | 'adminEmail'

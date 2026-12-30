@@ -1,0 +1,348 @@
+/*
+ * Tema Minecraft do app inteiro (Turbo). As cores vêm de interfaceColors.ts; aqui fica só o desenho:
+ * o panorama do jogo atrás da conversa (pôr do sol no escuro, dia no claro), chat em linhas
+ * "<nome> mensagem", botões, inventário e barras do jogo. Origem da arte: assets/minecraft/CREDITOS.md.
+ * O chat também depende de ChatView.tsx (useBlockChat), que põe o nome em todas as linhas.
+ * Não vale no alto contraste (appearance.ts tira o data-skin).
+ */
+@font-face {
+  font-family: 'Monocraft';
+  src: url('./assets/minecraft/mono.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+  /* a letra é larga: um pouco menor, cabe no lugar da letra normal */
+  size-adjust: 86%;
+}
+@font-face {
+  font-family: 'Monocraft';
+  src: url('./assets/minecraft/monob.woff2') format('woff2');
+  font-weight: 600 900;
+  font-display: swap;
+  size-adjust: 86%;
+}
+:root[data-skin='minecraft'],
+.ap-skin.minecraft {
+  --mc-up: inset 2px 2px 0 rgba(255, 255, 255, 0.32), inset -2px -2px 0 rgba(0, 0, 0, 0.38);
+  --mc-down: inset 2px 2px 0 rgba(0, 0, 0, 0.45), inset -2px -2px 0 rgba(255, 255, 255, 0.24);
+}
+:root[data-skin='minecraft'] {
+  --radius: 0px;
+  --avatar-radius: 0px;
+  --font: 'Monocraft', 'Cascadia Mono', Consolas, monospace;
+  --mc-scene: url('./assets/minecraft/noite.webp');
+  --mc-window: url('./assets/minecraft/janela-escura.webp');
+  --mc-strip: rgba(0, 0, 0, 0.56);
+}
+:root[data-skin='minecraft'][data-theme='light'] {
+  --mc-scene: url('./assets/minecraft/dia.webp');
+  --mc-window: url('./assets/minecraft/janela.webp');
+  --mc-strip: rgba(0, 0, 0, 0.66);
+}
+
+/*
+ * Mundo atrás de tudo, em camadas próprias abaixo do conteúdo (por isso .main e .app são
+ * transparentes). Fora das conversas, um véu forte deixa as páginas fáceis de ler.
+ */
+:root[data-skin='minecraft'] { background: var(--bg-main); }
+:root[data-skin='minecraft'] :is(body, .app, .main) { background: transparent; }
+:root[data-skin='minecraft'] .auth { position: relative; z-index: 0; background: none; overflow-x: hidden; }
+:root[data-skin='minecraft'] :is(.main, .auth)::before,
+:root[data-skin='minecraft'] :is(.main, .auth)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+/* O panorama dá a volta inteira: duas cópias lado a lado, andando a largura de uma. */
+:root[data-skin='minecraft'] :is(.main, .auth)::before {
+  right: auto;
+  height: 100%;
+  aspect-ratio: 7168 / 806;
+  background: var(--mc-scene) 0 0 / 50% 100% repeat-x;
+  animation: mc-pan 300s linear infinite;
+}
+@keyframes mc-pan { to { transform: translateX(-50%); } }
+/* Pétalas de cerejeira caindo; fora das conversas, um véu no lugar delas. */
+:root[data-skin='minecraft'] :is(.main:has(.messages), .auth)::after {
+  inset: -480px -480px 0 0;
+  background: url('./assets/minecraft/petalas.webp') 0 0 / 480px;
+  image-rendering: pixelated;
+  animation: mc-petals 26s linear infinite;
+}
+@keyframes mc-petals { to { transform: translate(-480px, 480px); } }
+:root[data-skin='minecraft'] .main:not(:has(.messages))::after { background: color-mix(in srgb, var(--bg-main) 86%, transparent); }
+
+/* Letra de bloco: sombra dura nos títulos. */
+:root[data-skin='minecraft'] :is(.sidebar-header, .main-header h1, .modal h2, .auth-brand h1) { text-shadow: 2px 2px 0 color-mix(in srgb, var(--text) 25%, transparent); }
+:root[data-skin='minecraft'] :is(.sidebar-header, .main-header h1, .modal h2, .member-group h3, .channel-group-title) { font-weight: 700; letter-spacing: 0; }
+
+/* Laterais de terra, com grama pendurada no topo; barra de servidores como inventário. */
+:root[data-skin='minecraft'] :is(.sidebar, .members) {
+  background:
+    linear-gradient(color-mix(in srgb, var(--bg-side) 72%, transparent) 0 0),
+    url('./assets/minecraft/terra.webp') 0 0 / 64px;
+  image-rendering: pixelated;
+}
+:root[data-skin='minecraft'][data-theme='light'] :is(.sidebar, .members) {
+  background:
+    linear-gradient(color-mix(in srgb, var(--bg-side) 84%, transparent) 0 0),
+    url('./assets/minecraft/terra.webp') 0 0 / 64px;
+}
+:root[data-skin='minecraft'] :is(.rail, .main-header) {
+  background:
+    linear-gradient(color-mix(in srgb, var(--bg-rail) 74%, transparent) 0 0),
+    url('./assets/minecraft/pedra.webp') 0 0 / 64px;
+  image-rendering: pixelated;
+}
+/* a regra acima passa para dentro; foto e vídeo continuam lisos */
+:root[data-skin='minecraft'] :is(img, video, canvas) { image-rendering: auto; }
+:root[data-skin='minecraft'] .sidebar-header { position: relative; border-bottom: 0; }
+:root[data-skin='minecraft'] .sidebar-header::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 100% 0 auto;
+  height: 16px;
+  pointer-events: none;
+  background: url('./assets/minecraft/grama.webp') 0 0 / 32px 16px repeat-x;
+  image-rendering: pixelated;
+}
+:root[data-skin='minecraft'] .main-header { border-bottom: 2px solid #000; }
+:root[data-skin='minecraft'] .rail-list { gap: 12px; padding: 8px 0; }
+/* cada servidor num quadradinho de inventário; o aberto ganha a moldura branca e o brilho de encantado */
+:root[data-skin='minecraft'] .rail-icon { position: relative; border-radius: 0; overflow: visible; box-shadow: none; }
+:root[data-skin='minecraft'] .rail-icon::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: -4px;
+  pointer-events: none;
+  border: 4px solid transparent;
+  border-image: url('./assets/minecraft/espaco.webp') 2 / 4px;
+  image-rendering: pixelated;
+}
+:root[data-skin='minecraft'] .rail-item.active .rail-icon::before { inset: -8px; border-width: 8px; border-image: url('./assets/minecraft/escolhido.webp') 4 / 8px; }
+:root[data-skin='minecraft'] .rail-item.active .rail-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: url('./assets/minecraft/encanto.webp') 0 0 / 128px;
+  mix-blend-mode: screen;
+  opacity: 0.8;
+  animation: mc-glint 9s steps(108) infinite;
+}
+@keyframes mc-glint { to { background-position: -128px 128px; } }
+
+/* Botões do menu do jogo, esticados pelas bordas; o principal é o mesmo botão em verde. */
+:root[data-skin='minecraft'] .btn {
+  border: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  border-image: url('./assets/minecraft/botao.webp') 3 fill / 6px / 0 repeat stretch;
+  image-rendering: pixelated;
+  color: #fff;
+  text-shadow: 2px 2px 0 #2c2c2c;
+}
+:root[data-skin='minecraft'] .btn.primary { border-image-source: url('./assets/minecraft/botao-verde.webp'); }
+:root[data-skin='minecraft'] .btn.danger { border-image-source: url('./assets/minecraft/botao-perigo.webp'); }
+:root[data-skin='minecraft'] .btn:hover:not(:disabled) { background: none; color: #ffffa0; }
+:root[data-skin='minecraft'] .btn:not(.primary, .danger):hover:not(:disabled) { border-image-source: url('./assets/minecraft/botao-foco.webp'); }
+:root[data-skin='minecraft'] .btn:active:not(:disabled) { filter: brightness(0.8); translate: 0 2px; }
+:root[data-skin='minecraft'] .channel { border-radius: 0; }
+:root[data-skin='minecraft'] .channel.active {
+  --text: #fff;
+  --text-2: #e4e4e4;
+  --text-3: #d6d6d6;
+  background: none;
+  color: #fff;
+  text-shadow: 2px 2px 0 #242424;
+  border-image: url('./assets/minecraft/botao-foco.webp') 3 fill / 6px / 0 repeat stretch;
+  image-rendering: pixelated;
+}
+:root[data-skin='minecraft'] .channel.active .channel-count { background: transparent; }
+/* canal de texto é uma placa; o de voz, uma toca-discos */
+:root[data-skin='minecraft'] .channel .channel-icon:is(.lucide-hash, .lucide-volume2, .lucide-volume-2) { background: url('./assets/minecraft/placa.webp') center / 18px; image-rendering: pixelated; }
+:root[data-skin='minecraft'] .channel .channel-icon:is(.lucide-volume2, .lucide-volume-2) { background-image: url('./assets/minecraft/toca.webp'); }
+:root[data-skin='minecraft'] .channel .channel-icon:is(.lucide-hash, .lucide-volume2, .lucide-volume-2) > * { display: none; }
+:root[data-skin='minecraft'] .settings-tab.active { border-radius: 0; box-shadow: var(--mc-up); }
+
+/* Janelas: painel de inventário. Menus: a caixinha roxa que mostra o nome do item. */
+:root[data-skin='minecraft'] :is(.modal, .auth-card, .desktop-card) {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  border-image: var(--mc-window) 4 fill / 8px;
+  image-rendering: pixelated;
+  box-shadow: none;
+}
+:root[data-skin='minecraft'] .modal :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='range'], [type='color']),
+:root[data-skin='minecraft'] .auth-card input { border-radius: 0; box-shadow: var(--mc-down); }
+:root[data-skin='minecraft'] :is(.menu, .context-menu, .context-submenu) {
+  --text: #fff;
+  --text-2: #dcd3e6;
+  --text-3: #b3a5c4;
+  --bg-hover: rgba(160, 90, 255, 0.28);
+  background: #170a1e;
+  color: #fff;
+  border: 2px solid;
+  border-image: linear-gradient(#5000ff, #28007f) 1;
+  border-radius: 0;
+  box-shadow: 0 0 0 2px #170a1e;
+}
+:root[data-skin='minecraft'] .toast { background: none; color: #fff; border: 0; border-radius: 0; box-shadow: none; border-image: url('./assets/minecraft/conquista.webp') 5 fill / 10px; image-rendering: pixelated; }
+
+/*
+ * O chat: cada mensagem é uma linha "<nome> texto" numa faixa preta transparente, com a cabeça
+ * pequena ao lado. As cores ficam escuras aqui mesmo no tema claro, porque atrás há o mundo.
+ */
+:root[data-skin='minecraft'] :is(.messages, .composer-wrap) {
+  --text: #fff;
+  --text-2: #dedede;
+  --text-3: #bdbdbd;
+  --msg-text: #fff;
+  --bg-main: #1c1c1c;
+  --bg-side: #222;
+  --bg-elev: #2b2b2b;
+  --bg-input: #333;
+  --bg-hover: rgba(255, 255, 255, 0.1);
+  --bg-active: rgba(255, 255, 255, 0.18);
+  --border: rgba(255, 255, 255, 0.24);
+  --accent: #7ee05a;
+  color: #fff;
+}
+:root[data-skin='minecraft'] .messages { padding-bottom: 40px; text-shadow: 1.5px 1.5px 0 rgba(0, 0, 0, 0.75); }
+:root[data-skin='minecraft'] .msg {
+  gap: 8px;
+  margin: 0 12px 2px;
+  padding: 4px 8px;
+  background: var(--mc-strip);
+}
+:root[data-skin='minecraft'] .msg:is(:hover, .editing) { background: rgba(0, 0, 0, 0.74); }
+:root[data-skin='minecraft'] .msg.mentions-me { background: rgba(92, 70, 0, 0.78); }
+:root[data-skin='minecraft'] :is(.msg-gutter, .system-icon) { width: 22px; }
+:root[data-skin='minecraft'] :is(.msg-gutter, .msg-avatar) .avatar { width: 22px !important; height: 22px !important; font-size: 10px !important; }
+:root[data-skin='minecraft'] :is(.msg-head, .msg-content, .msg-text, .msg-text > .md-p:first-child) { display: inline; }
+:root[data-skin='minecraft'] .msg-author { text-shadow: inherit; }
+:root[data-skin='minecraft'] .msg-author::before { content: '<'; color: #fff; }
+:root[data-skin='minecraft'] .msg-author::after { content: '>'; color: #fff; }
+:root[data-skin='minecraft'] .msg-head > * { margin-right: 8px; }
+:root[data-skin='minecraft'] .msg-head > .msg-time { float: right; margin: 2px 0 0 12px; font-size: 11px; }
+:root[data-skin='minecraft'] :is(.msg-content :is(pre, code), .bot-card, .bot-bubble) { text-shadow: none; }
+:root[data-skin='minecraft'] .new-divider { z-index: 1; margin: 6px 12px; }
+:root[data-skin='minecraft'] .msg-text a { color: #7cc8ff; }
+/* avisos do servidor, em amarelo */
+:root[data-skin='minecraft'] .msg.system { color: #ffff55; }
+:root[data-skin='minecraft'] .msg.system .system-text strong { color: #ffff55; }
+:root[data-skin='minecraft'] .day-divider > * { background: rgba(0, 0, 0, 0.56); padding: 2px 8px; }
+
+/* Caixa de escrever: vida, fome e a barra de experiência do jogo, que enche quando há texto. */
+:root[data-skin='minecraft'] .composer-wrap { position: relative; }
+:root[data-skin='minecraft'] .composer { border-radius: 0; background: rgba(0, 0, 0, 0.72); box-shadow: 0 0 0 2px #000; }
+:root[data-skin='minecraft'] .composer:focus-within { box-shadow: 0 0 0 2px #000, 0 0 0 4px #fff; }
+:root[data-skin='minecraft'] .composer-wrap::before {
+  content: '';
+  display: block;
+  height: 32px;
+  margin-bottom: 6px;
+  background:
+    url('./assets/minecraft/xp0.webp') 0 100% / 100% 10px no-repeat,
+    url('./assets/minecraft/vida.webp') 0 0 / 162px 18px no-repeat,
+    url('./assets/minecraft/fome.webp') 100% 0 / 162px 18px no-repeat;
+  image-rendering: pixelated;
+}
+/* a parte cheia da barra: cortada pela largura, sem esticar os risquinhos */
+:root[data-skin='minecraft'] .composer { position: relative; }
+:root[data-skin='minecraft'] .composer::before {
+  content: '';
+  position: absolute;
+  inset: -16px 0 auto;
+  height: 10px;
+  pointer-events: none;
+  background: url('./assets/minecraft/xp1.webp') 0 0 / 100% 100%;
+  image-rendering: pixelated;
+  clip-path: inset(0 94% 0 0);
+  transition: clip-path 0.6s steps(18);
+}
+:root[data-skin='minecraft'] .composer:has(textarea:not(:placeholder-shown))::before { clip-path: inset(0); }
+@media (max-width: 359px) { :root[data-skin='minecraft'] .composer-wrap::before { background-size: 100% 10px, 162px 18px, 0 0; } }
+/* Porquinho que vai e volta em cima da caixa: um passo a cada 0,25 s e vira na ponta. */
+:root[data-skin='minecraft'] .composer-wrap::after {
+  content: '';
+  position: absolute;
+  inset: auto 16px 100%;
+  height: 32px;
+  pointer-events: none;
+  background: url('./assets/minecraft/porco.webp') 0 0 / 48px 64px no-repeat;
+  image-rendering: pixelated;
+  animation: mc-walk 24s steps(240) infinite, mc-legs 0.5s step-end infinite, mc-turn 48s step-end infinite;
+}
+@keyframes mc-walk { from { background-position-x: 0; } to { background-position-x: 100%; } }
+@keyframes mc-legs { 50% { background-position-y: -32px; } }
+@keyframes mc-turn { 50% { transform: scaleX(-1); } }
+
+/* Membros: a lista de jogadores, com as barrinhas de conexão em quem está online. */
+:root[data-skin='minecraft'] .member {
+  height: 36px;
+  margin-bottom: 2px;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+:root[data-skin='minecraft'] .member:hover { background: color-mix(in srgb, var(--text) 18%, transparent); }
+:root[data-skin='minecraft'] .member::after {
+  content: '';
+  flex: none;
+  width: 20px;
+  height: 16px;
+  background: url('./assets/minecraft/sinal.webp') 0 0 / 20px 16px no-repeat;
+  image-rendering: pixelated;
+}
+:root[data-skin='minecraft'] .member.offline::after { filter: grayscale(1); }
+
+/* Peças com cor fixa no visual padrão: aqui acompanham o tema. */
+:root[data-skin='minecraft'] :is(.voice-panel, .user-panel) { background: var(--bg-rail); border-top: 2px solid #000; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14); }
+:root[data-skin='minecraft'] :is(.tile:not(.screen), .call-group) { background: var(--bg-elev); }
+:root[data-skin='minecraft'] .tile { border: 2px solid #000; border-radius: 0; }
+:root[data-skin='minecraft'] .tile-avatar { background: var(--bg-elev); }
+
+/* Tela de entrar: título com a frase amarela que pula. */
+:root[data-skin='minecraft'] .auth-brand { position: relative; }
+:root[data-skin='minecraft'] .auth-logo { border-radius: 0; }
+:root[data-skin='minecraft'] .auth-brand::after {
+  content: 'Agora em blocos!';
+  position: absolute;
+  right: -34px;
+  top: -22px;
+  color: #ffff00;
+  font-weight: 700;
+  font-size: 15px;
+  text-shadow: 2px 2px 0 #3f3f00;
+  rotate: -14deg;
+  animation: mc-splash 0.6s ease-in-out infinite alternate;
+}
+:root[data-skin='minecraft'][data-theme='light'] .auth-brand::after { text-shadow: 2px 2px 0 #3f3f00, -1px -1px 0 #3f3f00, 1px -1px 0 #3f3f00, -1px 1px 0 #3f3f00; }
+@keyframes mc-splash { to { scale: 1.09; } }
+@media (max-width: 520px) { :root[data-skin='minecraft'] .auth-brand::after { right: -14px; font-size: 13px; } }
+
+/* Cartão da escolha, em Aparência e acessibilidade: mostra o tema mesmo com outro em uso. */
+.ap-skin.minecraft {
+  background: linear-gradient(90deg, rgba(8, 12, 30, 0.72) 50%, transparent 75%), url('./assets/minecraft/noite.webp') 72% 60% / auto 190%;
+  background-origin: border-box;
+  color: #fff;
+}
+.minecraft-title {
+  font: 700 24px/1.2 'Monocraft', monospace;
+  text-align: left;
+  color: #dcdcdc;
+  text-shadow: 2px 2px 0 #4a4a4a, 4px 4px 0 #000;
+}
+.ap-skin.minecraft small { max-width: calc(100% - 84px); color: #fff; text-shadow: 1px 1px 0 #000, 0 0 3px #000; }
+.ap-skin.minecraft .ap-skin-tier { background: #3c8527; color: #fff; border-radius: 0; box-shadow: var(--mc-up); }
+.ap-skin.minecraft.locked .minecraft-title { opacity: 0.6; }
+
+/* "Reduzir animações" já para tudo em styles.css; aqui, o pedido do sistema. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin='minecraft'] :is(.main, .auth, .composer-wrap, .auth-brand, .rail-item.active .rail-icon)::after,
+  :root[data-skin='minecraft'] :is(.main, .auth)::before { animation: none; }
+}

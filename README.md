@@ -190,6 +190,7 @@ Copie `server/.env.example` para `server/.env`:
 | `PANEL_USERNAMES` | `foxobr,allan,gatomaconha` | Contas que usam o painel de administração sem ser superadmin: não ganham poder nos servidores dos outros. Os nomes ficam reservados |
 | `LORITO` | ligado | `off` desliga o Lorito, o bot que vem em todo servidor (veja **Bots**) |
 | `CONCORD_LETTERS` | ligado | `off` não manda as cartas do perfil oficial do Concord (mensagens privadas de aviso, em `server/src/concordLetters.ts`) |
+| `CONCORD_NAGS` | ligado | `off` desliga as cobranças do Concord a quem não leu a mensagem dele (`server/src/concordNag.ts`) |
 | `LORITO_PREFIX` | `l!` | Prefixo padrão dos comandos do Lorito |
 | `MAIL_FROM` | `Concord <no-reply@localhost>` | Remetente dos e-mails |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | vazio | Liga o botão **Entrar com o Google** (veja abaixo) |

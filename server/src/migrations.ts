@@ -1694,4 +1694,42 @@ CREATE TABLE notification_prefs (
       UPDATE channels SET game_deals = TRUE WHERE id IN (SELECT channel_id FROM game_deal_feeds WHERE enabled);
     `,
   },
+  {
+    version: 92,
+    name: 'avisos, cobranças e cápsula do Concord',
+    sql: `
+      -- A mensagem que a carta virou, para contar quem já leu.
+      ALTER TABLE concord_letters ADD COLUMN IF NOT EXISTS message_id BIGINT;
+      -- Mensagens do perfil oficial escritas no painel de admin (concordNotices.ts). audience NULL = todo mundo.
+      CREATE TABLE IF NOT EXISTS concord_notices (
+        id         TEXT PRIMARY KEY,
+        author_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+        content    TEXT NOT NULL,
+        audience   TEXT[],
+        nag        BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at BIGINT NOT NULL,
+        done_at    BIGINT
+      );
+      -- Quem ainda não leu a última mensagem do Concord (concordNag.ts).
+      CREATE TABLE IF NOT EXISTS concord_nags (
+        user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        message_id BIGINT NOT NULL,
+        sent_at    BIGINT NOT NULL,
+        step       INTEGER NOT NULL DEFAULT 0
+      );
+      -- Cápsula do tempo de fim de ano (concordCapsule.ts).
+      CREATE TABLE IF NOT EXISTS concord_capsules (
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        year       INTEGER NOT NULL,
+        answer     TEXT NOT NULL,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        opens_at   BIGINT NOT NULL,
+        opened_at  BIGINT,
+        PRIMARY KEY (user_id, year)
+      );
+      CREATE INDEX IF NOT EXISTS concord_capsules_due ON concord_capsules (opens_at) WHERE opened_at IS NULL;
+    `,
+  },
 ];

@@ -18,10 +18,16 @@
 }
 
 /* Área principal: retícula que nasce no canto e a auréola bem fraca atrás das mensagens. */
-:root[data-skin='deadlock'] .main {
+/* O fundo fica numa camada atrás do conteúdo: as animações (themeFx.css) passam entre os dois. */
+:root[data-skin='deadlock'] { background: var(--bg-main); }
+:root[data-skin='deadlock'] :is(body, .app, .main) { background: transparent; }
+:root[data-skin='deadlock'] .main::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background:
-    linear-gradient(color-mix(in srgb, var(--bg-main) 91%, transparent) 0 0) right -110px bottom -90px / 460px 460px no-repeat,
-    var(--dl-halo) right -110px bottom -90px / 460px 460px no-repeat,
     radial-gradient(130% 110% at 0 0, transparent, var(--bg-main) 55%),
     radial-gradient(circle, color-mix(in srgb, var(--dl-blood) 26%, transparent) 1.3px, transparent 1.7px) 0 0 / 9px 9px,
     var(--bg-main);
@@ -99,9 +105,8 @@
 }
 .ap-skin.deadlock small {
   max-width: calc(100% - 84px);
-  padding: 2px 6px;
-  background: var(--dl-ink);
   color: var(--dl-bone);
+  text-shadow: 0 0 3px var(--dl-ink), 0 0 3px var(--dl-ink);
 }
 .ap-skin .dl-ransom > span { font-size: 24px; padding: 3px 6px 2px; }
 .ap-skin-tier {

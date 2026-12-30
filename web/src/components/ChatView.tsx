@@ -45,6 +45,7 @@ import {
   SendHorizontal,
 } from 'lucide-react';
 import { BULK_MAX, clearSelection, startSelection, toggleSelected, useSelection } from '../selection';
+import { useBlockChat } from '../appearance';
 import { countdown, slowmodeFromError, slowmodeLabel, startSlowmode, useSlowmodeLeft } from '../slowmode';
 import {
   addPendingFiles,
@@ -92,6 +93,7 @@ import { cls, dayKey, errorMessage, formatBytes, formatDateTime, formatLongDate,
 import { Avatar } from './Avatar';
 import { BotTag } from './Bots';
 import { BotBubble, BotCard } from './BotCard';
+import { CapsuleCard } from './CapsuleCard';
 import { TeamCallButton, TeamCallCard } from './TeamCall';
 import { CustomEmoji, MentionContext, RichText } from './Markdown';
 import { InboxButton } from './Inbox';
@@ -332,6 +334,7 @@ function BulkBar({ channel }: { channel: Channel }) {
 // ---------------------------------------------------------------------------
 
 function MessageList({ details, channel }: { details: ServerDetails; channel: Channel }) {
+  const blockChat = useBlockChat();
   const data = useApp((s) => s.messages[channel.id]);
   const me = useApp((s) => s.me)!;
   const members = useMemo(() => new Map(details.members.map((m) => [m.id, m])), [details.members]);
@@ -373,6 +376,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const lastTop = useRef(0);
   const prependFrom = useRef<number | null>(null);
   const items = data?.items;
   // Abri a conversa com um "parabéns" ainda não lido: a festa acontece agora.
@@ -445,7 +449,10 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
   function onScroll() {
     const el = scrollRef.current;
     if (!el || !data) return;
-    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    // Só quem sobe a conversa sai do fim: conteúdo que cresce embaixo (cartão, imagem) não conta.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stickToBottom.current = true;
+    else if (el.scrollTop < lastTop.current) stickToBottom.current = false;
+    lastTop.current = el.scrollTop;
     if (el.scrollTop < 200 && data.hasMore && !data.loading && data.loaded) {
       prependFrom.current = el.scrollHeight;
       void loadMessages(channel.id, true);
@@ -591,7 +598,7 @@ function MessageList({ details, channel }: { details: ServerDetails; channel: Ch
       {data?.loaded &&
         sending.map((x, i) => {
           const last = i ? null : items?.at(-1);
-          const grouped = i > 0 || (!!last && (last.type ?? 'default') === 'default' && last.author.id === me.id && x.at - last.createdAt < 5 * 60_000);
+          const grouped = !blockChat && (i > 0 || (!!last && (last.type ?? 'default') === 'default' && last.author.id === me.id && x.at - last.createdAt < 5 * 60_000));
           return (
             <div key={`s${x.key}`} className={cls('msg sending', grouped && 'grouped')} aria-hidden>
               <div className="msg-gutter">{!grouped && <Avatar user={members.get(me.id) ?? me} size={40} />}</div>
@@ -690,8 +697,11 @@ function MessageRow({
   members: Map<string, Member>;
 }) {
   const [editing, setEditing] = useState(false);
+  // Acabou de chegar: entra com a animação do tema (themeFx.css). Histórico carregado não.
+  const [fresh] = useState(() => Math.abs(Date.now() - message.createdAt) < 4000);
   // Uma resposta sempre mostra cabeçalho próprio, mesmo seguida de outra do mesmo autor.
-  grouped = grouped && !message.replyTo;
+  const blockChat = useBlockChat();
+  grouped = grouped && !message.replyTo && !blockChat;
   const author = member ?? message.author;
   const openProfile = member
     ? () => openProfileWhenReady(member.id, () => openModal({ type: 'member', serverId: message.serverId, userId: member.id }))
@@ -744,7 +754,7 @@ function MessageRow({
       ref={rowRef}
       {...menu}
       id={`msg-${message.id}`}
-      className={cls('msg', grouped && 'grouped', editing && 'editing', mentionsMe && 'mentions-me', selecting && 'selectable', selected && 'selected')}
+      className={cls('msg', fresh && 'fresh', grouped && 'grouped', editing && 'editing', mentionsMe && 'mentions-me', selecting && 'selectable', selected && 'selected')}
       aria-selected={selecting ? selected : undefined}
       onClick={(e) => {
         if (selecting) {
@@ -1146,6 +1156,7 @@ function ReplyPreview({ reply, members, at }: { reply: MessageReply; members: Ma
 
 /** Aviso automático no canal (M8: "fixou uma mensagem"). */
 function SystemMessage({ message, author, canDelete }: { message: Message; author: { displayName: string }; canDelete: boolean }) {
+  const blockChat = useBlockChat();
   if (message.type === 'join') {
     return (
       <div id={`msg-${message.id}`} className="msg system join">
@@ -1153,7 +1164,7 @@ function SystemMessage({ message, author, canDelete }: { message: Message; autho
           <ArrowRight size={16} />
         </span>
         <span className="system-text">
-          {joinPhrase(message.id, <strong>{author.displayName}</strong>)}
+          {blockChat ? <><strong>{author.displayName}</strong> entrou no jogo</> : joinPhrase(message.id, <strong>{author.displayName}</strong>)}
           <span className="msg-time"> {formatDateTime(message.createdAt)}</span>
         </span>
         {canDelete && (
@@ -1388,7 +1399,13 @@ function MessageContent({ message, author }: { message: Message; author: User })
   if (bot && message.card) return <BotCard bot={author} card={message.card} suffix={suffix} />;
   const text = <RichText text={message.content} suffix={suffix} />;
   if (bot && message.content) return <BotBubble bot={author} text={message.content}>{text}</BotBubble>;
-  return <div className="msg-content">{text}</div>;
+  const capsule = message.author.official ? message.card?.capsule : undefined;
+  return (
+    <div className="msg-content">
+      {text}
+      {capsule !== undefined && <CapsuleCard year={capsule} />}
+    </div>
+  );
 }
 
 /** D7: estado da amizade com a outra pessoa da conversa a dois (null = não mostrar nada). */

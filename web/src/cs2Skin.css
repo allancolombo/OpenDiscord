@@ -1,0 +1,171 @@
+/*
+ * Tema CS2 do app inteiro (Turbo). As cores vêm de interfaceColors.ts; aqui fica só o desenho:
+ * parede de bombsite, letra de estêncil, fita de perigo e cantos cortados de menu de compra.
+ * Os agentes são arte da Valve, refeita como cartaz colado na parede (assets/cs2/CREDITOS.md). Não vale no alto contraste
+ * (appearance.ts tira o data-skin).
+ */
+@font-face {
+  font-family: 'Saira Stencil One';
+  src: url('./assets/cs2/saira-stencil-one.woff2') format('woff2');
+  font-display: swap;
+}
+:root[data-skin='cs2'],
+.ap-skin.cs2 {
+  --cs-ink: #1c1b18;
+  --cs-sand: #efe6d3;
+  --cs-orange: #f0a02c;
+  --cs-tape: repeating-linear-gradient(-45deg, var(--cs-orange) 0 9px, #17160f 9px 18px);
+}
+:root[data-skin='cs2'] {
+  --radius: 3px;
+  --cs-stencil: 'Saira Stencil One', Impact, 'Arial Narrow Bold', sans-serif;
+  --cs-cut: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  --cs-veil: 72%;
+}
+:root[data-skin='cs2'][data-theme='light'] { --cs-veil: 78%; }
+
+/* Área principal: o mural do bombsite no canto, com um véu da cor do fundo para o texto ficar legível. */
+/* O fundo fica numa camada atrás do conteúdo: as animações (themeFx.css) passam entre os dois. */
+:root[data-skin='cs2'] { background: var(--bg-main); }
+:root[data-skin='cs2'] :is(body, .app, .main) { background: transparent; }
+:root[data-skin='cs2'] .main {
+  /* o texto apagado sobe um pouco, porque a parede aparece atrás dele */
+  --text-3: color-mix(in srgb, var(--text) 74%, var(--bg-main));
+}
+:root[data-skin='cs2'] .main::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(color-mix(in srgb, var(--bg-main) var(--cs-veil), transparent) 0 0),
+    url('./assets/cs2/mural.webp') right bottom / min(1000px, 100%) auto no-repeat,
+    var(--bg-main);
+}
+
+/* Canais e membros: reboco rachado bem fraco por cima da cor. */
+:root[data-skin='cs2'] :is(.sidebar, .members) {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--bg-side) 90%, transparent) 0 0),
+    url('./assets/cs2/reboco.webp');
+  background-size: auto, 512px;
+}
+
+/* Barra dos servidores: fita de perigo na borda. */
+:root[data-skin='cs2'] .rail {
+  background-image: var(--cs-tape);
+  background-size: 4px 100%;
+  background-position: right top;
+  background-repeat: no-repeat;
+}
+
+:root[data-skin='cs2'] :is(.sidebar-header, .main-header) {
+  border-bottom: 2px solid var(--cs-orange);
+}
+:root[data-skin='cs2'] :is(.sidebar-header, .main-header h1, .modal h2, .member-group h3, .channel-group-title) {
+  font-family: var(--cs-stencil);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+:root[data-skin='cs2'] .modal {
+  border: 1px solid color-mix(in srgb, var(--cs-orange) 55%, transparent);
+  border-top: 4px solid var(--cs-orange);
+  border-radius: 3px;
+  box-shadow: 8px 8px 0 rgba(0, 0, 0, 0.5);
+}
+/* Fita de perigo no topo das janelas. */
+:root[data-skin='cs2'] .modal { border-image: var(--cs-tape) 6; border-width: 6px 0 0; }
+
+/* Canal aberto: a arma escolhida no menu de compra. */
+:root[data-skin='cs2'] .channel.active {
+  --text: #17160f;
+  --text-2: #33291a;
+  --text-3: #493a22;
+  background: linear-gradient(90deg, #f0a02c, #dcae62);
+  color: #17160f;
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+}
+:root[data-skin='cs2'] .channel.active .channel-count { background: transparent; }
+
+:root[data-skin='cs2'] .btn.primary {
+  border-radius: 0;
+  clip-path: var(--cs-cut);
+}
+/* O recorte esconderia o contorno do foco: com o teclado, o botão volta a ser reto. */
+:root[data-skin='cs2'] :is(.btn.primary, .channel.active):focus-visible { clip-path: none; }
+:root[data-skin='cs2'] .channel.active:focus-within { clip-path: none; }
+:root[data-skin='cs2'] .settings-tab.active {
+  border-radius: 0;
+  box-shadow: inset 4px 0 0 var(--cs-orange);
+}
+:root[data-skin='cs2'] .day-divider::before,
+:root[data-skin='cs2'] .day-divider::after {
+  height: 4px;
+  background: var(--cs-tape);
+  opacity: 0.45;
+}
+
+
+/* Avisos de quem entrou: linha do registro de abates, no canto do jogo. */
+:root[data-skin='cs2'] .msg.system.join .system-text {
+  width: fit-content;
+  padding: 3px 10px;
+  background: color-mix(in srgb, var(--bg-rail) 82%, transparent);
+  border: 2px solid #b3261c;
+  border-radius: 4px;
+}
+:root[data-skin='cs2'] .msg:not(.system):hover { box-shadow: inset 3px 0 0 var(--cs-orange); }
+/* Contra-terroristas de azul, terroristas de laranja. */
+:root[data-skin='cs2'] .member-group h3 { color: #7fb2d6; }
+:root[data-skin='cs2'] .member-group ~ .member-group h3 { color: var(--cs-orange); }
+:root[data-skin='cs2'][data-theme='light'] .member-group h3 { color: #2b5d80; }
+:root[data-skin='cs2'][data-theme='light'] .member-group ~ .member-group h3 { color: #8a4b06; }
+:root[data-skin='cs2'] .composer {
+  border-radius: 0;
+  box-shadow: inset 4px 0 0 var(--cs-orange);
+}
+:root[data-skin='cs2'] .rail-item.active .rail-icon { box-shadow: 3px 3px 0 var(--cs-orange); }
+
+/* Peças com cor fixa no visual padrão: aqui acompanham o tema. */
+:root[data-skin='cs2'] :is(.voice-panel, .user-panel) { background: var(--bg-rail); }
+:root[data-skin='cs2'] .user-panel { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--cs-orange) 60%, transparent); }
+:root[data-skin='cs2'] :is(.tile:not(.screen), .call-group) { background: var(--bg-elev); }
+:root[data-skin='cs2'] .tile { border-radius: 3px; }
+:root[data-skin='cs2'] .tile-avatar {
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--tile-color) 30%, transparent), transparent 70%), var(--bg-elev);
+}
+:root[data-skin='cs2'] .msg-text a { color: var(--accent); }
+:root[data-skin='cs2'] .auth {
+  background: url('./assets/cs2/mural.webp') right bottom / auto 100% no-repeat, var(--bg-rail);
+}
+@media (min-width: 1100px) {
+  :root[data-skin='cs2'] .auth { padding-right: 46%; }
+}
+
+/* Cartão da escolha, em Aparência e acessibilidade: mostra o tema mesmo com outro em uso. */
+.ap-skin.cs2 {
+  background:
+    linear-gradient(90deg, var(--cs-ink) 40%, transparent 70%),
+    url('./assets/cs2/mural.webp') right 58% / 330px auto no-repeat,
+    var(--cs-ink);
+  background-origin: border-box;
+  color: var(--cs-sand);
+}
+.cs2-title {
+  padding: 4px 12px 2px;
+  background: var(--cs-orange);
+  color: #17160f;
+  font: 400 30px/1.1 'Saira Stencil One', Impact, sans-serif;
+  letter-spacing: 0.06em;
+  transform: rotate(-2deg);
+  box-shadow: 4px 4px 0 #b3261c;
+}
+.ap-skin.cs2 small {
+  max-width: calc(100% - 84px);
+  color: var(--cs-sand);
+  text-shadow: 0 0 3px var(--cs-ink), 0 0 3px var(--cs-ink);
+}
+.ap-skin.cs2 .ap-skin-tier { background: var(--cs-orange); color: #17160f; }
+.ap-skin.cs2.locked .cs2-title { opacity: 0.6; }

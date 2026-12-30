@@ -20,6 +20,8 @@ export interface PushPayload {
   icon?: string | null;
   /** notificações com a mesma etiqueta se substituem (uma por canal, uma por amigo) */
   tag: string;
+  /** do próprio Concord: fica na tela até a pessoa agir, com vibração e botão próprios */
+  special?: boolean;
   /** o que abrir ao tocar na notificação */
   open: { serverId: string; channelId?: string; messageId?: number };
 }

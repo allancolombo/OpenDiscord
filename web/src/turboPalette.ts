@@ -3,18 +3,22 @@
  * entrar e volta para a cor padrão se ela não tiver (ou perder) o plano. Sem resposta do servidor,
  * mantém o que estava.
  *
- * O ícone da aba do navegador acompanha os temas Deadlock e de Natal. No app do Windows, só o Deadlock
+ * O ícone da aba do navegador acompanha os temas Deadlock, CS2, Valorant, League of Legends, Minecraft e de Natal. No app do Windows, só o Deadlock
  * muda o da janela (barra de tarefas) e o da bandeja.
  */
 import deadlockIcon from './assets/logo-deadlock.svg';
+import cs2Icon from './assets/logo-cs2.svg';
 import natalIcon from './assets/logo-natal.svg';
+import valorantIcon from './assets/logo-valorant.svg';
+import lolIcon from './assets/logo-lol.svg';
+import minecraftIcon from './assets/logo-minecraft.svg';
 import { updateAppearance, useAppearance } from './appearance';
 import { desktopInvoke } from './components/DesktopApp';
 import { isTurboPalette } from './interfaceColors';
 import { useApp } from './state';
 import { canUseItem, loadTurbo, useTurbo } from './turbo';
 
-const ICONS: Record<string, string> = { deadlock: deadlockIcon, natal: natalIcon };
+const ICONS: Record<string, string> = { deadlock: deadlockIcon, cs2: cs2Icon, valorant: valorantIcon, lol: lolIcon, minecraft: minecraftIcon, natal: natalIcon };
 let iconSkin: string | undefined;
 function syncIcon() {
   const skin = document.documentElement.dataset.skin;

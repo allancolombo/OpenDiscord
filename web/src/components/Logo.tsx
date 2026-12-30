@@ -1,9 +1,13 @@
 import { useAppearance } from '../appearance';
 import logo from '../assets/logo.png';
 import logoDeadlock from '../assets/logo-deadlock.svg';
+import logoCs2 from '../assets/logo-cs2.svg';
 import logoNatal from '../assets/logo-natal.svg';
+import logoValorant from '../assets/logo-valorant.svg';
+import logoLol from '../assets/logo-lol.svg';
+import logoMinecraft from '../assets/logo-minecraft.svg';
 
-const SKIN_LOGOS: Record<string, string> = { deadlock: logoDeadlock, natal: logoNatal };
+const SKIN_LOGOS: Record<string, string> = { deadlock: logoDeadlock, cs2: logoCs2, valorant: logoValorant, lol: logoLol, minecraft: logoMinecraft, natal: logoNatal };
 
 /**
  * O logo do Concord: o "C" rosa em balão de conversa, com o controle de jogo dentro, sobre o fundo

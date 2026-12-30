@@ -241,6 +241,22 @@ export function setNotificationRule(fn: (m: Message) => boolean) {
   rule = fn;
 }
 
+/** Igual ao título que o servidor põe no push (pushNotify.ts). */
+const OFFICIAL_TITLE = '📣 O Concord mandou uma mensagem para você';
+
+/** O Concord cobrando quem não leu a mensagem dele. Na tela já há o balão; aqui é para o app escondido. */
+export function notifyConcord(nag: { channelId: string; messageId: number; title: string; text: string; joke: boolean }) {
+  const { enabled, messages } = useNotify.getState();
+  if (!enabled || !messages || currentPermission() !== 'granted') return;
+  if (!document.hidden && document.hasFocus()) return;
+  if (document.hidden && pushCovers('messages')) return;
+  void showNotification(
+    `Concord: ${nag.title}`,
+    { body: nag.joke ? `${nag.text} (É brincadeira!)` : nag.text, icon: '/icon-192.png', tag: `channel-${nag.channelId}`, renotify: true, requireInteraction: true },
+    { serverId: DM_SERVER, channelId: nag.channelId, messageId: nag.messageId },
+  );
+}
+
 export function notifyMessage(m: Message, text: string) {
   const { enabled, messages } = useNotify.getState();
   if (!enabled || !messages || currentPermission() !== 'granted') return;
@@ -260,7 +276,7 @@ export function notifyMessage(m: Message, text: string) {
   const channel = details?.channels.find((c) => c.id === m.channelId)?.name;
   const server = s.servers.find((x) => x.id === m.serverId)?.name;
   const body = text.trim() || (m.attachments.length ? `📎 ${m.attachments.length} anexo(s)` : '');
-  const title = m.serverId === DM_SERVER || !channel ? author : `${author} (#${channel}${server ? `, ${server}` : ''})`;
+  const title = m.author.official ? OFFICIAL_TITLE : m.serverId === DM_SERVER || !channel ? author : `${author} (#${channel}${server ? `, ${server}` : ''})`;
   void showNotification(
     title,
     {
@@ -269,6 +285,7 @@ export function notifyMessage(m: Message, text: string) {
       // Uma notificação por canal: a nova substitui a anterior (a do push usa a mesma etiqueta).
       tag: `channel-${m.channelId}`,
       renotify: true,
+      requireInteraction: !!m.author.official,
     },
     { serverId: m.serverId, channelId: m.channelId, messageId: m.id },
   );

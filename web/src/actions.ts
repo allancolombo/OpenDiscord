@@ -59,6 +59,7 @@ import { setTurboStatus, type TurboStatus } from './turbo';
 import { loadSteam, useSteam } from './steam';
 import { toPlainText as plainText } from './markdown';
 import { applyNotifPref, loadNotifPrefs, shouldNotify, type NotifPref } from './notifPrefs';
+import { loadNag, nagRead, receiveNag, type ConcordNag } from './concordNag';
 import { notifyFriendJoinedVoice, notifyMessage, setNotificationOpener, setNotificationRule, startNotifications, stopNotifications, type FriendVoiceJoin, type NotificationTarget } from './notify';
 import { errorMessage, readLocal, writeLocal } from './util';
 import { attachVoiceSocket, joinVoice, leaveVoice, resumeVoiceAfterReload, setWatching } from './voice/engine';
@@ -188,6 +189,7 @@ async function startSession(full: SelfUser, token: string) {
   attachBotPanelSocket(socket);
   installPushToTalk();
   startNotifications();
+  void loadNag();
   void api<{ admin: boolean }>('/admin/me')
     .then((r) => useApp.setState({ isAdmin: r.admin }))
     .catch(() => {});
@@ -264,6 +266,8 @@ async function openNotificationTarget(t: NotificationTarget) {
   if (t.channelId && t.messageId) {
     if (t.serverId === DM_SERVER && !useApp.getState().dms.some((d) => d.id === t.channelId)) await loadDms().catch(() => {});
     await goToMessage(t.serverId, t.channelId, t.messageId);
+    // No celular a lista de conversas podia estar na frente.
+    showPane('main');
     return;
   }
   if (t.serverId === DM_SERVER) {
@@ -371,6 +375,7 @@ function wireSocket(socket: Socket) {
     toast(`${name} entrou no time de ${e.game}! ${e.left === 0 ? 'Time completo 🎉' : '🎮'}`);
   });
   socket.on('dm:open', (dm: DirectMessage) => upsertDm(dm));
+  socket.on('concord:nag', (nag: ConcordNag) => receiveNag(nag));
   // Amigo entrou numa call de um servidor em comum.
   socket.on('voice:friend-joined', (e: FriendVoiceJoin) => {
     if (useVoice.getState().channelId === e.channelId) return;
@@ -413,7 +418,10 @@ function wireSocket(socket: Socket) {
   socket.on('read:ack', ({ channelId, lastReadId }: { channelId: string; lastReadId: number }) => {
     // Lido em outra aba ou dispositivo.
     acked.set(channelId, Math.max(acked.get(channelId) ?? 0, lastReadId));
-    if (lastReadId >= (latestMessage.get(channelId) ?? 0)) clearChannelBadges(channelId);
+    if (lastReadId >= (latestMessage.get(channelId) ?? 0)) {
+      clearChannelBadges(channelId);
+      nagRead(channelId);
+    }
   });
   socket.on('message:reactions', ({ id, channelId, reactions }: { id: number; channelId: string; reactions: Reaction[] }) =>
     applyReactions(channelId, id, reactions),
@@ -654,6 +662,10 @@ export async function loadDetails(serverId: string): Promise<ServerDetails | und
 
 setNotificationRule(shouldNotify);
 setNotificationOpener((target) => void openNotificationTarget(target));
+
+/** Do balão do Concord para a mensagem dele. */
+export const openConcordNag = (nag: ConcordNag) =>
+  openNotificationTarget({ serverId: DM_SERVER, channelId: nag.channelId, messageId: nag.messageId });
 setFriendGameOpener((serverId) => void selectServer(serverId));
 
 /** Marca no localStorage que a última tela foi o início (amigos). */

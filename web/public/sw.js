@@ -116,6 +116,10 @@ self.addEventListener('push', (event) => {
         // Mesma etiqueta (mesmo canal / mesmo amigo): substitui a anterior, mas avisa de novo.
         renotify: !!data.tag,
         timestamp: Date.now(),
+        // Do próprio Concord: fica na tela até a pessoa agir, com vibração e botão próprios.
+        ...(data.special
+          ? { requireInteraction: true, vibrate: [120, 60, 120, 60, 320], actions: [{ action: 'open', title: 'Ver mensagem' }] }
+          : {}),
         data: { open: data.open || null },
       });
     })(),

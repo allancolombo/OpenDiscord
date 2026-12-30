@@ -8,7 +8,7 @@
 import { teamCallText } from './teamCall.js';
 import { canView, loadSnapshot, type PermSnapshot } from './channel-perms.js';
 import { q } from './db.js';
-import { isBot } from './bots.js';
+import { isBot, isOfficial } from './bots.js';
 import { sendPush, usersWithPush } from './push.js';
 import * as rt from './realtime.js';
 import { getChannel } from './repo.js';
@@ -97,6 +97,13 @@ function mentionsUser(m: MessageView, userId: string, roles: string[], suppressE
 }
 
 // --- Texto da notificação -------------------------------------------------------------
+
+/** Pode notificar esta pessoa sobre esta conversa privada (sem Não perturbe nem conversa silenciada). */
+export async function canPushDm(userId: string, channelId: string): Promise<boolean> {
+  const [prefs, dnd] = await Promise.all([effectivePrefs([userId], null, channelId, null), dndUsers([userId])]);
+  const p = prefs.get(userId)!;
+  return !dnd.has(userId) && !p.muted && p.level !== 'none';
+}
 
 const MAX_BODY = 180;
 
@@ -230,8 +237,10 @@ async function onMessage(serverId: string | null, channelId: string, raw: unknow
   let title: string;
   if (serverId === null) title = channel.dm_group ? `${who} (${channel.name || 'grupo'})` : who;
   else title = `${who} (#${channel.name}${server ? `, ${server.name}` : ''})`;
+  const official = serverId === null && isOfficial(authorId);
   const payload = {
-    title,
+    title: official ? '📣 O Concord mandou uma mensagem para você' : title,
+    ...(official ? { special: true } : {}),
     body,
     icon: m.author.avatarUrl,
     tag: `channel-${channelId}`,

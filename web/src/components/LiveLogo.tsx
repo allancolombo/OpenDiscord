@@ -2,10 +2,14 @@ import { useEffect, useRef } from 'react';
 import { useAppearance } from '../appearance';
 import logo from '../assets/logo-vivo.svg?raw';
 import logoDeadlock from '../assets/logo-deadlock.svg?raw';
+import logoCs2 from '../assets/logo-cs2.svg?raw';
 import logoNatal from '../assets/logo-natal.svg?raw';
+import logoValorant from '../assets/logo-valorant.svg?raw';
+import logoLol from '../assets/logo-lol.svg?raw';
+import logoMinecraft from '../assets/logo-minecraft.svg?raw';
 import { calm } from '../motion';
 
-const SKINS: Record<string, string> = { deadlock: logoDeadlock, natal: logoNatal };
+const SKINS: Record<string, string> = { deadlock: logoDeadlock, cs2: logoCs2, valorant: logoValorant, lol: logoLol, minecraft: logoMinecraft, natal: logoNatal };
 
 const DANCE: Keyframe[] = [
   { rotate: '0deg', scale: '1 1', easing: 'ease-out' },
