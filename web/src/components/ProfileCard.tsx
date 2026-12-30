@@ -2,10 +2,12 @@
  * U9: personalização do perfil. Opções (espelho de server/src/profileStyle.ts: mude as duas juntas)
  * e as peças do cartão que usam elas: foto com decoração, nome estilizado, efeito e tema.
  */
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { Zap } from 'lucide-react';
 import type { ProfileStyle } from '../types';
 import { cls } from '../util';
+import { useAppearance } from '../appearance';
+import { hasParticles, runParticles } from '../profileFx';
 import { Avatar } from './Avatar';
 import { customId, ensureFont, fontFamilyOf, loadProfileItems, useProfileItems } from '../profileItems';
 
@@ -15,8 +17,20 @@ export const EMPTY_STYLE: ProfileStyle = {
   effect: null,
   nameFont: null,
   nameColor: null,
+  nameEffect: null,
   hiddenBadges: [],
 };
+
+/**
+ * Jogos com integração no Concord. O mesmo id vale para a moldura, o efeito do cartão e o efeito do
+ * nome; o editor aplica o conjunto inteiro, com as cores, num clique.
+ */
+export const GAME_SETS: { id: string; label: string; theme: { primary: string; accent: string }; turbo: true }[] = [
+  { id: 'lol', label: 'LoL', theme: { primary: '#0b4a5c', accent: '#03101c' }, turbo: true },
+  { id: 'valorant', label: 'Valorant', theme: { primary: '#a3222f', accent: '#0f1923' }, turbo: true },
+  { id: 'cs2', label: 'CS2', theme: { primary: '#a8762a', accent: '#1b1a17' }, turbo: true },
+  { id: 'deadlock', label: 'Deadlock', theme: { primary: '#2f5a4b', accent: '#15100b' }, turbo: true },
+];
 
 /** `turbo`: só quem tem Turbo aplica (espelho de TURBO_BUILTINS em server/src/profileStyle.ts). */
 export const DECORATIONS: { id: string; label: string; turbo?: true }[] = [
@@ -29,6 +43,22 @@ export const DECORATIONS: { id: string; label: string; turbo?: true }[] = [
   { id: 'relampago', label: 'Relâmpago', turbo: true },
   { id: 'prisma', label: 'Prisma', turbo: true },
   { id: 'cometa', label: 'Cometa', turbo: true },
+  { id: 'sakura', label: 'Cerejeira', turbo: true },
+  { id: 'borboletas', label: 'Borboletas', turbo: true },
+  { id: 'coroa', label: 'Coroa', turbo: true },
+  { id: 'fones', label: 'Fones', turbo: true },
+  { id: 'gatinho', label: 'Gatinho', turbo: true },
+  { id: 'dragao', label: 'Dragão', turbo: true },
+  { id: 'portal', label: 'Portal', turbo: true },
+  { id: 'olhos', label: 'Vigília', turbo: true },
+  { id: 'anjo', label: 'Anjo', turbo: true },
+  { id: 'demonio', label: 'Demônio', turbo: true },
+  { id: 'oceano', label: 'Oceano', turbo: true },
+  { id: 'fantasmas', label: 'Assombrada', turbo: true },
+  { id: 'espinhos', label: 'Espinhos', turbo: true },
+  { id: 'pixel', label: 'Pixel', turbo: true },
+  { id: 'coracao', label: 'Coração', turbo: true },
+  ...GAME_SETS,
 ];
 
 export const EFFECTS: { id: string; label: string; turbo?: true }[] = [
@@ -41,6 +71,28 @@ export const EFFECTS: { id: string; label: string; turbo?: true }[] = [
   { id: 'petalas', label: 'Pétalas', turbo: true },
   { id: 'boreal', label: 'Aurora boreal', turbo: true },
   { id: 'faiscas', label: 'Faíscas', turbo: true },
+  { id: 'chuva', label: 'Tempestade', turbo: true },
+  { id: 'coracoes', label: 'Corações', turbo: true },
+  { id: 'folhas', label: 'Outono', turbo: true },
+  { id: 'jardim', label: 'Jardim', turbo: true },
+  { id: 'fogos', label: 'Fogos', turbo: true },
+  { id: 'galaxia', label: 'Galáxia', turbo: true },
+  { id: 'olhos', label: 'Vigília', turbo: true },
+  { id: 'vhs', label: 'Fita VHS', turbo: true },
+  ...GAME_SETS,
+];
+
+/** Efeitos animados do nome (espelho de NAME_EFFECTS no servidor). Vale no lugar da cor do nome. */
+export const NAME_EFFECTS: { id: string; label: string; turbo?: true }[] = [
+  { id: 'chamas', label: 'Chamas', turbo: true },
+  { id: 'dourado', label: 'Dourado', turbo: true },
+  { id: 'arcoiris', label: 'Arco-íris', turbo: true },
+  { id: 'congelado', label: 'Congelado', turbo: true },
+  { id: 'holografico', label: 'Holográfico', turbo: true },
+  { id: 'cosmico', label: 'Cósmico', turbo: true },
+  { id: 'tubo', label: 'Letreiro neon', turbo: true },
+  { id: 'falha', label: 'Falha', turbo: true },
+  ...GAME_SETS,
 ];
 
 /**
@@ -82,6 +134,14 @@ export const THEME_PRESETS: { primary: string; accent: string; label: string }[]
   { primary: '#a83262', accent: '#2a0f1d', label: 'Cereja' },
   { primary: '#5b5f6b', accent: '#16171b', label: 'Grafite' },
   { primary: '#c79a2c', accent: '#2a2008', label: 'Dourado' },
+  { primary: '#8f1328', accent: '#12060a', label: 'Sangue' },
+  { primary: '#d15a94', accent: '#5a2a5e', label: 'Cerejeira' },
+  { primary: '#1b9aa8', accent: '#3b1c6b', label: 'Neon' },
+  { primary: '#3a3f9e', accent: '#0b0a1f', label: 'Galáxia' },
+  { primary: '#e0762b', accent: '#5a1030', label: 'Vulcão' },
+  { primary: '#4f8fc9', accent: '#1b2f4a', label: 'Geleira' },
+  { primary: '#6b7f3a', accent: '#2b1d10', label: 'Outono' },
+  { primary: '#f0d9e8', accent: '#cfe3f7', label: 'Algodão-doce' },
 ];
 
 /** Degradês prontos para o nome. */
@@ -92,6 +152,12 @@ export const NAME_GRADIENTS: { from: string; to: string }[] = [
   { from: '#00f5d4', to: '#00bbf9' },
   { from: '#c6ff4a', to: '#2ec4b6' },
   { from: '#ffffff', to: '#9aa6b8' },
+  { from: '#ff4d4d', to: '#8a0f2c' },
+  { from: '#ffb3d9', to: '#b8c7ff' },
+  { from: '#ffd84d', to: '#ff5c1a' },
+  { from: '#5b8cff', to: '#ff5ce1' },
+  { from: '#8cffc1', to: '#3a9bff' },
+  { from: '#e8d3ff', to: '#8a5cff' },
 ];
 
 /** Luminância relativa (0 = preto, 1 = branco) de "#rrggbb". */
@@ -149,6 +215,8 @@ export function bannerSeeThrough(profile: { bannerUrl: string | null; themeImage
   return !profile?.bannerUrl && !!profile?.themeImageUrl;
 }
 
+const nameEffectOf = (style: ProfileStyle | null | undefined) => NAME_EFFECTS.find((e) => e.id === style?.nameEffect)?.id ?? null;
+
 /** Fonte e cor do nome. */
 export function nameCss(style: ProfileStyle | null | undefined): CSSProperties {
   const out: CSSProperties = {};
@@ -163,7 +231,10 @@ export function nameCss(style: ProfileStyle | null | undefined): CSSProperties {
     if (font?.family) out.fontFamily = font.family;
   }
   const c = style?.nameColor;
-  if (c?.to) {
+  if (nameEffectOf(style)) {
+    // O efeito pinta o nome; Letreiro neon e Falha usam a cor escolhida.
+    Object.assign(out, { '--nm1': c?.from ?? '#00e5ff', '--nm2': c?.to ?? (c ? c.from : '#ff2bd6') });
+  } else if (c?.to) {
     out.backgroundImage = `linear-gradient(90deg, ${c.from}, ${c.to})`;
     out.WebkitBackgroundClip = 'text';
     out.backgroundClip = 'text';
@@ -211,8 +282,13 @@ export function TurboChip() {
 }
 
 export function StyledName({ style, children, className }: { style: ProfileStyle | null | undefined; children: ReactNode; className?: string }) {
+  const fx = nameEffectOf(style);
   return (
-    <span className={cls('styled-name', style?.nameFont && `font-${style.nameFont}`, className)} style={nameCss(style)}>
+    <span
+      className={cls('styled-name', style?.nameFont && `font-${style.nameFont}`, fx && `name-fx nfx-${fx}`, className)}
+      style={nameCss(style)}
+      data-text={fx === 'falha' && typeof children === 'string' ? children : undefined}
+    >
       {children}
     </span>
   );
@@ -220,8 +296,27 @@ export function StyledName({ style, children, className }: { style: ProfileStyle
 
 type AvatarProps = Parameters<typeof Avatar>[0];
 
-/** Foto com a decoração escolhida (moldura animada em volta). */
-export function DecoratedAvatar({ decoration, ...props }: AvatarProps & { decoration?: string | null }) {
+const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+const watchMotion = (cb: () => void) => {
+  const media = window.matchMedia(MOTION_QUERY);
+  media.addEventListener('change', cb);
+  return () => media.removeEventListener('change', cb);
+};
+/** A pessoa pediu menos movimento, no app ou no sistema. */
+function useCalm(): boolean {
+  const app = useAppearance((a) => a.reduceMotion);
+  const system = useSyncExternalStore(watchMotion, () => window.matchMedia(MOTION_QUERY).matches);
+  return app || system;
+}
+
+const DECO_FILES = import.meta.glob<string>('../assets/perfil/molduras/*.webp', { eager: true, query: '?url', import: 'default' });
+/** Imagem da moldura que vem no app (animada ou parada); null se não existe. */
+export const decorationArt = (id: string, still = false): string | null =>
+  DECO_FILES[`../assets/perfil/molduras/${id}${still ? '-parado' : ''}.webp`] ?? null;
+
+/** Foto com a decoração escolhida (moldura animada em volta). `still`: parada, para as miniaturas. */
+export function DecoratedAvatar({ decoration, still, ...props }: AvatarProps & { decoration?: string | null; still?: boolean }) {
+  const calm = useCalm();
   const avatar = <Avatar {...props} />;
   const size = props.size ?? 32;
   // Decoração enviada pelo superadmin: imagem por cima da foto, um pouco maior que ela.
@@ -238,30 +333,28 @@ export function DecoratedAvatar({ decoration, ...props }: AvatarProps & { decora
       </span>
     );
   }
-  if (!decoration || !DECORATIONS.some((d) => d.id === decoration)) return avatar;
+  const art = decoration ? decorationArt(decoration, still || calm) : null;
+  if (!art) return avatar;
   return (
-    <span className={cls('deco', `deco-${decoration}`)} style={{ '--deco-size': `${size}px` } as CSSProperties}>
+    <span className="deco deco-art" style={{ '--deco-size': `${size}px` } as CSSProperties}>
       {avatar}
-      <span className="deco-ring" aria-hidden />
-      {(decoration === 'orbita' || decoration === 'relampago') && (
-        <span className="deco-orbit" aria-hidden>
-          <i />
-        </span>
-      )}
+      <img className="deco-anim" src={art} alt="" aria-hidden draggable={false} decoding="async" />
     </span>
   );
 }
 
-/** Número "aleatório" fixo por posição: as partículas não pulam a cada nova renderização. */
-const seeded = (i: number, k: number) => {
-  const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
-  return x - Math.floor(x);
-};
+/** Partes do cenário (<b>, em profileFx.css) de cada efeito; as partículas ficam em profileFx.ts. */
+const SCENES: Record<string, number> = { estrelas: 3, neve: 1, brilho: 2, vagalumes: 1, petalas: 1, boreal: 2, faiscas: 2, chuva: 3, coracoes: 1, folhas: 1, jardim: 1, galaxia: 2, olhos: 1, vhs: 5, lol: 5, valorant: 3, cs2: 2, deadlock: 3 };
 
-const PARTICLES: Record<string, number> = { estrelas: 22, neve: 26, brilho: 2, bolhas: 14, vagalumes: 12, confete: 28, petalas: 14, boreal: 3, faiscas: 20 };
+function Particles({ effect, moving }: { effect: string; moving: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => (ref.current ? runParticles(ref.current, effect, moving) : undefined), [effect, moving]);
+  return <canvas ref={ref} />;
+}
 
 /** Animação por cima do cartão (não pega cliques; parada para quem pede menos movimento). */
-export function ProfileEffect({ effect }: { effect: string | null | undefined }) {
+export function ProfileEffect({ effect, still }: { effect: string | null | undefined; still?: boolean }) {
+  const calm = useCalm();
   const custom = useProfileItems((s) => {
     const id = customId(effect);
     return id ? s.items.find((i) => i.id === id && i.kind === 'effect') : undefined;
@@ -274,27 +367,13 @@ export function ProfileEffect({ effect }: { effect: string | null | undefined })
       </div>
     );
   }
-  if (!effect || !PARTICLES[effect]) return null;
+  if (!effect || !EFFECTS.some((e) => e.id === effect)) return null;
   return (
-    <div className={cls('pf-effect', `pf-${effect}`)} aria-hidden>
-      {Array.from({ length: PARTICLES[effect] }, (_, i) => (
-        <i
-          key={i}
-          style={
-            {
-              '--x': `${(seeded(i, 1) * 100).toFixed(1)}%`,
-              '--y': `${(seeded(i, 2) * 100).toFixed(1)}%`,
-              '--d': `${(3 + seeded(i, 3) * 5).toFixed(2)}s`,
-              '--delay': `${(-seeded(i, 4) * 8).toFixed(2)}s`,
-              '--s': (0.6 + seeded(i, 5) * 0.9).toFixed(2),
-              // cor (confete) e lado do balanço (pétalas)
-              '--h': Math.round(seeded(i, 6) * 360),
-              '--sway': seeded(i, 7) > 0.5 ? 1 : -1,
-              '--i': i,
-            } as CSSProperties
-          }
-        />
+    <div className={cls('pf-effect', `pf-${effect}`, calm && 'calm', still && 'still')} aria-hidden>
+      {Array.from({ length: SCENES[effect] ?? 0 }, (_, i) => (
+        <b key={i} className={`c${i + 1}`} />
       ))}
+      {hasParticles(effect) && <Particles effect={effect} moving={!calm && !still} />}
     </div>
   );
 }

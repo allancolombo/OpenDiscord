@@ -35,7 +35,9 @@ import {
   DECORATIONS,
   DecoratedAvatar,
   EFFECTS,
+  GAME_SETS,
   EMPTY_STYLE,
+  NAME_EFFECTS,
   NAME_FONTS,
   NAME_GRADIENTS,
   ProfileEffect,
@@ -88,7 +90,7 @@ export function ProfileModal() {
       const id = customId(value);
       const item = id ? catalog.find((i) => i.id === id) : undefined;
       if (item) return !canUseItem(item, turbo);
-      const builtin = [...DECORATIONS, ...EFFECTS, ...NAME_FONTS].find((o) => !!o.id && o.id === value);
+      const builtin = [...DECORATIONS, ...EFFECTS, ...NAME_EFFECTS, ...NAME_FONTS].find((o) => !!o.id && o.id === value);
       return !!builtin && !canUseItem(builtinTier(builtin), turbo);
     };
     const unlock = (cur: ProfileStyle): ProfileStyle => {
@@ -96,6 +98,7 @@ export function ProfileModal() {
       if (locked(cur.decoration)) patch.decoration = null;
       if (locked(cur.effect)) patch.effect = null;
       if (locked(cur.nameFont)) patch.nameFont = null;
+      if (locked(cur.nameEffect)) patch.nameEffect = null;
       return Object.keys(patch).length > 0 ? { ...cur, ...patch } : cur;
     };
     setStyle(unlock);
@@ -236,7 +239,7 @@ export function ProfileModal() {
                         mark={<TierMark item={tier} status={turbo} />}
                         locked={!canUseItem(tier, turbo)}
                       >
-                        <DecoratedAvatar user={me} size={40} decoration={d.id} />
+                        {(live) => <DecoratedAvatar user={me} size={44} decoration={d.id} still={!live} />}
                       </Tile>
                     );
                   })}
@@ -252,6 +255,32 @@ export function ProfileModal() {
                       <DecoratedAvatar user={me} size={40} decoration={`c:${d.id}`} />
                     </Tile>
                   ))}
+                </div>
+              </Section>
+
+              <Section title="Conjuntos de jogo" hint="Moldura, efeito do cartão, nome e cores do jogo num clique. Depois dá para trocar cada parte.">
+                <div className="pe-tiles sets" role="radiogroup" aria-label="Conjuntos de jogo">
+                  {GAME_SETS.map((g) => {
+                    const tier = builtinTier(g);
+                    const set = { decoration: g.id, effect: g.id, nameEffect: g.id, theme: g.theme };
+                    return (
+                      <Tile
+                        key={g.id}
+                        active={style.decoration === g.id && style.effect === g.id && style.nameEffect === g.id}
+                        label={g.label}
+                        onClick={() => pick(tier, () => changeStyle(set))}
+                        mark={<TierMark item={tier} status={turbo} />}
+                        locked={!canUseItem(tier, turbo)}
+                      >
+                        {(live) => (
+                          <span className="pe-effect-box" style={effectBox({ ...EMPTY_STYLE, theme: g.theme })}>
+                            <ProfileEffect effect={g.id} still={!live} />
+                            <DecoratedAvatar user={me} size={44} decoration={g.id} still={!live} />
+                          </span>
+                        )}
+                      </Tile>
+                    );
+                  })}
                 </div>
               </Section>
 
@@ -303,7 +332,31 @@ export function ProfileModal() {
                     </button>
                   ))}
                 </div>
+                <div className="pe-sub">Efeito do nome</div>
+                <div className="pe-tiles names" role="radiogroup" aria-label="Efeito do nome">
+                  <Tile active={!style.nameEffect} label="Nenhum" onClick={() => changeStyle({ nameEffect: null })}>
+                    <span className="pe-name-fx">Nome</span>
+                  </Tile>
+                  {NAME_EFFECTS.map((e) => {
+                    const tier = builtinTier(e);
+                    return (
+                      <Tile
+                        key={e.id}
+                        active={style.nameEffect === e.id}
+                        label={e.label}
+                        onClick={() => pick(tier, () => changeStyle({ nameEffect: e.id }))}
+                        mark={<TierMark item={tier} status={turbo} />}
+                        locked={!canUseItem(tier, turbo)}
+                      >
+                        <StyledName className="pe-name-fx" style={{ ...EMPTY_STYLE, nameEffect: e.id, nameColor: style.nameColor }}>
+                          Nome
+                        </StyledName>
+                      </Tile>
+                    );
+                  })}
+                </div>
                 <div className="pe-sub">Cor do nome</div>
+                {style.nameEffect && <small className="field-note">Com um efeito no nome, a cor só muda o Letreiro neon e a Falha.</small>}
                 <div className="pe-swatches">
                   <button
                     type="button"
@@ -517,7 +570,7 @@ export function ProfileModal() {
                 </small>
               </Section>
 
-              <Section title="Efeito do perfil" hint="Uma animação leve por cima do cartão. Quem pede menos movimento no sistema vê parado.">
+              <Section title="Efeito do perfil" hint="Uma animação por cima do cartão. Passe o mouse para ver. Quem pede menos movimento vê parado.">
                 <div className="pe-tiles" role="radiogroup" aria-label="Efeito do perfil">
                   <Tile active={!style.effect} label="Nenhum" onClick={() => changeStyle({ effect: null })}>
                     <span className="pe-effect-box" style={effectBox(style)} />
@@ -533,9 +586,11 @@ export function ProfileModal() {
                         mark={<TierMark item={tier} status={turbo} />}
                         locked={!canUseItem(tier, turbo)}
                       >
-                        <span className="pe-effect-box" style={effectBox(style)}>
-                          <ProfileEffect effect={e.id} />
-                        </span>
+                        {(live) => (
+                          <span className="pe-effect-box" style={effectBox(style)}>
+                            <ProfileEffect effect={e.id} still={!live} />
+                          </span>
+                        )}
                       </Tile>
                     );
                   })}
@@ -637,13 +692,25 @@ function Tile({
   active: boolean;
   label: string;
   onClick: () => void;
-  children: ReactNode;
+  /** a função recebe se a miniatura deve se mexer (escolhida ou debaixo do mouse) */
+  children: ReactNode | ((live: boolean) => ReactNode);
   mark?: ReactNode;
   locked?: boolean;
 }) {
+  const [over, setOver] = useState(false);
   return (
-    <button type="button" role="radio" aria-checked={active} className={cls('pe-tile', active && 'active', locked && 'locked')} onClick={onClick}>
-      <span className="pe-tile-art">{children}</span>
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      className={cls('pe-tile', active && 'active', locked && 'locked')}
+      onClick={onClick}
+      onPointerEnter={() => setOver(true)}
+      onPointerLeave={() => setOver(false)}
+      onFocus={() => setOver(true)}
+      onBlur={() => setOver(false)}
+    >
+      <span className="pe-tile-art">{typeof children === 'function' ? children(over || active) : children}</span>
       <span className="pe-tile-label">{label}</span>
       {mark}
     </button>

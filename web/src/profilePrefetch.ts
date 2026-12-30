@@ -12,6 +12,7 @@ import { api } from './api';
 import { loadProfile, peekProfile } from './actions';
 import { loadBadgeCatalog, useBadgeCatalog } from './badges';
 import { customId, ensureFont, itemById, loadProfileItems } from './profileItems';
+import { decorationArt } from './components/ProfileCard';
 import { steamCapsule } from './steam';
 import type { UserProfile } from './types';
 
@@ -91,6 +92,7 @@ export function preloadImage(url: string | null | undefined): Promise<void> {
 /** Tudo o que o cartão mostra como imagem logo de cara (o que fica recolhido não segura a abertura). */
 async function cardImages(p: UserProfile, games: GameHistoryItem[]): Promise<string[]> {
   const urls: (string | null | undefined)[] = [p.bannerUrl, p.themeImageUrl];
+  if (p.style?.decoration) urls.push(decorationArt(p.style.decoration));
   // Decoração, efeito e fonte enviados pelo superadmin: precisa do catálogo para saber o endereço.
   const custom = [customId(p.style?.decoration), customId(p.style?.effect), customId(p.style?.nameFont)].filter(Boolean);
   if (custom.length) {

@@ -1,0 +1,745 @@
+/*
+ * Personalização do perfil: molduras da foto, efeitos do cartão e efeitos do nome.
+ * As imagens ficam em assets/perfil (créditos em assets/perfil/CREDITOS.md).
+ *
+ * Efeitos do cartão: aqui fica o cenário, um <b> por parte (só transform e opacity se mexem). As
+ * partículas são desenhadas em profileFx.ts. --k diminui tudo na miniatura do editor. Com menos
+ * movimento (.calm) fica uma cena parada.
+ */
+
+/* ---------- Molduras da foto ---------- */
+.deco-art {
+  --avatar-radius: 50%;
+}
+.deco-art > .deco-anim {
+  position: absolute;
+  z-index: 2;
+  left: -30%;
+  top: -30%;
+  width: 160%;
+  height: 160%;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+/* Bolinha de status menor, para não cobrir o desenho */
+.member-card > .deco-art > .avatar > .avatar-status {
+  scale: 0.78;
+}
+/* A moldura já separa a foto do fundo: sem o aro da cor do cartão */
+.member-profile .member-card > .deco.deco-art > .avatar {
+  box-shadow: none;
+}
+.member-profile .member-card > .deco.deco-art {
+  margin-left: 10px;
+  margin-right: 8px;
+}
+.pe-tile-art > .deco-art {
+  margin: 6px;
+}
+
+/* ---------- Efeitos do cartão ---------- */
+.pf-effect {
+  --k: 1;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+  contain: strict;
+}
+.pe-effect-box .pf-effect {
+  --k: 0.42;
+}
+/* No editor só a miniatura escolhida ou debaixo do mouse se mexe */
+.pf-effect.still > b {
+  animation-play-state: paused !important;
+}
+.pf-effect > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pf-effect.calm > b {
+  animation: none !important;
+}
+.pf-effect > b {
+  position: absolute;
+  background-repeat: no-repeat;
+}
+@keyframes pf-breathe {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pf-wind {
+  from {
+    transform: rotate(-1.4deg);
+  }
+  to {
+    transform: rotate(1.6deg);
+  }
+}
+
+/* Estrelas: brilhos de tamanhos diferentes, névoa colorida e uma estrela cadente */
+.pf-estrelas > .c1 {
+  inset: -10%;
+  background: radial-gradient(60% 40% at 20% 15%, rgba(98, 120, 255, 0.28), transparent), radial-gradient(55% 40% at 85% 80%, rgba(196, 92, 255, 0.22), transparent);
+  animation: pf-breathe 5s ease-in-out infinite alternate;
+}
+.pf-estrelas > :is(.c2, .c3) {
+  top: 8%;
+  left: 70%;
+  width: calc(130px * var(--k));
+  height: calc(2.5px * var(--k));
+  border-radius: 9px;
+  background: linear-gradient(90deg, #fff, rgba(160, 195, 255, 0.7) 25%, transparent);
+  opacity: 0;
+  animation: pf-shoot 6s ease-in 1s infinite;
+}
+.pf-estrelas > .c3 {
+  top: 38%;
+  left: 96%;
+  animation-delay: 4.2s;
+}
+@keyframes pf-shoot {
+  0% {
+    opacity: 0;
+    transform: rotate(-32deg) translateX(0);
+  }
+  3% {
+    opacity: 1;
+  }
+  15%,
+  100% {
+    opacity: 0;
+    transform: rotate(-32deg) translateX(-380px);
+  }
+}
+
+/* Neve: flocos de verdade, os grandes na frente, e neve acumulada embaixo */
+.pf-neve > .c1 {
+  left: 0;
+  right: 0;
+  bottom: calc(-14px * var(--k));
+  height: calc(84px * var(--k));
+  background: url('./assets/perfil/efeitos/monte.webp') bottom / auto 100% repeat-x;
+}
+
+/* Brilho: faixa de luz que atravessa e cintilações douradas */
+.pf-brilho > :is(.c1, .c2) {
+  inset: 0 -20%;
+  background: linear-gradient(112deg, transparent 38%, rgba(255, 236, 178, 0.12) 44%, rgba(255, 255, 255, 0.34) 50%, rgba(255, 214, 240, 0.12) 55%, transparent 61%);
+  transform: translateX(-100%);
+  animation: pf-sweep 5.5s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+.pf-brilho > .c2 {
+  animation-delay: 0.35s;
+  opacity: 0.45;
+}
+@keyframes pf-sweep {
+  55%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Vaga-lumes: vagam no escuro por cima do capim */
+:is(.pf-vagalumes, .pf-jardim) > .c1 {
+  left: -6%;
+  right: -6%;
+  bottom: calc(-22px * var(--k));
+  height: calc(78px * var(--k));
+  background: url('./assets/perfil/efeitos/capim.webp') bottom / auto 100% repeat-x;
+  transform-origin: bottom;
+  animation: pf-grass 3.4s ease-in-out infinite alternate;
+}
+@keyframes pf-grass {
+  from {
+    transform: skewX(-3deg);
+  }
+  to {
+    transform: skewX(3deg);
+  }
+}
+
+/* Pétalas: caem de um galho de cerejeira */
+.pf-petalas > .c1 {
+  top: calc(-14px * var(--k));
+  right: calc(-10px * var(--k));
+  width: calc(210px * var(--k));
+  height: calc(133px * var(--k));
+  background-image: url('./assets/perfil/efeitos/galho.webp');
+  background-size: 100% 100%;
+  transform-origin: top right;
+  animation: pf-wind 4s ease-in-out infinite alternate;
+}
+
+/* Aurora boreal: cortinas de luz e estrelas */
+.pf-boreal > :is(.c1, .c2) {
+  top: -6%;
+  left: -50%;
+  width: 200%;
+  height: 62%;
+  background: url('./assets/perfil/efeitos/boreal1.webp') top / 50% 100% repeat-x;
+  mix-blend-mode: screen;
+  animation: pf-curtain 13s ease-in-out infinite alternate;
+}
+.pf-boreal > .c2 {
+  top: 4%;
+  background-image: url('./assets/perfil/efeitos/boreal2.webp');
+  animation-duration: 17s;
+  animation-direction: alternate-reverse;
+}
+@keyframes pf-curtain {
+  0% {
+    transform: translateX(-18%) skewX(-7deg) scaleY(0.92);
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(20%) skewX(8deg) scaleY(1.14);
+    opacity: 0.6;
+  }
+}
+
+/* Faíscas: fogo na borda de baixo e brasas subindo */
+.pf-faiscas > .c1 {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(56px * var(--k));
+  background: url('./assets/perfil/efeitos/fogo.webp') bottom / auto 100% repeat-x;
+  -webkit-mask: linear-gradient(transparent, #000 60%);
+  mask: linear-gradient(transparent, #000 60%);
+  opacity: 0.9;
+}
+.pf-faiscas > .c2 {
+  inset: 40% 0 0;
+  background: linear-gradient(transparent, rgba(255, 90, 20, 0.3));
+  animation: pf-breathe 0.9s ease-in-out infinite alternate;
+}
+
+/* Tempestade: nuvens, chuva inclinada e clarões */
+.pf-chuva {
+  --lean: 8deg;
+}
+.pf-chuva > .c1,
+.pf-chuva > .c2 {
+  top: calc(-14px * var(--k));
+  left: -100%;
+  width: 300%;
+  height: calc(120px * var(--k));
+  background: url('./assets/perfil/efeitos/nuvem.webp') top / auto 100% repeat-x;
+  animation: pf-cloud 26s linear infinite;
+}
+.pf-chuva > .c2 {
+  top: calc(-34px * var(--k));
+  opacity: 0.75;
+  animation-duration: 41s;
+  animation-direction: reverse;
+}
+@keyframes pf-cloud {
+  to {
+    transform: translateX(calc(409.6px * var(--k)));
+  }
+}
+.pf-chuva > .c3 {
+  inset: 0;
+  background: radial-gradient(80% 60% at 65% 0, rgba(210, 228, 255, 0.75), rgba(130, 160, 255, 0.15) 70%, transparent);
+  opacity: 0;
+  animation: pf-flash 7s linear infinite;
+}
+@keyframes pf-flash {
+  0%,
+  46%,
+  55%,
+  100% {
+    opacity: 0;
+  }
+  47% {
+    opacity: 0.55;
+  }
+  49% {
+    opacity: 0.12;
+  }
+  51% {
+    opacity: 0.4;
+  }
+}
+
+/* Corações subindo */
+.pf-coracoes > .c1 {
+  inset: 55% 0 0;
+  background: linear-gradient(transparent, rgba(255, 50, 120, 0.26));
+  animation: pf-breathe 1s ease-in-out infinite alternate;
+}
+
+/* Folhas de outono no vento */
+.pf-folhas > .c1 {
+  inset: 0;
+  background: linear-gradient(200deg, rgba(255, 176, 60, 0.24), transparent 45%);
+}
+
+/* Jardim: borboletas por cima das flores */
+.pf-jardim > .c1 {
+  height: calc(78px * var(--k));
+  bottom: calc(-12px * var(--k));
+  background-image: url('./assets/perfil/efeitos/jardim.webp');
+}
+
+/* Galáxia: espiral girando atrás do texto */
+.pf-galaxia > .c1 {
+  top: calc(-120px * var(--k));
+  right: calc(-150px * var(--k));
+  width: calc(470px * var(--k));
+  height: calc(470px * var(--k));
+  background-image: url('./assets/perfil/efeitos/galaxia.webp');
+  background-size: 100% 100%;
+  opacity: 0.8;
+  animation: pf-turn 70s linear infinite;
+}
+@keyframes pf-turn {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+.pf-galaxia > .c2 {
+  inset: 0;
+  background: radial-gradient(70% 45% at 10% 100%, rgba(80, 70, 255, 0.3), transparent);
+}
+
+/* Vigília: olhos que abrem na tinta em volta do cartão */
+.pf-olhos > .c1 {
+  inset: 0;
+  border-style: solid;
+  border-width: calc(17px * var(--k));
+  border-image: url('./assets/perfil/efeitos/tinta.webp') 44 / calc(23px * var(--k)) stretch;
+}
+
+/* Fita VHS */
+.pf-vhs > .c1 {
+  inset: 0;
+  background: repeating-linear-gradient(rgba(0, 0, 0, 0.17) 0 1px, transparent 1px 3px);
+}
+.pf-vhs > .c2 {
+  inset: -128px;
+  background: url('./assets/perfil/efeitos/chiado.webp') repeat;
+  opacity: 0.17;
+  animation: pf-static 0.5s steps(1) infinite;
+}
+@keyframes pf-static {
+  0% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-41px, 67px);
+  }
+  40% {
+    transform: translate(73px, -29px);
+  }
+  60% {
+    transform: translate(-97px, -83px);
+  }
+  80% {
+    transform: translate(31px, 101px);
+  }
+}
+.pf-vhs > .c3 {
+  inset: 0;
+  background: linear-gradient(transparent 0, rgba(255, 255, 255, 0.05) 3%, rgba(0, 240, 255, 0.16) 4.5%, rgba(255, 255, 255, 0.3) 5%, rgba(255, 0, 90, 0.18) 5.6%, transparent 8%);
+  animation: pf-track 6s linear infinite;
+}
+@keyframes pf-track {
+  from {
+    transform: translateY(-8%);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+.pf-vhs > .c4::before,
+.pf-vhs > .c5::before {
+  font: 700 calc(15px * var(--k)) / 1.25 'Cascadia Mono', Consolas, monospace;
+  letter-spacing: 0.06em;
+  color: #fff;
+  text-shadow: 1.5px 0 rgba(255, 0, 80, 0.8), -1.5px 0 rgba(0, 230, 255, 0.8);
+  white-space: pre;
+}
+.pf-vhs > .c4 {
+  top: calc(12px * var(--k));
+  left: calc(14px * var(--k));
+  animation: pf-rec 1.4s steps(1) infinite;
+}
+.pf-vhs > .c4::before {
+  content: 'PLAY ▶';
+}
+.pf-vhs > .c5 {
+  bottom: calc(10px * var(--k));
+  right: calc(14px * var(--k));
+}
+.pf-vhs > .c5::before {
+  content: 'AM 3:33';
+}
+@keyframes pf-rec {
+  70% {
+    opacity: 0;
+  }
+}
+
+/* League of Legends: cantos de ouro e um círculo de runas girando */
+.pf-lol > .c1 {
+  top: calc(-150px * var(--k));
+  right: calc(-150px * var(--k));
+  width: calc(400px * var(--k));
+  height: calc(400px * var(--k));
+  background: url('./assets/perfil/efeitos/runas.webp') center / 100% 100%;
+  opacity: 0.62;
+  animation: pf-turn 60s linear infinite;
+}
+.pf-lol > :is(.c2, .c3, .c4, .c5) {
+  width: calc(74px * var(--k));
+  height: calc(74px * var(--k));
+  background: url('./assets/perfil/efeitos/canto-hextech.webp') center / 100% 100%;
+}
+.pf-lol > :is(.c2, .c4) {
+  left: 0;
+}
+.pf-lol > :is(.c3, .c5) {
+  right: 0;
+  scale: -1 1;
+}
+.pf-lol > :is(.c2, .c3) {
+  top: 0;
+}
+.pf-lol > :is(.c4, .c5) {
+  bottom: 0;
+}
+.pf-lol > .c4 {
+  scale: 1 -1;
+}
+.pf-lol > .c5 {
+  scale: -1 -1;
+}
+
+/* Valorant: curvas de mapa, corte vermelho no canto e uma lâmina de luz que atravessa */
+.pf-valorant > .c1 {
+  inset: 0;
+  background: #ff4655;
+  opacity: 0.2;
+  -webkit-mask: url('./assets/valorant/curvas.webp') center / 420px;
+  mask: url('./assets/valorant/curvas.webp') center / 420px;
+}
+.pf-valorant > .c2 {
+  right: 0;
+  bottom: 0;
+  width: 46%;
+  height: calc(74px * var(--k));
+  background: linear-gradient(115deg, transparent 49.6%, #ff4655 50% 62%, transparent 62.4% 65%, #ece8e1 65.4% 67%, transparent 67.4% 70%, #ff4655 70.4%);
+}
+.pf-valorant > .c3 {
+  inset: -20% 0;
+  background: linear-gradient(115deg, transparent 44%, rgba(255, 70, 85, 0.55) 44.3% 48%, rgba(236, 232, 225, 0.85) 48.3% 49%, transparent 49.3%);
+  transform: translateX(-90%);
+  animation: pf-slash 5s cubic-bezier(0.7, 0, 0.2, 1) infinite;
+}
+@keyframes pf-slash {
+  0%,
+  55% {
+    transform: translateX(-90%);
+  }
+  80%,
+  100% {
+    transform: translateX(90%);
+  }
+}
+
+/* CS2: fita de perigo no pé; a mira, os tiros e a fumaça ficam em profileFx.ts */
+.pf-cs2 > .c1 {
+  inset: 55% 0 0;
+  background: linear-gradient(transparent, rgba(20, 18, 14, 0.5));
+}
+.pf-cs2 > .c2 {
+  left: -40px;
+  right: 0;
+  bottom: 0;
+  height: calc(13px * var(--k));
+  background: repeating-linear-gradient(-45deg, #f5b01c 0 calc(10px * var(--k)), #1b1a18 0 calc(20px * var(--k)));
+  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.5);
+  animation: pf-tape 2.4s linear infinite;
+}
+@keyframes pf-tape {
+  to {
+    transform: translateX(calc(28.28px * var(--k)));
+  }
+}
+
+/* Deadlock: névoa de espírito e velas de chama verde; as almas sobem em profileFx.ts */
+.pf-deadlock > .c1 {
+  left: -50%;
+  bottom: 0;
+  width: 200%;
+  height: calc(150px * var(--k));
+  background: url('./assets/perfil/efeitos/nevoa.webp') bottom / calc(420px * var(--k)) 100% repeat-x;
+  opacity: 0.6;
+  animation: pf-curtain 15s ease-in-out infinite alternate;
+}
+.pf-deadlock > .c2 {
+  inset: 45% 0 0;
+  background: radial-gradient(70% 80% at 50% 100%, rgba(54, 230, 174, 0.3), transparent);
+  animation: pf-breathe 1.6s ease-in-out infinite alternate;
+}
+.pf-deadlock > .c3 {
+  left: 0;
+  right: 0;
+  bottom: calc(-10px * var(--k));
+  height: calc(42px * var(--k));
+  background: url('./assets/perfil/efeitos/velas.webp') bottom / auto 100% repeat-x;
+}
+.pf-deadlock:is(.calm, .still) > .c3 {
+  background-image: url('./assets/perfil/efeitos/velas-parado.webp');
+}
+
+/* Menos movimento: a cena fica montada e parada */
+.pf-faiscas.calm > .c1 {
+  background-image: url('./assets/perfil/efeitos/fogo-parado.webp');
+}
+
+/* ---------- Efeitos do nome (Turbo) ---------- */
+.name-fx {
+  position: relative;
+  display: inline-block;
+}
+.name-fx:is(.nfx-chamas, .nfx-dourado, .nfx-arcoiris, .nfx-congelado, .nfx-holografico, .nfx-cosmico, .nfx-lol, .nfx-valorant, .nfx-cs2, .nfx-deadlock) {
+  color: transparent !important;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+@keyframes nfx-slide {
+  to {
+    background-position: 200% 50%;
+  }
+}
+.nfx-chamas {
+  background-image: linear-gradient(rgba(255, 214, 110, 0.55), rgba(255, 90, 10, 0.55)), url('./assets/perfil/efeitos/fogo.webp'), linear-gradient(#ff9d2e, #e02a06);
+  background-size: 100% 100%, auto 210%, 100% 100%;
+  background-position: 0 100%;
+  filter: drop-shadow(0 0 5px rgba(255, 96, 16, 0.75));
+}
+:is(.nfx-dourado, .nfx-arcoiris, .nfx-congelado, .nfx-holografico) {
+  background-size: 200% 100%;
+  animation: nfx-slide 4s linear infinite;
+}
+.nfx-dourado {
+  background-image: linear-gradient(100deg, #c98a1c, #ffe58a 18%, #fffbe2 25%, #ffd257 32%, #c98a1c 50%, #ffe58a 68%, #fffbe2 75%, #ffd257 82%, #c98a1c);
+  filter: drop-shadow(0 1px 0 rgba(90, 50, 0, 0.8)) drop-shadow(0 0 5px rgba(255, 200, 70, 0.4));
+}
+.nfx-arcoiris {
+  background-image: linear-gradient(90deg, #ff5d73, #ffb13d, #f7ee55, #4fe08c, #45c4ff, #a97bff, #ff5d73, #ffb13d, #f7ee55, #4fe08c, #45c4ff, #a97bff, #ff5d73);
+}
+.nfx-congelado {
+  background-image: linear-gradient(100deg, #7fd0ff, #ffffff 22%, #a9e4ff 30%, #58b2f5 50%, #ffffff 72%, #a9e4ff 80%, #7fd0ff);
+  filter: drop-shadow(0 0 1px #2b77b8) drop-shadow(0 0 6px rgba(125, 210, 255, 0.75));
+  animation-duration: 6s;
+}
+.nfx-holografico {
+  background-image: linear-gradient(115deg, #ffd1f4, #b9f4ff 14%, #d9c6ff 25%, #fdffc9 36%, #ffd1f4 50%, #b9f4ff 64%, #d9c6ff 75%, #fdffc9 86%, #ffd1f4);
+  filter: drop-shadow(1px 0 rgba(255, 0, 140, 0.45)) drop-shadow(-1px 0 rgba(0, 210, 255, 0.45));
+}
+.nfx-cosmico {
+  background-image: url('./assets/perfil/efeitos/brilho.webp'), linear-gradient(90deg, #8c7bff, #ff7bd5, #7bc8ff, #8c7bff);
+  background-size: 15px 15px, 200% 100%;
+  filter: drop-shadow(0 0 6px rgba(140, 110, 255, 0.9));
+  animation: nfx-cosmo 8s linear infinite;
+}
+@keyframes nfx-cosmo {
+  to {
+    background-position: 60px 15px, 200% 0;
+  }
+}
+.nfx-tubo {
+  color: #fff !important;
+  text-shadow: 0 0 3px #fff, 0 0 8px var(--nm1), 0 0 16px var(--nm1), 0 0 26px var(--nm2);
+  animation: nfx-tube 5s linear infinite;
+}
+@keyframes nfx-tube {
+  0%,
+  41%,
+  44%,
+  47%,
+  100% {
+    opacity: 1;
+  }
+  42.5%,
+  45.5% {
+    opacity: 0.45;
+  }
+}
+.nfx-falha {
+  color: #fff !important;
+}
+.nfx-falha::before,
+.nfx-falha::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.nfx-falha::before {
+  color: var(--nm1);
+  transform: translateX(-1.5px);
+  animation: nfx-glitch 2.6s steps(1) infinite;
+}
+.nfx-falha::after {
+  color: var(--nm2);
+  transform: translateX(1.5px);
+  animation: nfx-glitch 3.1s steps(1) -1.1s infinite reverse;
+}
+@keyframes nfx-glitch {
+  0%,
+  100% {
+    clip-path: none;
+    translate: 0 0;
+  }
+  62% {
+    clip-path: inset(12% 0 58% 0);
+    translate: -4px 0;
+  }
+  66% {
+    clip-path: inset(56% 0 14% 0);
+    translate: 5px 1px;
+  }
+  70% {
+    clip-path: inset(34% 0 38% 0);
+    translate: -3px -1px;
+  }
+  74% {
+    clip-path: none;
+    translate: 0 0;
+  }
+}
+.pe-name-fx {
+  max-width: 100%;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.pe-tiles.names .pe-tile-art {
+  height: 34px;
+}
+.pe-tile:not(:hover, :focus-visible, .active) .name-fx,
+.pe-tile:not(:hover, :focus-visible, .active) .name-fx::before,
+.pe-tile:not(:hover, :focus-visible, .active) .name-fx::after {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .name-fx,
+  .name-fx::before,
+  .name-fx::after {
+    animation: none !important;
+  }
+}
+
+/* Os de jogo usam a letra do tema do jogo, a não ser que a pessoa tenha escolhido uma fonte */
+.nfx-lol {
+  font-family: 'Cinzel', Georgia, serif;
+  background-image: linear-gradient(105deg, transparent 42%, #d8fffb 48%, #3df0e4 52%, transparent 58%), linear-gradient(#fff6dc, #e2c98f 45%, #a67f3d 55%, #f0e0b4);
+  background-size: 260% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 1px 0 rgba(2, 20, 30, 0.9)) drop-shadow(0 0 6px rgba(10, 200, 185, 0.65));
+  animation: nfx-glint 4.5s ease-in-out infinite;
+}
+@keyframes nfx-glint {
+  0%,
+  35% {
+    background-position: 130% 0, 0 0;
+  }
+  80%,
+  100% {
+    background-position: -40% 0, 0 0;
+  }
+}
+.nfx-valorant {
+  font-family: 'Anton', Impact, sans-serif;
+  letter-spacing: 0.03em;
+  background-image: linear-gradient(115deg, #ff4655 40%, #ece8e1 40.5% 46%, #ff4655 46.5% 49%, #ece8e1 49.5% 51%, #ff4655 51.5%);
+  background-size: 300% 100%;
+  filter: drop-shadow(1.5px 1.5px 0 rgba(8, 14, 20, 0.95));
+  animation: nfx-cut 3.6s cubic-bezier(0.7, 0, 0.2, 1) infinite;
+}
+@keyframes nfx-cut {
+  0%,
+  30% {
+    background-position: 110% 0;
+  }
+  75%,
+  100% {
+    background-position: -10% 0;
+  }
+}
+.nfx-cs2 {
+  font-family: 'Saira Stencil One', Impact, sans-serif;
+  background-image: url('./assets/perfil/efeitos/chiado.webp'), linear-gradient(#ffe08a, #f5b01c 50%, #d9851a);
+  filter: drop-shadow(1px 1px 0 rgba(20, 16, 8, 0.95)) drop-shadow(0 0 4px rgba(245, 160, 30, 0.45));
+  animation: nfx-muzzle 3.2s steps(1) infinite;
+}
+@keyframes nfx-muzzle {
+  0%,
+  69%,
+  75%,
+  81%,
+  100% {
+    filter: drop-shadow(1px 1px 0 rgba(20, 16, 8, 0.95)) drop-shadow(0 0 4px rgba(245, 160, 30, 0.45));
+  }
+  66%,
+  72%,
+  78% {
+    filter: brightness(1.5) drop-shadow(1px 1px 0 rgba(20, 16, 8, 0.95)) drop-shadow(0 0 9px rgba(255, 200, 90, 0.95));
+  }
+}
+.nfx-deadlock {
+  background-image: linear-gradient(90deg, #f3e4bd, #7dffd0 25%, #f3e4bd 50%, #7dffd0 75%, #f3e4bd);
+  background-size: 200% 100%;
+  filter: drop-shadow(0 1px 0 rgba(8, 20, 14, 0.95)) drop-shadow(0 0 6px rgba(54, 230, 174, 0.75));
+  animation:
+    nfx-slide 6s linear infinite,
+    nfx-ghost 2.8s ease-in-out infinite alternate;
+}
+@keyframes nfx-ghost {
+  from {
+    filter: drop-shadow(0 1px 0 rgba(8, 20, 14, 0.95)) drop-shadow(0 0 3px rgba(54, 230, 174, 0.5));
+  }
+  to {
+    filter: drop-shadow(0 1px 0 rgba(8, 20, 14, 0.95)) drop-shadow(0 -3px 7px rgba(54, 230, 174, 0.95));
+  }
+}
+
+/* Conjuntos de jogo no editor: a foto com a moldura em cima do efeito */
+.pe-tiles.sets {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+.pe-tiles.sets .pe-tile-art {
+  width: 100%;
+  height: 92px;
+}
+.pe-tiles.sets .pe-effect-box {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 92px;
+}
+.pe-tiles.sets .pf-effect {
+  --k: 0.6;
+  z-index: 0;
+}

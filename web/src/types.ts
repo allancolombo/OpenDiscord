@@ -518,6 +518,8 @@ export interface ProfileStyle {
   effect: string | null;
   nameFont: string | null;
   nameColor: { from: string; to: string | null } | null;
+  /** efeito animado do nome (Turbo); servidores antigos não mandam */
+  nameEffect?: string | null;
   hiddenBadges: BadgeId[];
 }
 
