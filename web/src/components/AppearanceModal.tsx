@@ -1,4 +1,5 @@
 /** I4/I5: janela "Aparência e acessibilidade" (vale só neste aparelho). */
+import { playThemeIntro } from '../themeIntro';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Accessibility, Check, Lock, Palette, Zap } from 'lucide-react';
 import { CHAT_FONTS, DEFAULT_APPEARANCE, updateAppearance, useAppearance, ZOOMS, type Density, type Theme } from '../appearance';
@@ -10,6 +11,23 @@ import { INTERFACE_PALETTES } from '../interfaceColors';
 import { decideNatal, useNatal } from '../natalTheme';
 import { canUseItem, loadTurbo, useTurbo } from '../turbo';
 import { Ransom } from './DeadlockPunk';
+
+/** Desenhos de fora que pedem crédito, mostrados com o tema em uso. */
+const SKIN_CREDITS: Record<string, string> = {
+  cs2: ' Tema de fã, sem ligação com a Valve. Os agentes de Counter-Strike 2 são arte da Valve.',
+  minecraft: ' O tema Minecraft do Concord é de fã e usa arte do jogo, que é da Mojang e da Microsoft. Não é um produto oficial do Minecraft, nem aprovado pela Mojang ou pela Microsoft, nem ligado a elas.',
+  lol: ' O tema League of Legends do Concord foi criado sob a política "Legal Jibber Jabber" da Riot Games, com recursos que pertencem à Riot Games. A Riot Games não endossa nem patrocina este projeto.',
+  valorant: ' O tema Valorant do Concord foi criado sob a política "Legal Jibber Jabber" da Riot Games, com recursos que pertencem à Riot Games. A Riot Games não endossa nem patrocina este projeto.',
+};
+
+/** O que cada tema do Turbo muda, no cartão da escolha. */
+const SKIN_BLURBS: Record<string, string> = {
+  deadlock: 'Colagem punk com tinta e papel rasgado.',
+  cs2: 'Cartazes de agentes na parede do bombsite.',
+  valorant: 'Jett, Omen e Phoenix em vermelho e azul-noite.',
+  lol: 'Ouro hextech, runas e campeões que se revezam.',
+  minecraft: 'Mundo em blocos e o chat igual ao do jogo.',
+};
 
 const THEMES: { id: Theme; label: string; detail: string }[] = [
   { id: 'dark', label: 'Escuro', detail: 'O padrão.' },
@@ -104,8 +122,10 @@ function AppearanceTab() {
   const hasTurbo = canUseItem({ tier: 'turbo' }, useTurbo((s) => s.status));
   const natal = useNatal((s) => s.status);
   const pickNatal = () => {
-    if (natal?.owned) updateAppearance({ palette: 'natal' });
-    else void decideNatal(true).then(() => toast('Tema de Natal resgatado. Agora ele é seu!'), (err) => toast(errorMessage(err)));
+    if (natal?.owned) {
+      updateAppearance({ palette: 'natal' });
+      playThemeIntro('natal');
+    } else void decideNatal(true).then(() => toast('Tema de Natal resgatado. Agora ele é seu!'), (err) => toast(errorMessage(err)));
   };
   useEffect(() => void loadTurbo(true), []);
   const fontIndex = CHAT_FONTS.indexOf(a.chatFont);
@@ -159,9 +179,9 @@ function AppearanceTab() {
             <span className="ap-card-check" aria-hidden><Check size={14} /></span>
           </label>}
           {INTERFACE_PALETTES.filter(p => p.turbo).map(p => <label key={p.id} className={cls('ap-card ap-skin', p.id, a.palette === p.id && 'active', !hasTurbo && 'locked')}>
-            <input type="radio" className="sr-only" name={`${ids}-palette`} checked={a.palette === p.id} disabled={!hasTurbo} aria-label={`${p.label}, exclusiva do Turbo`} aria-describedby={`${ids}-skin-${p.id}`} onChange={() => updateAppearance({ palette: p.id })} />
-            <Ransom text={p.label} />
-            <small id={`${ids}-skin-${p.id}`}>{hasTurbo ? 'Colagem punk: papel rasgado, tinta e vermelho-sangue no app inteiro.' : 'Só para quem tem Turbo. Veja em Configurações > Turbo.'}</small>
+            <input type="radio" className="sr-only" name={`${ids}-palette`} checked={a.palette === p.id} disabled={!hasTurbo} aria-label={`${p.label}, exclusiva do Turbo`} aria-describedby={`${ids}-skin-${p.id}`} onChange={() => { updateAppearance({ palette: p.id }); playThemeIntro(p.id); }} />
+            {p.id === 'deadlock' ? <Ransom text={p.label} /> : <strong className={`${p.id}-title`}>{p.label}</strong>}
+            <small id={`${ids}-skin-${p.id}`}>{hasTurbo ? SKIN_BLURBS[p.id] : 'Só para quem tem Turbo. Veja em Configurações > Turbo.'}</small>
             <span className="ap-skin-tier" aria-hidden>{hasTurbo ? <Zap size={12} /> : <Lock size={12} />} Turbo</span>
             <span className="ap-card-check" aria-hidden><Check size={14} /></span>
           </label>)}
@@ -170,7 +190,7 @@ function AppearanceTab() {
           <label className="field"><span>Cor de fundo</span><input type="color" value={background} onChange={e => updateAppearance({ palette: 'custom', background: e.target.value, accent })} /></label>
           <label className="field"><span>Cor de destaque</span><input type="color" value={accent} onChange={e => updateAppearance({ palette: 'custom', background, accent: e.target.value })} /></label>
         </div>
-        <p className="ap-note">Muda na hora e fica salvo neste aparelho. Nas cores personalizadas, o contraste do texto é automático. O alto contraste usa as cores de acessibilidade.</p>
+        <p className="ap-note">Muda na hora e fica salvo neste aparelho. Nas cores personalizadas, o contraste do texto é automático. O alto contraste usa as cores de acessibilidade.{SKIN_CREDITS[a.palette]}</p>
       </Section>
 
       <Section title="Mensagens" description="Como as conversas aparecem na tela.">

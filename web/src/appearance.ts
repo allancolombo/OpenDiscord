@@ -96,6 +96,9 @@ function apply(a: Appearance) {
   root.style.colorScheme = light ? 'light' : 'dark';
 }
 
+/** Tema Minecraft em uso: no chat, toda linha mostra o nome e quem chega "entrou no jogo". */
+export const useBlockChat = () => useAppearance((a) => a.palette === 'minecraft' && !a.highContrast);
+
 export function updateAppearance(patch: Partial<Appearance>) {
   useAppearance.setState(patch);
   writeLocal(KEY, JSON.stringify(useAppearance.getState()));

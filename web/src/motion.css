@@ -60,7 +60,7 @@
   transition: scale 0.25s var(--spring);
 }
 /* Os desenhos dos temas já vão até a borda: crescer cortaria o chapéu e o gorro. */
-:root:not([data-skin='deadlock'], [data-skin='natal']) .rail-item.home:hover .logo-live svg {
+:root:not([data-skin='deadlock'], [data-skin='cs2'], [data-skin='valorant'], [data-skin='lol'], [data-skin='minecraft'], [data-skin='natal']) .rail-item.home:hover .logo-live svg {
   scale: 1.14;
 }
 .lg-stick {

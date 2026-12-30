@@ -72,6 +72,15 @@ test('turbo palette turns the skin on, keeps it after reload and gives way to hi
   assert.equal('skin' in h.dataset, false);
   a.updateAppearance({ palette: 'deadlock' });
   assert.equal(h.dataset.skin, 'deadlock');
+  a.updateAppearance({ palette: 'cs2' });
+  assert.equal(h.dataset.skin, 'cs2');
+  a.updateAppearance({ palette: 'valorant' });
+  assert.equal(h.dataset.skin, 'valorant');
+  a.updateAppearance({ palette: 'lol' });
+  assert.equal(h.dataset.skin, 'lol');
+  a.updateAppearance({ palette: 'minecraft' });
+  assert.equal(h.dataset.skin, 'minecraft');
+  a.updateAppearance({ palette: 'deadlock' });
   a.updateAppearance({ highContrast: true });
   assert.equal('skin' in h.dataset, false);
   a.updateAppearance({ highContrast: false, palette: 'natal' });

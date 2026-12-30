@@ -27,7 +27,8 @@
  * Neve e pinheiro atrás das mensagens. Ficam numa camada própria abaixo do conteúdo (por isso o fundo
  * de .main e .app é transparente): a neve se redesenha 10 vezes por segundo sem tocar no texto.
  */
-:root[data-skin='natal'] body { background: var(--bg-main); }
+:root[data-skin='natal'] { background: var(--bg-main); }
+:root[data-skin='natal'] body { background: transparent; }
 :root[data-skin='natal'] .app { background: transparent; }
 :root[data-skin='natal'] .main { background: transparent; }
 :root[data-skin='natal'] .main::before {

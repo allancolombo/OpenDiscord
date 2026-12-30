@@ -1,0 +1,157 @@
+/*
+ * Tema Valorant do app inteiro (Turbo). As cores vêm de interfaceColors.ts; aqui fica só o desenho:
+ * cortes em diagonal, letra alta, linhas finas e curvas de mapa. Os agentes são arte da Riot Games, num
+ * projeto de fã gratuito (regras e aviso em assets/valorant/CREDITOS.md). Não vale no alto contraste (appearance.ts tira o data-skin).
+ */
+@font-face {
+  font-family: 'Anton';
+  src: url('./assets/valorant/anton.woff2') format('woff2');
+  font-display: swap;
+}
+:root[data-skin='valorant'],
+.ap-skin.valorant {
+  --vl-night: #0f1923;
+  --vl-bone: #ece8e1;
+  --vl-red: #ff4655;
+}
+:root[data-skin='valorant'] {
+  --radius: 2px;
+  --vl-tall: 'Anton', Impact, 'Arial Narrow Bold', sans-serif;
+  --vl-veil: 76%;
+}
+:root[data-skin='valorant'][data-theme='light'] { --vl-veil: 80%; }
+
+/* Área principal: o mural no canto, com um véu da cor do fundo para o texto ficar legível. */
+/* O fundo fica numa camada atrás do conteúdo: as animações (themeFx.css) passam entre os dois. */
+:root[data-skin='valorant'] { background: var(--bg-main); }
+:root[data-skin='valorant'] :is(body, .app, .main) { background: transparent; }
+:root[data-skin='valorant'] .main {
+  /* o texto apagado sobe um pouco, porque o mural aparece atrás dele */
+  --text-3: color-mix(in srgb, var(--text) 76%, var(--bg-main));
+}
+:root[data-skin='valorant'] .main::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(color-mix(in srgb, var(--bg-main) var(--vl-veil), transparent) 0 0),
+    url('./assets/valorant/mural.webp') right bottom / min(1000px, 100%) auto no-repeat,
+    var(--bg-main);
+}
+
+/* Canais e membros: curvas de mapa bem fracas. */
+:root[data-skin='valorant'] :is(.sidebar, .members) {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--bg-side) 72%, transparent) 0 0),
+    url('./assets/valorant/curvas.webp');
+  background-size: auto, 560px;
+}
+:root[data-skin='valorant'] .rail { box-shadow: inset -2px 0 0 var(--vl-red); }
+
+/* Cabeçalhos: linha fina com um traço vermelho grosso no começo. */
+:root[data-skin='valorant'] :is(.sidebar-header, .main-header) {
+  border-bottom: 2px solid;
+  border-image: linear-gradient(90deg, var(--vl-red) 56px, color-mix(in srgb, var(--text) 22%, transparent) 56px) 1;
+}
+:root[data-skin='valorant'] :is(.sidebar-header, .main-header h1, .modal h2, .member-group h3, .channel-group-title) {
+  font-family: var(--vl-tall);
+  font-weight: 400;
+  letter-spacing: 0.05em;
+}
+:root[data-skin='valorant'] .modal {
+  border: 1px solid color-mix(in srgb, var(--text) 30%, transparent);
+  border-left: 4px solid var(--vl-red);
+  border-radius: 0;
+  box-shadow: 9px 9px 0 color-mix(in srgb, var(--vl-red) 55%, transparent);
+}
+
+/* Canal aberto: faixa vermelha com a ponta em diagonal. */
+:root[data-skin='valorant'] .channel.active {
+  --text: #0f1923;
+  --text-2: #0f1923;
+  --text-3: #1c1a24;
+  background: var(--vl-red);
+  color: #0f1923;
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+:root[data-skin='valorant'] .channel.active .channel-count { background: transparent; }
+
+:root[data-skin='valorant'] .btn.primary {
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+/* O recorte esconderia o contorno do foco: com o teclado, volta a ser reto. */
+:root[data-skin='valorant'] :is(.btn.primary, .channel.active):focus-visible,
+:root[data-skin='valorant'] .channel.active:focus-within { clip-path: none; }
+:root[data-skin='valorant'] .settings-tab.active {
+  border-radius: 0;
+  box-shadow: inset 4px 0 0 var(--vl-red);
+}
+:root[data-skin='valorant'] .day-divider::before { background: linear-gradient(90deg, var(--vl-red) 28px, color-mix(in srgb, var(--text) 25%, transparent) 28px); }
+:root[data-skin='valorant'] .day-divider::after { background: linear-gradient(270deg, var(--vl-red) 28px, color-mix(in srgb, var(--text) 25%, transparent) 28px); }
+:root[data-skin='valorant'] :is(.day-divider::before, .day-divider::after) { height: 2px; }
+
+
+/* Avisos de quem entrou: faixa em diagonal, como a chamada de agente escolhido. */
+:root[data-skin='valorant'] .msg.system.join .system-text {
+  width: fit-content;
+  padding: 3px 22px 3px 10px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--vl-red) 34%, var(--bg-rail)), var(--bg-rail));
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+}
+:root[data-skin='valorant'] .msg:not(.system):hover { box-shadow: inset 3px 0 0 var(--vl-red); }
+/* Quem está no time em ciano, como a mira dos aliados. */
+:root[data-skin='valorant'] .member-group h3 { color: #5ff0e0; }
+:root[data-skin='valorant'] .member-group ~ .member-group h3 { color: var(--text-3); }
+:root[data-skin='valorant'][data-theme='light'] .member-group:first-of-type h3 { color: #0d6b66; }
+:root[data-skin='valorant'] .composer {
+  border-radius: 0;
+  box-shadow: inset 4px 0 0 var(--vl-red);
+}
+:root[data-skin='valorant'] .rail-item.active .rail-icon { box-shadow: 3px 3px 0 #5ff0e0; }
+
+/* Peças com cor fixa no visual padrão: aqui acompanham o tema. */
+:root[data-skin='valorant'] :is(.voice-panel, .user-panel) { background: var(--bg-rail); }
+:root[data-skin='valorant'] :is(.tile:not(.screen), .call-group) { background: var(--bg-elev); }
+:root[data-skin='valorant'] .tile { border-radius: 0; }
+:root[data-skin='valorant'] .tile-avatar {
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--tile-color) 30%, transparent), transparent 70%), var(--bg-elev);
+}
+:root[data-skin='valorant'] .msg-text a { color: var(--accent); }
+:root[data-skin='valorant'] .auth {
+  background: url('./assets/valorant/mural.webp') right bottom / auto 100% no-repeat, var(--bg-rail);
+}
+
+/* Tela larga: a caixa de entrar vai para a esquerda e deixa o agente aparecer. */
+@media (min-width: 1100px) {
+  :root[data-skin='valorant'] .auth { padding-right: 42%; }
+}
+
+/* Cartão da escolha, em Aparência e acessibilidade: mostra o tema mesmo com outro em uso. */
+.ap-skin.valorant {
+  background:
+    linear-gradient(90deg, var(--vl-night) 35%, transparent 75%),
+    url('./assets/valorant/mural.webp') right -6px top -56px / 440px auto no-repeat,
+    var(--vl-night);
+  background-origin: border-box;
+  color: var(--vl-bone);
+}
+.valorant-title {
+  padding: 2px 20px 2px 12px;
+  background: var(--vl-red);
+  color: var(--vl-night);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  font: 400 28px/1.15 'Anton', Impact, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ap-skin.valorant small {
+  max-width: calc(100% - 84px);
+  color: var(--vl-bone);
+  text-shadow: 0 0 3px var(--vl-night), 0 0 3px var(--vl-night);
+}
+.ap-skin.valorant .ap-skin-tier { background: var(--vl-bone); color: var(--vl-night); }
+.ap-skin.valorant.locked .valorant-title { opacity: 0.6; }

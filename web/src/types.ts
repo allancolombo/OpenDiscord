@@ -161,6 +161,8 @@ export interface Message {
 
 /** Cartão de uma resposta de bot (servidor: messageCard.ts; desenho: components/BotCard.tsx). */
 export interface MessageCard {
+  /** só do perfil oficial: a cápsula do tempo deste ano (components/CapsuleCard.tsx) */
+  capsule?: number;
   title: string;
   subtitle?: string;
   icon?: string;

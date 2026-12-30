@@ -1,4 +1,5 @@
 import { NudgeLayer } from './components/Nudge';
+import { ConcordBubble } from './components/ConcordBubble';
 import { useEffect, useState } from 'react';
 import { LoaderCircle, WifiOff } from 'lucide-react';
 import { bootstrap, readResetParam } from './actions';
@@ -83,6 +84,7 @@ export function App() {
       {me && <ServerInvitePopup />}
       {me && <IdeasCoach />}
       {me && <UpdateBar />}
+      {me && <ConcordBubble />}
       <Toast />
       <NudgeLayer />
       <BadgeNoticeHost />

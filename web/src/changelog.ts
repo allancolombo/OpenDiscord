@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-30-mais-temas',
+    date: '2026-12-30',
+    title: 'Mais temas',
+    items: [
+      { emoji: '🎨', title: 'Temas novos', text: 'Foram adicionados mais temas para quem tem Turbo. Clique na sua foto, embaixo, e escolha em Aparência e acessibilidade.' },
+    ],
+  },
+  {
     id: '2026-12-28-canal-de-promocoes',
     date: '2026-12-28',
     title: 'Canal de promoções sem avisos',

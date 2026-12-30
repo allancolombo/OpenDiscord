@@ -1,7 +1,7 @@
 import { AdminFeaturesPanel, NudgePreviewRow } from './Nudge';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Bell, Bot, BotMessageSquare, Check, Gamepad2, Headphones, Keyboard, Link2, LoaderCircle, Mail, Mic, Monitor, Palette, Play, Star, Video, Volume2, Zap } from 'lucide-react';
+import { Bell, Bot, BotMessageSquare, Check, Gamepad2, Headphones, Keyboard, Link2, LoaderCircle, Mail, Megaphone, Mic, Monitor, Palette, Play, Star, Video, Volume2, Zap } from 'lucide-react';
 import { useAppearance } from '../appearance';
 import { useNatal } from '../natalTheme';
 import { playSound, previewTurboSound, SOUND_CATEGORIES, updateSoundSettings, useSounds } from '../sounds';
@@ -32,6 +32,7 @@ import { ShortcutsTable } from './QuickSwitcher';
 import { AdminGamesPanel } from './AdminGames';
 import { AdminProfileItemsPanel } from './AdminProfileItems';
 import { AdminEmailPanel } from './AdminEmail';
+import { AdminConcordPanel } from './AdminConcord';
 import { AdminClaudePanel, ClaudeRequests } from './AdminClaude';
 import { AdminTurboPanel, TurboPanel } from './Turbo';
 import { AdminBotRequestsPanel } from './BotAccess';
@@ -59,6 +60,7 @@ const VOICE_TABS: { id: VoiceSettingsTab; label: string; icon: ReactNode; admin?
   { id: 'admin', label: 'Games', icon: <Gamepad2 size={16} />, admin: true },
   { id: 'adminBots', label: 'Bots', icon: <BotMessageSquare size={16} />, admin: true },
   { id: 'adminTurbo', label: 'Turbo', icon: <Zap size={16} />, admin: true },
+  { id: 'adminConcord', label: 'Mensagens', icon: <Megaphone size={16} />, admin: true },
   { id: 'adminClaude', label: 'Claude', icon: <Bot size={16} />, admin: true },
   { id: 'adminItems', label: 'Personalização', icon: <Palette size={16} />, admin: true },
   { id: 'adminIdeas', label: 'Ideias', icon: <Star size={16} />, admin: true },
@@ -130,6 +132,7 @@ export function VoiceSettingsModal({ initialTab = 'voice' }: { initialTab?: Voic
           {tab === 'admin' && isAdmin && <AdminGamesPanel />}
           {tab === 'adminBots' && isAdmin && <AdminBotRequestsPanel />}
           {tab === 'adminTurbo' && isAdmin && <AdminTurboPanel />}
+          {tab === 'adminConcord' && isAdmin && <AdminConcordPanel />}
           {tab === 'adminClaude' && isAdmin && <AdminClaudePanel onOpenRequests={() => setTab('adminItems')} />}
           {tab === 'adminIdeas' && isAdmin && <AdminIdeasPanel />}
           {tab === 'adminEmail' && isAdmin && <AdminEmailPanel />}

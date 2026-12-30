@@ -1,0 +1,262 @@
+/*
+ * Tema League of Legends do app inteiro (Turbo). As cores vêm de interfaceColors.ts; aqui fica só o
+ * desenho: ouro e azul hextech, letra gravada, campeões que se revezam no fundo, faíscas e runas.
+ * As artes são da Riot Games, num projeto de fã gratuito (regras e aviso em assets/lol/CREDITOS.md).
+ * Não vale no alto contraste (appearance.ts tira o data-skin).
+ */
+@font-face {
+  font-family: 'Cinzel';
+  src: url('./assets/lol/cinzel.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Marcellus';
+  src: url('./assets/lol/marcellus.woff2') format('woff2');
+  font-display: swap;
+}
+:root[data-skin='lol'],
+.ap-skin.lol {
+  --ll-night: #010a13;
+  --ll-deep: #0a1c2e;
+  --ll-gold: #c8aa6e;
+  --ll-shine: #f7e7b4;
+  --ll-bronze: #785a28;
+  --ll-hex: #0ac8b9;
+  --ll-metal: linear-gradient(180deg, #f7e7b4, #c8aa6e 45%, #8a6a34);
+}
+:root[data-skin='lol'] {
+  --radius: 2px;
+  --font: 'Marcellus', 'Segoe UI', system-ui, serif;
+  --ll-title: 'Cinzel', 'Marcellus', Georgia, serif;
+  --ll-ink: var(--ll-gold);
+  --ll-veil: 66%;
+  --ll-dust: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Cpath fill='%23c8aa6e' opacity='0.95' d='M243 449.2l3.4 5.8l-3.4 5.8l-3.4-5.8z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.95' d='M449 308.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.7' d='M255 330.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%230ac8b9' opacity='0.95' d='M167 81.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.95' d='M336 27.2l3.4 5.8l-3.4 5.8l-3.4-5.8z'/%3E%3Cpath fill='%230ac8b9' opacity='0.45' d='M390 323.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.45' d='M437 279.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%230ac8b9' opacity='0.45' d='M109 458.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.95' d='M410 244.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%230ac8b9' opacity='0.7' d='M443 108.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.95' d='M267 11.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%230ac8b9' opacity='0.7' d='M154 217.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%230ac8b9' opacity='0.7' d='M173 396.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.45' d='M27 44.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.45' d='M445 154.2l3.4 5.8l-3.4 5.8l-3.4-5.8z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.45' d='M445 359.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%230ac8b9' opacity='0.7' d='M38 246.2l3.4 5.8l-3.4 5.8l-3.4-5.8z'/%3E%3Cpath fill='%230ac8b9' opacity='0.7' d='M226 45.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.45' d='M184 51.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.45' d='M221 397.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.7' d='M373 60.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%230ac8b9' opacity='0.95' d='M420 257.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%230ac8b9' opacity='0.45' d='M108 237.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.7' d='M226 335.2l3.4 5.8l-3.4 5.8l-3.4-5.8z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.95' d='M227 117.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%23c8aa6e' opacity='0.45' d='M167 462.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3C/svg%3E");
+  --ll-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-200 -200 400 400'%3E%3Cg fill='none' stroke='%23c8aa6e' stroke-width='2'%3E%3Ccircle r='190'/%3E%3Ccircle r='182' stroke-width='.8'/%3E%3Ccircle r='140'/%3E%3Ccircle r='96' stroke-width='1'/%3E%3Cpath d='M182.0 0.0L91.0 157.6L-91.0 157.6L-182.0 0.0L-91.0 -157.6L91.0 -157.6Z' stroke-width='1.2'/%3E%3Cpath d='M157.6 91.0L0.0 182.0L-157.6 91.0L-157.6 -91.0L-0.0 -182.0L157.6 -91.0Z' stroke-width='1.2'/%3E%3C/g%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M140.0 0.0L152.0 0.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M138.8 18.3L144.8 19.1'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M135.2 36.2L141.0 37.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M129.3 53.6L134.9 55.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M121.2 70.0L131.6 76.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M111.1 85.2L115.8 88.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M99.0 99.0L103.2 103.2'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M85.2 111.1L88.9 115.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M70.0 121.2L76.0 131.6'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M53.6 129.3L55.9 134.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M36.2 135.2L37.8 141.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M18.3 138.8L19.1 144.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M0.0 140.0L0.0 152.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-18.3 138.8L-19.1 144.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-36.2 135.2L-37.8 141.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-53.6 129.3L-55.9 134.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M-70.0 121.2L-76.0 131.6'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-85.2 111.1L-88.9 115.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-99.0 99.0L-103.2 103.2'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-111.1 85.2L-115.8 88.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M-121.2 70.0L-131.6 76.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-129.3 53.6L-134.9 55.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-135.2 36.2L-141.0 37.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-138.8 18.3L-144.8 19.1'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M-140.0 0.0L-152.0 0.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-138.8 -18.3L-144.8 -19.1'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-135.2 -36.2L-141.0 -37.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-129.3 -53.6L-134.9 -55.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M-121.2 -70.0L-131.6 -76.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-111.1 -85.2L-115.8 -88.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-99.0 -99.0L-103.2 -103.2'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-85.2 -111.1L-88.9 -115.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M-70.0 -121.2L-76.0 -131.6'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-53.6 -129.3L-55.9 -134.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-36.2 -135.2L-37.8 -141.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M-18.3 -138.8L-19.1 -144.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M-0.0 -140.0L-0.0 -152.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M18.3 -138.8L19.1 -144.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M36.2 -135.2L37.8 -141.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M53.6 -129.3L55.9 -134.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M70.0 -121.2L76.0 -131.6'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M85.2 -111.1L88.9 -115.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M99.0 -99.0L103.2 -103.2'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M111.1 -85.2L115.8 -88.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='2.4' d='M121.2 -70.0L131.6 -76.0'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M129.3 -53.6L134.9 -55.9'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M135.2 -36.2L141.0 -37.8'/%3E%3Cpath stroke='%23c8aa6e' stroke-width='1' d='M138.8 -18.3L144.8 -19.1'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(165.0 0.0) rotate(90)' d='M-6 8V-8L6 0'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(142.9 82.5) rotate(120)' d='M-6-8L6 8M6-8L-6 8'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(82.5 142.9) rotate(150)' d='M0-9V9M-6-3L0-9 6-3'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(0.0 165.0) rotate(180)' d='M-6-8H6L-6 8H6'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(-82.5 142.9) rotate(210)' d='M-5 9V-9L5-3-5 3'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(-142.9 82.5) rotate(240)' d='M0-9L6 0 0 9-6 0Z'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(-165.0 0.0) rotate(270)' d='M-6 8V-8L6 0'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(-142.9 -82.5) rotate(300)' d='M-6-8L6 8M6-8L-6 8'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(-82.5 -142.9) rotate(330)' d='M0-9V9M-6-3L0-9 6-3'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(-0.0 -165.0) rotate(360)' d='M-6-8H6L-6 8H6'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(82.5 -142.9) rotate(390)' d='M-5 9V-9L5-3-5 3'/%3E%3Cpath fill='none' stroke='%230ac8b9' stroke-width='2.2' transform='translate(142.9 -82.5) rotate(420)' d='M0-9L6 0 0 9-6 0Z'/%3E%3Cpath fill='%230ac8b9' transform='translate(96.0 0.0) rotate(0)' d='M12 0L0 5-12 0 0-5Z'/%3E%3Cpath fill='%230ac8b9' transform='translate(48.0 83.1) rotate(60)' d='M12 0L0 5-12 0 0-5Z'/%3E%3Cpath fill='%230ac8b9' transform='translate(-48.0 83.1) rotate(120)' d='M12 0L0 5-12 0 0-5Z'/%3E%3Cpath fill='%230ac8b9' transform='translate(-96.0 0.0) rotate(180)' d='M12 0L0 5-12 0 0-5Z'/%3E%3Cpath fill='%230ac8b9' transform='translate(-48.0 -83.1) rotate(240)' d='M12 0L0 5-12 0 0-5Z'/%3E%3Cpath fill='%230ac8b9' transform='translate(48.0 -83.1) rotate(300)' d='M12 0L0 5-12 0 0-5Z'/%3E%3C/svg%3E");
+}
+:root[data-skin='lol'][data-theme='light'] {
+  --ll-ink: #6d4f1c;
+  --ll-veil: 78%;
+  --ll-dust: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Cpath fill='%239a7430' opacity='0.45' d='M213 446.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%239a7430' opacity='0.95' d='M121 233.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%239a7430' opacity='0.45' d='M180 432.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%230b7d78' opacity='0.95' d='M50 54.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%239a7430' opacity='0.95' d='M136 14.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%230b7d78' opacity='0.45' d='M244 71.2l3.4 5.8l-3.4 5.8l-3.4-5.8z'/%3E%3Cpath fill='%230b7d78' opacity='0.45' d='M455 205.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%230b7d78' opacity='0.45' d='M171 124.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%230b7d78' opacity='0.7' d='M93 386.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%239a7430' opacity='0.45' d='M463 256.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%230b7d78' opacity='0.7' d='M65 64.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%239a7430' opacity='0.7' d='M134 384.2l3.4 5.8l-3.4 5.8l-3.4-5.8z'/%3E%3Cpath fill='%239a7430' opacity='0.95' d='M433 311.2l3.4 5.8l-3.4 5.8l-3.4-5.8z'/%3E%3Cpath fill='%239a7430' opacity='0.45' d='M101 377.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%239a7430' opacity='0.45' d='M257 295.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%239a7430' opacity='0.7' d='M116 392.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%239a7430' opacity='0.45' d='M222 236.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%230b7d78' opacity='0.95' d='M102 151.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%239a7430' opacity='0.7' d='M79 54.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%230b7d78' opacity='0.45' d='M181 344.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%230b7d78' opacity='0.7' d='M21 250.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%239a7430' opacity='0.45' d='M29 19.6l1.4 2.4l-1.4 2.4l-1.4-2.4z'/%3E%3Cpath fill='%239a7430' opacity='0.45' d='M386 166.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%230b7d78' opacity='0.45' d='M50 238.9l2.4 4.1l-2.4 4.1l-2.4-4.1z'/%3E%3Cpath fill='%239a7430' opacity='0.7' d='M389 385.9l1.8 3.1l-1.8 3.1l-1.8-3.1z'/%3E%3Cpath fill='%239a7430' opacity='0.7' d='M55 356.2l3.4 5.8l-3.4 5.8l-3.4-5.8z'/%3E%3C/svg%3E");
+}
+
+/*
+ * Campeões e faíscas atrás das mensagens, em camadas próprias abaixo do conteúdo (por isso o fundo de
+ * .main e .app é transparente). A arte só troca enquanto está apagada, a cada 20 s.
+ */
+:root[data-skin='lol'] { background: var(--bg-main); }
+:root[data-skin='lol'] body { background: transparent; }
+:root[data-skin='lol'] .app { background: transparent; }
+:root[data-skin='lol'] .main {
+  /* o texto apagado sobe um pouco, porque a arte aparece atrás dele */
+  --text-3: color-mix(in srgb, var(--text) 76%, var(--bg-main));
+  background: transparent;
+}
+:root[data-skin='lol'] :is(.main, .auth)::before,
+:root[data-skin='lol'] :is(.main, .auth)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+:root[data-skin='lol'] .main::before {
+  background:
+    linear-gradient(color-mix(in srgb, var(--bg-main) var(--ll-veil), transparent) 0 0),
+    url('./assets/lol/ahri.webp') right bottom / max(100%, 900px) auto no-repeat;
+  animation: ll-champion 60s step-end infinite, ll-fade 20s ease-in-out infinite;
+}
+@keyframes ll-champion {
+  0% { background-image: linear-gradient(color-mix(in srgb, var(--bg-main) var(--ll-veil), transparent) 0 0), url('./assets/lol/ahri.webp'); }
+  33.333% { background-image: linear-gradient(color-mix(in srgb, var(--bg-main) var(--ll-veil), transparent) 0 0), url('./assets/lol/jinx.webp'); }
+  66.666% { background-image: linear-gradient(color-mix(in srgb, var(--bg-main) var(--ll-veil), transparent) 0 0), url('./assets/lol/yasuo.webp'); }
+}
+@keyframes ll-fade {
+  0%, 100% { opacity: 0; }
+  8%, 92% { opacity: 1; }
+}
+:root[data-skin='lol'] .main::after {
+  background: var(--ll-dust) 0 0;
+  opacity: 0.5;
+  animation: ll-dust 32s steps(480) infinite;
+}
+@keyframes ll-dust { to { background-position: 0 -480px; } }
+
+/* Ouro gravado: títulos em Cinzel. */
+:root[data-skin='lol'] :is(.sidebar-header, .main-header h1, .modal h2, .member-group h3, .channel-group-title, .auth-brand h1) {
+  font-family: var(--ll-title);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--ll-ink);
+}
+:root[data-skin='lol'] .btn { font-family: var(--ll-title); font-weight: 700; letter-spacing: 0.04em; }
+:root[data-skin='lol'] .msg-author { letter-spacing: 0.02em; }
+
+/* Cabeçalhos: filete de ouro com um brilho hextech que corre por ele. */
+:root[data-skin='lol'] :is(.sidebar-header, .main-header) { position: relative; border-bottom-color: transparent; }
+:root[data-skin='lol'] :is(.sidebar-header, .main-header)::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent, var(--ll-hex), #d5fffb, var(--ll-hex), transparent) -180px 0 / 180px 2px no-repeat,
+    linear-gradient(90deg, var(--ll-bronze), var(--ll-gold) 50%, var(--ll-bronze));
+  animation: ll-run 7s linear infinite;
+}
+@keyframes ll-run {
+  0% { background-position: -180px 0, 0 0; }
+  60%, 100% { background-position: calc(100% + 180px) 0, 0 0; }
+}
+:root[data-skin='lol'] .rail { box-shadow: inset -1px 0 0 var(--ll-bronze), inset -3px 0 0 var(--ll-night), inset -4px 0 0 var(--ll-gold); }
+:root[data-skin='lol'] :is(.sidebar, .members) { background-image: linear-gradient(180deg, color-mix(in srgb, var(--ll-hex) 7%, transparent), transparent 40%); }
+
+/* Servidor aberto: moldura de ouro com pulso azul. */
+:root[data-skin='lol'] .rail-item.active .rail-icon {
+  border: 2px solid var(--ll-gold);
+  animation: ll-pulse 3.2s ease-in-out infinite;
+}
+@keyframes ll-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ll-hex) 0%, transparent); }
+  50% { box-shadow: 0 0 12px 2px color-mix(in srgb, var(--ll-hex) 75%, transparent); }
+}
+
+/* Canal aberto: placa hextech com um reflexo que passa de tempos em tempos. */
+:root[data-skin='lol'] .channel.active {
+  --text: #f7e7b4;
+  --text-2: #d9c48f;
+  --text-3: #bda877;
+  background: linear-gradient(90deg, #0b4a55, #0a1c2e);
+  color: #f7e7b4;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 1px var(--ll-gold);
+  overflow: hidden;
+}
+:root[data-skin='lol'] .channel.active .channel-count { background: transparent; }
+:root[data-skin='lol'] :is(.channel.active, .btn.primary)::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 60px;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent, rgba(247, 231, 180, 0.38), transparent);
+  transform: translateX(-80px);
+  animation: ll-shine 6s ease-in-out infinite;
+}
+@keyframes ll-shine {
+  0%, 55% { transform: translateX(-80px); }
+  85%, 100% { transform: translateX(420px); }
+}
+
+/* Botão principal: o de "Jogar" do cliente, azul com filete e ponta. */
+:root[data-skin='lol'] .btn.primary {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #0f4c5c, #0a2636);
+  color: #f3e6c0;
+  border: 1px solid var(--ll-gold);
+  border-radius: 0;
+  transition: box-shadow 0.25s, background-color 0.25s;
+}
+:root[data-skin='lol'] .btn.primary:hover:not(:disabled) { box-shadow: 0 0 14px color-mix(in srgb, var(--ll-hex) 70%, transparent), inset 0 0 10px color-mix(in srgb, var(--ll-hex) 45%, transparent); }
+
+:root[data-skin='lol'] .modal {
+  border: 2px solid;
+  border-image: var(--ll-metal) 1;
+  border-radius: 0;
+  box-shadow: 0 0 0 4px var(--ll-night), 0 0 0 5px var(--ll-bronze), 0 18px 60px rgba(0, 0, 0, 0.6);
+}
+:root[data-skin='lol'] .settings-tab.active { border-radius: 0; box-shadow: inset 3px 0 0 var(--ll-gold); }
+:root[data-skin='lol'] .composer {
+  border-radius: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ll-gold) 55%, transparent);
+  transition: box-shadow 0.25s;
+}
+:root[data-skin='lol'] .composer:focus-within { box-shadow: inset 0 0 0 1px var(--ll-hex), 0 0 12px color-mix(in srgb, var(--ll-hex) 35%, transparent); }
+:root[data-skin='lol'] .msg:not(.system):hover { box-shadow: inset 2px 0 0 var(--ll-gold); }
+
+/* Avisos de quem entrou: a faixa de anúncio da partida, que se abre do meio. */
+:root[data-skin='lol'] .msg.system.join .system-text {
+  width: fit-content;
+  padding: 4px 26px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ll-hex) 24%, var(--bg-rail)) 14% 86%, transparent);
+  border-block: 1px solid;
+  border-image: linear-gradient(90deg, transparent, var(--ll-gold) 20% 80%, transparent) 1;
+  animation: ll-announce 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes ll-announce { from { opacity: 0; clip-path: inset(0 50%); } to { clip-path: inset(0); } }
+
+:root[data-skin='lol'] .day-divider::before { background: linear-gradient(90deg, transparent, var(--ll-gold)); }
+:root[data-skin='lol'] .day-divider::after { background: linear-gradient(270deg, transparent, var(--ll-gold)); }
+
+/* Peças com cor fixa no visual padrão: aqui acompanham o tema. */
+:root[data-skin='lol'] :is(.voice-panel, .user-panel) { background: var(--bg-rail); box-shadow: inset 0 1px 0 var(--ll-bronze); }
+:root[data-skin='lol'] :is(.tile:not(.screen), .call-group) { background: var(--bg-elev); }
+:root[data-skin='lol'] .tile { border-radius: 0; }
+:root[data-skin='lol'] .tile-avatar {
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--tile-color) 30%, transparent), transparent 70%), var(--bg-elev);
+}
+:root[data-skin='lol'] .msg-text a { color: var(--accent); }
+
+/* Tela de entrar: o campeão inteiro e um círculo de runas girando atrás da caixa. */
+:root[data-skin='lol'] .auth {
+  position: relative;
+  z-index: 0;
+  background: url('./assets/lol/ahri.webp') right bottom / auto 100% no-repeat, var(--bg-rail);
+}
+:root[data-skin='lol'] .auth::after { background: var(--ll-dust) 0 0; opacity: 0.6; animation: ll-dust 32s steps(480) infinite; }
+:root[data-skin='lol'] .auth::before {
+  inset: 50% auto auto 50%;
+  width: min(760px, 96vh, 100vw);
+  aspect-ratio: 1;
+  background: var(--ll-ring) center / contain no-repeat;
+  opacity: 0.5;
+  translate: -50% -50%;
+  animation: ll-spin 90s linear infinite;
+}
+@keyframes ll-spin { to { transform: rotate(360deg); } }
+:root[data-skin='lol'] .auth-card { border: 1px solid var(--ll-gold); border-radius: 0; }
+@media (min-width: 1100px) {
+  :root[data-skin='lol'] .auth { padding-right: 46%; }
+  :root[data-skin='lol'] .auth::before { left: calc(27% + 4px); width: min(760px, 96vh, 54vw); }
+}
+
+/* Cartão da escolha, em Aparência e acessibilidade: mostra o tema mesmo com outro em uso. */
+.ap-skin.lol {
+  background:
+    linear-gradient(90deg, var(--ll-night) 40%, transparent 72%),
+    url('./assets/lol/ahri.webp') right 24% / 420px auto no-repeat,
+    var(--ll-night);
+  background-origin: border-box;
+  color: var(--ll-shine);
+}
+.lol-title {
+  font: 800 23px/1.2 'Cinzel', Georgia, serif;
+  letter-spacing: 0.04em;
+  text-align: left;
+  color: transparent;
+  background: linear-gradient(100deg, #c8aa6e 40%, #fffbe6 50%, #c8aa6e 60%) 100% 0 / 300% 100%;
+  background-clip: text;
+  animation: ll-title 5s ease-in-out infinite;
+}
+@keyframes ll-title { 0%, 40% { background-position: 100% 0; } 80%, 100% { background-position: 0 0; } }
+.ap-skin.lol small {
+  max-width: calc(100% - 84px);
+  color: #e6d9b4;
+  text-shadow: 0 0 3px var(--ll-night), 0 0 3px var(--ll-night);
+}
+.ap-skin.lol .ap-skin-tier { background: var(--ll-gold); color: var(--ll-night); }
+.ap-skin.lol.locked .lol-title { opacity: 0.6; }
+
+/* "Reduzir animações" já para tudo em styles.css; aqui, o pedido do sistema. Fica a Ahri, parada. */
+:root[data-reduce-motion][data-skin='lol'] .main::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin='lol'] :is(.main, .auth, .sidebar-header, .main-header)::before,
+  :root[data-skin='lol'] :is(.main, .auth, .sidebar-header, .main-header, .channel.active, .btn.primary)::after,
+  :root[data-skin='lol'] :is(.rail-item.active .rail-icon, .system-text),
+  .lol-title { animation: none; }
+}

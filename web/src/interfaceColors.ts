@@ -1,5 +1,5 @@
 /** Paletas locais: todas as superfícies compartilham o fundo e os mesmos níveis de contraste. */
-type PaletteId = 'default' | 'midnight' | 'forest' | 'coffee' | 'rose' | 'graphite' | 'deadlock' | 'natal';
+type PaletteId = 'default' | 'midnight' | 'forest' | 'coffee' | 'rose' | 'graphite' | 'deadlock' | 'cs2' | 'valorant' | 'lol' | 'minecraft' | 'natal';
 export interface PaletteOption {
   id: PaletteId;
   label: string;
@@ -19,6 +19,10 @@ export const INTERFACE_PALETTES: readonly PaletteOption[] = [
   { id: 'rose', label: 'Rosa', dark: '#2b1b26', light: '#fff0f5', accent: '#ee88ad' },
   { id: 'graphite', label: 'Grafite', dark: '#191919', light: '#f2f2f2', accent: '#b4b4b4' },
   { id: 'deadlock', label: 'Deadlock', dark: '#1d1715', light: '#ede3c9', accent: '#d8241c', turbo: true },
+  { id: 'cs2', label: 'CS2', dark: '#1c1b18', light: '#efe6d3', accent: '#f0a02c', turbo: true },
+  { id: 'valorant', label: 'Valorant', dark: '#0f1923', light: '#ece8e1', accent: '#ff4655', turbo: true },
+  { id: 'lol', label: 'League of Legends', dark: '#06121f', light: '#ece5d3', accent: '#c8aa6e', turbo: true },
+  { id: 'minecraft', label: 'Minecraft', dark: '#262626', light: '#c6c6c6', accent: '#5cb337', turbo: true },
   { id: 'natal', label: 'Natal', dark: '#14231d', light: '#fbf6ee', accent: '#d23b3f', gift: true },
 ];
 export type InterfacePalette = PaletteId | 'custom';
