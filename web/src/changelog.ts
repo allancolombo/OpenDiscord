@@ -25,6 +25,18 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-30-sobreposicao',
+    date: '2026-12-30',
+    title: 'Sobreposição do seu jeito',
+    items: [
+      { emoji: '🔴', title: 'Lives por cima do jogo', text: 'No app para Windows, quando alguém da sua chamada está ao vivo, a imagem da live aparece por cima do jogo. Se quem transmite é você, aparece o tempo no ar e quantas pessoas assistem.' },
+      { emoji: '🧩', title: 'Cada coisa no lugar que você quiser', text: 'Em Configurações, na aba App desktop, arraste a chamada, a live, a música e os avisos. Dá também para esconder e mudar o tamanho de cada um.' },
+      { emoji: '🎮', title: 'Arrume sem sair do jogo', text: 'Aperte Ctrl+Shift+O dentro do jogo e mova tudo por cima dele. A tecla pode ser trocada na aba Atalhos.' },
+      { emoji: '✨', title: 'Mais animações', text: 'Os ícones reagem ao mouse, o selo LIVE pulsa e a lista da chamada se move na sobreposição. Reduzir animações continua deixando tudo parado.' },
+      { emoji: '🎵', title: 'Correção', text: 'A música do Groove não faz mais a lista da chamada pular de lugar por cima do jogo.' },
+    ],
+  },
+  {
     id: '2026-12-30-mais-temas',
     date: '2026-12-30',
     title: 'Mais temas',

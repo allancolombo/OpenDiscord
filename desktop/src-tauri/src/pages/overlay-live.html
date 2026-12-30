@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Concord</title><style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;pointer-events:none;
+  font:600 13px/1.2 "Segoe UI",system-ui,sans-serif}
+#card{position:absolute;inset:4px auto auto 4px;box-sizing:border-box;width:260px;height:192px;border-radius:12px;overflow:hidden;color:#fff;
+  background:rgba(17,18,22,.88);box-shadow:0 0 0 1px rgba(255,59,107,.55),0 3px 8px rgba(0,0,0,.5);opacity:0;scale:.9;transition:opacity .25s,scale .35s cubic-bezier(.25,1.25,.4,1)}
+#card.show{opacity:1;scale:1}
+#pic{position:relative;height:146px;background:#0b0c10;overflow:hidden}
+#pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#wait{position:absolute;inset:0;display:grid;place-items:center;color:#8b909a;font-weight:400;font-size:12px;
+  background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.07) 50%,transparent 70%) 0 0/300% 100%;animation:shine 1.6s linear infinite}
+#pic.has #wait{display:none}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:2px 6px;border-radius:5px;background:#ff3b6b;font-size:10.5px;font-weight:800;letter-spacing:.05em}
+.tag::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;animation:blink 1.4s ease-in-out infinite}
+#pic .tag{position:absolute;left:8px;top:8px;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.eyes{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-variant-numeric:tabular-nums}
+.eyes svg{width:13px;height:13px}
+#pic .eyes{position:absolute;right:8px;top:8px;padding:2px 6px;border-radius:5px;background:rgba(0,0,0,.65)}
+#foot{display:flex;align-items:center;gap:8px;height:46px;padding:0 10px}
+.av{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:#5865f2 center/cover;font-size:11px;font-weight:700}
+.tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tx>*{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tx span{font-size:11.5px;font-weight:400;color:#b5bac1}
+.more{flex:none;padding:2px 6px;border-radius:9px;background:rgba(255,255,255,.12);font-size:11px}
+/* A minha live: sem imagem (é a própria tela), só a faixa com o tempo no ar e quem assiste. */
+#me{display:none;align-items:center;gap:10px;height:100%;padding:0 12px;font-variant-numeric:tabular-nums}
+.mine #card{width:200px;height:40px;border-radius:20px}
+.mine #pic,.mine #foot{display:none}.mine #me{display:flex}
+#time{flex:1}
+.bump{animation:bump .35s cubic-bezier(.25,1.25,.4,1)}
+@keyframes blink{50%{opacity:.25}}
+@keyframes shine{from{background-position:120% 0}to{background-position:-30% 0}}
+@keyframes bump{40%{scale:1.3}}
+.calm *,.calm *::before{animation:none!important;transition:none!important}
+</style></head>
+<body oncontextmenu="return false"><div id="card">
+<div id="pic"><div id="wait">Carregando a live…</div><span class="tag">LIVE</span><span class="eyes"></span></div>
+<div id="foot"><span class="av"></span><span class="tx"><b></b><span></span></span><span class="more"></span></div>
+<div id="me"><span class="tag">AO VIVO</span><span id="time">0:00</span><span class="eyes"></span></div>
+</div>
+<script>
+const $=s=>document.querySelector(s),EYE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><i style="font-style:normal"></i>';
+const card=$('#card'),pic=$('#pic'),av=$('.av'),name=$('.tx b'),game=$('.tx span'),more=$('.more'),time=$('#time');
+for(const e of document.querySelectorAll('.eyes'))e.innerHTML=EYE;
+let who=null,viewers=null,since=0;
+function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?'}
+function tick(){
+  if(!since)return;
+  const s=Math.max(0,Math.floor((Date.now()-since)/1000)),h=Math.floor(s/3600),p=n=>String(n).padStart(2,'0');
+  time.textContent=(h?h+':'+p(Math.floor(s/60)%60):Math.floor(s/60))+':'+p(s%60);
+}
+setInterval(tick,1000);
+window.render=function(l,scale,calm){
+  document.documentElement.style.zoom=scale||1;
+  document.body.classList.toggle('calm',!!calm);
+  card.classList.toggle('show',!!l);
+  if(!l){who=null;since=0;return}
+  document.body.classList.toggle('mine',!!l.mine);
+  since=l.mine?l.since||Date.now():0;tick();
+  if(who!==l.who){who=l.who;pic.classList.remove('has');const old=pic.querySelector('img');if(old)old.remove()}
+  if(viewers!==l.viewers){
+    for(const e of document.querySelectorAll('.eyes')){e.lastChild.textContent=l.viewers;e.classList.remove('bump');void e.offsetWidth;if(viewers!==null)e.classList.add('bump')}
+    viewers=l.viewers;
+  }
+  const img=l.avatar&&/^data:image\//.test(l.avatar);
+  av.style.backgroundImage=img?'url("'+l.avatar.split('"').join('')+'")':'';av.textContent=img?'':initials(l.name);av.style.backgroundColor=l.color||'';
+  name.textContent=l.name;game.textContent=l.game||'Transmitindo a tela';
+  more.hidden=!l.more;more.style.display=l.more?'':'none';more.textContent='+'+l.more+(l.more>1?' lives':' live');
+};
+/* Quadros da live: um <img> só, trocado quando o próximo já está decodificado (não pisca). */
+let busy=false;
+window.frame=function(id,src){
+  if(busy||id!==who||!/^data:image\//.test(src))return;
+  busy=true;
+  const next=new Image();next.src=src;
+  next.decode().then(()=>{if(id!==who)return;const old=pic.querySelector('img');if(old)old.replaceWith(next);else pic.prepend(next);pic.classList.add('has')}).catch(()=>{}).finally(()=>{busy=false});
+};
+</script></body></html>

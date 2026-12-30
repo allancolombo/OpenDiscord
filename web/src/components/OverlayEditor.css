@@ -1,0 +1,218 @@
+/* Miniatura da tela do jogo: as partes ficam na mesma fração do espaço livre que no app
+   (overlay_layout.rs). O zero é a borda da área, já com a folga. */
+.ov-screen {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #0d0b18;
+}
+.ov-scene {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 50%, transparent 5px, rgb(255 255 255 / 0.5) 5.5px 6.5px, transparent 7px),
+    radial-gradient(ellipse 46% 40% at 78% 104%, #171331 98%, transparent),
+    radial-gradient(ellipse 60% 46% at 22% 108%, #1d183d 98%, transparent),
+    radial-gradient(circle at 66% 30%, rgb(255 206 150 / 0.55), transparent 32%),
+    linear-gradient(#2a2358, #56407f 55%, #a8617d);
+}
+.ov-area {
+  position: absolute;
+  inset: 2.2cqw;
+}
+.ov-part {
+  --u: calc(1cqw * var(--k));
+  position: absolute;
+  left: calc((100% - var(--w)) * var(--x));
+  top: calc((100% - var(--h)) * var(--y));
+  width: var(--w);
+  height: var(--h);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #fff;
+  cursor: grab;
+  touch-action: none;
+  outline: 1.5px dashed rgb(255 255 255 / 0.45);
+  outline-offset: 2px;
+  transition: outline-color 0.15s, scale 0.2s var(--spring), opacity 0.2s;
+}
+.ov-screen.glide .ov-part {
+  transition: left 0.3s var(--ease-out), top 0.3s var(--ease-out), scale 0.2s var(--spring);
+}
+.ov-part.is-call { --w: calc(var(--u) * 17); --h: calc(var(--u) * 11.5); }
+.ov-part.is-live { --w: calc(var(--u) * 22); --h: calc(var(--u) * 14); }
+.ov-part.is-music { --w: calc(var(--u) * 17); --h: calc(var(--u) * 5.4); }
+.ov-part.is-toasts { --w: calc(var(--u) * 24); --h: calc(var(--u) * 6); }
+.ov-part:hover:not(:disabled) {
+  outline-color: #fff;
+}
+.ov-part:focus-visible {
+  outline: 2px solid #fff;
+}
+.ov-part.drag {
+  cursor: grabbing;
+  scale: 1.05;
+  z-index: 2;
+  outline: 2px solid var(--accent);
+}
+.ov-part.off {
+  opacity: 0.32;
+}
+.ov-art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+}
+.ov-art b {
+  flex: 1;
+  height: 22%;
+  min-height: 3px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.65);
+}
+.ov-art.call {
+  flex-direction: column;
+  justify-content: space-between;
+}
+.ov-person {
+  display: flex;
+  align-items: center;
+  gap: 6%;
+  height: 29%;
+  width: 82%;
+  padding: 0 7% 0 3%;
+  border-radius: 99px;
+  background: rgb(17 18 22 / 0.78);
+}
+.ov-person:nth-child(2) {
+  width: 68%;
+}
+.right .ov-person {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+  padding: 0 3% 0 7%;
+}
+.ov-person i {
+  height: 76%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #7c6cf0;
+}
+.ov-person.on i {
+  box-shadow: 0 0 0 1.5px #23a55a;
+}
+.ov-art.live {
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: rgb(17 18 22 / 0.86);
+  box-shadow: inset 0 0 0 1px rgb(255 59 107 / 0.8);
+}
+.ov-art.live em {
+  position: absolute;
+  left: 6%;
+  top: 8%;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #d81f4f;
+  color: #fff;
+  font-size: clamp(7px, 1.7cqw, 10px);
+  font-weight: 800;
+  font-style: normal;
+  line-height: 1.5;
+}
+.ov-art.music,
+.ov-art.toasts {
+  align-items: center;
+  gap: 8%;
+  padding: 0 10% 0 6%;
+  border-radius: 7px;
+  background: rgb(17 18 22 / 0.86);
+}
+.ov-art.toasts i {
+  height: 62%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #e0884a;
+}
+.ov-guide {
+  position: absolute;
+  background: var(--accent);
+}
+.ov-guide.v { left: 50%; top: 0; bottom: 0; width: 1px; }
+.ov-guide.h { top: 50%; left: 0; right: 0; height: 1px; }
+.ov-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ov-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 560px;
+}
+.ov-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+.ov-row-icon {
+  flex: none;
+  color: var(--text-2);
+}
+.ov-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  transition: opacity 0.2s;
+}
+.ov-row-text strong {
+  font-size: 14px;
+}
+.ov-row-text small {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.ov-row.off :is(.ov-row-text, .ov-row-icon) {
+  opacity: 0.55;
+}
+.ov-scales {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg-input);
+}
+.ov-scales button {
+  width: 28px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  transition: background 0.15s, color 0.15s;
+}
+.ov-scales button.active {
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+}
+.ov-scales button:disabled {
+  opacity: 0.5;
+}

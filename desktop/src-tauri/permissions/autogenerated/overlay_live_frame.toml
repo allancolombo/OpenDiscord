@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-overlay-live-frame"
+description = "Enables the overlay_live_frame command without any pre-configured scope."
+commands.allow = ["overlay_live_frame"]
+
+[[permission]]
+identifier = "deny-overlay-live-frame"
+description = "Denies the overlay_live_frame command without any pre-configured scope."
+commands.deny = ["overlay_live_frame"]

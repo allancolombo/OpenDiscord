@@ -9,6 +9,7 @@ import type { Channel, ServerDetails } from './types';
 import { create } from 'zustand';
 import { errorMessage, readLocal, writeLocal } from './util';
 import { toggleDeafen, toggleMute } from './voice/engine';
+import { desktopOverlay, isDesktopApp } from './components/DesktopApp';
 
 /** Ações que têm atalho e podem ter a tecla trocada (a lista aparece com Ctrl+/). */
 export type ShortcutId =
@@ -25,7 +26,8 @@ export type ShortcutId =
   | 'search'
   | 'mentions'
   | 'shortcuts'
-  | 'appearance';
+  | 'appearance'
+  | 'overlayEdit';
 
 export const SHORTCUT_DEFS: { id: ShortcutId; combo: string; what: string }[] = [
   { id: 'quickSwitcher', combo: 'Ctrl+K', what: 'Troca rápida: pular para um servidor, canal, conversa ou pessoa' },
@@ -42,6 +44,7 @@ export const SHORTCUT_DEFS: { id: ShortcutId; combo: string; what: string }[] = 
   { id: 'mentions', combo: 'Ctrl+I', what: 'Abrir as menções' },
   { id: 'shortcuts', combo: 'Ctrl+/', what: 'Mostrar e trocar os atalhos' },
   { id: 'appearance', combo: 'Ctrl+,', what: 'Aparência e acessibilidade' },
+  { id: 'overlayEdit', combo: 'Ctrl+Shift+O', what: 'Arrumar a sobreposição por cima do jogo' },
 ];
 
 /** Atalhos fixos, só para consulta na lista. */
@@ -50,7 +53,7 @@ export const FIXED_SHORTCUTS: { keys: string; what: string }[] = [
 ];
 
 /** Funcionam mesmo com uma janela aberta. */
-const WORKS_IN_MODAL = new Set<ShortcutId>(['quickSwitcher', 'shortcuts', 'appearance']);
+const WORKS_IN_MODAL = new Set<ShortcutId>(['quickSwitcher', 'shortcuts', 'appearance', 'overlayEdit']);
 
 // ---------------------------------------------------------------------------
 // Teclas escolhidas pela pessoa
@@ -232,6 +235,7 @@ export function installShortcuts() {
     quickSwitcher: () => (useApp.getState().modal?.type === 'quickSwitcher' ? closeModal() : openModal({ type: 'quickSwitcher' })),
     shortcuts: () => openModal({ type: 'shortcuts' }),
     appearance: () => openModal({ type: 'appearance' }),
+    overlayEdit: () => void desktopOverlay.edit().catch(() => {}),
     toggleMute: () => void toggleMute(),
     toggleDeafen: () => toggleDeafen(),
     channelPrev: () => moveChannel(-1, false),
@@ -254,6 +258,8 @@ export function installShortcuts() {
       if (!matchesShortcut(e, id)) continue;
       // Com uma janela aberta, só a troca rápida, a lista e a aparência funcionam.
       if (modalOpen && !WORKS_IN_MODAL.has(id)) return;
+      // Só existe no app para Windows: no navegador a tecla continua sendo dele.
+      if (id === 'overlayEdit' && !isDesktopApp()) continue;
       if (id === 'markServerRead') {
         const serverId = useApp.getState().activeServerId;
         if (!serverId || serverId === DM_SERVER) return;

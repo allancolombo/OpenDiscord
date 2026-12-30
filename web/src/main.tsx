@@ -5,6 +5,7 @@ import { registerServiceWorker } from './mobile';
 import { installProtection } from './protect';
 import './styles.css';
 import './motion.css';
+import './motionIcons.css';
 import './deadlockSkin.css';
 import './cs2Skin.css';
 import './valorantSkin.css';
