@@ -325,6 +325,28 @@ const EFFECTS: Record<string, { n: number; draw: (c: Scene, p: Particle) => void
       put(c, 'alma', p.x * c.w + 17 * c.k * p.side * Math.sin(a), c.h * 0.95 - v * c.h, 44 * p.s, 0.35 * p.side * Math.cos(a), 1, 1, Math.min(1, v * 5, (1 - v) * 2.4) * 0.95);
     },
   },
+  blocos: {
+    n: 19,
+    draw: (c, p) => {
+      c.g.imageSmoothingEnabled = false;
+      // Tudo anda em passos, como em jogo de blocos
+      const step = Math.floor(c.t * 12) / 12;
+      if (p.i === 0) {
+        // A raposinha vai e volta por cima da grama
+        const v = (step / 26) % 1;
+        const back = v > 0.5;
+        const run = back ? 2 - v * 2 : v * 2;
+        put(c, Math.floor(step * 5) % 2 ? 'bl-raposa1' : 'bl-raposa2', (run * 1.2 - 0.1) * c.w, c.h - 40 * c.k, 40, 0, back ? -1 : 1);
+      } else if (p.i < 8) {
+        const items = ['bl-diamante', 'bl-picareta', 'bl-maca', 'bl-esmeralda', 'bl-ouro'];
+        const v = cycle({ ...c, t: step }, p, p.d * 1.2 + 5);
+        put(c, items[p.i % 5], (0.3 + p.x * 0.66) * c.w, v * (c.h + 20) - 20, 24 * (0.8 + p.s * 0.3), 0, flip(c, p, 2.6), 1, Math.min(1, (1 - v) * 5));
+      } else {
+        const v = cycle({ ...c, t: step }, p, p.d + 2);
+        put(c, 'bl-faisca', swayX({ ...c, t: step }, p, 9, p.d * 0.6 + 1.4), c.h - 30 * c.k - v * c.h, 15 * p.s, 0, 1, 1, Math.min(1, v * 6, (1 - v) * 2.5));
+      }
+    },
+  },
 };
 
 export const hasParticles = (effect: string) => effect in EFFECTS;

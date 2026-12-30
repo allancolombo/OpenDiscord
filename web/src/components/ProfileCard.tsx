@@ -22,7 +22,7 @@ export const EMPTY_STYLE: ProfileStyle = {
 };
 
 /**
- * Jogos com integração no Concord. O mesmo id vale para a moldura, o efeito do cartão e o efeito do
+ * Jogos com integração no Concord e o mundo de blocos (desenho nosso). O mesmo id vale para a moldura, o efeito do cartão e o efeito do
  * nome; o editor aplica o conjunto inteiro, com as cores, num clique.
  */
 export const GAME_SETS: { id: string; label: string; theme: { primary: string; accent: string }; turbo: true }[] = [
@@ -30,6 +30,7 @@ export const GAME_SETS: { id: string; label: string; theme: { primary: string; a
   { id: 'valorant', label: 'Valorant', theme: { primary: '#a3222f', accent: '#0f1923' }, turbo: true },
   { id: 'cs2', label: 'CS2', theme: { primary: '#a8762a', accent: '#1b1a17' }, turbo: true },
   { id: 'deadlock', label: 'Deadlock', theme: { primary: '#2f5a4b', accent: '#15100b' }, turbo: true },
+  { id: 'blocos', label: 'Blocos', theme: { primary: '#4f86cf', accent: '#1d2433' }, turbo: true },
 ];
 
 /** `turbo`: só quem tem Turbo aplica (espelho de TURBO_BUILTINS em server/src/profileStyle.ts). */
@@ -344,7 +345,7 @@ export function DecoratedAvatar({ decoration, still, ...props }: AvatarProps & {
 }
 
 /** Partes do cenário (<b>, em profileFx.css) de cada efeito; as partículas ficam em profileFx.ts. */
-const SCENES: Record<string, number> = { estrelas: 3, neve: 1, brilho: 2, vagalumes: 1, petalas: 1, boreal: 2, faiscas: 2, chuva: 3, coracoes: 1, folhas: 1, jardim: 1, galaxia: 2, olhos: 1, vhs: 5, lol: 5, valorant: 3, cs2: 2, deadlock: 3 };
+const SCENES: Record<string, number> = { estrelas: 3, neve: 1, brilho: 2, vagalumes: 1, petalas: 1, boreal: 2, faiscas: 2, chuva: 3, coracoes: 1, folhas: 1, jardim: 1, galaxia: 2, olhos: 1, vhs: 5, lol: 5, valorant: 3, cs2: 2, deadlock: 3, blocos: 2 };
 
 function Particles({ effect, moving }: { effect: string; moving: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);

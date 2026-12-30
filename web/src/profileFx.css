@@ -507,6 +507,32 @@
   background-image: url('./assets/perfil/efeitos/velas-parado.webp');
 }
 
+/* Blocos: nuvens quadradas em cima e chão de terra com flores embaixo */
+.pf-blocos > b {
+  image-rendering: pixelated;
+}
+.pf-blocos > .c1 {
+  top: calc(8px * var(--k));
+  left: 0;
+  width: calc(100% + 300px * var(--k));
+  height: calc(55px * var(--k));
+  background: url('./assets/perfil/efeitos/bl-nuvens.webp') 0 0 / calc(300px * var(--k)) 100% repeat-x;
+  opacity: 0.55;
+  animation: pf-blocks 45s steps(300) infinite;
+}
+@keyframes pf-blocks {
+  to {
+    transform: translateX(calc(-300px * var(--k)));
+  }
+}
+.pf-blocos > .c2 {
+  left: 0;
+  right: 0;
+  bottom: calc(-24px * var(--k));
+  height: calc(60px * var(--k));
+  background: url('./assets/perfil/efeitos/bl-chao.webp') 0 0 / calc(288px * var(--k)) 100% repeat-x;
+}
+
 /* Menos movimento: a cena fica montada e parada */
 .pf-faiscas.calm > .c1 {
   background-image: url('./assets/perfil/efeitos/fogo-parado.webp');
@@ -517,7 +543,7 @@
   position: relative;
   display: inline-block;
 }
-.name-fx:is(.nfx-chamas, .nfx-dourado, .nfx-arcoiris, .nfx-congelado, .nfx-holografico, .nfx-cosmico, .nfx-lol, .nfx-valorant, .nfx-cs2, .nfx-deadlock) {
+.name-fx:is(.nfx-chamas, .nfx-dourado, .nfx-arcoiris, .nfx-congelado, .nfx-holografico, .nfx-cosmico, .nfx-lol, .nfx-valorant, .nfx-cs2, .nfx-deadlock, .nfx-blocos) {
   color: transparent !important;
   -webkit-background-clip: text;
   background-clip: text;
@@ -722,6 +748,24 @@
   }
   to {
     filter: drop-shadow(0 1px 0 rgba(8, 20, 14, 0.95)) drop-shadow(0 -3px 7px rgba(54, 230, 174, 0.95));
+  }
+}
+
+/* Grama em cima, terra embaixo, com um brilho que passa em degraus */
+.nfx-blocos {
+  font-family: 'Monocraft', monospace;
+  background-image: linear-gradient(100deg, transparent 44%, rgba(255, 255, 255, 0.85) 44% 52%, transparent 52%), linear-gradient(#a4f06f 0 34%, #6fc043 34% 56%, #c98f5f 56% 76%, #a5754c 76%);
+  background-size: 300% 100%, 100% 100%;
+  filter: drop-shadow(2px 2px 0 rgba(24, 16, 8, 0.95));
+  animation: nfx-blocks 4s steps(24) infinite;
+}
+@keyframes nfx-blocks {
+  0%,
+  40% {
+    background-position: 120% 0, 0 0;
+  }
+  100% {
+    background-position: -20% 0, 0 0;
   }
 }
 

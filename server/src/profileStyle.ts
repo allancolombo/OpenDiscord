@@ -9,8 +9,8 @@ import { isCustomBadgeId } from './customBadges.js';
 import { customItemTier, isCustomItem, type ItemKind } from './profileItems.js';
 import { canUseTier } from './turbo.js';
 
-/** Jogos com integração no Concord: cada um tem moldura, efeito e nome com este id. */
-export const GAME_ITEMS = ['lol', 'valorant', 'cs2', 'deadlock'] as const;
+/** Conjuntos de jogo: cada um tem moldura, efeito e nome com este id. */
+export const GAME_ITEMS = ['lol', 'valorant', 'cs2', 'deadlock', 'blocos'] as const;
 export const DECORATIONS = ['aurora', 'brasa', 'gelo', 'ouro', 'neon', 'orbita', 'relampago', 'prisma', 'cometa', 'sakura', 'borboletas', 'coroa', 'fones', 'gatinho', 'dragao', 'portal', 'olhos', 'anjo', 'demonio', 'oceano', 'fantasmas', 'espinhos', 'pixel', 'coracao', ...GAME_ITEMS] as const;
 export const EFFECTS = ['estrelas', 'neve', 'brilho', 'bolhas', 'vagalumes', 'confete', 'petalas', 'boreal', 'faiscas', 'chuva', 'coracoes', 'folhas', 'jardim', 'fogos', 'galaxia', 'olhos', 'vhs', ...GAME_ITEMS] as const;
 /** Efeitos animados do nome (todos do Turbo). */

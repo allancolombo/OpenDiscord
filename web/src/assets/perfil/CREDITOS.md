@@ -15,5 +15,7 @@ As peças de LoL, Valorant, CS2 e Deadlock também são desenho próprio, inspir
 nem personagem deles. A fumaça e os clarões do CS2 vêm do Particle Pack. São itens de fã, sem ligação com a
 Riot Games nem com a Valve.
 
+O conjunto Blocos (`blocos` e `bl-*`) é desenho próprio em pixel, sem textura nem personagem de nenhum jogo.
+
 Cada moldura tem duas versões: `nome.webp`, animada, e `nome-parado.webp`, para quem pede menos movimento
 e para as miniaturas do editor. O quadro tem 1,6 vez o tamanho da foto, que fica no centro.
