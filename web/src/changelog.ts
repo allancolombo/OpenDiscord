@@ -25,6 +25,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-30-conjunto-blocos',
+    date: '2026-12-30',
+    title: 'Conjunto Blocos no perfil',
+    items: [
+      { emoji: '🧱', title: 'Um mundo de blocos no seu perfil', text: 'Moldura de grama, pedra e lava, com sol e lua dando a volta. No cartão, uma raposinha passeia enquanto caem gemas. É do Turbo, em Personalizar perfil, Conjuntos de jogo.' },
+    ],
+  },
+  {
     id: '2026-12-30-perfil-animado',
     date: '2026-12-30',
     title: 'Perfis muito mais animados',
