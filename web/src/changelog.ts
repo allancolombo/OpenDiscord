@@ -25,6 +25,18 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-30-perfil-animado',
+    date: '2026-12-30',
+    title: 'Perfis muito mais animados',
+    items: [
+      { emoji: '🖼️', title: 'Molduras refeitas e 15 novas', text: 'As molduras da foto agora são desenhos animados de verdade: fogo, gelo, raios, ouro. Com o Turbo chegam Cerejeira, Dragão, Anjo, Demônio, Gatinho, Fones, Portal, Oceano, Vigília, Pixel e outras.' },
+      { emoji: '🎆', title: 'Efeitos de perfil com cenário', text: 'Neve que acumula, galho de cerejeira, fogo na borda, aurora boreal. São 8 novos no Turbo: Tempestade, Corações, Outono, Jardim, Fogos, Galáxia, Vigília e Fita VHS.' },
+      { emoji: '✍️', title: 'Efeito no nome', text: 'Quem tem Turbo pode deixar o nome em Chamas, Dourado, Arco-íris, Congelado, Holográfico, Cósmico, Letreiro neon ou Falha.' },
+      { emoji: '🎮', title: 'Conjuntos de jogo', text: 'LoL, Valorant, CS2 e Deadlock ganharam moldura, efeito de cartão e nome próprios no Turbo. Um clique aplica tudo junto, com as cores do jogo.' },
+      { emoji: '🎨', title: 'Mais cores', text: 'Oito temas de cartão e seis degradês de nome novos, para todo mundo. Tudo em Personalizar perfil.' },
+    ],
+  },
+  {
     id: '2026-12-30-sobreposicao',
     date: '2026-12-30',
     title: 'Sobreposição do seu jeito',

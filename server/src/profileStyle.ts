@@ -9,10 +9,14 @@ import { isCustomBadgeId } from './customBadges.js';
 import { customItemTier, isCustomItem, type ItemKind } from './profileItems.js';
 import { canUseTier } from './turbo.js';
 
-export const DECORATIONS = ['aurora', 'brasa', 'gelo', 'ouro', 'neon', 'orbita', 'relampago', 'prisma', 'cometa'] as const;
-export const EFFECTS = ['estrelas', 'neve', 'brilho', 'bolhas', 'vagalumes', 'confete', 'petalas', 'boreal', 'faiscas'] as const;
+/** Jogos com integração no Concord: cada um tem moldura, efeito e nome com este id. */
+export const GAME_ITEMS = ['lol', 'valorant', 'cs2', 'deadlock'] as const;
+export const DECORATIONS = ['aurora', 'brasa', 'gelo', 'ouro', 'neon', 'orbita', 'relampago', 'prisma', 'cometa', 'sakura', 'borboletas', 'coroa', 'fones', 'gatinho', 'dragao', 'portal', 'olhos', 'anjo', 'demonio', 'oceano', 'fantasmas', 'espinhos', 'pixel', 'coracao', ...GAME_ITEMS] as const;
+export const EFFECTS = ['estrelas', 'neve', 'brilho', 'bolhas', 'vagalumes', 'confete', 'petalas', 'boreal', 'faiscas', 'chuva', 'coracoes', 'folhas', 'jardim', 'fogos', 'galaxia', 'olhos', 'vhs', ...GAME_ITEMS] as const;
+/** Efeitos animados do nome (todos do Turbo). */
+export const NAME_EFFECTS = ['chamas', 'dourado', 'arcoiris', 'congelado', 'holografico', 'cosmico', 'tubo', 'falha', ...GAME_ITEMS] as const;
 /** Os que vêm no app e só quem tem Turbo usa (espelho de `turbo: true` em web ProfileCard.tsx). */
-export const TURBO_BUILTINS: ReadonlySet<string> = new Set(['relampago', 'prisma', 'cometa', 'confete', 'petalas', 'boreal', 'faiscas', 'caligrafia', 'versalete', 'letreiro']);
+export const TURBO_BUILTINS: ReadonlySet<string> = new Set(['relampago', 'prisma', 'cometa', 'confete', 'petalas', 'boreal', 'faiscas', 'caligrafia', 'versalete', 'letreiro', 'sakura', 'borboletas', 'coroa', 'fones', 'gatinho', 'dragao', 'portal', 'olhos', 'anjo', 'demonio', 'oceano', 'fantasmas', 'espinhos', 'pixel', 'coracao', 'chuva', 'coracoes', 'folhas', 'jardim', 'fogos', 'galaxia', 'vhs', ...NAME_EFFECTS]);
 export const NAME_FONTS = [
   'serifa',
   'mono',
@@ -58,6 +62,8 @@ export const profileStyleSchema = z.object({
   nameFont: option(NAME_FONTS, 'font', 'Fonte').nullable().default(null),
   /** cor do nome (com `to`, um degradê) */
   nameColor: z.object({ from: hex, to: hex.nullable().default(null) }).nullable().default(null),
+  /** efeito animado do nome; vale no lugar da cor (Letreiro neon e Falha usam a cor) */
+  nameEffect: z.enum(NAME_EFFECTS).nullable().default(null),
   /** insígnias que não aparecem para os outros (U8) */
   hiddenBadges: z
     .array(badgeId)
@@ -86,8 +92,8 @@ export function styleOf(raw: unknown): ProfileStyle {
   return profileStyleSchema.parse(out);
 }
 
-/** Campos que guardam um item cadastrado ("c:<id>"). */
-const ITEM_FIELDS = ['decoration', 'effect', 'nameFont'] as const;
+/** Campos que guardam um item com nível: fixo do Turbo ou cadastrado ("c:<id>"). */
+const ITEM_FIELDS = ['decoration', 'effect', 'nameFont', 'nameEffect'] as const;
 
 /** Nível de uma opção: a do item cadastrado ("c:<id>"), turbo para as fixas do Turbo, ou null (livre). */
 const tierOfValue = (value: string | null | undefined) => customItemTier(value) ?? (value && TURBO_BUILTINS.has(value) ? 'turbo' : null);

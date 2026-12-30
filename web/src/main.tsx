@@ -12,6 +12,7 @@ import './valorantSkin.css';
 import './lolSkin.css';
 import './minecraftSkin.css';
 import './themeFx.css';
+import './profileFx.css';
 import './natalSkin.css';
 import { installAppearance } from './appearance';
 import { installMotion } from './motion';
