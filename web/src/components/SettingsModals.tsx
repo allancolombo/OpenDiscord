@@ -20,14 +20,10 @@ import { useCanUseVoiceFx } from '../voice/fxAccess';
 import { loadTurbo } from '../turbo';
 import {
   desktopAutostart,
-  desktopOverlay,
   isDesktopApp,
-  OVERLAY_POSITIONS,
-  OVERLAY_SIZES,
   type AutostartSettings,
-  type OverlaySettings,
 } from './DesktopApp';
-import { Logo } from './Logo';
+import { OverlaySettingsPanel } from './OverlayEditor';
 import { ShortcutsTable } from './QuickSwitcher';
 import { AdminGamesPanel } from './AdminGames';
 import { AdminProfileItemsPanel } from './AdminProfileItems';
@@ -159,7 +155,7 @@ function ShortcutSettings() {
       <p className="field-note">
         Clique num atalho para trocar a tecla.{' '}
         {isDesktopApp()
-          ? 'No app para Windows, silenciar, ensurdecer e apertar para falar funcionam também dentro dos jogos e de outros programas; os demais, com o Concord em foco.'
+          ? 'No app para Windows, silenciar, ensurdecer, apertar para falar e arrumar a sobreposição funcionam também dentro dos jogos e de outros programas; os demais, com o Concord em foco.'
           : 'No navegador, funcionam com a janela do app em foco. No app para Windows, silenciar, ensurdecer e apertar para falar funcionam também dentro dos jogos.'}
       </p>
       <ShortcutsTable />
@@ -231,106 +227,6 @@ function AutostartPanel() {
           <small>Sem mostrar a janela. Clique no ícone do Concord perto do relógio para abrir.</small>
         </span>
       </label>
-    </div>
-  );
-}
-
-/** Ícone flutuante nos jogos (app desktop): liga/desliga e tamanho, gravados no próprio app. */
-function OverlaySettingsPanel() {
-  const [settings, setSettings] = useState<OverlaySettings | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    desktopOverlay.get().then(setSettings, () => setFailed(true));
-  }, []);
-
-  const change = (next: Partial<OverlaySettings>) => {
-    if (!settings) return;
-    const wanted = { ...settings, ...next };
-    setSettings(wanted);
-    desktopOverlay.set(wanted).then(setSettings, (err) => {
-      setSettings(settings);
-      toast(errorMessage(err));
-    });
-  };
-
-  if (failed) {
-    return (
-      <div className="field">
-        <span>Ícone flutuante nos jogos</span>
-        <p className="field-note">Esta versão do app não tem o ícone flutuante. Baixe a versão nova do Concord para Windows.</p>
-      </div>
-    );
-  }
-  if (!settings) {
-    return (
-      <div className="field">
-        <LoaderCircle size={18} className="spin dim" />
-      </div>
-    );
-  }
-  return (
-    <div className="field">
-      <span>Ícone flutuante nos jogos</span>
-      <label className="switch-row">
-        <input type="checkbox" checked={settings.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
-        <span>
-          <strong>Mostrar o ícone do Concord nos jogos</strong>
-          <small>
-            Aparece quando um jogo está em tela cheia, sem tirar o foco do jogo. Clique nele para abrir o Concord.
-            Navegador, vídeo e programas de trabalho não contam como jogo.
-          </small>
-        </span>
-      </label>
-      <div className={cls('overlay-options', !settings.enabled && 'disabled')}>
-        <div className="overlay-option">
-          <span className="overlay-option-title">Posição na tela do jogo</span>
-          <div className="overlay-screen" role="radiogroup" aria-label="Posição do ícone na tela do jogo">
-            <span className="overlay-screen-label" aria-hidden>
-              tela do jogo
-            </span>
-            {OVERLAY_POSITIONS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="radio"
-                aria-checked={settings.position === p.id}
-                aria-label={p.label}
-                title={p.label}
-                className={cls('overlay-spot', `at-${p.id}`, settings.position === p.id && 'active')}
-                disabled={!settings.enabled}
-                onClick={() => change({ position: p.id })}
-              >
-                {settings.position === p.id && <Logo size={11} original />}
-              </button>
-            ))}
-          </div>
-          <small className="overlay-option-note">{OVERLAY_POSITIONS.find((p) => p.id === settings.position)?.label}</small>
-        </div>
-        <div className="overlay-option">
-          <span className="overlay-option-title">Tamanho</span>
-          <div className="overlay-sizes" role="radiogroup" aria-label="Tamanho do ícone">
-            {OVERLAY_SIZES.map((size) => (
-              <button
-                key={size}
-                type="button"
-                role="radio"
-                aria-checked={settings.size === size}
-                className={cls('overlay-size', settings.size === size && 'active')}
-                disabled={!settings.enabled}
-                onClick={() => change({ size })}
-              >
-                <span className="overlay-size-stage">
-                  <span className="overlay-preview" style={{ width: size, height: size }}>
-                    <Logo size={Math.round(size * 0.62)} original />
-                  </span>
-                </span>
-                <span className="overlay-size-label">{size} px</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      <p className="field-note">Também liga e desliga pelo ícone do Concord na bandeja.</p>
     </div>
   );
 }

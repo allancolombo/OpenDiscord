@@ -11,6 +11,10 @@
 //! ou janela sem borda) e não é de um programa conhecido que não é jogo (navegador, player de
 //! vídeo, Office, área de trabalho remota…). Jogos em janela (executável numa pasta de jogos: Steam, Epic, Riot…) contam como "jogando",
 //! mas não mostram o ícone.
+//!
+//! A sobreposição tem quatro partes, cada uma numa janela pequena só dela: a chamada (ou o ícone), a
+//! música, a live e os avisos. O lugar de cada uma está em overlay_layout.rs; overlay_edit.rs deixa
+//! arrumar tudo por cima do jogo.
 
 use std::{
     borrow::Cow,
@@ -44,7 +48,11 @@ use windows::{
     },
 };
 
+use crate::overlay_layout::{Layout, Piece, Spot};
+
 pub const LABEL: &str = "overlay";
+const MUSIC_LABEL: &str = "overlay-music";
+const LIVE_LABEL: &str = "overlay-live";
 /// Esquema da página da bolinha (no Windows vira http://concord-overlay.localhost/).
 pub const SCHEME: &str = "concord-overlay";
 /// Tamanhos do ícone (lado, em pixels lógicos) que dá para escolher nas configurações.
@@ -58,16 +66,20 @@ const LIST_WIDTH: u32 = 210;
 const ROW: u32 = 32;
 /// Mais que isso vira uma linha "+N".
 const MAX_ROWS: usize = 8;
-/// O cartão da música (capa + nome) ocupa o lugar de tantas linhas da lista.
-const MUSIC_ROWS: u32 = 2;
-
-/// Distância da borda do monitor, em pixels.
-const EDGE: i32 = 12;
+/// Cartão da música (200 × 56 + a folga).
+const MUSIC_SIZE: (u32, u32) = (208, 64);
+/// Cartão da live de alguém (260 × 192 + a folga) e a faixa da minha própria live.
+const LIVE_SIZE: (u32, u32) = (268, 200);
+const MY_LIVE_SIZE: (u32, u32) = (208, 48);
 
 /// Lembrados em overlay.txt (ex.: "on 48 left").
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static SIZE: AtomicU32 = AtomicU32::new(DEFAULT_SIZE);
 static POSITION: AtomicU8 = AtomicU8::new(Position::Left as u8);
+/// Lembrado em overlay.json (nada: ainda não carregou).
+static LAYOUT: Mutex<Option<Layout>> = Mutex::new(None);
+/// "Reduzir animações" ligado no Concord.
+static CALM: AtomicBool = AtomicBool::new(false);
 
 /// Onde o ícone fica no monitor do jogo: cantos, meio de cima/de baixo ou meio das laterais.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,7 +98,7 @@ pub enum Position {
 }
 
 impl Position {
-    const ALL: [Position; 8] = [
+    pub(crate) const ALL: [Position; 8] = [
         Position::TopLeft,
         Position::Top,
         Position::TopRight,
@@ -118,38 +130,47 @@ impl Position {
         Position::ALL.get(usize::from(POSITION.load(Ordering::Relaxed))).copied().unwrap_or_default()
     }
 
-    /// Canto superior esquerdo do ícone (janela `width` × `height`) no monitor.
-    fn place(self, monitor: &RECT, width: i32, height: i32) -> (i32, i32) {
-        let left = monitor.left + EDGE;
-        let right = monitor.right - width - EDGE;
-        let center_x = monitor.left + (monitor.right - monitor.left - width) / 2;
-        let top = monitor.top + EDGE;
-        let bottom = monitor.bottom - height - EDGE;
-        let center_y = monitor.top + (monitor.bottom - monitor.top - height) / 2;
+    /// O lugar como fração do espaço livre (0 = esquerda/em cima, 1 = direita/embaixo).
+    pub(crate) fn fraction(self) -> (f64, f64) {
         match self {
-            Position::TopLeft => (left, top),
-            Position::Top => (center_x, top),
-            Position::TopRight => (right, top),
-            Position::Left => (left, center_y),
-            Position::Right => (right, center_y),
-            Position::BottomLeft => (left, bottom),
-            Position::Bottom => (center_x, bottom),
-            Position::BottomRight => (right, bottom),
+            Position::TopLeft => (0.0, 0.0),
+            Position::Top => (0.5, 0.0),
+            Position::TopRight => (1.0, 0.0),
+            Position::Left => (0.0, 0.5),
+            Position::Right => (1.0, 0.5),
+            Position::BottomLeft => (0.0, 1.0),
+            Position::Bottom => (0.5, 1.0),
+            Position::BottomRight => (1.0, 1.0),
         }
+    }
+
+    /// O lugar conhecido mais perto (o que versões antigas do app e da página entendem).
+    fn nearest(spot: &Spot) -> Position {
+        let far = |p: &Position| {
+            let (x, y) = p.fraction();
+            (x - spot.x).powi(2) + (y - spot.y).powi(2)
+        };
+        Position::ALL.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or_default()
     }
 }
 
 /// O que a aba "App desktop" das configurações lê e grava.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub enabled: bool,
     pub size: u32,
     pub position: Position,
+    /// Lugar de cada parte. Páginas antigas não mandam: vale o `position`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
 }
 
 /// Uma pessoa na chamada, como a página do servidor manda (set_overlay_call).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallMember {
+    /// Quem (para a linha da pessoa continuar a mesma entre um estado e outro).
+    #[serde(default)]
+    pub id: Option<String>,
     pub name: String,
     /// URL absoluta da foto (ou nada: mostra as iniciais na cor do perfil).
     #[serde(default)]
@@ -195,7 +216,39 @@ pub struct Call {
     pub members: Vec<CallMember>,
     #[serde(default)]
     pub music: Option<Music>,
+    #[serde(default)]
+    pub calm: bool,
 }
+
+/// A live que aparece na sobreposição: a de alguém da chamada (com a imagem) ou a minha.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Live {
+    /// Quem (os quadros da imagem vêm com o mesmo id).
+    pub who: String,
+    pub name: String,
+    #[serde(default)]
+    pub game: Option<String>,
+    /// Miniatura pronta (data:).
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub viewers: u32,
+    /// Quantas outras lives estão abertas na chamada.
+    #[serde(default)]
+    pub more: u32,
+    /// Sou eu transmitindo: só o tempo no ar e quem assiste.
+    #[serde(default)]
+    pub mine: bool,
+    /// Quando a minha live começou (ms desde 1970).
+    #[serde(default)]
+    pub since: Option<u64>,
+    #[serde(default)]
+    pub calm: bool,
+}
+
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 
 static CALL: Mutex<Option<Call>> = Mutex::new(None);
 
@@ -323,8 +376,7 @@ static ROWS: AtomicU32 = AtomicU32::new(0);
 
 fn rows_for(call: Option<&Call>) -> u32 {
     let n = call.map_or(0, |c| c.members.len());
-    let music = if call.is_some_and(|c| c.music.is_some()) { MUSIC_ROWS } else { 0 };
-    (if n > MAX_ROWS { MAX_ROWS + 1 } else { n }) as u32 + music
+    (if n > MAX_ROWS + 1 { MAX_ROWS + 1 } else { n }) as u32
 }
 
 /// Item "Ícone flutuante nos jogos" da bandeja, para acompanhar mudanças feitas nas configurações.
@@ -355,92 +407,13 @@ const SHELL_CLASSES: &[&str] = &[
 ];
 
 /// Fora de chamada, só o ícone. Durante uma chamada o ícone some e fica só a lista de quem está nela: foto, nome e o anel verde enquanto a pessoa fala.
-/// Ouvindo o Groove: em cima da lista, o cartão da música (capa, nome e artista); fone ao lado de quem ouve.
-/// O app manda o estado com `render(call, right, size)` (ver `push`).
+/// O app manda o estado com `render(call, right, size, scale, calm)` (ver `push`).
 /// Ícone igual ao logo do app (web/src/components/Logo.tsx e .rail-logo).
-const PAGE: &str = r##"<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><title>Concord</title><style>
-html{--s:40px}
-html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;pointer-events:none;
-  font:600 13px/1.2 "Segoe UI",system-ui,sans-serif}
-#icon{position:absolute;top:4px;left:4px;width:var(--s);height:var(--s);overflow:hidden;border-radius:28%;
-  background:#140c24;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.55);opacity:.72}
-body.right #icon{left:auto;right:4px}
-#icon img{display:block;width:100%;height:100%;pointer-events:none}
-#list{position:absolute;left:4px;top:calc(var(--s) + 8px);display:flex;flex-direction:column;gap:4px;align-items:flex-start}
-body.right #list{left:auto;right:4px;align-items:flex-end}
-body.call #icon{display:none}
-body.call #list{top:4px}
-.m{display:flex;align-items:center;gap:7px;height:28px;max-width:200px;padding:0 9px 0 2px;border-radius:15px;
-  background:rgba(17,18,22,.72);color:#dfe1e5;opacity:.78;transition:opacity .12s}
-body.right .m{flex-direction:row-reverse;padding:0 2px 0 9px}
-.m.on{opacity:1;color:#fff}
-.av{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#5865f2 center/cover;
-  color:#fff;font-size:10px;font-weight:700;box-shadow:0 0 0 2px transparent;transition:box-shadow .08s}
-.m.on .av{box-shadow:0 0 0 2px #23a55a}
-.n{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.8)}
-.x{flex:none;width:14px;height:14px;color:#f23f43}
-.more{padding:0 10px;color:#b5bac1}
-.ls{flex:none;width:14px;height:14px;color:#c4b5fd}
-.mu{display:flex;align-items:center;gap:9px;box-sizing:border-box;width:200px;height:56px;margin-bottom:4px;padding:6px 10px 6px 6px;
-  border-radius:10px;background:rgba(17,18,22,.84);color:#fff;opacity:.95}
-body.right .mu{flex-direction:row-reverse;padding:6px 6px 6px 10px;text-align:right}
-.cv{position:relative;flex:none;width:44px;height:44px;border-radius:6px;background:#2b2d31 center/cover;box-shadow:0 1px 3px rgba(0,0,0,.5)}
-.cv i{position:absolute;right:3px;bottom:3px;display:flex;align-items:flex-end;gap:1px;height:10px;padding:2px;border-radius:3px;background:rgba(0,0,0,.6)}
-.cv i b{width:2px;height:3px;background:#c4b5fd;border-radius:1px}
-.mu.on .cv i b{animation:eq .9s ease-in-out infinite}
-.mu.on .cv i b:nth-child(2){animation-delay:-.3s}.mu.on .cv i b:nth-child(3){animation-delay:-.6s}
-@keyframes eq{0%,100%{height:3px}50%{height:9px}}
-.mt{display:flex;flex-direction:column;gap:2px;min-width:0}
-.mt b,.mt span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.8)}
-.mt b{font-size:12.5px}
-.mt span{font-size:11px;font-weight:400;color:#b5bac1}
-.eye{flex:none;width:14px;height:14px;color:#ff3b6b}
-.live{flex:none;padding:1px 5px;border-radius:4px;background:#ff3b6b;color:#fff;font-size:10px;font-weight:800;letter-spacing:.04em}
-</style></head>
-<body oncontextmenu="return false"><div id="icon"><img src="__LOGO__" alt="" draggable="false"></div><div id="list"></div>
-<script>
-const MAX=__MAX__;
-const MIC='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 11.6 5.3M12 18v3M3 3l18 18"/></svg>';
-const HEAD='<svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 14.5-7.1M21 12v6M3 18a2 2 0 0 0 2 2h1v-6H3zM21 18a2 2 0 0 1-2 2h-1v-6h3zM3 3l18 18"/></svg>';
-const LISTEN='<svg class="ls" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>';
-const EYE='<svg class="eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?'}
-function row(p){
-  const d=document.createElement('div');d.className='m'+(p.speaking?' on':'');
-  const av=document.createElement('span');av.className='av';
-  if(p.avatar&&/^(data:image\/|https?:)/.test(p.avatar))av.style.backgroundImage='url("'+p.avatar.split('"').join('')+'")';else av.textContent=initials(p.name);
-  if(p.color)av.style.backgroundColor=p.color;
-  const n=document.createElement('span');n.className='n';n.textContent=p.name;
-  d.append(av,n);
-  if(p.watching)d.insertAdjacentHTML('beforeend',EYE);
-  if(p.live){const l=document.createElement('span');l.className='live';l.textContent='LIVE';d.append(l)}
-  if(p.deafened)d.insertAdjacentHTML('beforeend',HEAD);else if(p.muted)d.insertAdjacentHTML('beforeend',MIC);else if(p.listening)d.insertAdjacentHTML('beforeend',LISTEN);
-  return d;
-}
-function music(m){
-  const d=document.createElement('div');d.className='mu'+(m.playing?' on':'');
-  const cv=document.createElement('span');cv.className='cv';
-  if(m.cover&&/^(data:image\/|https:)/.test(m.cover))cv.style.backgroundImage='url("'+m.cover.split('"').join('')+'")';
-  cv.innerHTML='<i><b></b><b></b><b></b></i>';
-  const t=document.createElement('span');t.className='mt';
-  const b=document.createElement('b');b.textContent=m.title;t.append(b);
-  if(m.artist){const a=document.createElement('span');a.textContent=m.artist;t.append(a)}
-  d.append(cv,t);
-  return d;
-}
-window.render=function(call,right,size){
-  if(size)document.documentElement.style.setProperty('--s',size+'px');
-  document.body.classList.toggle('right',!!right);
-  const list=document.getElementById('list');list.replaceChildren();
-  document.body.classList.toggle('call',!!(call&&call.members.length));
-  if(!call)return;
-  if(call.music)list.append(music(call.music));
-  const ms=call.members.length>MAX+1?call.members.slice(0,MAX):call.members;
-  for(const p of ms)list.append(row(p));
-  if(ms.length<call.members.length){const d=document.createElement('div');d.className='m more';d.textContent='+'+(call.members.length-ms.length);list.append(d)}
-};
-</script></body></html>"##;
+const PAGE: &str = include_str!("pages/overlay-call.html");
+/// Ouvindo o Groove: o cartão da música (capa, nome e artista).
+const MUSIC_PAGE: &str = include_str!("pages/overlay-music.html");
+/// A live de alguém da chamada, com a imagem, ou o tempo da minha.
+const LIVE_PAGE: &str = include_str!("pages/overlay-live.html");
 
 /// Logo do app (o mesmo de web/src/assets/logo.png, em 128 px), gerado por scripts/make-icons.mjs.
 const LOGO_PNG: &[u8] = include_bytes!("../icons/overlay.png");
@@ -451,12 +424,22 @@ fn page() -> String {
     PAGE.replace("__MAX__", &MAX_ROWS.to_string()).replace("__LOGO__", &logo)
 }
 
-/// Página da bolinha e, em /toast, a dos avisos (registrada no Builder com `register_uri_scheme_protocol`).
-pub fn serve<R: Runtime>(_ctx: UriSchemeContext<'_, R>, request: http::Request<Vec<u8>>) -> http::Response<Cow<'static, [u8]>> {
-    if request.uri().path().starts_with("/ink") {
+/// Páginas da sobreposição (registradas no Builder com `register_uri_scheme_protocol`).
+pub fn serve<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: http::Request<Vec<u8>>) -> http::Response<Cow<'static, [u8]>> {
+    let path = request.uri().path();
+    if path.starts_with("/ink") {
         return crate::stream_extras::serve_ink();
     }
-    let body = if request.uri().path().starts_with("/toast") { toast_page() } else { page() };
+    if path.starts_with("/edit") {
+        return crate::overlay_edit::serve(ctx.app_handle(), ctx.webview_label(), &request)
+            .unwrap_or_else(|| http::Response::builder().status(403).body(Cow::Borrowed(&[][..])).expect("resposta 403"));
+    }
+    let body = match path {
+        "/toast" => toast_page(),
+        "/music" => MUSIC_PAGE.to_string(),
+        "/live" => LIVE_PAGE.to_string(),
+        _ => page(),
+    };
     http::Response::builder()
         .header("Content-Type", "text/html; charset=utf-8")
         .header("Cache-Control", "no-store")
@@ -464,10 +447,15 @@ pub fn serve<R: Runtime>(_ctx: UriSchemeContext<'_, R>, request: http::Request<V
         .expect("resposta da bolinha")
 }
 
+/// As janelas da sobreposição só abrem as próprias páginas.
+pub(crate) fn own_page(url: &Url) -> bool {
+    url.scheme() == SCHEME || url.host_str().is_some_and(|h| h == format!("{SCHEME}.localhost"))
+}
+
 // --- Aviso "Fulano iniciou tal jogo" por cima do jogo --------------------------------------------
 
-/// Janela dos avisos: fixa, transparente e sem mouse, como a da bolinha. Fica no canto de baixo à
-/// direita do monitor do jogo (como os avisos da Steam), com espaço para `TOAST_MAX` empilhados.
+/// Janela dos avisos: transparente e sem mouse, como a da bolinha. Sem ninguém mexer, fica no canto de
+/// baixo à direita do monitor do jogo (como os avisos da Steam), com espaço para `TOAST_MAX` empilhados.
 pub const TOAST_LABEL: &str = "overlay-toast";
 const TOAST_MAX: usize = 3;
 const TOAST_WIDTH: u32 = 348;
@@ -509,29 +497,96 @@ static TOASTS: Mutex<Vec<Toast>> = Mutex::new(Vec::new());
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Monitor do jogo em tela cheia enquanto o ícone está nele (None = nenhum jogo na frente).
 static SCREEN: Mutex<Option<RECT>> = Mutex::new(None);
-/// As duas janelas (o HWND não é Send; o número dele é).
-static BUBBLE_HWND: AtomicIsize = AtomicIsize::new(0);
-static TOAST_HWND: AtomicIsize = AtomicIsize::new(0);
-static TOAST_SHOWN: AtomicBool = AtomicBool::new(false);
+/// As janelas de cada parte, na ordem de `Piece::ALL` (o HWND não é Send; o número dele é).
+static HWNDS: [AtomicIsize; 4] = [const { AtomicIsize::new(0) }; 4];
+static SHOWN: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+
+/// Monitor do jogo em que a sobreposição está agora.
+pub(crate) fn screen() -> Option<RECT> {
+    *SCREEN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn layout() -> Layout {
+    LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
+}
+
+/// Essa parte tem o que mostrar (e não foi escondida)?
+fn wants(piece: Piece) -> bool {
+    if !layout().spot(piece).on {
+        return false;
+    }
+    match piece {
+        Piece::Call => true,
+        Piece::Music => CALL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.music.is_some()),
+        Piece::Live => LIVE.lock().unwrap_or_else(|e| e.into_inner()).is_some(),
+        Piece::Toasts => !TOASTS.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
+    }
+}
+
+/// Põe cada parte no lugar dela no monitor do jogo, ou esconde. Repetido a cada leitura do jogo, para
+/// continuar por cima de jogos que também ficam "sempre no topo".
+pub(crate) fn refresh() {
+    let screen = screen().filter(|_| !crate::overlay_edit::editing());
+    for (i, piece) in Piece::ALL.into_iter().enumerate() {
+        let raw = HWNDS[i].load(Ordering::Relaxed);
+        if raw == 0 {
+            continue;
+        }
+        let hwnd = HWND(raw as *mut _);
+        match screen.filter(|_| wants(piece)) {
+            Some(monitor) => {
+                show(hwnd, piece, &monitor);
+                SHOWN[i].store(true, Ordering::Relaxed);
+            }
+            None => {
+                if SHOWN[i].swap(false, Ordering::Relaxed) {
+                    hide(hwnd);
+                }
+            }
+        }
+    }
+}
+
+/// `refresh` depois da animação de saída.
+fn refresh_later() {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(380));
+        refresh();
+    });
+}
+
+/// Terminou de arrumar: a sobreposição volta na próxima leitura do jogo, sem esperar os 3 s.
+static RESUME: AtomicBool = AtomicBool::new(false);
+pub(crate) fn resume() {
+    RESUME.store(true, Ordering::Relaxed);
+}
 
 fn clip(text: &str, max: usize) -> String {
     text.trim().chars().take(max).collect()
 }
 
+/// Só miniatura pronta (data:image) e de tamanho razoável.
+fn picture(url: Option<String>) -> Option<String> {
+    url.filter(|u| u.len() <= 200_000 && u.starts_with("data:image/"))
+}
+
+/// Só #rrggbb.
+fn hex_color(color: Option<String>) -> Option<String> {
+    color.filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit()))
+}
+
 /// Corta textos longos e descarta imagens grandes ou que não sejam data:image.
 fn clean(t: Toast) -> Toast {
-    let image = |u: Option<String>| u.filter(|u| u.len() <= 200_000 && u.starts_with("data:image/"));
-    let color = |c: Option<String>| c.filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit()));
     Toast {
         key: 0,
         who: clip(&t.who, 64),
         name: clip(&t.name, 64),
         game: clip(&t.game, 120),
         place: t.place.map(|p| clip(&p, 160)).filter(|p| !p.is_empty()),
-        avatar: image(t.avatar),
-        color: color(t.color),
-        game_icon: image(t.game_icon),
-        game_color: color(t.game_color),
+        avatar: picture(t.avatar),
+        color: hex_color(t.color),
+        game_icon: picture(t.game_icon),
+        game_color: hex_color(t.game_color),
         live: t.live,
     }
 }
@@ -544,7 +599,7 @@ pub fn overlay_toast<R: Runtime>(app: AppHandle<R>, toast: Toast) -> bool {
     if toast.name.is_empty() || toast.game.is_empty() || app.get_webview_window(TOAST_LABEL).is_none() {
         return false;
     }
-    if SCREEN.lock().map(|s| s.is_none()).unwrap_or(true) {
+    if screen().is_none() || crate::overlay_edit::editing() || !layout().toasts.on {
         return false;
     }
     let key = TOAST_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -558,14 +613,14 @@ pub fn overlay_toast<R: Runtime>(app: AppHandle<R>, toast: Toast) -> bool {
         list.drain(..extra);
     }
     render_toasts(&app);
-    place_toasts();
+    refresh();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(TOAST_MS));
         TOASTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|t| t.key != key);
         render_toasts(&app);
         // Deixa a saída animar antes de esconder a janela (se não chegou outro aviso).
         std::thread::sleep(Duration::from_millis(350));
-        place_toasts();
+        refresh();
     });
     true
 }
@@ -575,41 +630,16 @@ fn render_toasts<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(TOAST_LABEL) else { return };
     let list = TOASTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
-    let _ = window.eval(format!("window.render&&window.render({json})"));
+    let spot = layout().toasts;
+    let (left, top, scale, calm) = (!spot.right(), spot.y < 0.5, spot.scale, CALM.load(Ordering::Relaxed));
+    let _ = window.eval(format!("window.render&&(window.anchor({left},{top},{scale},{calm}),window.render({json}))"));
 }
 
-/// Mostra a janela dos avisos no monitor do jogo, ou esconde (sem aviso ou sem jogo na frente).
-fn place_toasts() {
-    let raw = TOAST_HWND.load(Ordering::Relaxed);
-    if raw == 0 {
-        return;
-    }
-    let hwnd = HWND(raw as *mut _);
-    let screen = *SCREEN.lock().unwrap_or_else(|e| e.into_inner());
-    let any = !TOASTS.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
-    match screen.filter(|_| any) {
-        Some(monitor) => {
-            ensure_passive(hwnd);
-            unsafe {
-                let mut rect = RECT::default();
-                let _ = GetWindowRect(hwnd, &mut rect);
-                let (x, y) = toast_place(&monitor, rect.right - rect.left, rect.bottom - rect.top, bubble_lift());
-                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
-            }
-            TOAST_SHOWN.store(true, Ordering::Relaxed);
-        }
-        None => {
-            if TOAST_SHOWN.swap(false, Ordering::Relaxed) {
-                hide(hwnd);
-            }
-        }
-    }
-}
-
-/// Com o ícone (ou a lista da chamada) no canto de baixo à direita, os avisos ficam logo acima dele.
-fn bubble_lift() -> i32 {
-    let raw = BUBBLE_HWND.load(Ordering::Relaxed);
-    if raw == 0 || Position::load() != Position::BottomRight {
+/// Com a chamada no mesmo canto de baixo dos avisos, eles ficam logo acima dela.
+fn toast_lift() -> i32 {
+    let l = layout();
+    let raw = HWNDS[0].load(Ordering::Relaxed);
+    if raw == 0 || !l.call.on || !same_bottom_corner(&l.call, &l.toasts) {
         return 0;
     }
     let mut rect = RECT::default();
@@ -619,70 +649,12 @@ fn bubble_lift() -> i32 {
     rect.bottom - rect.top
 }
 
-/// Canto de baixo à direita do monitor, subindo `lift` pixels (a altura do ícone, se estiver lá).
-fn toast_place(monitor: &RECT, width: i32, height: i32, lift: i32) -> (i32, i32) {
-    (monitor.right - width - EDGE, monitor.bottom - height - EDGE - lift.max(0))
+fn same_bottom_corner(a: &Spot, b: &Spot) -> bool {
+    a.y >= 0.99 && b.y >= 0.99 && (a.x - b.x).abs() < 0.05
 }
 
 /// Foto + ícone do jogo, "Fulano iniciou", nome do jogo e onde está. Mesmo visual do aviso no app.
-const TOAST_PAGE: &str = r##"<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><title>Concord</title><style>
-html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;pointer-events:none;
-  font:13px/1.3 "Segoe UI",system-ui,sans-serif}
-#list{position:absolute;inset:4px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:8px}
-.t{--c:#5865f2;position:relative;box-sizing:border-box;width:340px;height:70px;display:flex;align-items:center;gap:12px;
-  padding:0 14px 0 16px;border-radius:12px;overflow:hidden;color:#eef1f7;
-  background:linear-gradient(135deg,rgba(35,43,59,.97),rgba(22,27,37,.97));
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),0 6px 18px rgba(0,0,0,.45);animation:in .35s cubic-bezier(.2,1.3,.4,1)}
-.t::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--c)}
-.t::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--c);opacity:.55;
-  transform-origin:left;animation:time __MS__ms linear forwards}
-.t.out{opacity:0;transform:translateX(24px);transition:opacity .3s,transform .3s}
-.a{position:relative;flex:none;width:44px;height:44px}
-.av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#5865f2 center/cover;
-  color:#fff;font-size:15px;font-weight:700}
-.g{position:absolute;right:-5px;bottom:-5px;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;
-  background:#5865f2 center/cover;color:#fff;box-shadow:0 0 0 2px #1b2130}
-.g svg{width:13px;height:13px}
-.tx{min-width:0;display:flex;flex-direction:column;gap:1px}
-.l{color:#b5bac1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.l b{color:#fff;font-weight:700}
-.gn{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.p{font-size:12px;color:#b5bac1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@keyframes in{from{opacity:0;transform:translateX(24px)}}
-@keyframes time{to{transform:scaleX(0)}}
-</style></head>
-<body oncontextmenu="return false"><div id="list"></div>
-<script>
-const PAD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.3 5H6.7a4 4 0 0 0-4 3.6l-.7 6.6A2.6 2.6 0 0 0 6.5 17l1.8-2h7.4l1.8 2a2.6 2.6 0 0 0 4.5-1.8l-.7-6.6A4 4 0 0 0 17.3 5z"/></svg>';
-const SCREEN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>';
-const COLOR=/^#[0-9a-fA-F]{6}$/;
-function img(u){return u&&/^data:image\//.test(u)?'url("'+u.split('"').join('')+'")':''}
-function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?'}
-function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
-function card(t){
-  const d=el('div','t');if(COLOR.test(t.gameColor||''))d.style.setProperty('--c',t.gameColor);
-  const a=el('span','a'),av=el('span','av');
-  if(img(t.avatar))av.style.backgroundImage=img(t.avatar);else av.textContent=initials(t.name);
-  if(COLOR.test(t.color||''))av.style.backgroundColor=t.color;
-  const g=el('span','g');
-  if(COLOR.test(t.gameColor||''))g.style.backgroundColor=t.gameColor;
-  if(img(t.gameIcon))g.style.backgroundImage=img(t.gameIcon);else g.innerHTML=t.live?SCREEN:PAD;
-  a.append(av,g);
-  const tx=el('span','tx'),l=el('span','l');l.append(el('b',null,t.name),' iniciou');
-  tx.append(l,el('span','gn',t.game));
-  if(t.place)tx.append(el('span','p',t.place));
-  d.append(a,tx);
-  return d;
-}
-const shown=new Map();
-window.render=function(list){
-  const keep=new Set(list.map(t=>t.key));
-  for(const [k,e] of shown)if(!keep.has(k)){shown.delete(k);e.classList.add('out');setTimeout(()=>e.remove(),320)}
-  const box=document.getElementById('list');
-  for(const t of list)if(!shown.has(t.key)){const e=card(t);shown.set(t.key,e);box.append(e)}
-};
-</script></body></html>"##;
+const TOAST_PAGE: &str = include_str!("pages/overlay-toast.html");
 
 fn toast_page() -> String {
     TOAST_PAGE.replace("__MS__", &TOAST_MS.to_string())
@@ -696,8 +668,12 @@ pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
 
+fn layout_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|dir| dir.join("overlay.json"))
+}
+
 pub fn settings() -> Settings {
-    Settings { enabled: enabled(), size: SIZE.load(Ordering::Relaxed), position: Position::load() }
+    Settings { enabled: enabled(), size: SIZE.load(Ordering::Relaxed), position: Position::load(), layout: Some(layout()) }
 }
 
 /// O tamanho permitido mais perto do pedido.
@@ -711,7 +687,7 @@ fn parse_setting(text: &str) -> Settings {
     let enabled = words.next() != Some("off");
     let size = words.next().and_then(|w| w.parse().ok()).map_or(DEFAULT_SIZE, snap_size);
     let position = words.next().and_then(Position::parse).unwrap_or_default();
-    Settings { enabled, size, position }
+    Settings { enabled, size, position, layout: None }
 }
 
 pub fn load_setting<R: Runtime>(app: &AppHandle<R>) {
@@ -720,19 +696,33 @@ pub fn load_setting<R: Runtime>(app: &AppHandle<R>) {
     ENABLED.store(s.enabled, Ordering::Relaxed);
     SIZE.store(s.size, Ordering::Relaxed);
     POSITION.store(s.position as u8, Ordering::Relaxed);
+    // Quem vem de uma versão sem o overlay.json: tudo em volta do lugar já escolhido.
+    let layout = layout_file(app)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|text| serde_json::from_str::<Layout>(&text).ok())
+        .map_or_else(|| Layout::around(s.position), Layout::clean);
+    *LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(layout);
 }
 
 /// Aplica e grava (das configurações ou da bandeja). Devolve o que ficou valendo.
 pub fn apply<R: Runtime>(app: &AppHandle<R>, wanted: Settings) -> Settings {
-    let s = Settings { enabled: wanted.enabled, size: snap_size(wanted.size), position: wanted.position };
-    let resized = SIZE.swap(s.size, Ordering::Relaxed) != s.size;
-    ENABLED.store(s.enabled, Ordering::Relaxed);
-    // A próxima leitura do jogo (até 1,5 s) já posiciona no lugar novo.
-    POSITION.store(s.position as u8, Ordering::Relaxed);
-    if resized {
-        resize(app);
+    // Página antiga (só com os 8 lugares): muda o lugar da chamada e deixa o resto como está.
+    let mut now = layout();
+    if let Some(wanted) = wanted.layout {
+        now = wanted.clean();
+    } else if wanted.position != Position::load() {
+        (now.call.x, now.call.y) = wanted.position.fraction();
     }
+    let position = Position::nearest(&now.call);
+    let s = Settings { enabled: wanted.enabled, size: snap_size(wanted.size), position, layout: Some(now) };
+    SIZE.store(s.size, Ordering::Relaxed);
+    ENABLED.store(s.enabled, Ordering::Relaxed);
+    POSITION.store(s.position as u8, Ordering::Relaxed);
+    *LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+    resize(app);
     push(app);
+    render_toasts(app);
+    refresh();
     if let Some(item) = app.try_state::<TrayItem<R>>() {
         let _ = item.0.set_checked(s.enabled);
     }
@@ -742,7 +732,40 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, wanted: Settings) -> Settings {
         }
         let _ = std::fs::write(file, format!("{} {} {}", if s.enabled { "on" } else { "off" }, s.size, s.position.name()));
     }
+    if let (Some(file), Ok(json)) = (layout_file(app), serde_json::to_string(&now)) {
+        let _ = std::fs::write(file, json);
+    }
     s
+}
+
+/// Arrumado por cima do jogo: grava e avisa a página, para as configurações abertas acompanharem.
+pub(crate) fn save_layout<R: Runtime>(app: &AppHandle<R>, layout: Layout) {
+    let s = apply(app, Settings { layout: Some(layout), ..settings() });
+    if let (Some(main), Ok(json)) = (app.get_webview_window(crate::MAIN), serde_json::to_string(&s)) {
+        let _ = main.eval(format!("window.__concordOverlay&&window.__concordOverlay({json})"));
+    }
+}
+
+/// O que a tela de arrumar precisa: lugares, tamanho de cada parte e a chamada de agora (ou um exemplo).
+pub(crate) fn edit_state() -> String {
+    let call = CALL.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| Call {
+        members: [("Você", true), ("Amigo", false), ("Amiga", false)]
+            .map(|(name, speaking)| CallMember { name: name.into(), speaking, ..Default::default() })
+            .into(),
+        ..Default::default()
+    });
+    let list = window_size(DEFAULT_SIZE, rows_for(Some(&call)), 1.0);
+    let toasts = (TOAST_WIDTH, TOAST_HEIGHT);
+    let state = serde_json::json!({
+        "layout": layout(),
+        "standard": Layout::default(),
+        "size": SIZE.load(Ordering::Relaxed),
+        "calm": CALM.load(Ordering::Relaxed),
+        "call": call,
+        "sizes": { "call": list, "music": MUSIC_SIZE, "live": LIVE_SIZE, "toasts": toasts },
+    });
+    // Dentro de um <script>: um nome com "</script>" não pode fechar a tag.
+    state.to_string().replace('<', "\\u003c")
 }
 
 #[tauri::command]
@@ -755,21 +778,94 @@ pub fn overlay_settings() -> Settings {
 pub fn set_overlay_call<R: Runtime>(app: AppHandle<R>, call: Option<Call>) {
     let call = call.filter(|c| !c.members.is_empty());
     let rows = rows_for(call.as_ref());
-    *CALL.lock().unwrap_or_else(|e| e.into_inner()) = call;
-    if ROWS.swap(rows, Ordering::Relaxed) != rows {
-        resize(&app);
+    if let Some(call) = &call {
+        CALM.store(call.calm, Ordering::Relaxed);
+    }
+    let music = |c: &Option<Call>| c.as_ref().is_some_and(|c| c.music.is_some());
+    let had = {
+        let mut now = CALL.lock().unwrap_or_else(|e| e.into_inner());
+        let had = music(&now);
+        *now = call.clone();
+        had
+    };
+    let resized = ROWS.swap(rows, Ordering::Relaxed) != rows;
+    if resized {
+        resize_call(&app);
     }
     push(&app);
+    match (had, music(&call)) {
+        (true, false) => refresh_later(),
+        (had, has) if resized || had != has => refresh(),
+        _ => {}
+    }
 }
 
-/// Manda o estado atual para a página da bolinha.
+/// A live da chamada (de quem eu assisto, de outra pessoa ou a minha); `None` = ninguém ao vivo.
+#[tauri::command]
+pub fn set_overlay_live<R: Runtime>(app: AppHandle<R>, live: Option<Live>) {
+    let live = live.map(|l| Live {
+        who: clip(&l.who, 64),
+        name: clip(&l.name, 64),
+        game: l.game.map(|g| clip(&g, 120)).filter(|g| !g.is_empty()),
+        avatar: picture(l.avatar),
+        color: hex_color(l.color),
+        ..l
+    });
+    if let Some(live) = &live {
+        CALM.store(live.calm, Ordering::Relaxed);
+    }
+    let gone = live.is_none();
+    let resized = {
+        let mut now = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = |l: &Option<Live>| l.as_ref().is_some_and(|l| l.mine);
+        let resized = !gone && (now.is_none() || mine(&now) != mine(&live));
+        *now = live;
+        resized
+    };
+    if resized {
+        resize_live(&app);
+    }
+    push_live(&app);
+    if gone { refresh_later() } else { refresh() }
+}
+
+/// Um quadro da live (JPEG pequeno em data:). Devolve se ela está à vista: escondida, a página para de
+/// gastar com a imagem.
+#[tauri::command]
+pub fn overlay_live_frame<R: Runtime>(app: AppHandle<R>, who: String, image: Option<String>) -> bool {
+    if !SHOWN[Piece::Live as usize].load(Ordering::Relaxed) {
+        return false;
+    }
+    if let (Some(image), Some(window)) = (picture(image), app.get_webview_window(LIVE_LABEL)) {
+        if let (Ok(who), Ok(image)) = (serde_json::to_string(&who), serde_json::to_string(&image)) {
+            let _ = window.eval(format!("window.frame&&window.frame({who},{image})"));
+        }
+    }
+    true
+}
+
+fn push_live<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window(LIVE_LABEL) else { return };
+    let live = LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let json = serde_json::to_string(&live).unwrap_or_else(|_| "null".into());
+    let (scale, calm) = (layout().live.scale, CALM.load(Ordering::Relaxed));
+    let _ = window.eval(format!("window.render&&window.render({json},{scale},{calm})"));
+}
+
+/// Manda o estado atual para as páginas da chamada, da música e da live.
 fn push<R: Runtime>(app: &AppHandle<R>) {
-    let Some(window) = app.get_webview_window(LABEL) else { return };
-    let call = CALL.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let json = serde_json::to_string(&call).unwrap_or_else(|_| "null".into());
-    let size = SIZE.load(Ordering::Relaxed);
-    let right = matches!(Position::load(), Position::TopRight | Position::Right | Position::BottomRight);
-    let _ = window.eval(format!("window.render&&window.render({json},{right},{size})"));
+    let mut call = CALL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let music = call.as_mut().and_then(|c| c.music.take());
+    let (layout, calm, size) = (layout(), CALM.load(Ordering::Relaxed), SIZE.load(Ordering::Relaxed));
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let json = serde_json::to_string(&call).unwrap_or_else(|_| "null".into());
+        let _ = window.eval(format!("window.render&&window.render({json},{},{size},{},{calm})", layout.call.right(), layout.call.scale));
+    }
+    if let Some(window) = app.get_webview_window(MUSIC_LABEL) {
+        let json = serde_json::to_string(&music).unwrap_or_else(|_| "null".into());
+        let _ = window.eval(format!("window.render&&window.render({json},{},{},{calm})", layout.music.right(), layout.music.scale));
+    }
+    push_live(app);
 }
 
 #[tauri::command]
@@ -782,19 +878,30 @@ fn window_side(size: u32) -> f64 {
 }
 
 /// Janela: só o ícone (fora de chamada) ou só a lista da chamada (`rows` linhas).
-fn window_size(size: u32, rows: u32) -> (f64, f64) {
-    let side = size + 2 * MARGIN;
+fn window_size(size: u32, rows: u32, scale: f64) -> (f64, f64) {
     if rows == 0 {
-        return (f64::from(side), f64::from(side));
+        return (window_side(size), window_side(size));
     }
     // Em chamada o ícone some: a janela é só a lista.
-    (f64::from(LIST_WIDTH), f64::from(2 * MARGIN + rows * ROW))
+    scaled((LIST_WIDTH, 2 * MARGIN + rows * ROW), scale)
+}
+
+fn scaled((width, height): (u32, u32), scale: f64) -> (f64, f64) {
+    ((f64::from(width) * scale).round(), (f64::from(height) * scale).round())
+}
+
+fn call_size() -> (f64, f64) {
+    window_size(SIZE.load(Ordering::Relaxed), ROWS.load(Ordering::Relaxed), layout().call.scale)
+}
+
+fn live_size() -> (f64, f64) {
+    let mine = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.mine);
+    scaled(if mine { MY_LIVE_SIZE } else { LIVE_SIZE }, layout().live.scale)
 }
 
 /// Mínimo e máximo iguais ao tamanho: sem eles o Windows alarga a janela para 136 px.
-fn resize<R: Runtime>(app: &AppHandle<R>) {
-    let Some(window) = app.get_webview_window(LABEL) else { return };
-    let (w, h) = window_size(SIZE.load(Ordering::Relaxed), ROWS.load(Ordering::Relaxed));
+fn resize_to<R: Runtime>(app: &AppHandle<R>, label: &str, (w, h): (f64, f64)) {
+    let Some(window) = app.get_webview_window(label) else { return };
     let side = LogicalSize::new(w, h);
     // Abre o mínimo e o máximo antes, para poder crescer ou encolher; depois trava de novo.
     let _ = window.set_min_size(None::<LogicalSize<f64>>);
@@ -802,6 +909,22 @@ fn resize<R: Runtime>(app: &AppHandle<R>) {
     let _ = window.set_min_size(Some(side));
     let _ = window.set_size(side);
     let _ = window.set_max_size(Some(side));
+}
+
+fn resize_call<R: Runtime>(app: &AppHandle<R>) {
+    resize_to(app, LABEL, call_size());
+}
+
+fn resize_live<R: Runtime>(app: &AppHandle<R>) {
+    resize_to(app, LIVE_LABEL, live_size());
+}
+
+fn resize<R: Runtime>(app: &AppHandle<R>) {
+    let l = layout();
+    resize_call(app);
+    resize_live(app);
+    resize_to(app, MUSIC_LABEL, scaled(MUSIC_SIZE, l.music.scale));
+    resize_to(app, TOAST_LABEL, scaled((TOAST_WIDTH, TOAST_HEIGHT), l.toasts.scale));
 }
 
 /// Cria a janela da bolinha (escondida) e começa a observar a janela em primeiro plano.
@@ -829,10 +952,31 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
         })
         .build()?;
     let hwnd = make_passive(&window)?;
-    BUBBLE_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+    HWNDS[Piece::Call as usize].store(hwnd.0 as isize, Ordering::Relaxed);
+
+    // Música e live: sem elas, a chamada continua aparecendo.
+    let l = layout();
+    for (piece, label, path, title, (w, h)) in [
+        (Piece::Music, MUSIC_LABEL, "/music", "Concord: música", scaled(MUSIC_SIZE, l.music.scale)),
+        (Piece::Live, LIVE_LABEL, "/live", "Concord: live", scaled(LIVE_SIZE, l.live.scale)),
+    ] {
+        let made = passive_window(app, label, path, title, w, h, browser_args)
+            .on_page_load(|window, payload| {
+                if payload.event() == PageLoadEvent::Finished {
+                    push(window.app_handle());
+                }
+            })
+            .build()
+            .and_then(|w| make_passive(&w));
+        match made {
+            Ok(hwnd) => HWNDS[piece as usize].store(hwnd.0 as isize, Ordering::Relaxed),
+            Err(err) => eprintln!("{title} desativada: {err}"),
+        }
+    }
 
     // Avisos por cima do jogo ("Fulano iniciou tal jogo"). Sem eles, o ícone continua funcionando.
-    let toast = passive_window(app, TOAST_LABEL, "/toast", "Concord: avisos", f64::from(TOAST_WIDTH), f64::from(TOAST_HEIGHT), browser_args)
+    let (tw, th) = scaled((TOAST_WIDTH, TOAST_HEIGHT), l.toasts.scale);
+    let toast = passive_window(app, TOAST_LABEL, "/toast", "Concord: avisos", tw, th, browser_args)
         .on_page_load(|window, payload| {
             if payload.event() == PageLoadEvent::Finished {
                 render_toasts(window.app_handle());
@@ -841,17 +985,15 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, browser_args: &str) -> tauri::Resul
         .build()
         .and_then(|w| make_passive(&w));
     match toast {
-        Ok(toast) => TOAST_HWND.store(toast.0 as isize, Ordering::Relaxed),
+        Ok(toast) => HWNDS[Piece::Toasts as usize].store(toast.0 as isize, Ordering::Relaxed),
         Err(err) => eprintln!("avisos por cima do jogo desativados: {err}"),
     }
     #[cfg(debug_assertions)]
     demo_toasts(app);
 
-    // O HWND não é Send; o número dele é.
-    let raw = hwnd.0 as isize;
     std::thread::Builder::new()
         .name("concord-overlay".into())
-        .spawn(move || watch(HWND(raw as *mut _)))
+        .spawn(watch)
         .map(|_| ())
         .map_err(tauri::Error::Io)
 }
@@ -885,9 +1027,7 @@ pub(crate) fn passive_window<'a, R: Runtime>(
         // Todas as janelas usam o mesmo WebView2: os argumentos precisam ser iguais aos da principal.
         .additional_browser_args(browser_args)
         // As páginas não têm links; qualquer outra navegação fica bloqueada.
-        .on_navigation(|url| {
-            url.scheme() == SCHEME || url.host_str().is_some_and(|h| h == format!("{SCHEME}.localhost"))
-        })
+        .on_navigation(own_page)
 }
 
 /// Cliques passam direto para o jogo e a janela nunca fica ativa. Devolve o HWND.
@@ -951,9 +1091,8 @@ fn ensure_passive(bubble: HWND) {
     }
 }
 
-fn watch(bubble: HWND) {
+fn watch() {
     let mut streak = 0u8;
-    let mut shown = false;
     // Só no build de desenvolvimento: CONCORD_OVERLAY_DEMO=1 mostra a bolinha sem precisar de jogo.
     #[cfg(debug_assertions)]
     let demo = std::env::var_os("CONCORD_OVERLAY_DEMO").is_some();
@@ -982,44 +1121,42 @@ fn watch(bubble: HWND) {
                 }
             }
         }
+        // Arrumando por cima do jogo: quem está na frente é o Concord, mas o jogo continua lá.
+        if crate::overlay_edit::editing() {
+            continue;
+        }
+        if RESUME.swap(false, Ordering::Relaxed) {
+            streak = 1;
+        }
         let game = if demo { monitor_of(unsafe { GetDesktopWindow() }) } else { found.filter(|f| f.fullscreen && enabled()).map(|f| f.monitor) };
         let screen = match game {
             Some(monitor) => {
                 // Só depois de ~3 s no jogo (não pisca ao trocar de janela).
                 streak = streak.saturating_add(1);
-                if streak >= 2 {
-                    show(bubble, &monitor);
-                    shown = true;
-                    Some(monitor)
-                } else {
-                    None
-                }
+                (streak >= 2).then_some(monitor)
             }
             None => {
                 streak = 0;
-                if shown {
-                    hide(bubble);
-                    shown = false;
-                }
                 None
             }
         };
-        // Os avisos aparecem só onde o ícone aparece (e acompanham o jogo, ou somem com ele).
         *SCREEN.lock().unwrap_or_else(|e| e.into_inner()) = screen;
-        place_toasts();
+        refresh();
     }
 }
 
-/// No lugar escolhido do monitor do jogo. Repetido a cada leitura para continuar por cima de jogos
-/// que também ficam "sempre no topo" (e para acompanhar mudança de posição nas configurações).
-fn show(bubble: HWND, monitor: &RECT) {
-    ensure_passive(bubble);
+/// No lugar escolhido do monitor do jogo.
+fn show(hwnd: HWND, piece: Piece, monitor: &RECT) {
+    ensure_passive(hwnd);
     unsafe {
         // O tamanho muda nas configurações: lê o atual.
         let mut rect = RECT::default();
-        let _ = GetWindowRect(bubble, &mut rect);
-        let (x, y) = Position::load().place(monitor, rect.right - rect.left, rect.bottom - rect.top);
-        let _ = SetWindowPos(bubble, Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
+        let _ = GetWindowRect(hwnd, &mut rect);
+        let (x, mut y) = layout().spot(piece).place(monitor, rect.right - rect.left, rect.bottom - rect.top);
+        if piece == Piece::Toasts {
+            y -= toast_lift();
+        }
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
     }
 }
 
@@ -1185,7 +1322,7 @@ fn game_monitor(hwnd: HWND) -> Option<(RECT, bool)> {
     }
 }
 
-fn monitor_of(hwnd: HWND) -> Option<RECT> {
+pub(crate) fn monitor_of(hwnd: HWND) -> Option<RECT> {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() }.then_some(info.rcMonitor)
 }
@@ -1350,10 +1487,10 @@ mod tests {
     #[test]
     fn configuracao_gravada() {
         let left = Position::Left;
-        assert_eq!(parse_setting(""), Settings { enabled: true, size: 48, position: left });
-        assert_eq!(parse_setting("off"), Settings { enabled: false, size: 48, position: left });
-        assert_eq!(parse_setting("on 72"), Settings { enabled: true, size: 72, position: left });
-        assert_eq!(parse_setting("off 24 bottom-right\n"), Settings { enabled: false, size: 24, position: Position::BottomRight });
+        assert_eq!(parse_setting(""), Settings { enabled: true, size: 48, position: left, layout: None });
+        assert_eq!(parse_setting("off"), Settings { enabled: false, size: 48, position: left, layout: None });
+        assert_eq!(parse_setting("on 72"), Settings { enabled: true, size: 72, position: left, layout: None });
+        assert_eq!(parse_setting("off 24 bottom-right\n"), Settings { enabled: false, size: 24, position: Position::BottomRight, layout: None });
         assert_eq!(parse_setting("on 36 lugar-nenhum").position, left);
         for p in Position::ALL {
             assert_eq!(Position::parse(p.name()), Some(p));
@@ -1366,27 +1503,38 @@ mod tests {
     }
 
     #[test]
-    fn posicoes_no_monitor() {
-        // 2º monitor, ícone de 56 px (48 + folga)
-        let m = rect(1920, 0, 3840, 1080);
-        let at = |p: Position| p.place(&m, 56, 56);
-        assert_eq!(at(Position::TopLeft), (1932, 12));
-        assert_eq!(at(Position::Top), (2852, 12));
-        assert_eq!(at(Position::TopRight), (3772, 12));
-        assert_eq!(at(Position::Left), (1932, 512));
-        assert_eq!(at(Position::Right), (3772, 512));
-        assert_eq!(at(Position::BottomLeft), (1932, 1012));
-        assert_eq!(at(Position::Bottom), (2852, 1012));
-        assert_eq!(at(Position::BottomRight), (3772, 1012));
+    fn avisos_sobem_so_no_mesmo_canto_da_chamada() {
+        let at = |p: Position| Layout::around(p).call;
+        let toasts = Layout::default().toasts;
+        assert!(same_bottom_corner(&at(Position::BottomRight), &toasts));
+        assert!(!same_bottom_corner(&at(Position::BottomLeft), &toasts));
+        assert!(!same_bottom_corner(&at(Position::Right), &toasts));
     }
 
     #[test]
-    fn avisos_no_canto_de_baixo_a_direita() {
-        let m = rect(1920, 0, 3840, 1080);
-        // janela de 356 × 242: encostada no canto, com a folga da borda
-        assert_eq!(toast_place(&m, 356, 242, 0), (3472, 826));
-        // ícone de 56 px no mesmo canto: os avisos sobem a altura dele
-        assert_eq!(toast_place(&m, 356, 242, 56), (3472, 770));
+    fn lugar_mais_perto() {
+        for p in Position::ALL {
+            assert_eq!(Position::nearest(&Layout::around(p).call), p);
+        }
+        assert_eq!(Position::nearest(&Spot { on: true, x: 0.9, y: 0.12, scale: 1.0 }), Position::TopRight);
+    }
+
+    #[test]
+    fn linhas_da_lista() {
+        let call = |n: usize| Call { members: vec![CallMember::default(); n], ..Default::default() };
+        // Igual à página: 9 pessoas cabem; com 10, são 8 e "+2".
+        assert_eq!([1, 8, 9, 10, 30].map(|n| rows_for(Some(&call(n)))), [1, 8, 9, 9, 9]);
+        assert_eq!(rows_for(None), 0);
+    }
+
+    #[test]
+    fn live_da_pagina() {
+        let l: Live = serde_json::from_str(r##"{"who":"s1","name":"Ana","game":null,"viewers":2,"more":1,"mine":false,"since":null}"##).expect("lê a live");
+        assert_eq!((l.viewers, l.more, l.mine), (2, 1, false));
+        assert_eq!(picture(Some("https://exemplo.com/a.png".into())), None, "só imagem pronta");
+        // O estado da tela de arrumar vai dentro de um <script>.
+        assert!(!edit_state().contains('<'));
+        assert!(serde_json::from_str::<serde_json::Value>(&edit_state()).is_ok());
     }
 
     #[test]

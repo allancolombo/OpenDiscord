@@ -4,19 +4,19 @@
  * Windows sem prender a tecla e avisa aqui quando elas são apertadas e soltas. Com o Concord em
  * foco, quem trata é a própria página (shortcuts.ts e ptt.ts), como no navegador.
  */
-import { desktopInvoke, isDesktopApp } from '../components/DesktopApp';
+import { desktopInvoke, desktopOverlay, isDesktopApp } from '../components/DesktopApp';
 import { comboFor, useShortcutBindings } from '../shortcuts';
 import { setPushToTalk, toggleDeafen, toggleMute } from './engine';
 import { isCapturingKey } from './ptt';
 import { useVoice } from './store';
 import { loadWhisperKey, setWhisperKey } from './whisper';
 
-type GlobalKey = { id: 'toggleMute' | 'toggleDeafen' | 'ptt' | 'whisper'; combo: string; hold: boolean };
+type GlobalKey = { id: 'toggleMute' | 'toggleDeafen' | 'overlayEdit' | 'ptt' | 'whisper'; combo: string; hold: boolean };
 
 function wantedKeys(): GlobalKey[] {
   const v = useVoice.getState();
   const keys: GlobalKey[] = [];
-  for (const id of ['toggleMute', 'toggleDeafen'] as const) {
+  for (const id of ['toggleMute', 'toggleDeafen', 'overlayEdit'] as const) {
     const combo = comboFor(id);
     if (combo) keys.push({ id, combo, hold: false });
   }
@@ -40,6 +40,7 @@ export function syncGlobalKeys(): () => void {
     } else if (down) {
       if (id === 'toggleMute') void toggleMute();
       else if (id === 'toggleDeafen') toggleDeafen();
+      else if (id === 'overlayEdit') desktopOverlay.edit().catch(() => {});
     }
   };
   let last = '';

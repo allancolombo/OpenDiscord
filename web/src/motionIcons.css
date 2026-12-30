@@ -1,0 +1,132 @@
+/* Cada ícone responde do seu jeito quando o mouse chega, e o que está ao vivo pulsa. Mesmas regras do
+   motion.css: só `opacity`, `translate`, `scale` e `rotate`, curto, e nada disso com menos movimento. */
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion]) {
+    /* ---------- ao vivo ---------- */
+
+    .badge-live {
+      position: relative;
+    }
+    .badge-live::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border: 1.5px solid var(--live);
+      border-radius: inherit;
+      opacity: 0;
+      pointer-events: none;
+      animation: live-wave 2.4s var(--ease-out) infinite;
+    }
+    .call-btn.live > svg {
+      animation: on-air 1.8s ease-in-out infinite;
+    }
+
+    /* ---------- conexão da chamada ---------- */
+
+    .voice-panel-status > svg {
+      animation: signal-in 0.45s var(--spring);
+    }
+
+    /* ---------- ícones ---------- */
+
+    :is(.icon-btn, .composer-btn, .btn, .context-item, .menu-item):hover:not(:disabled) > svg {
+      &.lucide-search { animation: ico-look 0.55s ease-in-out; }
+      &.lucide-inbox, &.lucide-download { animation: ico-drop 0.45s var(--ease-out); }
+      &.lucide-trash-2 { animation: ico-shake 0.4s ease-in-out; }
+      &.lucide-gift { animation: ico-shake 0.5s ease-in-out; }
+      &.lucide-smile, &.lucide-smile-plus { animation: ico-smile 0.5s var(--ease-out); }
+      &.lucide-rotate-ccw { animation: ico-back 0.5s var(--ease-out); }
+      &.lucide-refresh-cw { animation: ico-turn 0.5s var(--ease-out); }
+      &.lucide-users, &.lucide-user-plus { animation: ico-hop 0.4s var(--ease-out); }
+      &.lucide-copy, &.lucide-link, &.lucide-link-2 { animation: ico-nudge 0.4s ease-in-out; }
+      &.lucide-reply, &.lucide-corner-up-left, &.lucide-forward { animation: ico-nudge 0.4s ease-in-out; }
+      &.lucide-pencil { animation: ico-write 0.5s ease-in-out; }
+      &.lucide-send, &.lucide-send-horizontal { animation: ico-fly 0.45s var(--ease-out); }
+      &.lucide-phone { animation: ico-ring 0.5s ease-in-out; }
+      &.lucide-eye { animation: ico-blink 0.4s ease-in-out; }
+      &.lucide-sparkles { animation: ico-smile 0.5s var(--ease-out); }
+    }
+    .call-btn:hover:not(:disabled) > svg {
+      &.lucide-video, &.lucide-screen-share, &.lucide-mic, &.lucide-headphones { animation: ico-hop 0.4s var(--ease-out); }
+    }
+    .channel .channel-icon {
+      transition: scale 0.25s var(--spring), rotate 0.25s var(--spring);
+    }
+    .channel:hover .channel-icon {
+      scale: 1.12;
+      rotate: -6deg;
+    }
+
+    /* ---------- telas vazias ---------- */
+
+    :is(.friends-empty, .pins-empty) > svg {
+      animation: ico-float 3.2s ease-in-out infinite;
+    }
+
+    /* ---------- prévias de link ---------- */
+
+    .msg.fresh .embed {
+      animation: embed-in 0.35s var(--ease-out) 0.08s backwards;
+    }
+  }
+}
+
+@keyframes live-wave {
+  from { opacity: 0.8; scale: 1; }
+  55%, to { opacity: 0; scale: 1.28 1.7; }
+}
+@keyframes on-air {
+  50% { opacity: 0.6; scale: 0.92; }
+}
+@keyframes signal-in {
+  from { scale: 0.4; opacity: 0; }
+}
+@keyframes ico-look {
+  30% { translate: -2px 1px; rotate: -14deg; }
+  70% { translate: 2px -1px; rotate: 10deg; }
+}
+@keyframes ico-drop {
+  40% { translate: 0 3px; }
+  70% { translate: 0 -1px; }
+}
+@keyframes ico-shake {
+  20%, 60% { rotate: -11deg; }
+  40%, 80% { rotate: 11deg; }
+}
+@keyframes ico-smile {
+  45% { rotate: 18deg; scale: 1.18; }
+}
+@keyframes ico-back {
+  to { rotate: -360deg; }
+}
+@keyframes ico-turn {
+  to { rotate: 360deg; }
+}
+@keyframes ico-hop {
+  40% { translate: 0 -3px; }
+  75% { translate: 0 1px; }
+}
+@keyframes ico-nudge {
+  50% { translate: -2px -2px; }
+}
+@keyframes ico-write {
+  25%, 75% { rotate: -9deg; translate: -1px 1px; }
+  50% { rotate: 6deg; translate: 1px 0; }
+}
+@keyframes ico-fly {
+  45% { translate: 3px -3px; scale: 1.08; }
+}
+@keyframes ico-ring {
+  20%, 60% { rotate: -14deg; }
+  40%, 80% { rotate: 14deg; }
+}
+@keyframes ico-blink {
+  50% { scale: 1 0.25; }
+}
+@keyframes ico-float {
+  50% { translate: 0 -6px; }
+}
+@keyframes embed-in {
+  from { opacity: 0; translate: 0 8px; }
+}

@@ -13,6 +13,7 @@ import { isAppMusic, trackThumb, useBotPanel } from '../botPanel';
 import { useGrooveDock } from './BotMusic';
 import { deadlockDetail, deadlockMatch, type DeadlockInfo } from '../deadlock';
 import { cs2Detail, type Cs2Info } from '../cs2';
+import { currentLive, overlayCalm, pumpLive } from '../overlayLive';
 
 /**
  * Convite para baixar o app desktop: só no navegador do Windows (nunca dentro do próprio app),
@@ -155,8 +156,14 @@ export const OVERLAY_POSITIONS = [
 ] as const;
 export type OverlayPosition = (typeof OVERLAY_POSITIONS)[number]['id'];
 
-/** Ícone flutuante nos jogos: liga/desliga, lado do ícone em px e posição. */
-export type OverlaySettings = { enabled: boolean; size: number; position: OverlayPosition };
+/** As partes da sobreposição (mesmos nomes do app, em overlay_layout.rs). */
+export type OverlayPart = 'call' | 'music' | 'live' | 'toasts';
+/** Lugar como fração do espaço livre do monitor: 0 = esquerda/em cima, 1 = direita/embaixo. */
+export type OverlaySpot = { on: boolean; x: number; y: number; scale: number };
+export type OverlayLayout = Record<OverlayPart, OverlaySpot>;
+
+/** Sobreposição nos jogos: liga/desliga, lado do ícone em px e o lugar de cada parte (versões antigas do app só têm `position`). */
+export type OverlaySettings = { enabled: boolean; size: number; position: OverlayPosition; layout?: OverlayLayout };
 export const OVERLAY_SIZES = [24, 36, 48, 72] as const;
 
 type TauriInternals = { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
@@ -171,6 +178,16 @@ export const desktopOverlay = {
   // Versões do app sem posição: fica no meio da lateral esquerda, como antes.
   get: () => desktopInvoke<OverlaySettings>('overlay_settings').then((s) => ({ ...s, position: s.position ?? 'left' })),
   set: (settings: OverlaySettings) => desktopInvoke<OverlaySettings>('set_overlay_settings', { settings }),
+  /** Abre a tela de arrumar por cima do jogo (ou do monitor do Concord, sem jogo aberto). */
+  edit: () => desktopInvoke<void>('overlay_edit'),
+  /** Avisa quando alguém arruma tudo por cima do jogo. Devolve o "parar". */
+  onChange: (fn: (settings: OverlaySettings) => void) => {
+    const w = window as unknown as { __concordOverlay?: (settings: OverlaySettings) => void };
+    w.__concordOverlay = fn;
+    return () => {
+      if (w.__concordOverlay === fn) delete w.__concordOverlay;
+    };
+  },
 };
 
 /** Iniciar com o Windows: liga/desliga e se abre só na bandeja (sem a janela). */
@@ -187,7 +204,10 @@ export const desktopAutostart = {
 
 type OverlayCall = {
   channel: string;
+  /** "Reduzir animações" ligado */
+  calm: boolean;
   members: {
+    id: string;
     name: string;
     avatar: string | null;
     color: string | null;
@@ -291,9 +311,11 @@ function currentCall(): OverlayCall | null {
   return {
     channel: d!.channels.find((c) => c.id === v.channelId)?.name ?? '',
     music,
+    calm: overlayCalm(),
     members: list.map((p) => {
       const m = members.get(p.userId);
       return {
+        id: p.socketId,
         name: m?.displayName ?? 'Usuário',
         avatar: thumb(m?.avatarUrl),
         color: m?.avatarColor ?? null,
@@ -350,10 +372,18 @@ const LIVE_COLOR = '#ff3b6b';
 export function syncOverlayCall(): () => void {
   if (!isDesktopApp()) return () => {};
   let last = '';
+  let lastLive = 'null';
   let pending = false;
   const send = () => {
     pending = false;
     announceNewLives();
+    const live = currentLive(thumb);
+    const liveJson = JSON.stringify(live);
+    if (liveJson !== lastLive) {
+      lastLive = liveJson;
+      desktopInvoke('set_overlay_live', { live }).catch(() => {});
+      pumpLive(live);
+    }
     const call = currentCall();
     const json = JSON.stringify(call);
     if (json === last) return;
@@ -378,6 +408,8 @@ export function syncOverlayCall(): () => void {
     offBots();
     offDock();
     desktopInvoke('set_overlay_call', { call: null }).catch(() => {});
+    desktopInvoke('set_overlay_live', { live: null }).catch(() => {});
+    pumpLive(null);
   };
 }
 

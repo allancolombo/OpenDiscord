@@ -15,6 +15,10 @@ mod hotkeys;
 #[cfg(windows)]
 mod overlay;
 #[cfg(windows)]
+mod overlay_edit;
+#[cfg(windows)]
+mod overlay_layout;
+#[cfg(windows)]
 mod stream_extras;
 #[cfg(windows)]
 mod perf;
@@ -240,7 +244,7 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let overlay_on = overlay::enabled();
     #[cfg(not(windows))]
     let overlay_on = false;
-    let overlay_item = CheckMenuItem::with_id(app, "overlay", "Ícone flutuante nos jogos", cfg!(windows), overlay_on, None::<&str>)?;
+    let overlay_item = CheckMenuItem::with_id(app, "overlay", "Sobreposição nos jogos", cfg!(windows), overlay_on, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Sair do Concord", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &overlay_item, &separator, &quit])?;
@@ -300,7 +304,7 @@ pub fn run() {
                 .with_state_flags(window_state_flags())
                 .skip_initial_state(MAIN)
                 // A bolinha e os avisos dos jogos se posicionam sozinhos no monitor do jogo.
-                .with_denylist(&["overlay", "overlay-toast", "stream-ink"])
+                .with_denylist(&["overlay", "overlay-music", "overlay-live", "overlay-toast", "overlay-edit", "stream-ink"])
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -308,7 +312,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .register_uri_scheme_protocol(overlay::SCHEME, overlay::serve)
-        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, set_app_icon, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, steam_local::steam_account, cs2::cs2_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release, perf::perf_sample, perf::perf_grant, autostart::autostart_settings, autostart::set_autostart]);
+        .invoke_handler(tauri::generate_handler![overlay::overlay_settings, overlay::set_overlay_settings, overlay::set_overlay_call, overlay::overlay_toast, overlay::set_overlay_live, overlay::overlay_live_frame, overlay_edit::overlay_edit, overlay::current_game, updater::app_info, updater::install_update, overlay::set_game_whitelist, overlay::game_candidates, overlay::idle_ms, overlay::idle_state, hotkeys::set_global_keys, capture::capture_sources, capture::capture_start, capture::capture_stop, titlebar::titlebar_ready, set_app_icon, game_view::game_view_open, game_view::game_view_place, game_view::game_view_close, valorant::valorant_match, lol::lol_match, steam_local::steam_account, cs2::cs2_match, stream_extras::ink_draw, stream_extras::ink_clear, stream_extras::remote_input, stream_extras::remote_release, perf::perf_sample, perf::perf_grant, autostart::autostart_settings, autostart::set_autostart]);
 
     let builder = builder.setup(|app| {
             let handle = app.handle();
@@ -330,6 +334,10 @@ pub fn run() {
                     .permission("allow-set-overlay-call")
                     // "Fulano iniciou tal jogo" por cima do jogo.
                     .permission("allow-overlay-toast")
+                    // A live da chamada por cima do jogo e a tela de arrumar a sobreposição.
+                    .permission("allow-set-overlay-live")
+                    .permission("allow-overlay-live-frame")
+                    .permission("allow-overlay-edit")
                     .permission("allow-set-global-keys")
                     .permission("allow-current-game")
                     .permission("allow-set-app-icon")

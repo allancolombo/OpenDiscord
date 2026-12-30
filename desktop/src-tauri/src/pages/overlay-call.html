@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Concord</title><style>
+html{--s:40px}
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;pointer-events:none;
+  font:600 13px/1.2 "Segoe UI",system-ui,sans-serif}
+#icon{position:absolute;top:4px;left:4px;width:var(--s);height:var(--s);overflow:hidden;border-radius:28%;
+  background:#140c24;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.55);opacity:.72;animation:pop .4s cubic-bezier(.25,1.25,.4,1)}
+body.right #icon{left:auto;right:4px}
+#icon img{display:block;width:100%;height:100%;pointer-events:none}
+#list{position:absolute;left:4px;top:4px;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+body.right #list{left:auto;right:4px;align-items:flex-end}
+body.call #icon{display:none}
+.m{--from:-16px;display:flex;align-items:center;gap:7px;height:28px;max-width:200px;box-sizing:border-box;padding:0 9px 0 2px;border-radius:15px;
+  background:rgba(17,18,22,.72);color:#dfe1e5;opacity:.78;transition:opacity .25s,background .25s,color .25s,translate .25s;animation:in .35s cubic-bezier(.25,1.25,.4,1) backwards}
+body.right .m{--from:16px;flex-direction:row-reverse;padding:0 2px 0 9px}
+.m.on{opacity:1;color:#fff;background:rgba(20,40,29,.86);transition-duration:.06s}
+.m.out{opacity:0;translate:var(--from) 0}
+.av{position:relative;flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#5865f2 center/cover;
+  color:#fff;font-size:10px;font-weight:700;box-shadow:0 0 0 2px transparent;transition:box-shadow .3s}
+.m.on .av{box-shadow:0 0 0 2px #23a55a;transition-duration:.06s}
+.av::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid #23a55a;opacity:0}
+.m.on .av::after{animation:wave 1.3s ease-out infinite}
+.n{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+.x,.ls,.eye{flex:none;width:14px;height:14px;color:#f23f43;animation:pop .25s cubic-bezier(.25,1.25,.4,1)}
+.ls{color:#c4b5fd}.eye{color:#ff3b6b}
+.more{padding:0 10px!important;color:#b5bac1}
+.live{flex:none;padding:1px 5px;border-radius:4px;background:#ff3b6b;color:#fff;font-size:10px;font-weight:800;letter-spacing:.04em;animation:beat 1.8s ease-out infinite}
+@keyframes in{from{opacity:0;translate:var(--from) 0}}
+@keyframes pop{from{opacity:0;scale:.6}}
+@keyframes wave{from{opacity:.7;scale:1}to{opacity:0;scale:1.5}}
+@keyframes beat{from{box-shadow:0 0 0 0 rgba(255,59,107,.6)}60%,to{box-shadow:0 0 0 5px rgba(255,59,107,0)}}
+.calm *,.calm *::after{animation:none!important;transition:none!important}
+</style></head>
+<body oncontextmenu="return false"><div id="icon"><img src="__LOGO__" alt="" draggable="false"></div><div id="list"></div>
+<script>
+const MAX=__MAX__;
+const svg=(c,p)=>'<svg class="'+c+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'+p+'</svg>';
+const MIC=svg('x','<path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M19 11a7 7 0 0 1-1.2 3.9M5 11a7 7 0 0 0 11.6 5.3M12 18v3M3 3l18 18"/>');
+const HEAD=svg('x','<path d="M3 18v-6a9 9 0 0 1 14.5-7.1M21 12v6M3 18a2 2 0 0 0 2 2h1v-6H3zM21 18a2 2 0 0 1-2 2h-1v-6h3zM3 3l18 18"/>');
+const LISTEN=svg('ls','<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>');
+const EYE=svg('eye','<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
+const LIVE='<span class="live">LIVE</span>';
+function initials(n){return n.trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?'}
+/* Cada pessoa mantém a própria linha entre um estado e outro: só o que mudou se mexe. */
+const rows=new Map();
+function make(){
+  const el=document.createElement('div');el.className='m';
+  const av=document.createElement('span');av.className='av';
+  const n=document.createElement('span');n.className='n';
+  const tags=document.createElement('span');tags.style.display='contents';
+  el.append(av,n,tags);
+  return {el,av,n,tags,look:'',icons:''};
+}
+function fill(r,p){
+  r.el.classList.toggle('on',!!p.speaking);
+  const look=JSON.stringify([p.name,p.avatar,p.color]);
+  if(look!==r.look){
+    r.look=look;r.n.textContent=p.name;
+    const img=p.avatar&&/^(data:image\/|https?:)/.test(p.avatar);
+    r.av.style.backgroundImage=img?'url("'+p.avatar.split('"').join('')+'")':'';
+    r.av.textContent=img?'':initials(p.name);
+    r.av.style.backgroundColor=p.color||'';
+  }
+  const icons=(p.watching?EYE:'')+(p.live?LIVE:'')+(p.deafened?HEAD:p.muted?MIC:p.listening?LISTEN:'');
+  if(icons!==r.icons){r.icons=icons;r.tags.innerHTML=icons}
+}
+window.render=function(call,right,size,scale,calm){
+  const root=document.documentElement,list=document.getElementById('list');
+  if(size)root.style.setProperty('--s',size+'px');
+  const on=!!(call&&call.members.length);
+  root.style.zoom=on?scale||1:1;
+  document.body.classList.toggle('right',!!right);
+  document.body.classList.toggle('call',on);
+  document.body.classList.toggle('calm',!!calm);
+  const all=on?call.members:[];
+  const ms=all.length>MAX+1?all.slice(0,MAX):all;
+  const keep=new Set(),seen={};
+  ms.forEach((p,i)=>{
+    const base=p.id||p.name,key=base+'#'+(seen[base]=(seen[base]||0)+1);
+    keep.add(key);
+    let r=rows.get(key);
+    if(!r){r=make();r.el.style.animationDelay=Math.min(i,8)*35+'ms';rows.set(key,r)}
+    fill(r,p);
+    if(list.children[i]!==r.el)list.insertBefore(r.el,list.children[i]||null);
+  });
+  for(const [k,r] of rows)if(!keep.has(k)){rows.delete(k);r.el.remove()}
+  let more=list.querySelector('.more');
+  if(ms.length<all.length){
+    if(!more){more=document.createElement('div');more.className='m more'}
+    more.textContent='+'+(all.length-ms.length);list.append(more);
+  }else if(more)more.remove();
+};
+</script></body></html>

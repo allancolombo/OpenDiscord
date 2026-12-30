@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Arrumar a sobreposição</title><style>
+:root{--a:#8b7bff;--edge:12px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:#fff;user-select:none;-webkit-user-select:none;
+  font:14px/1.35 "Segoe UI",system-ui,sans-serif}
+#stage{position:absolute;inset:0;background:rgba(8,6,18,.58);animation:fade .25s ease-out}
+#stage::before{content:"";position:absolute;inset:var(--edge);border:1px dashed rgba(255,255,255,.16);border-radius:10px}
+.guide{position:absolute;background:var(--a);opacity:0;transition:opacity .12s;box-shadow:0 0 8px var(--a)}
+.guide.on{opacity:.9}
+.guide.v{top:0;bottom:0;width:1px}.guide.h{left:0;right:0;height:1px}
+.p{position:absolute;touch-action:none;cursor:grab;border-radius:12px;outline:2px dashed rgba(255,255,255,.4);outline-offset:3px;
+  transition:outline-color .15s,background .15s;animation:pop .4s cubic-bezier(.25,1.25,.4,1) backwards}
+.p:hover,.p:focus-visible{outline-color:var(--a)}
+.p:focus-visible{outline-style:solid}
+.p.drag{cursor:grabbing;outline:2px solid var(--a);background:rgba(139,123,255,.14);z-index:5}
+.p.drag .body{scale:1.02}
+.p.glide{transition:left .3s cubic-bezier(.2,.8,.2,1),top .3s cubic-bezier(.2,.8,.2,1)}
+.body{position:absolute;inset:0;transition:opacity .2s,scale .2s,filter .2s}
+.body iframe{width:100%;height:100%;border:0;pointer-events:none;background:transparent;color-scheme:normal}
+.p.off .body{opacity:.22;filter:grayscale(1)}
+.bar{position:absolute;left:-3px;bottom:calc(100% + 8px);display:flex;align-items:center;gap:2px;height:30px;padding:0 4px 0 10px;border-radius:9px;
+  background:#1d1930;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 4px 12px rgba(0,0,0,.4);white-space:nowrap;font-size:12.5px;font-weight:600}
+.p.low .bar{bottom:auto;top:calc(100% + 8px)}
+.p.end .bar{left:auto;right:-3px}
+.bar span{margin-right:6px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.bar button{display:grid;place-items:center;min-width:26px;height:24px;padding:0 5px;border-radius:6px;color:#c9c4e6;font-size:12px;font-weight:700}
+.bar button:hover{background:rgba(255,255,255,.12);color:#fff}
+.bar svg{width:15px;height:15px}
+#panel{position:absolute;left:50%;top:50%;translate:-50% -50%;width:min(500px,calc(100vw - 40px));padding:22px 24px;border-radius:18px;text-align:center;
+  background:#171327;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 18px 50px rgba(0,0,0,.5);animation:pop .4s cubic-bezier(.25,1.25,.4,1)}
+#panel h1{margin:0 0 6px;font-size:19px}
+#panel p{margin:0 0 16px;color:#bdb8d6}
+#panel.away{opacity:.25;transition:opacity .15s;pointer-events:none}
+.row{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.b{padding:9px 16px;border-radius:10px;background:rgba(255,255,255,.1);font-weight:600;transition:background .15s,scale .2s}
+.b:hover{background:rgba(255,255,255,.18)}.b:active{scale:.96}
+.b.main{background:#6d5cf6}.b.main:hover{background:#7f70ff}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+kbd{padding:1px 6px;border-radius:5px;background:rgba(255,255,255,.12);font:600 12px "Segoe UI"}
+#err{color:#ff9db0;margin:10px 0 0;min-height:0}
+body.bye{opacity:0;transition:opacity .16s}
+@keyframes fade{from{opacity:0}}
+@keyframes pop{from{opacity:0;scale:.92}}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+.calm *{animation:none!important;transition:none!important}
+</style></head>
+<body oncontextmenu="return false"><div id="stage"><i class="guide v"></i><i class="guide h"></i></div>
+<div id="panel" role="dialog" aria-label="Arrumar a sobreposição"><h1>Arrume a sobreposição</h1>
+<p>Arraste cada parte para onde quiser. Use o olho para esconder e a letra para mudar o tamanho.</p>
+<div class="row"><button class="b" id="reset">Voltar ao padrão</button><button class="b" id="cancel">Cancelar <kbd>Esc</kbd></button><button class="b main" id="save">Pronto <kbd>Enter</kbd></button></div>
+<p id="err" role="alert" hidden></p></div>
+<script>
+const INIT=__INIT__;
+const EDGE=12,SNAP=10,SCALES=[.8,1,1.3],LETTER=['P','M','G'];
+const EYE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>__</svg>';
+const PARTS=[['call','Chamada','/'],['music','Música','/music'],['live','Live','/live'],['toasts','Avisos','/toast']];
+const stage=document.getElementById('stage'),panel=document.getElementById('panel');
+const [gv,gh]=stage.querySelectorAll('.guide');
+document.body.classList.toggle('calm',!!INIT.calm);
+let layout=JSON.parse(JSON.stringify(INIT.layout));
+const parts={};
+const free=(axis,size)=>Math.max(1,(axis==='x'?innerWidth:innerHeight)-size-2*EDGE);
+const nextScale=s=>{const i=SCALES.reduce((b,v,j)=>Math.abs(v-s)<Math.abs(SCALES[b]-s)?j:b,0);return i};
+function size(id){const [w,h]=INIT.sizes[id],k=layout[id].scale;return [Math.round(w*k),Math.round(h*k)]}
+function draw(id){
+  const s=layout[id],p=parts[id],[w,h]=size(id),x=EDGE+s.x*free('x',w),y=EDGE+s.y*free('y',h);
+  Object.assign(p.el.style,{width:w+'px',height:h+'px',left:x+'px',top:y+'px'});
+  p.el.classList.toggle('off',!s.on);p.el.classList.toggle('low',y<48);p.el.classList.toggle('end',s.x>.5);
+  p.eye.innerHTML=EYE.replace('__',s.on?'':'<path d="M3 3l18 18"/>');
+  p.eye.title=s.on?'Esconder':'Mostrar';p.eye.setAttribute('aria-label',p.eye.title+' '+p.label);
+  p.size.textContent=LETTER[nextScale(s.scale)];p.size.setAttribute('aria-label','Tamanho de '+p.label+': '+p.size.textContent);
+  sample(id);
+}
+/* A prévia é a própria página de cada parte, com dados de exemplo (ou a chamada de agora). */
+function sample(id){
+  const w=parts[id].frame.contentWindow,s=layout[id],right=s.x>.5;
+  if(!w||!w.render)return;
+  try{
+    if(id==='call')w.render(INIT.call,right,INIT.size,s.scale,INIT.calm);
+    else if(id==='music')w.render({title:'Sua música aqui',artist:'Groove',playing:true},right,s.scale,INIT.calm);
+    else if(id==='live')w.render({who:'x',name:'Quem estiver ao vivo',game:'A imagem da live aparece aqui',viewers:3,more:0},s.scale,INIT.calm);
+    else{w.anchor(s.x<.5,s.y<.5,s.scale,true);w.render([{key:1,name:'Um amigo',game:'um jogo',place:'Avisos aparecem aqui',color:'#6d5cf6',gameColor:'#6d5cf6'}])}
+  }catch(e){}
+}
+function set(id,px,py,snap){
+  const [w,h]=size(id),fx=free('x',w),fy=free('y',h);
+  let x=Math.min(fx,Math.max(0,px-EDGE)),y=Math.min(fy,Math.max(0,py-EDGE)),sx=null,sy=null;
+  if(snap){
+    for(const t of [0,.5,1])if(Math.abs(x-t*fx)<=SNAP){x=t*fx;sx=t}
+    for(const t of [0,.5,1])if(Math.abs(y-t*fy)<=SNAP){y=t*fy;sy=t}
+    /* Encosta na linha das outras partes. */
+    for(const o in parts)if(o!==id){
+      const r=parts[o].el;
+      if(sx===null&&Math.abs(x+EDGE-r.offsetLeft)<=6){x=r.offsetLeft-EDGE}
+      if(sy===null&&Math.abs(y+EDGE-r.offsetTop)<=6){y=r.offsetTop-EDGE}
+    }
+  }
+  gv.classList.toggle('on',sx!==null);gh.classList.toggle('on',sy!==null);
+  if(sx!==null)gv.style.left=(sx===0?EDGE:sx===1?innerWidth-EDGE:innerWidth/2)+'px';
+  if(sy!==null)gh.style.top=(sy===0?EDGE:sy===1?innerHeight-EDGE:innerHeight/2)+'px';
+  layout[id].x=Math.min(1,Math.max(0,x/fx));layout[id].y=Math.min(1,Math.max(0,y/fy));
+  draw(id);
+}
+/* As partes ficam por cima do painel: uma que esteja no meio da tela continua ao alcance. */
+stage.append(panel);
+PARTS.forEach(([id,label,src],i)=>{
+  const el=document.createElement('div');el.className='p';el.tabIndex=0;el.dataset.id=id;el.style.animationDelay=80+i*50+'ms';
+  el.setAttribute('role','group');el.setAttribute('aria-label',label+': arraste ou use as setas para mudar de lugar');
+  const bar=document.createElement('div');bar.className='bar';
+  const t=document.createElement('span');t.textContent=label;
+  const sizeB=document.createElement('button'),eye=document.createElement('button');sizeB.title='Tamanho';
+  bar.append(t,sizeB,eye);
+  const body=document.createElement('div');body.className='body';
+  const frame=document.createElement('iframe');frame.tabIndex=-1;frame.setAttribute('aria-hidden','true');frame.onload=()=>sample(id);frame.src=src;
+  body.append(frame);el.append(body,bar);stage.append(el);
+  parts[id]={el,frame,eye,size:sizeB,label};
+  eye.onclick=()=>{layout[id].on=!layout[id].on;draw(id)};
+  sizeB.onclick=()=>{layout[id].scale=SCALES[(nextScale(layout[id].scale)+1)%3];draw(id)};
+  let from=null;
+  el.addEventListener('pointerdown',e=>{
+    if(e.button||e.target.closest('button'))return;
+    e.preventDefault();el.focus();el.setPointerCapture(e.pointerId);el.classList.remove('glide');el.classList.add('drag');panel.classList.add('away');
+    from={x:e.clientX-el.offsetLeft,y:e.clientY-el.offsetTop};
+  });
+  el.addEventListener('pointermove',e=>{if(from)set(id,e.clientX-from.x,e.clientY-from.y,!e.altKey)});
+  const end=()=>{if(!from)return;from=null;el.classList.remove('drag');panel.classList.remove('away');gv.classList.remove('on');gh.classList.remove('on')};
+  el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
+  el.addEventListener('keydown',e=>{
+    const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+    if(!d||e.target!==el)return;
+    e.preventDefault();const k=e.shiftKey?40:8;set(id,el.offsetLeft+d[0]*k,el.offsetTop+d[1]*k,false);
+    gv.classList.remove('on');gh.classList.remove('on');
+  });
+});
+const all=()=>{for(const id in parts)draw(id)};
+all();addEventListener('resize',all);
+const send=(path,body)=>fetch(path,{method:'POST',body:body?JSON.stringify(body):''}).then(r=>{if(!r.ok)throw new Error(r.status)});
+let closing=false;
+async function finish(save){
+  if(closing)return;closing=true;
+  try{document.body.classList.add('bye');await send(save?'/edit/save':'/edit/close',save?layout:null)}
+  catch(e){closing=false;document.body.classList.remove('bye');const m=document.getElementById('err');m.hidden=false;m.textContent='Não deu para salvar. Tente de novo.'}
+}
+window.done=()=>finish(true);
+document.getElementById('save').onclick=()=>finish(true);
+document.getElementById('cancel').onclick=()=>finish(false);
+document.getElementById('reset').onclick=()=>{
+  layout=JSON.parse(JSON.stringify(INIT.standard));
+  for(const id in parts){parts[id].el.classList.add('glide');setTimeout(()=>parts[id].el.classList.remove('glide'),350)}
+  all();
+};
+addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();finish(false)}
+  else if(e.key==='Enter'&&!e.target.closest('button')){e.preventDefault();finish(true)}
+});
+send('/edit/ready').catch(()=>{});
+</script></body></html>

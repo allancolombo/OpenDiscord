@@ -4,7 +4,7 @@
  *
  * Um observador só olha o que o React põe e tira da página. Assim nenhum componente precisa atrasar o
  * próprio fechamento: o React tira o elemento na hora, e o que sai é o elemento já solto, devolvido por
- * um instante sem receber clique. O CSS da mesma família fica em motion.css.
+ * um instante sem receber clique. O CSS da mesma família fica em motion.css e motionIcons.css.
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { setReveal } from './appearance';
@@ -42,7 +42,7 @@ const FOLDS = '.voice-user, .voice-users, .voice-panel, .offline-bar, .reply-bar
 /** Aparecem com um salto curto. */
 const POPS = '.reaction, .reactions, .mention-badge, .rail-mentions, .rail-badge, .channel-count, .tile, .pending-file';
 /** Chegam em fila, uma logo depois da outra, quando a lista abre. */
-const CASCADE = '.friend-row, .pin-item, .search-result, .badge-row-item';
+const CASCADE = '.friend-row, .pin-item, .search-result, .badge-row-item, .settings-tab, .ov-row';
 /** Mais que isto de uma vez é a tela carregando, não alguém chegando. */
 const MANY = 4;
 

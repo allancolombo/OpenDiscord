@@ -25,6 +25,7 @@ import {
 } from '../shortcuts';
 import { closeModal, openModal, toast, useApp } from '../state';
 import { cls, errorMessage } from '../util';
+import { isDesktopApp } from './DesktopApp';
 import { Modal } from './Modals';
 
 type Kind = 'text' | 'voice' | 'server' | 'dm' | 'user';
@@ -262,7 +263,7 @@ export function ShortcutsTable() {
     <>
       <table className="shortcuts-table">
         <tbody>
-          {SHORTCUT_DEFS.map((d) => {
+          {SHORTCUT_DEFS.filter((d) => d.id !== 'overlayEdit' || isDesktopApp()).map((d) => {
             const isEditing = editing === d.id;
             return (
               <tr key={d.id} className={cls(isEditing && 'editing')}>
